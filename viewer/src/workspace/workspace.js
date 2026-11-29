@@ -26,7 +26,9 @@ import { AXO_VIEWS } from '../detail-axo/detailAxo.js';
 import { buildLibrary } from './library.js';
 import { createSharedSelection } from './sharedSelection.js';
 import { createLiveModel } from './liveModel.js';
-import { createWorkspaceState, selectItem, setMode, togglePane, parseWorkspaceUrl, workspaceSearch } from './workspaceState.js';
+import { createWorkspaceState, selectItem, setMode, togglePane, parseWorkspaceUrl, workspaceSearch, recordVisit, backTarget, popHistory, pruneHistory } from './workspaceState.js';
+import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse, createUsageStepper } from '../store/windowLinks.js';
+import { usagesOf } from '../detail-axo/detailAxo.js';
 import { createReviewPane } from './reviewPane.js';
 import { createSampleLive, solidIdsOfLayer, layerOfSolid, clampSampleLength, DEFAULT_SAMPLE_LENGTH_M } from './sampleSweep.js';
 import { toDisplay, fromDisplay, unitLabel } from '../editor/units.js';
@@ -263,21 +265,38 @@ $('library-list').addEventListener('keydown', (e) => {
   if (item && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openItem(item.dataset.kind, item.dataset.id); }
 });
 
-/** Open an item of the library: its tool set follows its kind. */
-async function openItem(kind, id) {
+/**
+ * Open an item of the library: its tool set follows its kind. The item it replaces goes on the history for Back
+ * (#226) unless `record` is false (Back itself). `mode` ('edit' or 'review') sets a detail's mode.
+ * @returns {Promise<boolean>} false when the item stays as it was (eg the detail on screen has unsaved changes)
+ */
+async function openItem(kind, id, { record = true, mode = null } = {}) {
+  const prev = ws;
   if (kind === 'detail') {
-    if (!await editor.openDetail(id)) return;   // kept the detail on screen (unsaved changes)
+    if (!await editor.openDetail(id)) return false;   // kept the detail on screen (unsaved changes)
     ws = selectItem(ws, 'detail', id);
-    if (isPhone()) document.body.classList.remove('show-left');
   } else {
-    if (!profileEditor || !await profileEditor.open(id)) return;
+    if (!profileEditor || !await profileEditor.open(id)) return false;
     ws = selectItem(ws, 'profile', id);
-    if (isPhone()) document.body.classList.remove('show-left');
   }
+  if (isPhone()) document.body.classList.remove('show-left');
+  ws = record ? recordVisit(prev, ws) : { ...ws, history: prev.history ?? [] };
   sync();
+  if (kind === 'detail' && mode) setWorkspaceMode(mode);
   if (kind === 'profile') afterProfileShown();
   scheduleLive(true);
+  return true;
 }
+
+/** Back: the item opened before this one, in the mode it was in. */
+async function goBack() {
+  const target = backTarget(ws);
+  if (!target) return;
+  if (!await openItem(target.kind, target.id, { record: false, mode: target.kind === 'detail' ? target.mode : null })) return;
+  ws = popHistory(ws);
+  sync();
+}
+$('back-btn').addEventListener('click', () => goBack());
 
 /** The profile's drawing has just been shown: draw it for the room its pane has (all of it, as the page opens one). */
 function afterProfileShown() {
@@ -347,6 +366,9 @@ function sync() {
   $('pane2d-btn').classList.toggle('active', ws.panes['2d']);
   $('view3d-btn').classList.toggle('active', ws.panes['3d']);
   $('review-2d').hidden = !(ws.mode === 'review' && ws.kind === 'detail');
+  syncBack();
+  $('show-model-btn').disabled = !links || !ws.kind || !ws.id;
+  if (nav && (nav.kind !== ws.kind || nav.id !== ws.id)) { nav = null; renderNav(); }
   syncReviewButtons();
   renderLibrary();
   const search = workspaceSearch(location.search, ws);
@@ -354,6 +376,126 @@ function sync() {
   if (ws.kind === 'profile') document.title = `${ws.id} — OEBF Workspace`;
   viewer.resize();
 }
+
+// ── Back (#226) ──────────────────────────────────────────────────────────────
+function itemExists(kind, id) {
+  const b = editor?.bundle();
+  if (!b) return true;
+  return kind === 'profile' ? b.ctx.profileIds.includes(id) : (b.ctx.details ?? []).some((d) => d.id === id);
+}
+function syncBack() {
+  ws = pruneHistory(ws, itemExists);
+  const target = backTarget(ws);
+  const btn = $('back-btn');
+  btn.hidden = !target;
+  if (target) {
+    btn.title = `Back to the ${target.kind} ${target.id}`;
+    btn.setAttribute('aria-label', btn.title);
+  }
+}
+
+// ── the model editor on this bundle (#226) ───────────────────────────────────
+// The workspace names its window after the session, so the model editor's Edit profile and Edit detail find it and
+// switch it to the item (a 'workspace-open' message) instead of opening a second one. Show in model tells the model
+// editor what to show ('model-show' for a profile, 'focus-junction' for each junction of a detail).
+let links = null;   // { session, presence, close }
+function linkSession(s) {
+  links?.close();
+  links = null;
+  if (!s) return;
+  try { window.name = windowName(ROLES.WORKSPACE, s.id); } catch { /* optional */ }
+  const presence = createPresence(s.sync, ROLES.WORKSPACE);
+  const offs = [
+    s.sync.on(MSG.WORKSPACE_OPEN, async ({ kind, id, mode } = {}) => {
+      try { window.focus(); } catch { /* the browser may not allow it */ }
+      if ((kind === 'detail' || kind === 'profile') && id) {
+        if (ws.kind === kind && ws.id === id) { if (kind === 'detail' && mode) setWorkspaceMode(mode); return; }
+        await openItem(kind, id, { mode });
+      }
+    }),
+    s.sync.on(MSG.MODEL_SHOWN, ({ kind, id, count } = {}) => {
+      if (nav?.kind !== kind || nav.id !== id) return;
+      nav.count = count;
+      nav.offer = false;
+      renderNav();
+    }),
+  ];
+  links = { session: s, presence, close() { for (const off of offs) off(); presence.close(); } };
+}
+window.addEventListener('pagehide', () => links?.close());
+
+/** What Show in model is showing: { kind, id, stepper (a detail's junctions), count (a profile's elements), offer }. */
+let nav = null;
+function showInModel() {
+  if (!links || !ws.kind || !ws.id) return;
+  nav = ws.kind === 'profile'
+    ? { kind: 'profile', id: ws.id, count: null }
+    : { kind: 'detail', id: ws.id, stepper: createUsageStepper(usagesOf(ws.id, editor.bundle()?.ctx.junctions ?? [])) };
+  nav.offer = !links.presence.has(ROLES.MODEL);
+  if (!nav.offer) sendToModel();
+  renderNav();
+}
+$('show-model-btn').addEventListener('click', () => showInModel());
+
+/** Tell the model editor what to show and bring it forward; with `open`, open one on this session if there is none. */
+function sendToModel({ open = false } = {}) {
+  if (!nav || !links) return;
+  const s = links.session;
+  const junction = nav.kind === 'detail' ? nav.stepper.current() : null;
+  if (nav.kind === 'detail' && !junction) return;
+  const message = nav.kind === 'profile'
+    ? () => s.sync.send(MSG.MODEL_SHOW, { kind: 'profile', id: nav.id })
+    : () => s.sync.send(MSG.FOCUS_JUNCTION, { junctionId: junction.id });
+  const params = nav.kind === 'profile' ? { profile: nav.id } : { junction: junction.id };
+  const r = openOrReuse({
+    windowRef: window, name: windowName(ROLES.MODEL, s.id), url: `${BASE}${s.url(ROLE_PAGE.model, params)}`, page: ROLE_PAGE.model,
+    known: !open && links.presence.has(ROLES.MODEL), message,
+  });
+  if (r === 'blocked') { editor.status('The browser blocked the model editor window. Allow pop-ups for this site.', true); return; }
+  if (r === 'opened' || r === 'reused') nav.offer = false;
+}
+
+function renderNav() {
+  const el = $('model-nav');
+  if (!nav) { el.hidden = true; el.innerHTML = ''; return; }
+  const id = `<code>${esc(nav.id)}</code>`;
+  let html;
+  if (nav.offer) {
+    html = '<span class="what">No model editor is open on this bundle.</span><button data-nav="open">Open the model editor</button>';
+  } else if (nav.kind === 'profile') {
+    html = `<span class="what">${nav.count == null ? `Showing the elements that use ${id} in the model editor.`
+      : nav.count ? `${nav.count} element${nav.count === 1 ? ' uses' : 's use'} ${id}: highlighted in the model editor.`
+        : `No element in the model uses ${id}.`}</span>`;
+  } else if (!nav.stepper.list.length) {
+    html = `<span class="what">No junction uses ${id}.</span>`;
+  } else {
+    const st = nav.stepper;
+    const where = (u) => [u.axes?.length ? `grid ${u.axes.join('/')}` : '', u.level ?? ''].filter(Boolean).join(', ');
+    const options = st.list.map((u, i) => `<option value="${i}"${i === st.index ? ' selected' : ''}>${esc(u.id)}${where(u) ? ` (${esc(where(u))})` : ''}</option>`).join('');
+    html = `<button data-nav="prev" title="The previous junction that uses this detail">‹ Previous</button>` +
+      `<span class="what">Junction ${st.index + 1} of ${st.list.length}</span>` +
+      `<select data-nav="pick" aria-label="Junctions that use this detail">${options}</select>` +
+      `<button data-nav="next" title="The next junction that uses this detail">Next ›</button>`;
+  }
+  el.innerHTML = `${html}<button data-nav="close" title="Close" aria-label="Close">×</button>`;
+  el.hidden = false;
+}
+$('model-nav').addEventListener('click', (e) => {
+  const what = e.target.closest('button[data-nav]')?.dataset.nav;
+  if (!what || !nav) return;
+  if (what === 'close') { nav = null; renderNav(); return; }
+  if (what === 'open') { sendToModel({ open: true }); renderNav(); return; }
+  if (what === 'prev') nav.stepper.previous();
+  if (what === 'next') nav.stepper.next();
+  sendToModel();
+  renderNav();
+});
+$('model-nav').addEventListener('change', (e) => {
+  if (e.target.dataset.nav !== 'pick' || !nav?.stepper) return;
+  nav.stepper.go(Number(e.target.value));
+  sendToModel();
+  renderNav();
+});
 
 // ── the detail editor, mounted here ──────────────────────────────────────────
 // A Save in any window: the files now hold the edits, so the original is the saved detail. The session changes only
@@ -363,6 +505,7 @@ let offSaved = () => {};
 function watchSaves(s) {
   offSaved();
   watchedSession = s;
+  linkSession(s);
   offSaved = s ? s.store.onChange(({ origin }) => { if (origin === 'saved' && editor.state()) loadOriginal(editor.state().doc.id); }) : () => {};
 }
 
@@ -420,7 +563,7 @@ editor = startDetailEditor({
   onThin: () => scheduleLive(true),
   keysEnabled: () => ws.kind === 'detail' && ws.mode === 'edit',
   active: () => ws.kind !== 'profile',
-  editProfile: (id) => openItem('profile', id),   // a member's profile opens here (step 4, #226, adds the way back)
+  editProfile: (id) => openItem('profile', id),   // a member's profile opens here; Back returns to the detail (#226)
   smallScreen: { key: 'workspace', text: 'The workspace is made for a larger screen. Here you can open and look at a detail; the buttons at the ends of the toolbar show the library and the properties.' },
 });
 
@@ -435,7 +578,7 @@ profileEditor = startProfileEditor({
     onChange: () => { if (ws.kind === 'profile') scheduleLive(); },
     onSelect: () => paint3dSelection(),
     onOpen: (id) => {
-      ws = id ? selectItem(ws, 'profile', id) : { ...ws, kind: null, id: null };
+      ws = id ? recordVisit(ws, selectItem(ws, 'profile', id)) : { ...ws, kind: null, id: null };
       sync();
       scheduleLive(true);
     },
@@ -465,4 +608,7 @@ window.__workspace = {
   item: () => shared.item(),
   viewer: () => viewer,
   original: () => original,
+  history: () => ws.history ?? [],
+  nav: () => (nav ? { kind: nav.kind, id: nav.id, offer: !!nav.offer, count: nav.count ?? null, index: nav.stepper?.index ?? null, junctions: nav.stepper?.list.map((u) => u.id) ?? null } : null),
+  hasModel: () => !!links?.presence.has(ROLES.MODEL),
 };

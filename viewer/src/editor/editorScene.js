@@ -158,8 +158,11 @@ export function initEditorScene(canvas) {
    * Frame the model (#159). `plan` picks the camera (the active one by default); with `keepDirection` the 3D view keeps
    * the angle it is seen from, otherwise it looks from the south-east. Returns false when there is nothing to frame.
    */
-  function fitView({ plan = isPlanView, keepDirection = false } = {}) {
-    const box = new THREE.Box3().setFromObject(modelGroup);
+  function fitView({ plan = isPlanView, keepDirection = false, objects = null } = {}) {
+    // `objects`: frame only these (eg the elements of one profile, #226) instead of the whole model
+    const box = new THREE.Box3();
+    if (objects) for (const o of objects) box.expandByObject(o);
+    else box.setFromObject(modelGroup);
     if (box.isEmpty()) return false;
     if (plan) {
       fitPlan(orthoCamera, orthoControls.target, box);

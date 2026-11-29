@@ -1122,7 +1122,10 @@ export function startDetailEditor(hooks = {}) {
 
   /** Open the profile editor on a profile of this bundle. */
   function openProfileEditor(active) {
-    if (hooks.editProfile && bundle && active) { hooks.editProfile(active); return; }
+    if (hooks.editProfile) {   // in the workspace: the profile opens in the same page, never a tab (#226)
+      if (bundle && active) hooks.editProfile(active); else status('There is no profile to edit in this bundle.', true);
+      return;
+    }
     if (!bundle || !st || !session) { status('Open a detail first.', true); return; }
     const tab = window.open(`${import.meta.env.BASE_URL}${session.url('profile-editor.html', { profile: active })}`, '_blank');
     if (!tab) status('The browser blocked the profile editor tab. Allow pop-ups for this site.', true);

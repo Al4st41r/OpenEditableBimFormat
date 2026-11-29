@@ -113,3 +113,13 @@ body.mode-review #right-panel, body:not(.mode-review) #info-panel, body.kind-pro
   #divider { display: none; }
   #axo-bar { right: 4px; top: 4px; }
 }
+
+/* Show in model (#226): what the model editor is showing, with next and previous for a detail's junctions */
+#back-btn { display: inline-flex; align-items: center; gap: 4px; }
+#back-btn[hidden] { display: none; }
+#model-nav { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
+  max-width: calc(100% - 24px); background: rgba(24,24,24,0.94); color: #ddd; border: 1px solid #4a8aaa; border-radius: 4px; padding: 5px 8px; font-size: 12px; }
+#model-nav[hidden] { display: none; }
+#model-nav .what { min-width: 0; overflow-wrap: anywhere; }
+#model-nav code { color: #8cb4d8; }
+#model-nav button { padding: 2px 8px; }

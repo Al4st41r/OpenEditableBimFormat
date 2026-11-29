@@ -29,6 +29,7 @@ import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
 import { refreshDetail, groupsForDetail } from './detailIntegration.js';
 import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
+import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse } from '../store/windowLinks.js';
 import { buildArrayGroup }    from '../array/arrayRenderer.js';
 import { buildSymbolGeometries, symbolMaterials } from '../loader/loadSymbol.js';
 import { buildGridLineSegments } from '../loader/loadGrid.js';
@@ -208,16 +209,30 @@ let session = null;
 let _offRemote = () => {};
 let _offSessionUi = () => {};
 let _offFocus = () => {};
+let _offShow = () => {};
+/** The other windows on the session, by role (#226): is a workspace open on this bundle? */
+let _presence = null;
 /** Work on a session's bundle: the store is the adapter, with this window's writes journalled for undo. */
 function _useSession(s) {
-  _offRemote(); _offSessionUi(); _offFocus();
+  _offRemote(); _offSessionUi(); _offFocus(); _offShow();
+  _presence?.close();
   session?.close();
   session = s;
   adapter = journalled(s.adapter, journal);
   _offRemote = onRemoteChange(s.store, (paths) => _onRemoteEdits(paths));
   _offSessionUi = s.store.onChange(() => _syncJournalUi());
   // a detail editor or the review page on this bundle asks to show a junction here
-  _offFocus = s.sync.on('focus-junction', ({ junctionId } = {}) => { if (junctionId) { window.focus(); _focusJunction(junctionId); } });
+  _offFocus = s.sync.on(MSG.FOCUS_JUNCTION, ({ junctionId } = {}) => { if (junctionId) { window.focus(); _focusJunction(junctionId); } });
+  // the workspace's Show in model on a profile (#226)
+  _offShow = s.sync.on(MSG.MODEL_SHOW, ({ kind, id } = {}) => {
+    if (kind !== 'profile' || !id) return;
+    window.focus();
+    const count = _showProfileInModel(id);
+    s.sync.send(MSG.MODEL_SHOWN, { kind, id, count });
+  });
+  // named after the session, so the workspace's Show in model finds this window instead of opening another
+  try { window.name = windowName(ROLES.MODEL, s.id); } catch { /* optional */ }
+  _presence = createPresence(s.sync, ROLES.MODEL);
   return adapter;
 }
 let activeProfileMap = {}; // materialId → material data
@@ -1178,24 +1193,75 @@ function _addDetailToTree(id) {
   list.appendChild(el);
 }
 /**
- * Open another page on this bundle (#223). It joins this window's session (?session=) and is sent the bundle, with
- * every unsaved edit, by the sync layer (store/session.js); from then on edits in either window show in both.
+ * Open the workspace on this bundle with an item selected (#226): `kind` 'profile' or 'detail', `mode` 'edit' or
+ * 'review'. There is one workspace per session: if it is open it comes forward and switches to the item (a
+ * 'workspace-open' message), otherwise a new window opens on the session (it joins and is sent the bundle).
  */
-function _openOnSession(page, params, target = '_blank') {
+function _openWorkspace(kind, id, mode = 'edit') {
   if (!adapter || !session) return null;
-  const tab = window.open(`${import.meta.env.BASE_URL}${session.url(page, params)}`, target);
-  if (!tab) statusBar.textContent = 'Pop-up blocked — allow pop-ups for this site.';
-  return tab;
+  const params = kind && id ? { [kind]: id, mode: kind === 'detail' && mode === 'review' ? 'review' : undefined } : {};
+  const r = openOrReuse({
+    windowRef: window,
+    name: windowName(ROLES.WORKSPACE, session.id),
+    url: `${import.meta.env.BASE_URL}${session.url(ROLE_PAGE.workspace, params)}`,
+    page: ROLE_PAGE.workspace,
+    known: !!_presence?.has(ROLES.WORKSPACE),
+    message: () => session.sync.send(MSG.WORKSPACE_OPEN, { kind, id, mode }),
+  });
+  if (r === 'blocked') statusBar.textContent = 'Pop-up blocked — allow pop-ups for this site.';
+  else if (r === 'messaged') statusBar.textContent = `The workspace on this bundle shows ${id ?? 'the bundle'} (it is open in another window).`;
+  return r;
 }
 
-/** Open the detail review page (detail-axo.html) on this bundle, with `detailId` selected. */
+/** Open the detail review (the workspace's review mode) on this bundle, with `detailId` selected. */
 function _openDetailReview(detailId = null) {
-  _openOnSession('detail-axo.html', { detail: detailId });
+  _openWorkspace('detail', detailId, 'review');
 }
 
-/** Open the profile editor on this bundle, on profile `id`. */
+/** Open profile `id` in the workspace on this bundle. */
 function _openDetailInProfileEditor(id) {
-  _openOnSession('profile-editor.html', { profile: id });
+  _openWorkspace('profile', id);
+}
+
+/** Elements highlighted by the workspace's Show in model on a profile (#226). */
+let _profileShown = { id: null, elementIds: [] };
+function _clearProfileShown() {
+  for (const id of _profileShown.elementIds) if (id !== _selectedElementId) _setElementEdgeHighlight(id, false);
+  _profileShown = { id: null, elementIds: [] };
+}
+/**
+ * Highlight every element (wall or slab) that uses profile `id` and frame them; the properties panel lists them.
+ * @returns {number} how many elements use it
+ */
+function _showProfileInModel(id) {
+  _clearProfileShown();
+  if (_selectedElementId) { _setElementEdgeHighlight(_selectedElementId, false); _selectedElementId = null; }
+  const ids = [..._elementRegistry].filter(([, reg]) => reg.profileId === id).map(([eid]) => eid);
+  _profileShown = { id, elementIds: ids };
+  for (const eid of ids) _setElementEdgeHighlight(eid, true);
+  document.querySelectorAll('#elements-list .tree-item').forEach((item) => item.classList.toggle('active', ids.includes(item.dataset.elementId)));
+  const panel = document.getElementById('props-content');
+  panel.innerHTML = '';
+  const h3 = document.createElement('h3');
+  h3.textContent = `Profile ${id}`;
+  const p = document.createElement('p');
+  p.className = 'profile-users';
+  p.textContent = ids.length ? `Used by ${ids.length} element${ids.length === 1 ? '' : 's'}, highlighted:` : 'No element uses this profile.';
+  panel.append(h3, p);
+  for (const eid of ids) {
+    const b = document.createElement('button');
+    b.textContent = document.querySelector(`#elements-list .tree-item[data-element-id="${CSS.escape(eid)}"] .tree-item-name`)?.textContent ?? eid;
+    b.dataset.elementId = eid;
+    b.style.cssText = 'display:block;width:100%;margin-top:2px;font-size:11px;text-align:left';
+    b.addEventListener('click', () => _selectElement(eid));
+    panel.appendChild(b);
+  }
+  if (ids.length) {
+    const meshes = editorScene.modelGroup.children.filter((c) => ids.includes(c.userData?.elementId));
+    editorScene.fitView({ objects: meshes, keepDirection: true });
+  }
+  statusBar.textContent = ids.length ? `${ids.length} element${ids.length === 1 ? ' uses' : 's use'} profile ${id}` : `No element uses profile ${id}`;
+  return ids.length;
 }
 
 document.getElementById('add-detail-btn').addEventListener('click', () => _openDetailEditor(null));
@@ -1342,6 +1408,7 @@ function _addMaterialToTree(mat) {
 }
 
 function _selectElement(id) {
+  _clearProfileShown();
   // Clear edge highlight on previously selected element
   if (_selectedElementId && _selectedElementId !== id) {
     _setElementEdgeHighlight(_selectedElementId, false);
@@ -2077,7 +2144,7 @@ function _makeDetailMaterial(hex) {
  * 'focus-junction' message on the session.
  */
 function _openDetailEditor(detailId = null) {
-  _openOnSession('detail-editor.html', { detail: detailId });
+  _openWorkspace('detail', detailId);
 }
 /** Select a junction (properties panel) and pan the views to it, keeping the current zoom and angle. */
 function _focusJunction(junctionId) {
@@ -2172,6 +2239,9 @@ window.__editor = {
   detailGroups: (id) => groupsForDetail(editorScene.modelGroup.children, id),
   junctionMarkers: () => (junctionEditor?._junctions ?? []).map((j) => ({ id: j.id, x: j.point.x, y: j.point.y, z: j.point.z, detailId: j.detailId })),
   openDetailEditor: _openDetailEditor,
+  openWorkspace: _openWorkspace,
+  profileShown: () => ({ ..._profileShown }),
+  hasWorkspace: () => !!_presence?.has(ROLES.WORKSPACE),
   focusJunction: _focusJunction,
   elementMeshes: (id) => editorScene.modelGroup.children.filter((c) => c.userData?.elementId === id).length,
   storeys: () => storeyManager,
@@ -2297,6 +2367,10 @@ async function _joinFromUrl(id) {
     _enableEditorTools();
     _setBundleOpen(adapter.name, adapter.type === 'memory');
     saveBtn.disabled = false;
+    // opened by the workspace's Show in model (#226): show what it asked for
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('profile')) session.sync.send(MSG.MODEL_SHOWN, { kind: 'profile', id: q.get('profile'), count: _showProfileInModel(q.get('profile')) });
+    else if (q.get('junction')) _focusJunction(q.get('junction'));
   } catch (e) { _reportError(`The bundle did not open: ${e.message}`); }
 }
 

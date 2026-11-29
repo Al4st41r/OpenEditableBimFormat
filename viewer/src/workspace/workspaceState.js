@@ -72,3 +72,31 @@ export function workspaceSearch(search, s) {
   const text = q.toString();
   return text ? `?${text}` : '';
 }
+
+// ── Back (#226) ──────────────────────────────────────────────────────────────
+// The items opened in this window, newest last: a member's profile opened from a detail goes back to the detail, in
+// the mode it was in. Kept in the state; the URL names only the item on show.
+export const HISTORY_LIMIT = 30;
+
+/** `next` (an item opened from `prev`) with `prev`'s item on its history. Opening the same item again adds nothing. */
+export function recordVisit(prev, next) {
+  const history = prev.history ?? [];
+  if (!prev.kind || !prev.id || (prev.kind === next.kind && prev.id === next.id)) return { ...next, history };
+  return { ...next, history: [...history, { kind: prev.kind, id: prev.id, mode: prev.mode }].slice(-HISTORY_LIMIT) };
+}
+
+/** The item Back returns to, or null. */
+export function backTarget(s) {
+  return s.history?.length ? s.history[s.history.length - 1] : null;
+}
+
+/** The state with the last history entry taken off (after Back has opened it). */
+export function popHistory(s) {
+  return { ...s, history: (s.history ?? []).slice(0, -1) };
+}
+
+/** Forget items that are no longer in the bundle (eg a profile deleted or renamed). */
+export function pruneHistory(s, exists) {
+  const history = (s.history ?? []).filter((e) => exists(e.kind, e.id));
+  return history.length === (s.history ?? []).length ? s : { ...s, history };
+}

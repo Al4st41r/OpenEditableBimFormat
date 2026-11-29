@@ -240,23 +240,23 @@ describe('JunctionEditor: positions and detail links', () => {
     expect(je._junctions[1].detailId).toBeNull();
   });
 
-  test('a junction with a detail shows an Open detail button that calls onOpenDetail', () => {
+  test('a junction with a detail shows an Edit detail button that calls onOpenDetail', () => {
     const { je } = makeJunctionEditor();
     je.loadJunctions([{ id: 'j-1', elements: ['a', 'b'], rule: 'butt', detail_id: 'detail-x' }]);
     const opened = [];
     je.onOpenDetail = (id) => opened.push(id);
     je._showProps('j-1', ['a', 'b'], 'butt');
-    expect(handlersByLabel['Open detail']).toBeTypeOf('function');
-    handlersByLabel['Open detail']();
+    expect(handlersByLabel['Edit detail']).toBeTypeOf('function');
+    handlersByLabel['Edit detail']();
     expect(opened).toEqual(['detail-x']);
   });
 
-  test('a junction without a detail has no Open detail button', () => {
+  test('a junction without a detail has no Edit detail button', () => {
     for (const k of Object.keys(handlersByLabel)) delete handlersByLabel[k];
     const { je } = makeJunctionEditor();
     je.loadJunctions([{ id: 'j-1', elements: ['a', 'b'], rule: 'butt' }]);
     je._showProps('j-1', ['a', 'b'], 'butt');
-    expect(handlersByLabel['Open detail']).toBeUndefined();
+    expect(handlersByLabel['Edit detail']).toBeUndefined();
   });
 
   test('Apply keeps every other field of an existing junction (detail link, location, priority, trim planes)', async () => {
