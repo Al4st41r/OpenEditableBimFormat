@@ -111,6 +111,16 @@ describe('buildDetailSvg (pilot detail)', () => {
     expect(sel.svg).toContain('class="outline selected"');
   });
 
+  it('marks several selected items: a whole member selected in the workspace (#224)', () => {
+    const cut = [...out.svg.matchAll(/class="outline" data-item="([^"]+)"/g)].map((m) => m[1]);
+    const ids = cut.slice(0, 3);
+    for (const selectedId of [ids, new Set(ids)]) {
+      const sel = buildDetailSvg(model, { materials, profiles, selectedId });
+      expect(sel.svg.match(/class="outline selected"/g)).toHaveLength(3);
+    }
+    expect(buildDetailSvg(model, { materials, profiles, selectedId: null }).svg).not.toContain('outline selected');
+  });
+
   it('returns an empty drawing for a model with no solids', () => {
     expect(buildDetailSvg({ prisms: [], bounds: null }).svg).toBe('');
   });

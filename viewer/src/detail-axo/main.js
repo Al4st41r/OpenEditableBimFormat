@@ -17,15 +17,16 @@ import { renderIcons } from '../ui/icons.js';
 import { fitSelectToChoice } from '../ui/selectWidth.js';
 import { isPhone } from '../ui/smallScreen.js';
 import { AxoViewer } from './axoScene.js';
-import { buildAxoModel, materialsUsed, usagesOf, AXO_VIEWS } from './detailAxo.js';
+import { buildAxoModel, usagesOf, AXO_VIEWS } from './detailAxo.js';
 import { loadDetailData } from './loadDetailData.js';
 import { buildDetailSvg } from '../detail-review/detailSvg.js';
-import { createSelection, describeItem } from '../detail-review/selection.js';
+import { createSelection } from '../detail-review/selection.js';
 import { detailToDxf } from '../detail-editor/dxfExport.js';
 import { buildDetailSheet, embeddedFontCss, deliverSheet } from '../detail-review/sheetExport.js';
-import { diffDetails } from '../detail-review/detailDiff.js';
-import { OVERLAYS, applyOverlay, tagsOf, carbonValues } from '../detail-review/overlays.js';
-import { detailCarbon } from '../detail-review/carbonTotal.js';
+import { OVERLAYS, applyOverlay } from '../detail-review/overlays.js';
+import { esc, changesHtml, infoHtml, selectedHtml, legendHtml, overlayOptionsHtml } from '../detail-review/reviewInfo.js';
+import { attachZoomPan } from '../detail-review/zoomPane.js';
+import { attachSplit } from '../ui/splitPane.js';
 
 renderIcons();
 
@@ -51,8 +52,6 @@ function status(text, error = false) {
   $('status').classList.toggle('error', error);
 }
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
 function renderList() {
   const q = $('filter').value.trim().toLowerCase();
   const list = $('list');
@@ -70,15 +69,6 @@ function renderList() {
   }
 }
 
-function changeSummary(shown) {
-  const original = originals.get(shown.id);
-  if (!original) return '';
-  const current = data.details.find((d) => d.id === shown.id);
-  const lines = diffDetails(original, current);
-  return `<h3>${showOriginal ? 'Showing the original' : 'Changes from the original'}</h3>` +
-    (lines.length ? lines.map((l) => `<div class="use">${esc(l)}</div>`).join('') : '<div class="note">No difference from the original.</div>');
-}
-
 function syncCompare() {
   $('compare-btn').hidden = !originals.has(selectedId);
   $('compare-btn').classList.toggle('active', showOriginal);
@@ -86,43 +76,11 @@ function syncCompare() {
   $('compare-btn').setAttribute('aria-label', $('compare-btn').querySelector('.lbl').textContent);   // the label is hidden below 1600 px
 }
 
-/** The detail's embodied carbon (A1-A3): overlap-aware volumes times CarbonBench factors. */
-function carbonSection(model) {
-  const c = detailCarbon(model, { materials: data.materials });
-  const kg = (v) => (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10);
-  const name = (id) => data.materials.get(id)?.name ?? id;
-  const rows = c.rows.filter((r) => r.kg).slice(0, 5).map((r) =>
-    `<div class="legend-row"><span>${esc(name(r.materialId))}</span><span class="count">${kg(r.kg)} kg</span></div>`).join('');
-  return `<h3>Embodied carbon (A1-A3)</h3>` +
-    `<div id="carbon-total" class="use"><strong>${kg(c.totalKg)} kgCO2e</strong>` +
-    (c.perMetre !== null ? ` (${kg(c.perMetre)} per m run)` : '') + `<br>${Math.round(c.volumeM3 * 1e4) / 1e4} m3 of material</div>` +
-    rows +
-    (c.missing.length ? `<div class="note">Not counted, no per-m3 figure: ${c.missing.map((id) => esc(name(id))).join(', ')} (${Math.round(c.missingM3 * 1e4) / 1e4} m3).</div>` : '') +
-    `<div class="note">Where solids overlap, the one drawn on top (the smaller, unless a region has a higher priority) owns the overlap, so nothing is counted twice.${model.clip ? ' Cut to the clip box.' : ''}</div>`;
-}
-
 function renderInfo(detail, model) {
-  const uses = usagesOf(detail.id, data.junctions);
-  const mats = [...materialsUsed(model)].map(([id, n]) => {
-    const m = data.materials.get(id);
-    return `<div class="item"><span class="swatch" style="background:${esc(m?.colour_hex ?? '#999')}"></span>` +
-      `<span>${esc(m?.name ?? id)}</span><span class="meta">${esc(m?.properties?.nmb_item ?? '')}</span></div>`;
-  }).join('');
-  const warnings = [...model.warnings, ...model.skipped.map((r) => `Member "${r}" is a slab or roof profile: drawn by the regions instead.`)];
-  $('info').innerHTML =
-    `<div id="detail-title">${esc(detail.id)}</div>` +
-    `<div class="note">${esc(detail.description)}</div>` +
-    changeSummary(detail) +
-    `<div id="selected"></div><div id="legend"></div>` +
-    `<h3>Drawn at</h3>` +
-    (uses.length
-      ? uses.map((u) => `<div class="use"><code>${esc(u.id)}</code><br>axes ${esc(u.axes.join(' / '))}, level ${esc(u.level)}</div>`).join('')
-      : '<div class="note">No junction in this bundle uses this detail.</div>') +
-    `<h3>Members</h3>` +
-    (detail.members ?? []).map((m) => `<div class="use"><code>${esc(m.role)}</code> (${esc(m.kind)}) ${esc(m.profile_id)}</div>`).join('') +
-    `<h3>Materials</h3>${mats}` +
-    carbonSection(model) +
-    (warnings.length ? `<h3>Notes</h3>${warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join('')}` : '');
+  $('info').innerHTML = infoHtml(detail, model, {
+    materials: data.materials, junctions: data.junctions,
+    changes: originals.has(detail.id) ? changesHtml(originals.get(detail.id), data.details.find((d) => d.id === detail.id), showOriginal) : '',
+  });
 }
 
 function detailById(id) {
@@ -137,13 +95,7 @@ function applyOverlays() {
     : null;
   viewer.setOverlay(overlayResult?.colours ?? null, selection.get());
   draw2d();
-  const l = $('legend');
-  l.innerHTML = overlayResult
-    ? `<h3>${esc(OVERLAYS.find((o) => o.id === view2d.overlay).label)}</h3>` +
-      overlayResult.legend.map((e) => `<div class="legend-row"><span class="swatch${e.colour ? '' : ' nodata'}" style="${e.colour ? `background:${esc(e.colour)}` : ''}"></span>` +
-        `<span>${esc(e.label)}</span><span class="count">${e.count}</span></div>`).join('') +
-      (overlayResult.noData ? `<div class="note">${overlayResult.noData} solid(s) have no data for this overlay.</div>` : '')
-    : '';
+  $('legend').innerHTML = legendHtml(overlayResult, view2d.overlay);
 }
 
 const EMPTY_2D = $('empty-2d').textContent;
@@ -157,29 +109,9 @@ function draw2d() {
   $('empty-2d').textContent = model ? 'This detail has no solids to draw in 2D.' : EMPTY_2D;
 }
 
-function tagLines(prism) {
-  const { tags } = tagsOf(prism, { materials: data.materials, profiles: data.profiles, detail: currentDetail() });
-  const rows = [];
-  if (tags.package) rows.push(`package: ${tags.package}`);
-  if (tags.barrier?.length) rows.push(`barrier: ${tags.barrier.join(', ')}`);
-  if (tags.fire_role) rows.push(`fire: ${tags.fire_role}`);
-  if (tags.shearing_layer) rows.push(`shearing layer: ${tags.shearing_layer}`);
-  if (tags.sequence) rows.push(`sequence: step ${tags.sequence}`);
-  const mat = data.materials.get(prism.materialId);
-  if (mat?.properties?.fire) rows.push(`rating: ${mat.properties.fire}`);
-  const cv = carbonValues(mat);
-  if (cv.perKg !== null) rows.push(`carbon: ${Math.round(cv.perKg * 1000) / 1000} kgCO2e/kg` + (cv.perM3 !== null ? `, ${Math.round(cv.perM3)} kgCO2e/m3` : '') + (mat.carbon_match === 'proxy' ? ' (proxy)' : ''));
-  else if (mat?.carbonbench_id) rows.push('carbon: no per-kg or per-m3 figure');
-  return rows.length ? `<br>${rows.map(esc).join('<br>')}` : '';
-}
-
 function renderSelected() {
   const prism = model?.prisms.find((p) => p.id === selection.get());
-  const d = describeItem(prism, { materials: data?.materials });
-  $('selected').innerHTML = d
-    ? `<h3>Selected</h3><div class="use"><strong>${esc(d.name)}</strong><br>${esc(d.category)}${d.function ? ` · ${esc(d.function)}` : ''}<br>` +
-      `${esc(d.source)}<br>${d.sizeMm.width} × ${d.sizeMm.height} mm${tagLines(prism)}</div>`
-    : '';
+  $('selected').innerHTML = selectedHtml(prism, { materials: data?.materials, profiles: data?.profiles, detail: currentDetail() });
 }
 
 selection.subscribe((id, source) => {
@@ -189,7 +121,7 @@ selection.subscribe((id, source) => {
 });
 
 $('drawing').addEventListener('click', (e) => {
-  if (justPanned) return;
+  if (zoom.justPanned()) return;
   const el = e.target.closest?.('[data-item]');
   selection.toggle(el ? el.dataset.item : null, '2d');
 });
@@ -202,52 +134,10 @@ $('canvas').addEventListener('pointerup', (e) => {
   selection.toggle(id, '3d');
 });
 // ── 2D pane: zoom, pan and the divider ───────────────────────────────────────
-const zoom2d = { k: 1, x: 0, y: 0 };
-const applyZoom = () => { $('drawing').style.transform = `translate(${zoom2d.x}px, ${zoom2d.y}px) scale(${zoom2d.k})`; };
-const resetZoom = () => { Object.assign(zoom2d, { k: 1, x: 0, y: 0 }); applyZoom(); };
-$('pane-2d').addEventListener('wheel', (e) => {
-  e.preventDefault();
-  const r = $('pane-2d').getBoundingClientRect();
-  const p = { x: e.clientX - r.left, y: e.clientY - r.top };
-  const k = Math.min(40, Math.max(0.2, zoom2d.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-  zoom2d.x = p.x - (p.x - zoom2d.x) * (k / zoom2d.k);
-  zoom2d.y = p.y - (p.y - zoom2d.y) * (k / zoom2d.k);
-  zoom2d.k = k;
-  applyZoom();
-}, { passive: false });
-let pan = null;
-let justPanned = false;
-$('pane-2d').addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
-  pan = { x: e.clientX, y: e.clientY, zx: zoom2d.x, zy: zoom2d.y, moved: false };
-});
-window.addEventListener('pointermove', (e) => {
-  if (!pan) return;
-  const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
-  if (!pan.moved && Math.hypot(dx, dy) < 4) return;
-  pan.moved = true;
-  $('pane-2d').classList.add('panning');
-  zoom2d.x = pan.zx + dx; zoom2d.y = pan.zy + dy;
-  applyZoom();
-});
-window.addEventListener('pointerup', () => {
-  if (pan?.moved) { justPanned = true; setTimeout(() => { justPanned = false; }, 0); }  // the click that ends a pan selects nothing
-  pan = null;
-  $('pane-2d').classList.remove('panning');
-});
-$('pane-2d').addEventListener('dblclick', resetZoom);
+const zoom = attachZoomPan($('pane-2d'), $('drawing'));
+const resetZoom = () => zoom.reset();
 
-let split = null;
-$('divider').addEventListener('pointerdown', (e) => { split = true; $('divider').classList.add('drag'); e.preventDefault(); });
-window.addEventListener('pointermove', (e) => {
-  if (!split) return;
-  const r = $('panes').getBoundingClientRect();
-  const frac = Math.min(0.85, Math.max(0.15, (e.clientX - r.left) / r.width));
-  $('pane-2d').style.flex = `0 0 ${frac * 100}%`;
-  $('canvas-wrap').style.flex = '1 1 0';
-  viewer.resize();
-});
-window.addEventListener('pointerup', () => { split = null; $('divider').classList.remove('drag'); });
+attachSplit({ divider: $('divider'), container: $('panes'), first: $('pane-2d'), second: $('canvas-wrap'), onResize: () => viewer.resize() });
 
 $('pane2d-btn').addEventListener('click', () => {
   view2d.on = !view2d.on;
@@ -257,7 +147,7 @@ $('pane2d-btn').addEventListener('click', () => {
   viewer.resize();
   draw2d();
 });
-$('overlay-select').innerHTML = '<option value="">Materials (no overlay)</option>' + OVERLAYS.map((o) => `<option value="${o.id}">${o.label}</option>`).join('');
+$('overlay-select').innerHTML = overlayOptionsHtml();
 // sized to the chosen overlay, so it is never cut and takes no more room than it needs (#163)
 fitSelectToChoice($('overlay-select'));
 document.fonts?.ready.then(() => fitSelectToChoice($('overlay-select')));

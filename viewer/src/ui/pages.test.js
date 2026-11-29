@@ -21,6 +21,21 @@ test('each app takes the shared control styles and links back to the application
   }
 });
 
+test('the workspace (#224) takes the shared control styles, links home, and mounts the detail editor rather than copying it', () => {
+  const html = read('workspace.html');
+  expect(html).toContain('<link rel="stylesheet" href="/src/ui/ui.css">');
+  expect(html).toContain('<link rel="stylesheet" href="/src/detail-editor/detailEditor.css">');
+  expect(html).toMatch(/<a href="launch.html" class="home-link"[^>]*aria-label="[^"]+"/);
+  expect(read('detail-editor.html')).toContain('<link rel="stylesheet" href="/src/detail-editor/detailEditor.css">');
+  expect(read('src/workspace/workspace.js')).toContain("import { startDetailEditor } from '../detail-editor/editor.js';");
+  expect(read('src/detail-editor/page.js')).toContain('startDetailEditor()');
+  // the review page and the workspace share the review panel and the 2D zoom
+  for (const f of ['src/detail-axo/main.js', 'src/workspace/reviewPane.js']) {
+    expect(read(f), f).toContain("from '../detail-review/reviewInfo.js'");
+    expect(read(f), f).toContain("from '../detail-review/zoomPane.js'");
+  }
+});
+
 test('pages link public files without the base, so Vite adds /oebf/ once in dev and build (#175)', () => {
   for (const page of readdirSync(root).filter((f) => f.endsWith('.html'))) {
     expect(read(page), page).not.toMatch(/(href|src)="\/oebf\//);

@@ -28,7 +28,7 @@ test('our own drawings are well formed: elements with attributes, nothing filled
 test('icons used in the pages are all defined', async () => {
   const fs = await import('node:fs');
   const used = new Set();
-  for (const f of ['editor.html', 'profile-editor.html', 'detail-editor.html', 'detail-axo.html', 'viewer.html', 'launch.html']) {
+  for (const f of ['editor.html', 'profile-editor.html', 'detail-editor.html', 'detail-axo.html', 'workspace.html', 'viewer.html', 'launch.html']) {
     for (const m of fs.readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8').matchAll(/data-icon="([^"]+)"/g)) used.add(m[1]);
   }
   for (const name of used) expect(Object.keys(ICONS), name).toContain(name);

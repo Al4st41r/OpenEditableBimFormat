@@ -102,7 +102,7 @@ export function drawRole(prism, plane, cutHeight = null) {
 /**
  * @param {object} model - result of buildAxoModel
  * @param {{ materials?: Map<string, object>, profiles?: Map<string, object>, scale?: number, hairline?: boolean,
- *           selectedId?: string|null, fills?: Map<string, string|null> }} [opts]
+ *           selectedId?: string|string[]|Set<string>|null, fills?: Map<string, string|null> }} [opts]
  *   fills: an overlay's colour for each solid id (null = no data). Solids not in the map keep their material tint.
  * @returns {{ svg: string, width: number, height: number, scale: number }} sizes in sheet mm
  */
@@ -158,8 +158,11 @@ export function buildDetailSvg(model, opts = {}) {
     return c === NONE_COLOUR ? '#f6f6f6' : tint(c, thin ? 1 : 0.62);
   };
 
+  // selectedId: one solid's id, or several (a Set or an array: a whole member selected in the workspace, #224)
+  const chosen = opts.selectedId instanceof Set ? opts.selectedId : new Set([opts.selectedId ?? []].flat());
+  const isSelected = (id) => chosen.has(id);
   const polyAttrs = ({ p }) => `data-item="${esc(p.id)}" data-material="${esc(p.materialId ?? '')}"` +
-    `${p.id === opts.selectedId ? ' class="selected"' : ''}`;
+    `${isSelected(p.id) ? ' class="selected"' : ''}`;
   const points = (p) => p.points.map(pt).join(' ');
 
   let fills = '';
@@ -171,12 +174,12 @@ export function buildDetailSvg(model, opts = {}) {
     if (s.hatchKind !== 'none') {
       fills += `<polygon class="hatch" points="${points(p)}" fill="url(#${patternId(s.hatchKind, s.hatch)})" stroke="none" pointer-events="none"/>`;
     }
-    outlines += `<polygon class="outline${p.id === opts.selectedId ? ' selected' : ''}" data-item="${esc(p.id)}" points="${points(p)}" fill="none" ` +
+    outlines += `<polygon class="outline${isSelected(p.id) ? ' selected' : ''}" data-item="${esc(p.id)}" points="${points(p)}" fill="none" ` +
       `stroke="${s.thin && isKey(overlayOf(p.id)) ? overlayOf(p.id) : '#000'}" stroke-width="${s.thin && isKey(overlayOf(p.id)) ? 0.7 : s.cut}" stroke-linejoin="miter" stroke-linecap="butt" pointer-events="none"/>`;
     // The membrane line: the shape's own outline at the membrane pen, so it follows an upstand or a lapped tape.
     if (s.membrane) {
       const ink = isKey(overlayOf(p.id)) ? overlayOf(p.id) : MEMBRANE_INK;
-      membranes += `<polygon class="membrane${p.id === opts.selectedId ? ' selected' : ''}" data-membrane="${esc(p.id)}" points="${points(p)}" fill="${ink}" ` +
+      membranes += `<polygon class="membrane${isSelected(p.id) ? ' selected' : ''}" data-membrane="${esc(p.id)}" points="${points(p)}" fill="${ink}" ` +
         `stroke="${ink}" stroke-width="${s.membranePen}" stroke-linejoin="round" pointer-events="none"/>`;
     }
   }

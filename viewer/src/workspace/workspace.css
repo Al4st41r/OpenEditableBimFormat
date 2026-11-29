@@ -1,0 +1,95 @@
+/* workspace.css — The workspace (#224): the library sidebar, the 2D/3D split and the review mode, over the detail
+   editor's styles (detailEditor.css). */
+
+/* the toolbar groups that follow the item and the mode lay out as if their buttons were the toolbar's own */
+.tools { display: contents; }
+#mode-switch { display: inline-flex; gap: 0; }
+#mode-switch button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 0; }
+#mode-switch button:first-child { border-radius: 3px 0 0 3px; }
+#mode-switch button:last-child { border-radius: 0 3px 3px 0; border-left: 0; }
+#material-select { max-width: 120px; }
+/* the workspace's toolbar carries both tool sets' switches: below 1600 px the drawing tools show only their icons */
+@media (max-width: 1599px) { #edit-tools > button .lbl, #marks-summary .lbl, #mode-switch .lbl { display: none; } }
+body.mode-review .for-edit, body:not(.mode-review) .for-review { display: none !important; }
+body.kind-profile .for-detail, body.kind-profile .for-edit, body.kind-profile .for-review { display: none !important; }
+
+/* sidebar: the library over the detail's own lists (layers, members, regions) */
+#side { width: 260px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; background: #1e1e1e; border-right: 1px solid #333; }
+body.library-hidden #side { display: none; }
+#library { display: flex; flex-direction: column; min-height: 0; max-height: 46%; padding: 8px 10px 6px; border-bottom: 1px solid #333; }
+body.kind-profile #library, body.no-detail #library { max-height: none; flex: 1 1 auto; }
+#library-filter { width: 100%; margin-bottom: 6px; background: #333; color: #ddd; border: 1px solid #555; padding: 3px 6px; border-radius: 3px; }
+#library-list { overflow-y: auto; min-height: 0; }
+#library-list h3 { margin: 8px 0 3px; display: flex; }
+#library-list h3:first-child { margin-top: 0; }
+#library-list h3 .count { margin-left: auto; color: #777; }
+.lib-item { padding: 3px 8px; border-radius: 3px; cursor: pointer; display: flex; align-items: baseline; gap: 6px; font-size: 12px; }
+.lib-item:hover { background: #2a2a2a; }
+.lib-item.selected { background: #1e3a5a; color: #fff; }
+.lib-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lib-item .meta { color: #999; font-size: 11px; margin-left: auto; flex-shrink: 0; }
+.lib-item .unsaved { color: #fc6; }
+#side #left-panel { width: auto; border-right: 0; flex: 1 1 auto; min-height: 0; }
+body.kind-profile #side #left-panel, body.no-detail #side #left-panel { display: none; }
+
+/* editing area: one item, the 2D and 3D panes side by side */
+#editing { flex: 1; min-width: 0; display: flex; position: relative; }
+#panes { flex: 1; min-width: 0; display: flex; }
+body.kind-profile #panes { display: none; }
+#canvas-wrap { flex: 1 1 50%; min-width: 120px; }
+#divider { flex: 0 0 5px; background: #333; cursor: col-resize; z-index: 2; }
+#divider:hover, #divider.drag { background: #4a8aaa; }
+#pane-3d { flex: 1 1 50%; min-width: 120px; position: relative; background: #f2f1ed; }
+body.no-3d #pane-3d, body.no-3d #divider, body.no-2d #canvas-wrap, body.no-2d #divider { display: none; }
+body.no-2d #pane-3d, body.no-3d #canvas-wrap { flex: 1 1 100% !important; }
+#axo-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#axo-bar { position: absolute; right: 8px; top: 6px; z-index: 3; display: flex; gap: 2px; align-items: center; }
+#axo-bar button { padding: 3px 5px; display: inline-flex; }
+#axo-bar select { background: #333; color: #ddd; border: 1px solid #555; padding: 2px 4px; border-radius: 3px; max-width: 120px; }
+.pane-label { position: absolute; left: 10px; top: 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #777; z-index: 1; pointer-events: none; }
+#empty-3d { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #888; font-size: 14px; text-align: center; padding: 24px; pointer-events: none; }
+#empty-3d[hidden] { display: none; }
+#caption { position: absolute; left: 12px; bottom: 10px; background: rgba(24,24,24,0.82); color: #fff; padding: 4px 9px; border-radius: 3px; font-size: 12px; pointer-events: none; }
+
+/* review mode: the drawing as it prints, over the editing canvas */
+#review-2d { position: absolute; inset: 0; z-index: 2; background: #fff; overflow: hidden; cursor: grab; }
+#review-2d.panning { cursor: grabbing; }
+#drawing { position: absolute; inset: 0; transform-origin: 0 0; display: flex; align-items: center; justify-content: center; padding: 8px; }
+#drawing svg { max-width: 100%; max-height: 100%; width: 100%; height: 100%; }
+#empty-2d { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #888; font-size: 14px; pointer-events: none; }
+#zoom-hint { position: absolute; right: 10px; bottom: 8px; font-size: 11px; color: #999; pointer-events: none; }
+#canvas-wrap #status { z-index: 6; }
+
+/* the right-hand panel: properties while editing, the review's information in review mode */
+#info-panel { width: 320px; border-left: 1px solid #333; }
+body.mode-review #right-panel, body:not(.mode-review) #info-panel, body.kind-profile #right-panel, body.kind-profile #info-panel { display: none; }
+.legend-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 12px; }
+.legend-row .swatch { width: 12px; height: 12px; border: 1px solid #555; flex-shrink: 0; }
+.legend-row .swatch.nodata { background: repeating-linear-gradient(45deg, #bbb 0 1px, #eee 1px 4px); }
+.legend-row .count { margin-left: auto; opacity: .55; }
+.use { font-size: 12px; margin: 3px 0; line-height: 1.45; }
+.use code { color: #8cb4d8; }
+#detail-title { font-weight: 700; font-size: 14px; word-break: break-word; }
+
+/* a profile: described here; its tools come in a later step (#225) */
+#profile-view { flex: 1; overflow: auto; padding: 16px 20px; }
+#profile-view h2 { font-size: 16px; margin-bottom: 4px; }
+#profile-view table { border-collapse: collapse; margin: 10px 0; font-size: 12px; }
+#profile-view td, #profile-view th { padding: 3px 10px 3px 0; text-align: left; border-bottom: 1px solid #333; }
+#profile-view th { color: #999; font-weight: normal; }
+#profile-view .swatch { display: inline-block; width: 10px; height: 10px; border: 1px solid #555; margin-right: 4px; vertical-align: -1px; }
+#profile-view button { margin-top: 8px; width: auto; padding: 5px 14px; }
+
+/* Phones: the library and the panels are drawers over the panes, which stack one above the other. */
+@media (max-width: 699px) {
+  #side { display: none; position: absolute; top: 0; bottom: 0; left: 0; z-index: 20; width: min(320px, 88vw); box-shadow: 0 0 12px rgba(0,0,0,0.5); }
+  body.show-left #side { display: flex; }
+  body.library-hidden.show-left #side { display: flex; }
+  #side #left-panel { display: block; position: static; box-shadow: none; width: auto; }
+  #info-panel { position: absolute; top: 0; bottom: 0; right: 0; z-index: 20; width: min(340px, 88vw); box-shadow: 0 0 12px rgba(0,0,0,0.5); display: none; }
+  body.mode-review.show-right #info-panel { display: block; }
+  #panes { flex-direction: column; }
+  #canvas-wrap, #pane-3d { min-width: 0; min-height: 120px; flex: 1 1 50% !important; }
+  #divider { display: none; }
+  #axo-bar { right: 4px; top: 4px; }
+}

@@ -30,6 +30,7 @@ export default defineConfig({
         profileEditor: resolve(__dirname2, 'profile-editor.html'),
         detailEditor:  resolve(__dirname2, 'detail-editor.html'),
         detailAxo:     resolve(__dirname2, 'detail-axo.html'),
+        workspace:     resolve(__dirname2, 'workspace.html'),
       },
     },
   },

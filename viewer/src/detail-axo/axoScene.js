@@ -147,14 +147,15 @@ export class AxoViewer {
     this.setSelected(selectedId);
   }
 
-  /** Highlight one item (by prism id), or none. */
+  /** Highlight one item (by prism id), several (an array or a Set: a whole member, #224), or none. */
   setSelected(id) {
     this.selectedId = id;
+    const chosen = id instanceof Set ? id : new Set([id ?? []].flat());
     if (!this.group) return;
     this.highlight ??= new THREE.MeshStandardMaterial({ color: '#e0523d', emissive: '#a02010', emissiveIntensity: 0.6, roughness: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     for (const o of this.group.children) {
       if (o.userData.edges || !o.isMesh) continue;
-      o.material = o.userData.itemId === id ? this.highlight : o.userData.baseMaterial;
+      o.material = chosen.has(o.userData.itemId) ? this.highlight : o.userData.baseMaterial;
     }
     this.render();
   }
