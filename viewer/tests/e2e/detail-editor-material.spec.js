@@ -5,7 +5,7 @@ import { autoAnswerDialogs, dialogLog } from './dialogAnswers.js';
 // the state it expects (#177).
 test('detail editor: New material from the toolbar and from a region picker, saved to the library and the detail (#194)', async ({ page }) => {
   const answer = await autoAnswerDialogs(page);
-  await page.goto('detail-editor.html?demo=1');
+  await page.goto('workspace.html?demo=1');
   await page.waitForFunction(() => window.__detailEditor?.state());
   const library = () => page.evaluate(() => JSON.parse(window.__detailEditor.adapter()._map.get('materials/library.json')));
   const before = await library();
@@ -93,7 +93,7 @@ test('detail editor: New material from the toolbar and from a region picker, sav
 // Import from the default library (#197): the panel is the 3D editor's (shared code), the material lands in the library
 // like a new one, every picker offers it, and it is selected in the picker the import was opened from.
 test('detail editor: Import from library from the toolbar and a region picker (#197)', async ({ page }) => {
-  await page.goto('detail-editor.html?demo=1');
+  await page.goto('workspace.html?demo=1');
   await page.waitForFunction(() => window.__detailEditor?.state());
   const library = () => page.evaluate(() => JSON.parse(window.__detailEditor.adapter()._map.get('materials/library.json')));
   const before = await library();

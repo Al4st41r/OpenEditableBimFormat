@@ -1,5 +1,5 @@
 // Smart cursor and dimension checks for the detail editor (issue #105, slice 2).
-//   shot-scraper "http://localhost:5199/oebf/detail-editor.html?demo=1" -o out.png --wait 5000 \
+//   shot-scraper "http://localhost:5199/oebf/workspace.html?demo=1" -o out.png --wait 5000 \
 //     --javascript "$(cat tests/e2e/detail-editor-snap.checks.js)" -b chromium --wait 6000
 (() => {
   const log = [];

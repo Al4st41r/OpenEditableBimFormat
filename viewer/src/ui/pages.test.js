@@ -5,7 +5,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const root = new URL('../../', import.meta.url);
 const read = (f) => readFileSync(new URL(f, root), 'utf8');
-const APPS = ['viewer.html', 'editor.html', 'profile-editor.html', 'detail-editor.html', 'detail-axo.html'];
+const APPS = ['viewer.html', 'editor.html', 'workspace.html'];
+const REDIRECTS = ['profile-editor.html', 'detail-editor.html', 'detail-axo.html'];   // kept for one release (#227)
 
 test('every page in viewer/ is a Vite input, so none is a 404 once deployed', () => {
   const config = read('vite.config.js');
@@ -21,15 +22,36 @@ test('each app takes the shared control styles and links back to the application
   }
 });
 
+test('the workspace (#224) takes the shared control styles, links home, and mounts the detail editor rather than copying it', () => {
+  const html = read('workspace.html');
+  expect(html).toContain('<link rel="stylesheet" href="/src/ui/ui.css">');
+  expect(html).toContain('<link rel="stylesheet" href="/src/detail-editor/detailEditor.css">');
+  expect(html).toMatch(/<a href="launch.html" class="home-link"[^>]*aria-label="[^"]+"/);
+  expect(read('src/workspace/workspace.js')).toContain("import { startDetailEditor } from '../detail-editor/editor.js';");
+  expect(read('src/workspace/reviewPane.js')).toContain("from '../detail-review/reviewInfo.js'");
+  expect(read('src/workspace/reviewPane.js')).toContain("from '../detail-review/zoomPane.js'");
+});
+
 test('pages link public files without the base, so Vite adds /oebf/ once in dev and build (#175)', () => {
   for (const page of readdirSync(root).filter((f) => f.endsWith('.html'))) {
     expect(read(page), page).not.toMatch(/(href|src)="\/oebf\//);
   }
 });
 
-test('the launch page has a card for every app, and a title of its own', () => {
+test('the old pages are redirects to the workspace and nothing else (#227)', () => {
+  for (const page of REDIRECTS) {
+    const html = read(page);
+    expect(html, page).toContain(`data-redirect="${page}"`);
+    expect(html, page).toContain('/src/workspace/redirectPage.js');
+    expect(html, page).not.toContain('detail-editor/editor.js');
+  }
+});
+
+test('the launch page has a card for the viewer, the model editor and the workspace, and none for the old pages, and a title of its own', () => {
   const launch = read('launch.html');
+  expect(launch.match(/<a href="[^"]+" class="card">/g)).toHaveLength(3);
   for (const app of APPS) expect(launch, app).toContain(`<a href="${app}" class="card">`);
+  for (const page of REDIRECTS) expect(launch, page).not.toContain(page);
   const title = (html) => html.match(/<title>([^<]+)<\/title>/)[1];
   expect(title(launch)).not.toBe(title(read('index.html')));
 });

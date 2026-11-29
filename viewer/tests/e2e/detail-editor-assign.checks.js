@@ -1,7 +1,7 @@
 // Detail assignment check (#81 slice 3e). Plain JS, run in the page; writes PASS/FAIL
 // lines to an on-screen <pre id="rep"> ending in DONE. Used by tests/e2e/detail-assign.spec.js,
 // or on a machine without Playwright:
-//   shot-scraper "http://localhost:5199/oebf/detail-editor.html?demo=1" -o out.png --wait 5000 \
+//   shot-scraper "http://localhost:5199/oebf/workspace.html?demo=1" -o out.png --wait 5000 \
 //     --javascript "$(cat tests/e2e/detail-editor-assign.checks.js)" \
 //     --wait-for "document.getElementById('rep')?.textContent.includes('DONE')" -b chromium
 (() => {

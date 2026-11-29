@@ -27,11 +27,9 @@ import { loadDetails, detailContext } from '../detail/loadDetails.js';
 import { junctionPoint } from '../detail/junctionPosition.js';
 import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
-import { loadDetailContext, saveProfileEdit, saveNewMaterials } from '../detail-editor/detailStore.js';
-import { buildSnapshot } from '../detail-editor/bundleSnapshot.js';
-import { isTrustedReady, buildOpenerReply, parseSaved, parseFocus, parseMaterialsAdded } from '../detail-editor/messages.js';
-import { parseJunctionMessage } from '../detail-editor/junctionFields.js';
-import { applySavedDetail, applyJunctionUpdate, refreshDetail, groupsForDetail } from './detailIntegration.js';
+import { refreshDetail, groupsForDetail } from './detailIntegration.js';
+import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
+import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse } from '../store/windowLinks.js';
 import { buildArrayGroup }    from '../array/arrayRenderer.js';
 import { buildSymbolGeometries, symbolMaterials } from '../loader/loadSymbol.js';
 import { buildGridLineSegments } from '../loader/loadGrid.js';
@@ -50,7 +48,6 @@ import { DrawingTool } from './drawingTool.js';
 import { PathEditTool } from './pathEditTool.js';
 import { FsaAdapter, MemoryAdapter, ServerAdapter, LIVE_BASE, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
 import { ARCHIVE_ACCEPT } from '../loader/loadBundleZstd.js';
-import { bundleMessage, isMessage, AXO_READY } from '../detail-axo/editorHandoff.js';
 import { icon } from '../ui/icons.js';
 import { materialLabel } from '../ui/materialNames.js';
 import { mergeStoreyGroups, syncHierarchyStoreys } from '../detail/levelResolver.js';
@@ -117,7 +114,7 @@ function _setBundleOpen(name, memoryMode = false) {
     ? 'Live copy on the server: changes are stored as you make them'
     : memoryMode
       ? 'In memory: Save writes the bundle as a .oebfz file, or Save to folder keeps working on it as files'
-      : 'Folder open: changes are written to it as you make them';
+      : 'Folder open: Save writes the changes from every window on this bundle into it';
   // a bundle in memory can become a folder (Chromium browsers only)
   document.getElementById('save-folder-btn').hidden = !(adapter?.type === 'memory' && window.showDirectoryPicker);
 }
@@ -204,7 +201,40 @@ let _loading = false;       // a bundle is being read: its bookkeeping writes ar
 let _restoring = false;     // an undo or redo is in progress
 for (const type of ['pointerdown', 'keydown', 'change']) document.addEventListener(type, () => journal.begin(), true);
 /** Use a storage adapter for the bundle, with its writes journalled. */
-function _useAdapter(inner) { adapter = journalled(inner, journal); return adapter; }
+function _useAdapter(inner) { return _useSession(hostSession(inner)); }
+
+// ── The shared bundle (#223): this window's edits go into a store shared live with the other windows on the bundle ──
+/** @type {import('../store/session.js').Session|null} */
+let session = null;
+let _offRemote = () => {};
+let _offSessionUi = () => {};
+let _offFocus = () => {};
+let _offShow = () => {};
+/** The other windows on the session, by role (#226): is a workspace open on this bundle? */
+let _presence = null;
+/** Work on a session's bundle: the store is the adapter, with this window's writes journalled for undo. */
+function _useSession(s) {
+  _offRemote(); _offSessionUi(); _offFocus(); _offShow();
+  _presence?.close();
+  session?.close();
+  session = s;
+  adapter = journalled(s.adapter, journal);
+  _offRemote = onRemoteChange(s.store, (paths) => _onRemoteEdits(paths));
+  _offSessionUi = s.store.onChange(() => _syncJournalUi());
+  // a detail editor or the review page on this bundle asks to show a junction here
+  _offFocus = s.sync.on(MSG.FOCUS_JUNCTION, ({ junctionId } = {}) => { if (junctionId) { window.focus(); _focusJunction(junctionId); } });
+  // the workspace's Show in model on a profile (#226)
+  _offShow = s.sync.on(MSG.MODEL_SHOW, ({ kind, id } = {}) => {
+    if (kind !== 'profile' || !id) return;
+    window.focus();
+    const count = _showProfileInModel(id);
+    s.sync.send(MSG.MODEL_SHOWN, { kind, id, count });
+  });
+  // named after the session, so the workspace's Show in model finds this window instead of opening another
+  try { window.name = windowName(ROLES.MODEL, s.id); } catch { /* optional */ }
+  _presence = createPresence(s.sync, ROLES.MODEL);
+  return adapter;
+}
 let activeProfileMap = {}; // materialId → material data
 let wallTool = null;
 let floorTool = null;
@@ -711,7 +741,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
 
   let bundleData;
   if (adapter.type === 'fsa') {
-    bundleData = await loadBundle(adapter.dirHandle);
+    bundleData = await loadBundle(null, { readJson: (p) => adapter.readJson(p) });   // through the store: unsaved edits included
   } else {
     bundleData = await _loadBundleFromAdapter(adapter);
   }
@@ -1162,78 +1192,80 @@ function _addDetailToTree(id) {
   el.addEventListener('click', () => _openDetailEditor(id));
   list.appendChild(el);
 }
-
 /**
- * Open the detail review page (detail-axo.html) on this bundle, with `detailId` selected. The page asks for the
- * bundle once it has loaded and is answered with it as this editor holds it (see detail-axo/editorHandoff.js).
+ * Open the workspace on this bundle with an item selected (#226): `kind` 'profile' or 'detail', `mode` 'edit' or
+ * 'review'. There is one workspace per session: if it is open it comes forward and switches to the item (a
+ * 'workspace-open' message), otherwise a new window opens on the session (it joins and is sent the bundle).
  */
-function _openDetailReview(detailId = null) {
-  if (!adapter) return;
-  const q = new URLSearchParams({ from: 'editor' });
-  if (detailId) q.set('detail', detailId);
-  const tab = window.open(`${import.meta.env.BASE_URL}detail-axo.html?${q}`, '_blank');
-  if (!tab) { statusBar.textContent = 'Pop-up blocked — allow pop-ups for this site.'; return; }
-  const onReady = async (e) => {
-    if (!isMessage(e, AXO_READY, { ownOrigin: window.location.origin, source: tab })) return;
-    window.removeEventListener('message', onReady);
-    try {
-      await _writeModelJson();   // what this session added is in the files the review page reads
-      tab.postMessage(bundleMessage(adapter), window.location.origin);
-    } catch (err) { _reportError(`Detail review failed: ${err.message}`); }
-  };
-  window.addEventListener('message', onReady);
-}
-
-function _openDetailInProfileEditor(id) {
-  if (!adapter) return;
-  const tab = window.open(import.meta.env.BASE_URL + 'profile-editor.html', '_blank');
-  if (!tab) {
-    statusBar.textContent = 'Pop-up blocked — allow pop-ups for this site.';
-    return;
-  }
-  if (adapter.type === 'fsa') {
-    window.addEventListener('message', function handler(e) {
-      if (e.origin !== window.location.origin) return;
-      if (e.data?.type === 'ready' && e.source === tab) {
-        tab.postMessage({ type: 'bundle-handle', handle: adapter.dirHandle }, window.location.origin);
-        window.removeEventListener('message', handler);
-      }
-    });
-  } else {
-    // Note: MemoryAdapter resolves via microtasks, so the listener in
-    // _sendMemoryBundleToTab is always registered before the profile editor
-    // tab can send 'ready' (which requires the tab to fully load — a macrotask).
-    _sendMemoryBundleToTab(tab, id).catch(err => {
-      _reportError(`Profile editor load failed: ${err.message}`);
-    });
-  }
-}
-
-async function _sendMemoryBundleToTab(tab, activeProfileId) {
-  const profileNames = await adapter.listDir('profiles');
-  const profiles = {};
-  for (const name of profileNames) {
-    if (!name.endsWith('.json')) continue;
-    const id = name.replace('.json', '');
-    try { profiles[id] = await adapter.readJson(`profiles/${id}.json`); }
-    catch { /* skip unreadable */ }
-  }
-  window.addEventListener('message', function handler(e) {
-    if (e.origin !== window.location.origin) return;
-    if (e.data?.type === 'ready' && e.source === tab) {
-      tab.postMessage({
-        type:            'memory-bundle',
-        profiles,
-        matMap:          activeProfileMap,
-        activeProfileId,
-        projectName:     adapter.name,
-      }, window.location.origin);
-      window.removeEventListener('message', handler);
-    }
+function _openWorkspace(kind, id, mode = 'edit', action = null) {
+  if (!adapter || !session) return null;
+  const params = kind && id ? { [kind]: id, mode: kind === 'detail' && mode === 'review' ? 'review' : undefined } : {};
+  if (action === 'new') params.new = kind;   // the workspace starts its New detail dialog
+  const r = openOrReuse({
+    windowRef: window,
+    name: windowName(ROLES.WORKSPACE, session.id),
+    url: `${import.meta.env.BASE_URL}${session.url(ROLE_PAGE.workspace, params)}`,
+    page: ROLE_PAGE.workspace,
+    known: !!_presence?.has(ROLES.WORKSPACE),
+    message: () => session.sync.send(MSG.WORKSPACE_OPEN, { kind, id, mode, action }),
   });
+  if (r === 'blocked') statusBar.textContent = 'Pop-up blocked — allow pop-ups for this site.';
+  else if (r === 'messaged') statusBar.textContent = `The workspace on this bundle shows ${id ?? 'the bundle'} (it is open in another window).`;
+  return r;
 }
 
-document.getElementById('add-detail-btn').addEventListener('click', () => _openDetailEditor(null));
+/** Open the detail review (the workspace's review mode) on this bundle, with `detailId` selected. */
+function _openDetailReview(detailId = null) {
+  _openWorkspace('detail', detailId, 'review');
+}
+
+/** Open profile `id` in the workspace on this bundle. */
+function _openDetailInProfileEditor(id) {
+  _openWorkspace('profile', id);
+}
+
+/** Elements highlighted by the workspace's Show in model on a profile (#226). */
+let _profileShown = { id: null, elementIds: [] };
+function _clearProfileShown() {
+  for (const id of _profileShown.elementIds) if (id !== _selectedElementId) _setElementEdgeHighlight(id, false);
+  _profileShown = { id: null, elementIds: [] };
+}
+/**
+ * Highlight every element (wall or slab) that uses profile `id` and frame them; the properties panel lists them.
+ * @returns {number} how many elements use it
+ */
+function _showProfileInModel(id) {
+  _clearProfileShown();
+  if (_selectedElementId) { _setElementEdgeHighlight(_selectedElementId, false); _selectedElementId = null; }
+  const ids = [..._elementRegistry].filter(([, reg]) => reg.profileId === id).map(([eid]) => eid);
+  _profileShown = { id, elementIds: ids };
+  for (const eid of ids) _setElementEdgeHighlight(eid, true);
+  document.querySelectorAll('#elements-list .tree-item').forEach((item) => item.classList.toggle('active', ids.includes(item.dataset.elementId)));
+  const panel = document.getElementById('props-content');
+  panel.innerHTML = '';
+  const h3 = document.createElement('h3');
+  h3.textContent = `Profile ${id}`;
+  const p = document.createElement('p');
+  p.className = 'profile-users';
+  p.textContent = ids.length ? `Used by ${ids.length} element${ids.length === 1 ? '' : 's'}, highlighted:` : 'No element uses this profile.';
+  panel.append(h3, p);
+  for (const eid of ids) {
+    const b = document.createElement('button');
+    b.textContent = document.querySelector(`#elements-list .tree-item[data-element-id="${CSS.escape(eid)}"] .tree-item-name`)?.textContent ?? eid;
+    b.dataset.elementId = eid;
+    b.style.cssText = 'display:block;width:100%;margin-top:2px;font-size:11px;text-align:left';
+    b.addEventListener('click', () => _selectElement(eid));
+    panel.appendChild(b);
+  }
+  if (ids.length) {
+    const meshes = editorScene.modelGroup.children.filter((c) => ids.includes(c.userData?.elementId));
+    editorScene.fitView({ objects: meshes, keepDirection: true });
+  }
+  statusBar.textContent = ids.length ? `${ids.length} element${ids.length === 1 ? ' uses' : 's use'} profile ${id}` : `No element uses profile ${id}`;
+  return ids.length;
+}
+
+document.getElementById('add-detail-btn').addEventListener('click', () => _openWorkspace('detail', null, 'edit', 'new'));
 
 document.getElementById('add-subassembly-btn').addEventListener('click', async () => {
   if (!adapter) return;
@@ -1377,6 +1409,7 @@ function _addMaterialToTree(mat) {
 }
 
 function _selectElement(id) {
+  _clearProfileShown();
   // Clear edge highlight on previously selected element
   if (_selectedElementId && _selectedElementId !== id) {
     _setElementEdgeHighlight(_selectedElementId, false);
@@ -1830,33 +1863,17 @@ async function _changeElementProfile(elementId, newProfileId) {
   }
 }
 
-// ── Profile-saved message from a profile editor tab, or forwarded by a detail editor on a snapshot (#143) ──
-window.addEventListener('message', async (e) => {
-  if (e.origin !== window.location.origin) return;
-  if (e.data?.type !== 'profile-saved') return;
-  if (!adapter) return;
-  const { id, json, svg, newMaterials = [] } = e.data;
-  try {
-    // the JSON, the SVG and the materials the profile editor added (new, or from the library)
-    await saveProfileEdit(adapter, { id, json, svg, newMaterials });
-    await _writeModelJson();   // what this session added is in the files before the reload
-    await _loadAndRenderBundle(adapter, { keepView: true });   // walls and slabs on this profile redraw
-    statusBar.textContent = `Profile saved: ${id}`;
-  } catch (err) {
-    _reportError(`Profile save failed: ${err.message}`);
-    return;
-  }
-
-  // Add to dropdowns if this is a new profile id
+// ── Profiles saved in another window come in through the store (#223): see _onRemoteEdits ──
+/** Offer a profile in the default wall and slab profile lists, when it is not there yet. */
+function _offerProfile(id) {
   const wallSel = document.getElementById('default-wall-profile');
   const slabSel = document.getElementById('default-slab-profile');
-  if (![...wallSel.options].some(o => o.value === id)) {
-    const opt = document.createElement('option');
-    opt.value = id; opt.textContent = id;
-    wallSel.appendChild(opt.cloneNode(true));
-    slabSel.appendChild(opt);
-  }
-});
+  if ([...wallSel.options].some(o => o.value === id)) return;
+  const opt = document.createElement('option');
+  opt.value = id; opt.textContent = id;
+  wallSel.appendChild(opt.cloneNode(true));
+  slabSel.appendChild(opt);
+}
 
 // ── Save ──────────────────────────────────────────────────────────────────────
 /**
@@ -1887,19 +1904,15 @@ async function _writeModelJson() {
 }
 
 saveBtn.addEventListener('click', async () => {
-  if (!adapter) return;
+  if (!adapter || !session) return;
   saveBtn.disabled = true;
   statusBar.textContent = 'Saving…';
   try {
     await _writeModelJson();
-
-    let how = null;
-    if (adapter.type === 'memory') {
-      how = await adapter.saveOebfz();
-      if (how === 'cancelled') { statusBar.textContent = 'Save cancelled'; return; }   // nothing saved: the changes stay unsaved
-    }
-
-    journal.markSaved();
+    // one shared unsaved state (#223): every window's changes to this bundle are written, and every window is clean
+    const how = await session.save({ archive: adapter.type === 'memory' });
+    if (how === 'cancelled') { statusBar.textContent = 'Save cancelled'; return; }   // nothing saved: the changes stay unsaved
+    if (how !== 'unsaved') journal.markSaved();
     const now = new Date();
     const clock = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
     statusBar.textContent = how === 'download' ? `Downloaded ${adapter.name}.oebfz ${clock}`
@@ -1909,6 +1922,7 @@ saveBtn.addEventListener('click', async () => {
     _reportError(`Save failed: ${e.message}`);
   } finally {
     saveBtn.disabled = false;
+    _syncJournalUi();
   }
 });
 
@@ -1977,8 +1991,8 @@ function _syncJournalUi() {
   const u = adapter && journal.undoLabel(), r = adapter && journal.redoLabel();
   undoBtn.title = u ? `Undo: ${u} (Ctrl+Z)` : 'Undo (Ctrl+Z)';
   redoBtn.title = r ? `Redo: ${r} (Ctrl+Shift+Z)` : 'Redo (Ctrl+Shift+Z)';
-  // in memory the work exists only in this tab until Save downloads it
-  saveBtn.classList.toggle('unsaved', !!adapter && adapter.type === 'memory' && journal.isDirty());
+  // the bundle's shared unsaved state (#223): this window's edits and those made in other windows on it
+  saveBtn.classList.toggle('unsaved', !!adapter && !!session?.store.isDirty() && adapter.type !== 'server');
 }
 
 // The model index (model.json) follows every edit, so the files always agree with each other and an undo step holds
@@ -1997,7 +2011,7 @@ journal.onChange(() => {
 _syncJournalUi();
 
 window.addEventListener('beforeunload', (e) => {
-  if (adapter?.type === 'memory' && journal.isDirty()) { e.preventDefault(); e.returnValue = ''; }
+  if (adapter?.type !== 'server' && session?.store.isDirty()) { e.preventDefault(); e.returnValue = ''; }
 });
 
 // ── Keyboard shortcuts and help ───────────────────────────────────────────────
@@ -2126,54 +2140,13 @@ function _makeDetailMaterial(hex) {
 }
 
 /**
- * Open the detail editor page for the current bundle. A file-system bundle is
- * handed over as a directory handle; an in-memory bundle as a snapshot. Saves
- * come back as `detail-saved` messages and refresh the 3D view in place.
+ * Open the detail editor page on this bundle (#223). It joins the session; its edits (details, junctions, materials,
+ * profiles) come back through the store and redraw here (_onRemoteEdits), and Show in 3D arrives as a
+ * 'focus-junction' message on the session.
  */
 function _openDetailEditor(detailId = null) {
-  if (!adapter) return;
-  const tab = window.open(import.meta.env.BASE_URL + 'detail-editor.html', '_blank');
-  if (!tab) { statusBar.textContent = 'Pop-up blocked — allow pop-ups for this site.'; return; }
-
-  const ownOrigin = window.location.origin;
-  const onMessage = async (e) => {
-    if (isTrustedReady(e, { ownOrigin, tab })) {
-      try {
-        const reply = adapter.type === 'fsa'
-          ? buildOpenerReply({ adapterType: 'fsa', handle: adapter.dirHandle, activeDetailId: detailId })
-          : buildOpenerReply({ adapterType: 'memory', snapshot: buildSnapshot(await loadDetailContext(adapter), detailId), activeDetailId: detailId });
-        tab.postMessage(reply, ownOrigin);
-      } catch (err) { _reportError(`Detail editor load failed: ${err.message}`); }
-      return;
-    }
-    const saved = parseSaved(e, { ownOrigin, tab });
-    if (saved) { await _onDetailSaved(saved); return; }
-    const changed = parseJunctionMessage(e, { ownOrigin, tab });
-    if (changed) { await _onJunctionUpdated(changed); return; }
-    const focus = parseFocus(e, { ownOrigin, tab });
-    if (focus) { _focusJunction(focus.junctionId); return; }
-    const added = parseMaterialsAdded(e, { ownOrigin, tab });
-    if (added) await _onMaterialsAdded(added);
-  };
-  window.addEventListener('message', onMessage);
-  const timer = setInterval(() => {
-    if (tab.closed) { clearInterval(timer); window.removeEventListener('message', onMessage); }
-  }, 2000);
+  _openWorkspace('detail', detailId);
 }
-
-/** Materials added in the detail editor (#194): written here when that page could not write them, then listed in the tree. */
-async function _onMaterialsAdded({ materials, persisted }) {
-  try {
-    if (!persisted) await saveNewMaterials(adapter, materials);
-    for (const mat of materials) {
-      if (activeProfileMap[mat.id]) continue;
-      activeProfileMap[mat.id] = mat;
-      _addMaterialToTree(mat);
-    }
-    statusBar.textContent = `Material added in the detail editor: ${materials.map((m) => m.name ?? m.id).join(', ')}`;
-  } catch (err) { _reportError(`Material from the detail editor was not saved: ${err.message}`); }
-}
-
 /** Select a junction (properties panel) and pan the views to it, keeping the current zoom and angle. */
 function _focusJunction(junctionId) {
   const p = junctionEditor?.focus(junctionId);
@@ -2205,40 +2178,71 @@ async function _refreshDetailScene(detailIds) {
   return changed;
 }
 
-/** A detail was saved in the detail editor: persist it if needed, then refresh only what uses it. */
-async function _onDetailSaved(saved) {
-  if (!adapter || !_bundleCtx) return;
+/**
+ * Edits made in another window on this bundle (#223). A change to details alone redraws only the junctions that use
+ * them; anything else reloads the scene from the store, keeping the view and the selection. This window's undo
+ * history is kept: it holds only this window's edits.
+ */
+let _remotePending = new Set();
+async function _onRemoteEdits(paths) {
+  for (const p of paths) _remotePending.add(p);
+  if (_loading || _restoring) { setTimeout(() => _onRemoteEdits([]), 200); return; }   // after the load or undo in hand
+  if (!adapter || !_bundleCtx) { _remotePending = new Set(); return; }                // the next load reads them anyway
+  const changed = [..._remotePending];
+  _remotePending = new Set();
+  if (!changed.length) return;
   try {
-    await applySavedDetail(adapter, saved);
-    const count = await _refreshDetailScene([saved.id]);
-    _addDetailToTree(saved.id);
-    statusBar.textContent = `Detail ${saved.id} updated${count ? ` at ${count} junction${count === 1 ? '' : 's'}` : ''}.`;
+    const detailIds = changed.map((p) => /^details\/(.+)\.json$/.exec(p)?.[1]);
+    const knownDetails = new Set((_bundleCtx.details ?? []).map((d) => d.id));
+    if (detailIds.every((id) => id && knownDetails.has(id))) {
+      const count = await _refreshDetailScene(detailIds);
+      statusBar.textContent = `Detail ${detailIds.join(', ')} updated in another window${count ? ` at ${count} junction${count === 1 ? '' : 's'}` : ''}.`;
+      return;
+    }
+    await _reloadKeepingView();
+    for (const p of changed) { const m = /^profiles\/(.+)\.json$/.exec(p); if (m) _offerProfile(m[1]); }
+    statusBar.textContent = `${_describePaths(changed)} updated in another window.`;
   } catch (err) {
-    _reportError(`Detail update failed: ${err.message}`);
+    _reportError(`An edit from another window could not be shown: ${err.message}`);
   }
 }
 
-/** The detail editor assigned, moved, unassigned, overrode or mirrored a junction's detail. */
-async function _onJunctionUpdated(update) {
-  if (!adapter || !_bundleCtx) return;
-  try {
-    const live = _bundleCtx.junctions.find((j) => j.id === update.junctionId);
-    const { detailId, detailIds } = await applyJunctionUpdate(adapter, update, live);
-    if (live) junctionEditor?.setDetail(live.id, detailId, junctionPoint(live, { ..._bundleCtx.positionCtx, followElements: true }) ?? undefined);
-    await _refreshDetailScene(detailIds);
-    statusBar.textContent = `Junction ${update.junctionId} updated${detailId ? ` (${detailId})` : ' (no detail)'}.`;
-  } catch (err) {
-    _reportError(`Junction update failed: ${err.message}`);
-  }
+/** "profile-a, detail-b and 3 more" from bundle paths. */
+function _describePaths(paths) {
+  const ids = [...new Set(paths.filter((p) => p !== 'model.json').map((p) => p.replace(/^.*\//, '').replace(/\.(json|svg)$/, '')))];
+  if (!ids.length) return 'the model index';
+  return ids.length <= 2 ? ids.join(' and ') : `${ids.slice(0, 2).join(', ')} and ${ids.length - 2} more`;
 }
 
+/** Reload the scene from the bundle, keeping the cameras where they are and the selection. */
+async function _reloadKeepingView() {
+  const view = {
+    position: editorScene.perspCamera.position.clone(), target: editorScene.controls.target.clone(),
+    orthoPosition: editorScene.orthoCamera.position.clone(), orthoZoom: editorScene.orthoCamera.zoom,
+  };
+  const selected = _selectedElementId;
+  await _loadAndRenderBundle(adapter, { keepView: true });
+  editorScene.perspCamera.position.copy(view.position);
+  editorScene.controls.target.copy(view.target);
+  editorScene.controls.update();
+  editorScene.orthoCamera.position.copy(view.orthoPosition);
+  editorScene.orthoCamera.zoom = view.orthoZoom;
+  editorScene.orthoCamera.updateProjectionMatrix();
+  editorScene.requestRender();
+  if (selected && _elementRegistry.has(selected)) _selectElement(selected);
+  else document.getElementById('props-content').innerHTML = '<p id="props-empty">Select an element to see properties.</p>';
+}
 // ── Demo mode and a read-only hook for headless checks ────────────────────────
 window.__editor = {
   adapter: () => adapter,
+  session: () => session,
   junctions: () => _bundleCtx?.junctions ?? [],
   detailGroups: (id) => groupsForDetail(editorScene.modelGroup.children, id),
   junctionMarkers: () => (junctionEditor?._junctions ?? []).map((j) => ({ id: j.id, x: j.point.x, y: j.point.y, z: j.point.z, detailId: j.detailId })),
   openDetailEditor: _openDetailEditor,
+  openWorkspace: _openWorkspace,
+  profileShown: () => ({ ..._profileShown }),
+  hasWorkspace: () => !!_presence?.has(ROLES.WORKSPACE),
   focusJunction: _focusJunction,
   elementMeshes: (id) => editorScene.modelGroup.children.filter((c) => c.userData?.elementId === id).length,
   storeys: () => storeyManager,
@@ -2282,7 +2286,9 @@ async function _fetchStarter(starter) {
 
 /** Write every file of an in-memory bundle into a folder and carry on editing there. */
 async function _moveToFolder(memory, handle) {
-  const files = (memory.inner ?? memory)._map;
+  // the open bundle: its unsaved edits are written into its memory copy first
+  if (memory === adapter && session) await session.store.flush();
+  const files = memory === adapter && session ? session.store.base._map : memory._map;
   const folder = new FsaAdapter(handle);
   for (const [path, text] of files) await folder.writeRaw(path, text);
   _useAdapter(folder);
@@ -2320,7 +2326,7 @@ async function _downloadAndOpenStarter(starter) {
       const memory = await _fetchStarter(starter);
       const handle = await newBundleFolder(parent, starter.id);
       const count = await _moveToFolder(memory, handle);
-      statusBar.textContent = `Copied ${count} files to ${parent.name}/${handle.name} and opened it. Changes are saved there as you make them.`;
+      statusBar.textContent = `Copied ${count} files to ${parent.name}/${handle.name} and opened it. Save writes your changes there.`;
     } else {
       statusBar.textContent = `Downloading ${starter.title}…`;
       const memory = await _fetchStarter(starter);
@@ -2334,7 +2340,7 @@ async function _downloadAndOpenStarter(starter) {
 }
 
 document.getElementById('welcome-starters-note').textContent = window.showDirectoryPicker
-  ? 'Choose a folder: a copy of the example is made in it and opened, and your changes are saved there.'
+  ? 'Choose a folder: a copy of the example is made in it and opened, and Save writes your changes there.'
   : 'The example downloads as a .oebfz file and opens. Save writes your updated copy as a .oebfz.';
 for (const starter of STARTERS) {
   const btn = document.createElement('button');
@@ -2348,8 +2354,25 @@ for (const starter of STARTERS) {
 
 {
   const params = new URLSearchParams(window.location.search);
-  if (params.has('live')) _openLive();
+  if (sessionIdFromUrl()) _joinFromUrl(sessionIdFromUrl());
+  else if (params.has('live')) _openLive();
   else if (params.has('demo')) _openStarter(starterFor(params.get('demo')));
+}
+
+// ── ?session=<id>: a bundle another window has open (#223); this window joins its live sync ─────────
+async function _joinFromUrl(id) {
+  try {
+    statusBar.textContent = 'Joining the bundle open in another window…';
+    _useSession(await joinSession(id));
+    await _loadAndRenderBundle(adapter);
+    _enableEditorTools();
+    _setBundleOpen(adapter.name, adapter.type === 'memory');
+    saveBtn.disabled = false;
+    // opened by the workspace's Show in model (#226): show what it asked for
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('profile')) session.sync.send(MSG.MODEL_SHOWN, { kind: 'profile', id: q.get('profile'), count: _showProfileInModel(q.get('profile')) });
+    else if (q.get('junction')) _focusJunction(q.get('junction'));
+  } catch (e) { _reportError(`The bundle did not open: ${e.message}`); }
 }
 
 // ── The private live copy (?live): a bundle on the server, behind a password, saved as it is edited ─────────
@@ -2378,7 +2401,7 @@ async function _saveToFolder() {
     await _writeModelJson();
     const handle = await newBundleFolder(parent, adapter.name);
     const count = await _moveToFolder(adapter, handle);
-    statusBar.textContent = `Saved ${count} files to ${parent.name}/${handle.name}. Changes now go straight into that folder.`;
+    statusBar.textContent = `Saved ${count} files to ${parent.name}/${handle.name}. Save now writes into that folder.`;
   } catch (e) { _reportError(`Save to folder failed: ${e.message}`); }
 }
 document.getElementById('save-folder-btn').addEventListener('click', _saveToFolder);

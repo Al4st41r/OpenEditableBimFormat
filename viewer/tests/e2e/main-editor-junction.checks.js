@@ -13,14 +13,14 @@
   const when = (cond, ms = 20000) => new Promise((res, rej) => { const t0 = Date.now(); const i = setInterval(() => { try { if (cond()) { clearInterval(i); res(); } else if (Date.now() - t0 > ms) { clearInterval(i); rej(new Error('timeout')); } } catch (e) {} }, 100); });
   const buttons = () => [...document.querySelectorAll('#props-content button')].map((b) => b.textContent);
   when(() => E.junctionMarkers().length >= 5 && E.junctions().some((j) => j.id === 'junction-se-corner')).then(async () => {
-    // padstone: no detail, so no Open detail button
+    // padstone: no detail, so no Edit detail button
     E.showJunction('junction-ne-padstone');
-    note(!buttons().includes('Open detail'), 'padstone: no Open detail button', buttons());
+    note(!buttons().includes('Edit detail'), 'padstone: no Edit detail button', buttons());
 
     // SE corner: shows the link and opens the detail editor
     E.showJunction('junction-se-corner');
     const panel = document.getElementById('props-content').textContent;
-    note(panel.includes('detail-corner-cavity-butt') && buttons().includes('Open detail'), 'SE corner: detail shown with an Open detail button', buttons());
+    note(panel.includes('detail-corner-cavity-butt') && buttons().includes('Edit detail'), 'SE corner: detail shown with an Edit detail button', buttons());
 
     // Apply must keep the detail link, location, override and trim data (was overwritten before)
     const A = E.adapter(), write = A.writeJson;
@@ -33,11 +33,11 @@
     const keep = ['detail_id', 'location', 'detail_overrides', 'priority', 'trim_planes', 'description', 'elements'];
     note(keep.every((k) => JSON.stringify(after[k]) === JSON.stringify(before[k])), 'Apply keeps detail_id, location, overrides, priority, trim planes', { detail_id: after.detail_id, overrides: after.detail_overrides, priority: after.priority });
 
-    // Open detail opens the page on that detail
+    // Edit detail opens the workspace on that detail (#226)
     const orig = window.open; window.open = (...a) => (window.__popup = orig.apply(window, a));
-    [...document.querySelectorAll('#props-content button')].find((b) => b.textContent === 'Open detail').click();
+    [...document.querySelectorAll('#props-content button')].find((b) => b.textContent === 'Edit detail').click();
     await when(() => window.__popup && window.__popup.__detailEditor && window.__popup.__detailEditor.state(), 60000);   // a new page: slow to start when the machine is busy
-    note(window.__popup.__detailEditor.state().doc.id === 'detail-corner-cavity-butt', 'Open detail opens the detail editor on that detail');
+    note(window.__popup.__detailEditor.state().doc.id === 'detail-corner-cavity-butt', 'Edit detail opens the workspace on that detail');
     note(window.__errors.length === 0 && window.__popup.__errors.length === 0, 'no page errors', [...window.__errors, ...window.__popup.__errors]);
     log.push('DONE'); show();
   }).catch((e) => { log.push('ERROR ' + e.message); log.push('DONE'); show(); });

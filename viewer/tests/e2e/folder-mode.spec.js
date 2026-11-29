@@ -60,7 +60,7 @@ test('a bundle opened from a folder is edited, saved in place and still validate
   await page.locator('#open-btn').click();
   await page.getByText('Open .oebf folder (Chrome/Edge)').click();
   await page.waitForFunction(() => window.__editor.adapter() && !document.getElementById('save-btn').disabled, null, { timeout: 30_000 });
-  expect(await page.evaluate(() => window.__editor.adapter().constructor.name)).toBe('FsaAdapter');
+  expect(await page.evaluate(() => window.__editor.adapter().type)).toBe('fsa');
   expect(await page.evaluate(() => window.__editor.status())).not.toMatch(/error/i);
 
   // edits that write through the folder: a storey, a material, a grid axis

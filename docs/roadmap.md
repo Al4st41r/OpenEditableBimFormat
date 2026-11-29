@@ -1,6 +1,6 @@
 # OEBF Project Roadmap
 
-**Last updated:** 2026-11-20
+**Last updated:** 2026-11-29
 **Latest tag:** `v0.4.0` (2026-11-20; covers v0.3, v0.4 and Phase 8)
 **Tests:** see `docs/project-status.md`
 **Deployed at:** `architools.drawingtable.net/oebf/`
@@ -36,9 +36,9 @@ A three-panel browser editor (`editor.html`) for creating and modifying OEBF bun
 ### v0.4 — Junction Detail System (tagged v0.4.0)
 
 - Reusable details referenced from junctions by grid location and level, with parameter overrides and mirroring (#81).
-- Detail editor (`detail-editor.html`): plan and section, multi-profile members, regions with repeating units, annotations, DXF and SVG import and export, layers, clipboard, fillet and chamfer (#120).
+- Detail editor (now in the workspace, `workspace.html`, since #224; `detail-editor.html` redirects to it): plan and section, multi-profile members, regions with repeating units, annotations, DXF and SVG import and export, layers, clipboard, fillet and chamfer (#120).
 - Building reference: a plan thumbnail of every junction coloured by its detail, linked to the 3D editor.
-- Detail review (`detail-axo.html`): a scaled 2D drawing beside a 3D axonometric, with seven overlays (subcontractor package, waterproofing and air barriers, fire, embodied carbon, construction sequence, shearing layers, CI/SfB) (#119).
+- Detail review (now the workspace's review mode, since #224; `detail-axo.html` redirects to it): a scaled 2D drawing beside a 3D axonometric, with seven overlays (subcontractor package, waterproofing and air barriers, fire, embodied carbon, construction sequence, shearing layers, CI/SfB) (#119).
 - `nmb-two-storey.oebf`: a two-storey mass timber and masonry bundle with 59 materials, 31 details and 41 junctions.
 
 ### Since v0.4 (Phase 8, released in v0.4.0)
@@ -63,6 +63,7 @@ Each milestone is a GitHub milestone; its open issues are the plan. Issues waiti
 
 **Theme:** Close Phase 8. A detail can be drawn, checked in 3D and issued on a sheet without a building, and the 3D geometry is watertight and follows one rule for closed paths.
 
+- **Workspace and navigation (#223–#227):** the model editor keeps its own window; profiles, details and their 3D views move into one workspace page, with live sync between the two windows and context jumps both ways. See `docs/plans/2026-11-29-workspace-and-navigation.md`. #221 and #222 follow the workspace shell (#224).
 - **Details on their own (#216):** start a detail with no building; open its 3D view from any bundle, not only the served examples.
 - **Sheets with both views (#215):** the 2D drawing to scale beside the axonometric on one sheet.
 - **Geometry correctness:** one rule for `closed: true` paths in the viewer, the validator and the exporters (#214); no gap when a vertex lies on a cut plane (#211); capped junction cuts so meshes are closed (#213), which the quantities work in v0.6 needs.

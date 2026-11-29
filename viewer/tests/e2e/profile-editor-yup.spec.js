@@ -1,23 +1,9 @@
-// #184: the profile editor draws region y up (as the sweep and the detail drawings read it), shows a profile's own
+// #184 (now in the workspace, #227): the profile editor draws region y up (as the sweep and the detail drawings read it), shows a profile's own
 // alignment and height limit, and writes an unedited profile back unchanged.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 const example = (bundle, id) => JSON.parse(readFileSync(new URL(`../../../example/${bundle}/profiles/${id}.json`, import.meta.url), 'utf8'));
-
-/** Opened on its own, Save hands the files over as downloads: keep the blobs instead of downloading them. */
-async function captureSaves(page) {
-  await page.addInitScript(() => {
-    window.__saves = [];
-    const make = URL.createObjectURL.bind(URL);
-    URL.createObjectURL = (blob) => { window.__saves.push(blob); return make(blob); };
-    HTMLAnchorElement.prototype.click = function () {};
-  });
-}
-const savedJson = (page) => page.evaluate(async () => {
-  for (const b of window.__saves) if (b.type === 'application/json') return JSON.parse(await b.text());
-  return null;
-});
 
 /** The screen y (pixels from the top of the canvas) of a profile point. */
 const screenY = (page, y) => page.evaluate((y) => {
@@ -26,14 +12,16 @@ const screenY = (page, y) => page.evaluate((y) => {
   return pt.matrixTransform(svg.getScreenCTM()).y - svg.getBoundingClientRect().top;
 }, y);
 
+/** The profile as the bundle's store now holds it. */
+const stored = (page, id) => page.evaluate((id) => window.__detailEditor.session().store.readJson(`profiles/${id}.json`), id);
+
 async function open(page, bundle, id) {
-  await page.goto(`profile-editor.html?bundle=${bundle}&profile=${id}`);
+  await page.goto(`workspace.html?bundle=${bundle}&profile=${id}`);
   await expect(page.locator('#profile-select')).toHaveValue(id);
   await expect(page.locator('#layer-list input').first()).toBeVisible();
 }
 
 test('a DPC 150 mm up is drawn near the base, and the profile saves unchanged', async ({ page }) => {
-  await captureSaves(page);
   await open(page, 'membrane-trial.oebf', 'profile-cavity-dpc');
   const svg = page.locator('#profile-svg');
   const box = await svg.boundingBox();
@@ -43,26 +31,24 @@ test('a DPC 150 mm up is drawn near the base, and the profile saves unchanged', 
   expect(await screenY(page, 0)).toBeGreaterThan(await screenY(page, 0.15));
   await expect(page.locator('#profile-alignment-select')).toHaveValue('center');
   await expect(page.locator('#height-limit-input')).toHaveValue('');
-  await page.locator('#save-btn').click();
-  await expect.poll(() => savedJson(page)).not.toBeNull();
-  expect(await savedJson(page)).toEqual(example('membrane-trial.oebf', 'profile-cavity-dpc'));
+  await page.locator('#profile-save-btn').click();
+  await expect(page.locator('#profile-status')).toContainText('Saved');
+  expect(await stored(page, 'profile-cavity-dpc')).toEqual(example('membrane-trial.oebf', 'profile-cavity-dpc'));
 });
 
 test('a coursed brick leaf shows its left-face alignment, starts at the base and saves unchanged', async ({ page }) => {
-  await captureSaves(page);
   await open(page, 'terraced-house.oebf', 'profile-brick-leaf-coursed');
   await expect(page.locator('#profile-alignment-select')).toHaveValue('left-face');
   await expect(page.locator('#height-limit-input')).toHaveValue('');
   const box = await page.locator('#profile-svg').boundingBox();
   const brick = await page.locator('#profile-svg > polygon[fill]:not([data-membrane-layer])').last().boundingBox();
   expect(brick.y + brick.height - box.y).toBeGreaterThan(box.height * 0.95);   // the drawn brick is the bottom course
-  await page.locator('#save-btn').click();
-  await expect.poll(() => savedJson(page)).not.toBeNull();
-  expect(await savedJson(page)).toEqual(example('terraced-house.oebf', 'profile-brick-leaf-coursed'));
+  await page.locator('#profile-save-btn').click();
+  await expect(page.locator('#profile-status')).toContainText('Saved');
+  expect(await stored(page, 'profile-brick-leaf-coursed')).toEqual(example('terraced-house.oebf', 'profile-brick-leaf-coursed'));
 });
 
 test('a height limit is drawn measured up from the base, and a region drawn near the base has a small y', async ({ page }) => {
-  await captureSaves(page);
   await open(page, 'terraced-house.oebf', 'profile-cavity-250');
   await page.locator('#units-select').selectOption('mm');
   await page.locator('#height-limit-input').fill('2400');
@@ -86,9 +72,9 @@ test('a height limit is drawn measured up from the base, and a region drawn near
   await page.mouse.move(b.x, b.y, { steps: 4 });
   await page.mouse.up();
   await page.keyboard.up('Alt');
-  await page.locator('#save-btn').click();
-  await expect.poll(() => savedJson(page)).not.toBeNull();
-  const json = await savedJson(page);
+  await page.locator('#profile-save-btn').click();
+  await expect(page.locator('#profile-status')).toContainText('Saved');
+  const json = await stored(page, 'profile-cavity-250');
   expect(json.height_limit_m).toBeCloseTo(2.4, 6);
   const region = json.assembly.find((l) => l.type === 'region');
   const ys = region.vertices.map((v) => v.y);

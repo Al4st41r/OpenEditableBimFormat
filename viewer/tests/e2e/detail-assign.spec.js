@@ -4,8 +4,8 @@ import fs from 'node:fs';
 const script = (name) => fs.readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
 
 for (const [title, page, file, ready] of [
-  ['detail editor: unassign, candidate suggestion, picker, overrides, mirror, unsaved lock', 'detail-editor.html?demo=1', 'detail-editor-assign.checks.js', () => window.__detailEditor],
-  ['detail editor: other junctions can be assigned although they do not match the condition', 'detail-editor.html?demo=1', 'detail-editor-others.checks.js', () => window.__detailEditor],
+  ['detail editor: unassign, candidate suggestion, picker, overrides, mirror, unsaved lock', 'workspace.html?demo=1', 'detail-editor-assign.checks.js', () => window.__detailEditor],
+  ['detail editor: other junctions can be assigned although they do not match the condition', 'workspace.html?demo=1', 'detail-editor-others.checks.js', () => window.__detailEditor],
   ['main editor: assigning from the detail editor updates markers, groups and junction files', 'editor.html?demo=1', 'main-editor-assign.checks.js', () => window.__editor],
 ]) {
   test(title, async ({ page: p }) => {

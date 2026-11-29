@@ -59,14 +59,3 @@ export function validateJunctionFields(fields) {
   return problems;
 }
 
-/** Detail editor -> main editor: these detail fields of a junction changed. */
-export const junctionMessage = ({ junctionId, fields, persisted = false }) => ({ type: 'detail-junction', junctionId, fields, persisted });
-
-/** Main editor side: parse the message from the tab it opened, or null. */
-export function parseJunctionMessage(event, { ownOrigin, tab }) {
-  if (event?.origin !== ownOrigin || event.source !== tab) return null;
-  const d = event.data;
-  if (!isPlain(d) || d.type !== 'detail-junction' || typeof d.junctionId !== 'string' || !isPlain(d.fields)) return null;
-  if (validateJunctionFields(d.fields).length > 0) return null;
-  return { junctionId: d.junctionId, fields: d.fields, persisted: d.persisted === true };
-}

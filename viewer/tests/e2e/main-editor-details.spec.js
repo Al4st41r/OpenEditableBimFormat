@@ -5,7 +5,7 @@ const script = (name) => fs.readFileSync(new URL(`./${name}`, import.meta.url), 
 
 for (const [title, file] of [
   ['main editor: details tree, junction markers, detail groups, open and live refresh', 'main-editor-details.checks.js'],
-  ['main editor: junction properties show the detail, Apply keeps its fields, Open detail works', 'main-editor-junction.checks.js'],
+  ['main editor: junction properties show the detail, Apply keeps its fields, Edit detail works', 'main-editor-junction.checks.js'],
 ]) {
   test(title, async ({ page }) => {
     test.setTimeout(120_000);   // demo load, a popup and a rebuild: slow under load on the Pi

@@ -48,7 +48,10 @@ export class HttpAdapter extends MemoryAdapter {
   async readJson(path) {
     if (!this._map.has(path)) {
       const res = await fetch(this.base + path);
-      if (res.status === 404) throw new NotFoundError(path, `Missing file in bundle: ${path}`);
+      // a development server answers a missing file with its index page: that is a missing file too (#225: a profile
+      // made in the workspace on a served example is written where nothing was before)
+      const page = /text\/html/.test(res.headers?.get?.('content-type') ?? '');
+      if (res.status === 404 || (res.ok && page)) throw new NotFoundError(path, `Missing file in bundle: ${path}`);
       if (!res.ok) throw new Error(`${path}: server answered ${res.status}`);
       this._map.set(path, await res.text());
     }

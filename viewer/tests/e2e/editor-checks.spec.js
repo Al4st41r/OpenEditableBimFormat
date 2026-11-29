@@ -10,7 +10,7 @@ for (const [title, page, file, ready] of [
   ['main editor: smart cursor, typed length and node-drag snapping', 'editor.html?demo=1', 'main-editor-snap.checks.js', () => window.__editor],
   ['main editor: a material imported from the default library is written in the bundle format', 'editor.html?demo=1', 'main-editor-library-import.checks.js', () => window.__editor],
   ['main editor: the add material dialog', 'editor.html?demo=1', 'main-editor-material-dialog.checks.js', () => window.__editor],
-  ['detail editor: smart cursor and typed edge length', 'detail-editor.html?demo=1', 'detail-editor-snap.checks.js', () => window.__detailEditor],
+  ['detail editor: smart cursor and typed edge length', 'workspace.html?demo=1', 'detail-editor-snap.checks.js', () => window.__detailEditor],
   ['detail editor: handoff with an opener, edit and save back', 'viewer.html', 'detail-editor.handoff.checks.js', () => true],
 ]) {
   test(title, async ({ page: p }) => {

@@ -156,7 +156,7 @@ export class JunctionEditor {
     ruleRow.append(ruleLabel, ruleSel);
     this._propsPanel.appendChild(ruleRow);
 
-    // Detail link row (the junction's reusable detail, opened in the detail editor)
+    // Detail link row (the junction's reusable detail, opened in the workspace, #226)
     if (junc?.detailId) {
       const detailRow = document.createElement('div');
       detailRow.className = 'prop-row';
@@ -166,7 +166,8 @@ export class JunctionEditor {
       detailVal.style.cssText = 'font-size:11px;opacity:0.7';
       detailVal.textContent = junc.detailId;
       const openBtn = document.createElement('button');
-      openBtn.textContent = 'Open detail';
+      openBtn.textContent = 'Edit detail';
+      openBtn.title = 'Edit this detail in the workspace on this bundle';
       openBtn.addEventListener('click', () => this.onOpenDetail?.(junc.detailId));
       detailRow.append(detailLabel, detailVal, openBtn);
       this._propsPanel.appendChild(detailRow);

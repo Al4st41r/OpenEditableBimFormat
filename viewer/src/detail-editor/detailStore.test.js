@@ -1,6 +1,5 @@
 import { describe, test, expect } from 'vitest';
 import { loadDetailContext, saveDetail, DetailSaveError, saveProfileEdit } from './detailStore.js';
-import { profileSavedMessage } from './messages.js';
 import { ServerAdapter, MemoryAdapter } from '../editor/storageAdapter.js';
 import { makeFsAdapter, makeMemoryAdapter, exampleDetail } from './testUtils.js';
 import { validateDetail } from './detailValidate.js';
@@ -190,14 +189,5 @@ describe('saveProfileEdit: a profile from the profile editor reaches the bundle 
     const a = new ServerAdapter('/oebf-live/api/', 'live', fetchFn);
     await expect(saveProfileEdit(a, { id: 'p', json, svg: '<svg/>', newMaterials: [air] })).rejects.toThrow(/502/);
     expect(files.get('materials/library.json')).toBe('{"materials":[{"id":"mat-brick"}]}');
-  });
-
-  test('for a snapshot, the forwarded message carries the JSON, SVG and materials the 3D editor writes', async () => {
-    const msg = profileSavedMessage({ id: 'p', json, svg: '<svg/>', newMaterials: [air] });
-    expect(msg).toEqual({ type: 'profile-saved', id: 'p', json, svg: '<svg/>', newMaterials: [air] });
-    const opener = new MemoryAdapter(new Map(), 'b');   // the 3D editor writes it with the same function
-    await saveProfileEdit(opener, structuredClone(msg));
-    expect(await opener.readRaw('profiles/p.svg')).toBe('<svg/>');
-    expect((await opener.readJson('materials/library.json')).materials).toEqual([air]);
   });
 });
