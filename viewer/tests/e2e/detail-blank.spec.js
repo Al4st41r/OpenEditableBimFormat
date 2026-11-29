@@ -1,11 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { autoAnswerDialogs } from './dialogAnswers.js';
 
-// A detail with no building (#216): the detail editor starts a bundle in memory with the library's profiles, and its
-// 3D button hands that bundle, with the unsaved detail, to the review page.
-test('detail editor: a detail with no building, shown in 3D from a bundle in memory (#216)', async ({ page, context }) => {
+// A detail with no building (#216): the detail editor starts a bundle in memory with the library's profiles, and the
+// workspace shows the unsaved detail in its 3D pane.
+test('workspace: a detail with no building, shown in 3D from a bundle in memory (#216)', async ({ page, context }) => {
   await autoAnswerDialogs(page);   // the name dialog opens on load and is accepted with its default
-  await page.goto('detail-editor.html?blank');
+  await page.goto('workspace.html?blank');
   const dlg = page.locator('#new-dialog');
   await expect(dlg).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('#project-name')).toHaveText('Detail sketch');
@@ -26,11 +26,9 @@ test('detail editor: a detail with no building, shown in 3D from a bundle in mem
   });
   await expect.poll(() => page.evaluate(() => window.__detailEditor.state().doc.geometry?.regions?.length ?? 0)).toBe(1);
 
-  // unsaved, then 3D: the review page opens on this bundle and shows the draft
-  const [review] = await Promise.all([context.waitForEvent('page'), page.click('#view3d-btn')]);
-  await review.waitForLoadState();
-  await expect(review.locator('#project-name')).toHaveText('Detail sketch', { timeout: 30_000 });
-  await expect(review.locator('#list')).toContainText('wall-to-slab');
-  await review.waitForSelector('#drawing svg polygon', { timeout: 30_000 });
-  await expect(review.locator('#status')).not.toContainText(/Could not|No unsaved/);
+  // unsaved, then 3D: the workspace's own 3D pane shows the draft, and the library lists it
+  await expect(page.locator('#library-list .lib-item.selected')).toHaveAttribute('data-id', 'detail-wall-to-slab');
+  await expect(page.locator('#caption')).toContainText(/\d+ solids?/, { timeout: 30_000 });
+  await expect.poll(() => page.evaluate(() => window.__workspace.model()?.prisms.length ?? 0)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__errors ?? [])).toEqual([]);
 });

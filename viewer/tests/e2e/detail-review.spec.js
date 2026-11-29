@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const URL = 'detail-axo.html?detail=detail-nmb-ew-slab-edge-section';
+const URL = 'workspace.html?bundle=nmb-two-storey.oebf&detail=detail-nmb-ew-slab-edge-section&mode=review';
 
 test('detail review: the 2D drawing shows line weights and selection links to the side panel', async ({ page }) => {
   await page.goto(URL);
@@ -41,13 +41,10 @@ test('detail review: the 2D drawing shows line weights and selection links to th
 });
 
 test('detail review: the empty 2D pane says what will appear, and the overlay select shows its choice in full (#163)', async ({ page }) => {
-  await page.goto('detail-axo.html');
-  await expect(page.locator('#empty-2d')).toBeVisible();
-  await expect(page.locator('#demo-btn')).toContainText('NMB example');
+  await page.goto('workspace.html?bundle=nmb-two-storey.oebf&detail=detail-nmb-ew-slab-edge-section&mode=review');
+  await page.waitForSelector('#drawing svg polygon[data-item]', { timeout: 30_000 });
   const fits = await page.$eval('#overlay-select', (s) => s.scrollWidth <= s.clientWidth + 1 && s.clientWidth > 100);
   expect(fits).toBe(true);
-  await page.click('#demo-btn');
-  await page.waitForSelector('#drawing svg polygon[data-item]', { timeout: 30_000 });
   await expect(page.locator('#empty-2d')).toBeHidden();
 });
 

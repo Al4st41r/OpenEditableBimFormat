@@ -1,6 +1,6 @@
 # Editor UI Conventions
 
-The 3D editor (`editor.html`), the profile editor (`profile-editor.html`) and the detail editor (`detail-editor.html`) follow these conventions. Agreed in #136 (2026-11-11).
+The 3D model editor (`editor.html`) and the workspace (`workspace.html`, which holds the profile editor and the detail editor) follow these conventions. Agreed in #136 (2026-11-11).
 
 ## Toolbar order
 

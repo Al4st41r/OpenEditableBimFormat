@@ -36,9 +36,9 @@ A three-panel browser editor (`editor.html`) for creating and modifying OEBF bun
 ### v0.4 — Junction Detail System (tagged v0.4.0)
 
 - Reusable details referenced from junctions by grid location and level, with parameter overrides and mirroring (#81).
-- Detail editor (`detail-editor.html`): plan and section, multi-profile members, regions with repeating units, annotations, DXF and SVG import and export, layers, clipboard, fillet and chamfer (#120).
+- Detail editor (now in the workspace, `workspace.html`, since #224; `detail-editor.html` redirects to it): plan and section, multi-profile members, regions with repeating units, annotations, DXF and SVG import and export, layers, clipboard, fillet and chamfer (#120).
 - Building reference: a plan thumbnail of every junction coloured by its detail, linked to the 3D editor.
-- Detail review (`detail-axo.html`): a scaled 2D drawing beside a 3D axonometric, with seven overlays (subcontractor package, waterproofing and air barriers, fire, embodied carbon, construction sequence, shearing layers, CI/SfB) (#119).
+- Detail review (now the workspace's review mode, since #224; `detail-axo.html` redirects to it): a scaled 2D drawing beside a 3D axonometric, with seven overlays (subcontractor package, waterproofing and air barriers, fire, embodied carbon, construction sequence, shearing layers, CI/SfB) (#119).
 - `nmb-two-storey.oebf`: a two-storey mass timber and masonry bundle with 59 materials, 31 details and 41 junctions.
 
 ### Since v0.4 (Phase 8, released in v0.4.0)

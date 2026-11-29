@@ -1,28 +1,9 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Profile Editor', () => {
-  test('page loads with correct initial state', async ({ page }) => {
-    await page.goto('profile-editor.html');
-
-    // Key UI elements present; with no profile open the canvas shows a prompt (#162)
-    await expect(page.locator('#profile-svg')).toBeHidden();
-    await expect(page.locator('#canvas-prompt')).toHaveText(/Open a bundle/);
-    await expect(page.locator('#open-btn')).toBeVisible();
-    await expect(page.locator('#save-btn')).toBeDisabled();
-    await expect(page.locator('#profile-select')).toBeDisabled();
-    await expect(page.locator('#project-name')).toHaveText('No bundle open');
-  });
-
-  test('a served bundle opens on its first profile (#162)', async ({ page }) => {
-    await page.goto('profile-editor.html?bundle=terraced-house.oebf');
-    await expect(page.locator('#profile-svg')).toBeVisible();
-    await expect(page.locator('#canvas-prompt')).toBeHidden();
-    await expect(page.locator('#profile-select')).not.toHaveValue('');
-    await expect(page.locator('#layer-list input').first()).toBeVisible();
-  });
-
+// The profile editor now runs in the workspace (#227); its page-level flows are in workspace-profile.spec.js.
+test.describe('Profile serialiser', () => {
   test('buildJson produces correct profile structure', async ({ page }) => {
-    await page.goto('profile-editor.html');
+    await page.goto('workspace.html');
 
     const result = await page.evaluate(async () => {
       const { buildJson } = await import('/oebf/src/profile-editor/profileSerializer.js');
@@ -47,7 +28,7 @@ test.describe('Profile Editor', () => {
   });
 
   test('buildSvg produces SVG with correct rect count and origin marker', async ({ page }) => {
-    await page.goto('profile-editor.html');
+    await page.goto('workspace.html');
 
     const svg = await page.evaluate(async () => {
       const { buildSvg } = await import('/oebf/src/profile-editor/profileSerializer.js');
@@ -72,7 +53,7 @@ test.describe('Profile Editor', () => {
   });
 });
 
-test('a stacked slab profile opens in the profile editor, draws as bands and saves unchanged', async ({ page }) => {
+test('a stacked slab profile opens in the workspace, draws as bands and saves unchanged', async ({ page }) => {
   await page.goto('launch.html');
   const popupPromise = page.waitForEvent('popup');
   const profile = {
@@ -83,7 +64,7 @@ test('a stacked slab profile opens in the profile editor, draws as bands and sav
       { layer: 2, name: 'Deck', material_id: 'mat-b', thickness: 0.18, function: 'structure' },
     ],
   };
-  // this page holds a bundle in memory and opens the profile editor on it (#223)
+  // this page holds a bundle in memory and opens the workspace on it (#223)
   await page.evaluate(async (p) => {
     const [{ MemoryAdapter }, { hostSession }] = await Promise.all([import('/oebf/src/editor/storageAdapter.js'), import('/oebf/src/store/session.js')]);
     const files = new Map([
@@ -93,7 +74,7 @@ test('a stacked slab profile opens in the profile editor, draws as bands and sav
       [`profiles/${p.id}.json`, JSON.stringify(p)],
     ]);
     window.__host = hostSession(new MemoryAdapter(files, 'x'));
-    window.open(window.__host.url('profile-editor.html', { profile: p.id }));
+    window.open(window.__host.url('workspace.html', { profile: p.id }));
   }, profile);
   const popup = await popupPromise;
   await popup.waitForLoadState();
@@ -104,7 +85,7 @@ test('a stacked slab profile opens in the profile editor, draws as bands and sav
   // a region on a stacked slab is measured from its origin face (#195), so the tools to draw one are on
   await expect(popup.locator('#tool-rect-btn')).toBeEnabled();
   await expect(popup.locator('#tool-poly-btn')).toBeEnabled();
-  await popup.locator('#save-btn').click();
+  await popup.locator('#profile-save-btn').click();
   // the saved profile is in the opener's copy of the bundle
   await expect.poll(() => page.evaluate(async () => (await window.__host.adapter.readJson('profiles/profile-test-slab.json')).alignment)).toBe('top-face');
   const saved = await page.evaluate(async () => ({

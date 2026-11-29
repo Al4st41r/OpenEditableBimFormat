@@ -1,5 +1,5 @@
 // Handoff check for the detail editor (#223): plays the part of the window that opened the bundle. Hosts a session on
-// the terraced-house archive, opens detail-editor.html on it (?session=), edits the extrusion in the popup and checks
+// the terraced-house archive, opens workspace.html on it (?session=), edits the extrusion in the popup and checks
 // that the edit reaches this window's store before Save, and that Save leaves the popup clean. Writes PASS/FAIL
 // lines to <pre id="rep"> ending in DONE. Run in viewer.html by tests/e2e/editor-checks.spec.js.
 (() => {
@@ -21,7 +21,7 @@
         fetch(base + 'terraced-house.oebfz').then((r) => r.blob()),
       ]);
       const host = sess.hostSession(await sa.MemoryAdapter.fromFile(new File([blob], 'terraced-house.oebfz')));
-      const w = window.open(base + host.url('detail-editor.html', { detail: 'detail-corner-cavity-butt' }));
+      const w = window.open(base + host.url('workspace.html', { detail: 'detail-corner-cavity-butt' }));
       note(!!w, 'popup opened');
       await until(() => w.__detailEditor?.state()?.doc.id === 'detail-corner-cavity-butt', 30000);
       note(w.__detailEditor.session()?.id === host.id, 'popup joined the session and shows the detail');

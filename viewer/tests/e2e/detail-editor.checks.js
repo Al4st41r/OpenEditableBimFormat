@@ -27,11 +27,12 @@
     click(items('left-panel').find((i) => i.textContent.includes('Region 0')));
     ok('b. region selected', E.state().selection?.type === 'region');
 
-    // c. drag vertex 0 by +20 mm. The distance is in metres, not pixels: region 0 is 50 mm wide, and 30 px dragged the
+    // c. drag vertex 0 by +40 mm. The distance is in metres, not pixels: region 0 is 50 mm wide, and 30 px dragged the
     // vertex past its neighbour (a self-crossing region, so Save stayed off) whenever the canvas fitted at a smaller
     // scale (#177).
     const v0 = doc().geometry.regions[0].vertices[0];
-    ptr('pointerdown', v0.x, v0.y); ptr('pointermove', v0.x + 0.02, v0.y); ptr('pointerup', v0.x + 0.02, v0.y);
+    const dx = 0.04;   // 12 px at the workspace's scale: a shorter drag snaps back to the vertex
+    ptr('pointerdown', v0.x, v0.y); ptr('pointermove', v0.x + dx, v0.y); ptr('pointerup', v0.x + dx, v0.y);
     await until(() => doc().geometry.regions[0].vertices[0].x > v0.x);
     const moved = doc().geometry.regions[0].vertices[0];
     ok('c. vertex moved', moved.x > v0.x && moved.x < 0.05, { from: v0.x, to: moved.x });

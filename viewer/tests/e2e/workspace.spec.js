@@ -280,3 +280,9 @@ test('workspace: one toolbar row at 1400 px in both modes, and no sideways scrol
   await page.click('#library-btn');
   await expect(page.locator('#library-list')).toBeVisible();
 });
+
+test('?new=detail opens the New detail dialog once the bundle is open (the model editor\'s New detail, #227)', async ({ page }) => {
+  await page.goto('workspace.html?bundle=terraced-house.oebf&new=detail');
+  await expect(page.locator('#new-dialog')).toBeVisible({ timeout: 30_000 });
+  await expect(page).not.toHaveURL(/new=detail/);
+});

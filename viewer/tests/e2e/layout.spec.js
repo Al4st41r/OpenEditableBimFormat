@@ -8,9 +8,7 @@ import { test, expect } from '@playwright/test';
 const APPS = [
   { name: 'viewer', url: 'viewer.html', bar: '#ui', canvas: '#canvas', click: '#load-demo-btn', minH: 0.6 },
   { name: 'editor', url: 'editor.html?demo=1', bar: '#toolbar', canvas: '#canvas', minH: 0.6 },
-  { name: 'profile editor', url: 'profile-editor.html?bundle=terraced-house.oebf', bar: '#header', canvas: '#profile-svg', minH: 0.45 },
-  { name: 'detail editor', url: 'detail-editor.html?demo=1', bar: '#header', canvas: '#canvas-wrap', minH: 0.6 },
-  { name: 'detail review', url: 'detail-axo.html', bar: '#header', canvas: '#canvas-wrap', click: '#demo-btn', minH: 0.4 },
+  // the workspace's toolbar and phone layout are checked in workspace.spec.js (the old pages are redirects, #227)
 ];
 
 async function open(page, app) {

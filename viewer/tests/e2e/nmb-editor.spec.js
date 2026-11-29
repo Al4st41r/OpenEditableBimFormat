@@ -104,7 +104,7 @@ test('the detail editor opens every NMB detail with no validation errors', async
   test.skip(!archive, 'could not pack the bundle (needs uv and zstandard)');
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('detail-editor.html');
+  await page.goto('workspace.html');
   await page.waitForFunction(() => window.__detailEditor);
   await page.locator('#oebfz-input').setInputFiles(archive);
   await page.waitForFunction(() => !document.getElementById('detail-select').disabled, null, { timeout: 30_000 });

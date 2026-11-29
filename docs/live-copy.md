@@ -40,4 +40,4 @@ A `?demo` link (`editor.html?demo`, `?demo=nmb-two-storey`) still opens the exam
 
 ## Detail review button
 
-Each row in the scene tree's Details list has a cube button. It opens the detail review page (`detail-axo.html`) on the bundle the editor has open, with that detail selected. A folder is handed over as its folder, so Edit detail there saves to it. The live copy is read from the server. A bundle in memory is handed over as a copy, so edits made from the review page stay in that page (Download edit keeps them).
+Each row in the scene tree's Details list has a cube button. It opens the workspace (`workspace.html`) in review mode on the bundle the editor has open, with that detail selected. A folder is handed over as its folder, so Edit detail there saves to it. The live copy is read from the server. A bundle in memory is handed over as a copy, so edits made from the review page stay in that page (Download edit keeps them).

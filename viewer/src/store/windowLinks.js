@@ -9,8 +9,9 @@
  *   presence-hello { role }            a window joining the session says what it is; the others answer
  *   presence-here  { role }            the answer: "a <role> window is on this session"
  *   presence-bye   { role }            the window is closing
- *   workspace-open { kind, id, mode }  the workspace selects this item (kind 'profile' or 'detail', mode 'edit' or
- *                                      'review') and comes forward
+ *   workspace-open { kind, id, mode, action }  the workspace selects this item (kind 'profile' or 'detail', mode 'edit'
+ *                                      or 'review') and comes forward; action 'new' (kind 'detail', no id) starts its
+ *                                      New detail dialog (#227)
  *   model-show     { kind, id }        the model editor shows where an item is used (a profile: highlights and frames
  *                                      every element of it) and comes forward
  *   model-shown    { kind, id, count } its answer: how many elements it highlighted

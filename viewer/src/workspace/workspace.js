@@ -42,7 +42,7 @@ const BASE = import.meta.env.BASE_URL;
 const LIVE_DELAY_MS = 120;
 
 let ws = createWorkspaceState(parseWorkspaceUrl(location.search));
-const wanted = { ...ws };          // what the URL asked for, applied once the bundle is open
+const wanted = { ...ws, newDetail: new URLSearchParams(location.search).get('new') === 'detail' };   // what the URL asked for, applied once the bundle is open
 const shared = createSharedSelection();
 const live = createLiveModel();
 const sampleLive = createSampleLive();
@@ -406,8 +406,9 @@ function linkSession(s) {
   try { window.name = windowName(ROLES.WORKSPACE, s.id); } catch { /* optional */ }
   const presence = createPresence(s.sync, ROLES.WORKSPACE);
   const offs = [
-    s.sync.on(MSG.WORKSPACE_OPEN, async ({ kind, id, mode } = {}) => {
+    s.sync.on(MSG.WORKSPACE_OPEN, async ({ kind, id, mode, action } = {}) => {
       try { window.focus(); } catch { /* the browser may not allow it */ }
+      if (action === 'new' && kind === 'detail') { if (!$('new-btn').disabled) $('new-btn').click(); return; }
       if ((kind === 'detail' || kind === 'profile') && id) {
         if (ws.kind === kind && ws.id === id) { if (kind === 'detail' && mode) setWorkspaceMode(mode); return; }
         await openItem(kind, id, { mode });
@@ -522,7 +523,8 @@ function onRefresh(api) {
     if (wanted) {
       if (wanted.kind === 'profile' && b.ctx.profileIds.includes(wanted.id)) ws = selectItem(ws, 'profile', wanted.id);
       if (wanted.mode === 'review') { ws = setMode({ ...ws, kind: 'detail' }, 'review'); requestAnimationFrame(() => review.fitControls()); }
-      wanted.kind = null; wanted.mode = 'edit';
+      if (wanted.newDetail) setTimeout(() => $('new-btn').click(), 0);   // ?new=detail: the New detail dialog (#227)
+      wanted.kind = null; wanted.mode = 'edit'; wanted.newDetail = false;
     }
   }
   // the detail editor changed detail itself (a new one, the paired view, the URL): the library follows

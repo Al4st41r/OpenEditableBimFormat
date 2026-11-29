@@ -5,8 +5,9 @@ import { autoAnswerDialogs, dialogLog } from './dialogAnswers.js';
 const checks = fs.readFileSync(new URL('./detail-editor.checks.js', import.meta.url), 'utf8');
 
 test('detail editor: open demo, select, drag, draw, undo, preview, save', async ({ page }) => {
-  await page.goto('detail-editor.html?demo=1');
+  await page.goto('workspace.html?demo=1');
   await page.waitForFunction(() => window.__detailEditor?.state());
+  await page.waitForTimeout(1500);   // the workspace lays out its panes and the 2D canvas refits
 
   const report = await page.evaluate(checks);
   const failures = report.filter((line) => !line.startsWith('PASS'));
@@ -20,7 +21,7 @@ test('detail editor: open demo, select, drag, draw, undo, preview, save', async 
 
 test('detail editor: a new paired view is named first, and material pickers show names (#163)', async ({ page }) => {
   const answer = await autoAnswerDialogs(page);
-  await page.goto('detail-editor.html?demo=1');
+  await page.goto('workspace.html?demo=1');
   await page.waitForFunction(() => window.__detailEditor?.state());
 
   // The toolbar picker shows the material's name; its value stays the id.
@@ -46,33 +47,28 @@ test('detail editor: a new paired view is named first, and material pickers show
 });
 
 test('detail editor: trim and extend with reference lines and region outlines, move and copy by 2 points (#166)', async ({ page }) => {
-  await page.goto('detail-editor.html?demo=1');
+  await page.goto('workspace.html?demo=1');
   await page.waitForFunction(() => window.__detailEditor?.state());
   const report = await page.evaluate(fs.readFileSync(new URL('./detail-editor-trim.checks.js', import.meta.url), 'utf8'));
   expect(report.filter((line) => !line.startsWith('PASS')), report.join('\n')).toEqual([]);
 });
 
-test('detail editor: region priority and plan cut height; trim into two, extend a region edge, extend to edges carried on (#183, #185)', async ({ page, context }) => {
-  await page.goto('detail-editor.html?demo=1');
+test('detail editor: region priority and plan cut height; trim into two, extend a region edge, extend to edges carried on (#183, #185)', async ({ page }) => {
+  await page.goto('workspace.html?demo=1');
   await page.waitForFunction(() => window.__detailEditor?.state());
   const report = await page.evaluate(fs.readFileSync(new URL('./detail-editor-props.checks.js', import.meta.url), 'utf8'));
   expect(report.filter((line) => !line.startsWith('PASS')), report.join('\n')).toEqual([]);
 
-  // 3D opens the review page on this bundle's session (#223): it shows the detail with both fields, unsaved
-  const [review] = await Promise.all([context.waitForEvent('page'), page.click('#view3d-btn')]);
-  await review.waitForLoadState();
-  await expect(review.locator('#download-btn')).toBeVisible({ timeout: 30_000 });
-  await review.waitForFunction(() => window.__axo?.detail('detail-corner-cavity-butt'));
-  const shown = await review.evaluate((id) => window.__axo.detail(id), 'detail-corner-cavity-butt');
+  // the workspace's 3D pane shows the detail with both fields, unsaved
+  await expect.poll(() => page.evaluate(() => window.__workspace.model()?.prisms.length ?? 0), { timeout: 30_000 }).toBeGreaterThan(0);
   const stored = await page.evaluate(async () => window.__detailEditor.session().adapter.readJson(`details/${window.__detailEditor.state().doc.id}.json`));
   expect(stored.cut_height_m).toBe(1.5);
   expect(stored.geometry.regions[0].priority).toBe(5);
-  expect(shown.cut_height_m).toBe(1.5);
-  await expect(review.locator('#status')).not.toContainText(/Could not/);
+  expect(await page.evaluate(() => window.__detailEditor.state().doc.cut_height_m)).toBe(1.5);
 });
 
 test('detail editor: DXF import reads bulged polyline segments as arcs (#166)', async ({ page }) => {
-  await page.goto('detail-editor.html?demo=1');
+  await page.goto('workspace.html?demo=1');
   await page.waitForFunction(() => window.__detailEditor?.state());
   const marks = () => page.evaluate(() => window.__detailEditor.state().doc.annotations ?? []);
   const before = (await marks()).length;

@@ -65,7 +65,7 @@ export function parseWorkspaceUrl(search = '') {
 /** `search` with the state's item and mode in it; every other parameter (session, bundle) is kept. */
 export function workspaceSearch(search, s) {
   const q = new URLSearchParams(search);
-  q.delete('detail'); q.delete('profile'); q.delete('mode');
+  q.delete('detail'); q.delete('profile'); q.delete('mode'); q.delete('new');
   for (const k of ['demo', 'blank']) q.delete(k);   // what was opened at load, not what is shown now
   if (s.kind && s.id) q.set(s.kind, s.id);
   if (s.kind === 'detail' && s.mode === 'review') q.set('mode', 'review');

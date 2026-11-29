@@ -44,6 +44,7 @@ describe('URL', () => {
     const s = createWorkspaceState({ kind: 'detail', id: 'd2', mode: 'review' });
     expect(workspaceSearch('?session=abcd&detail=d1&demo=1', s)).toBe('?session=abcd&detail=d2&mode=review');
     expect(workspaceSearch('?bundle=x.oebf&detail=d1&mode=review', { kind: 'profile', id: 'p 1', mode: 'view' })).toBe('?bundle=x.oebf&profile=p+1');
+    expect(workspaceSearch('?session=a&new=detail', { kind: null, id: null, mode: 'edit' })).toBe('?session=a');
     expect(workspaceSearch('?blank', { kind: null, id: null, mode: 'edit' })).toBe('');
   });
 });

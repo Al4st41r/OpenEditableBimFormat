@@ -274,22 +274,14 @@ document.getElementById('open-file-btn').addEventListener('click', () => {
 });
 
 editProfilesBtn.addEventListener('click', () => {
+  // The profiles are edited in the workspace (#227). The served example opens there by name; a folder or archive the
+  // viewer holds cannot be handed to another page (the viewer has no session), so it is opened again there.
   if (demoLoaded) {
-    // without an opener, the profile editor reads ?bundle= itself (and Save downloads the profile)
-    window.open(`${import.meta.env.BASE_URL}profile-editor.html?bundle=${DEMO_BUNDLE}`, '_blank', 'noopener');
+    window.open(`${import.meta.env.BASE_URL}workspace.html?bundle=${DEMO_BUNDLE}`, '_blank', 'noopener');
     return;
   }
-  if (!currentDirHandle) {
-    statusEl.textContent = 'Profile editor requires an .oebf folder — not available for .oebfz files.';
-    return;
-  }
-  const tab = window.open(import.meta.env.BASE_URL + 'profile-editor.html', '_blank');
-  window.addEventListener('message', function handler(e) {
-    if (e.data?.type === 'ready' && e.source === tab) {
-      tab.postMessage({ type: 'bundle-handle', handle: currentDirHandle }, window.location.origin);
-      window.removeEventListener('message', handler);
-    }
-  });
+  window.open(`${import.meta.env.BASE_URL}workspace.html`, '_blank', 'noopener');
+  statusEl.textContent = 'The workspace opened in a new tab: open the same bundle there to edit its profiles.';
 });
 
 export { scene, renderer, camera, controls };

@@ -1197,16 +1197,17 @@ function _addDetailToTree(id) {
  * 'review'. There is one workspace per session: if it is open it comes forward and switches to the item (a
  * 'workspace-open' message), otherwise a new window opens on the session (it joins and is sent the bundle).
  */
-function _openWorkspace(kind, id, mode = 'edit') {
+function _openWorkspace(kind, id, mode = 'edit', action = null) {
   if (!adapter || !session) return null;
   const params = kind && id ? { [kind]: id, mode: kind === 'detail' && mode === 'review' ? 'review' : undefined } : {};
+  if (action === 'new') params.new = kind;   // the workspace starts its New detail dialog
   const r = openOrReuse({
     windowRef: window,
     name: windowName(ROLES.WORKSPACE, session.id),
     url: `${import.meta.env.BASE_URL}${session.url(ROLE_PAGE.workspace, params)}`,
     page: ROLE_PAGE.workspace,
     known: !!_presence?.has(ROLES.WORKSPACE),
-    message: () => session.sync.send(MSG.WORKSPACE_OPEN, { kind, id, mode }),
+    message: () => session.sync.send(MSG.WORKSPACE_OPEN, { kind, id, mode, action }),
   });
   if (r === 'blocked') statusBar.textContent = 'Pop-up blocked — allow pop-ups for this site.';
   else if (r === 'messaged') statusBar.textContent = `The workspace on this bundle shows ${id ?? 'the bundle'} (it is open in another window).`;
@@ -1264,7 +1265,7 @@ function _showProfileInModel(id) {
   return ids.length;
 }
 
-document.getElementById('add-detail-btn').addEventListener('click', () => _openDetailEditor(null));
+document.getElementById('add-detail-btn').addEventListener('click', () => _openWorkspace('detail', null, 'edit', 'new'));
 
 document.getElementById('add-subassembly-btn').addEventListener('click', async () => {
   if (!adapter) return;

@@ -1122,13 +1122,9 @@ export function startDetailEditor(hooks = {}) {
 
   /** Open the profile editor on a profile of this bundle. */
   function openProfileEditor(active) {
-    if (hooks.editProfile) {   // in the workspace: the profile opens in the same page, never a tab (#226)
-      if (bundle && active) hooks.editProfile(active); else status('There is no profile to edit in this bundle.', true);
-      return;
-    }
-    if (!bundle || !st || !session) { status('Open a detail first.', true); return; }
-    const tab = window.open(`${import.meta.env.BASE_URL}${session.url('profile-editor.html', { profile: active })}`, '_blank');
-    if (!tab) status('The browser blocked the profile editor tab. Allow pop-ups for this site.', true);
+    // the profile opens in the same page, never a tab (#226); the standalone page is now a redirect (#227)
+    if (hooks.editProfile && bundle && active) hooks.editProfile(active);
+    else status('There is no profile to edit in this bundle.', true);
   }
 
   $('profile-btn').addEventListener('click', () => openProfileEditor(profileToEdit()));
@@ -1177,15 +1173,8 @@ export function startDetailEditor(hooks = {}) {
   });
 
   // ── 3D ───────────────────────────────────────────────────────────────────────
-  // The review page draws the 3D view. It opens on this bundle's session (#223), so it shows the detail as it is now
-  // (saved or not, as the live edits are in the shared bundle) and redraws as it is edited here.
-  $('view3d-btn').addEventListener('click', async () => {
-    if (hooks.view3d) { hooks.view3d(); return; }
-    if (!st || !session) { status('Open a detail first.', true); return; }
-    await pushDetailLive();
-    const tab = window.open(`${import.meta.env.BASE_URL}${session.url('detail-axo.html', { detail: st.doc.id })}`, '_blank');
-    if (!tab) status('Pop-up blocked — allow pop-ups for this site.', true);
-  });
+  // The workspace draws the 3D view beside the drawing (the standalone review page is now a redirect, #227).
+  $('view3d-btn').addEventListener('click', () => hooks.view3d?.());
 
   // ── help ─────────────────────────────────────────────────────────────────────
   function showHelp() {
