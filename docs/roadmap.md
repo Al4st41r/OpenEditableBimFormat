@@ -1,6 +1,6 @@
 # OEBF Project Roadmap
 
-**Last updated:** 2026-11-20
+**Last updated:** 2026-11-29
 **Latest tag:** `v0.4.0` (2026-11-20; covers v0.3, v0.4 and Phase 8)
 **Tests:** see `docs/project-status.md`
 **Deployed at:** `architools.drawingtable.net/oebf/`
@@ -63,6 +63,7 @@ Each milestone is a GitHub milestone; its open issues are the plan. Issues waiti
 
 **Theme:** Close Phase 8. A detail can be drawn, checked in 3D and issued on a sheet without a building, and the 3D geometry is watertight and follows one rule for closed paths.
 
+- **Workspace and navigation (#223–#227):** the model editor keeps its own window; profiles, details and their 3D views move into one workspace page, with live sync between the two windows and context jumps both ways. See `docs/plans/2026-11-29-workspace-and-navigation.md`. #221 and #222 follow the workspace shell (#224).
 - **Details on their own (#216):** start a detail with no building; open its 3D view from any bundle, not only the served examples.
 - **Sheets with both views (#215):** the 2D drawing to scale beside the axonometric on one sheet.
 - **Geometry correctness:** one rule for `closed: true` paths in the viewer, the validator and the exporters (#214); no gap when a vertex lies on a cut plane (#211); capped junction cuts so meshes are closed (#213), which the quantities work in v0.6 needs.
