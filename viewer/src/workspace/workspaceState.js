@@ -3,8 +3,7 @@
  * takes, the mode (edit or review) and which of the 2D and 3D panes are open. Pure: no DOM.
  *
  * The tool set follows the kind of item. A detail has the detail editor's tools (edit) and the review's (review).
- * A profile has no tools here yet: it is listed and described, and opens in the profile editor (#225 brings the
- * profile tools into the workspace).
+ * A profile has the profile editor's tools (edit, #225), with its sample sweep in the 3D pane.
  *
  * URL: ?detail=<id> or ?profile=<id> names the item, ?mode=review the mode; ?session= and ?bundle= are the
  * detail editor's (see editor.js) and are kept as they are.
@@ -12,7 +11,7 @@
 
 export const TOOLSETS = {
   detail: { modes: ['edit', 'review'], panes: true },
-  profile: { modes: ['view'], panes: false },
+  profile: { modes: ['edit'], panes: true },
 };
 
 /** The tool set an item of this kind takes (null for no item). */

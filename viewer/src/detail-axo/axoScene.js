@@ -27,6 +27,15 @@ export function prismGeometry(plane, prism) {
   return geometry;
 }
 
+/** Geometry for a solid already swept in world space (a profile's sample sweep, #225): { vertices, normals, indices }. */
+export function meshGeometry(mesh) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(mesh.vertices, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
+  geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+  return geometry;
+}
+
 export class AxoViewer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -55,7 +64,11 @@ export class AxoViewer {
     this.resize();
   }
 
-  /** @param {object} model - from buildAxoModel; @param {(id: string) => string} colourOf */
+  /**
+   * @param {object} model - from buildAxoModel, or a profile's sample sweep (workspace/sampleSweep.js), whose solids
+   *   carry a world-space `mesh` and which has `lines` of its own (the height limit, the FFL)
+   * @param {(id: string) => string} colourOf
+   */
   setModel(model, colourOf, keepCamera = false) {
     this.model = model; this.colourOf = colourOf;
     if (this.group) {
@@ -78,10 +91,16 @@ export class AxoViewer {
 
     for (const prism of model.prisms) {
       if (!(prism.points.length >= 3) || !(prism.w1 > prism.w0)) continue;
-      // The clip cuts the polygon itself, so the solid is closed at the cut line.
-      const points = this.show.clip ? clipPolygon(prism.points, model.clip) : prism.points;
-      if (points.length < 3) continue;
-      const geometry = prismGeometry(model.plane, { ...prism, points });
+      let geometry;
+      if (prism.mesh) {
+        if (!prism.mesh.indices.length) continue;
+        geometry = meshGeometry(prism.mesh);
+      } else {
+        // The clip cuts the polygon itself, so the solid is closed at the cut line.
+        const points = this.show.clip ? clipPolygon(prism.points, model.clip) : prism.points;
+        if (points.length < 3) continue;
+        geometry = prismGeometry(model.plane, { ...prism, points });
+      }
       const mesh = new THREE.Mesh(geometry, materialFor(prism.materialId, prism.kind === 'region'));
       mesh.userData = { kind: prism.kind, edges: false, itemId: prism.id, baseMaterial: mesh.material, materialColour: mesh.material, area: Math.abs(signedArea(prism.points)), priority: priorityOf(prism) };
       this.group.add(mesh);
@@ -119,6 +138,9 @@ export class AxoViewer {
     const unit = Math.max(this.radius, 0.1) * 0.03;
     lines(refs, dash('#d33', unit * 3, unit), 'refs');
     lines(clipBox, dash('#777', unit * 2, unit * 1.5), 'clip');
+    // a profile's sample sweep: its height limit (orange, as the profile editor draws it) and FFL (blue)
+    lines((model.lines ?? []).filter((l) => l.kind === 'limit'), dash('#cc8800', unit * 2, unit), 'refs');
+    lines((model.lines ?? []).filter((l) => l.kind === 'ffl'), dash('#3a7bd5', unit * 2, unit), 'refs');
     this.scene.add(this.guides);
   }
 

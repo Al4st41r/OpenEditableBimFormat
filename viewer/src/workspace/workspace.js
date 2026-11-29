@@ -2,19 +2,23 @@
  * workspace.js — The workspace page (workspace.html, #224): profiles and details of one bundle in one window.
  *
  *   library     every profile and detail in the bundle, with a filter (library.js); the item picked chooses the
- *               tool set (workspaceState.js): a detail has the detail editor's tools, a profile is described and
- *               opens in the profile editor until #225 brings its tools here (profileView.js)
+ *               tool set (workspaceState.js): a detail has the detail editor's tools, a profile the profile editor's
  *   2D pane     the detail editor (detail-editor/editor.js, mounted with hooks); in review mode the drawing as it
- *               prints instead (reviewPane.js)
- *   3D pane     the detail on its own (buildAxoModel, AxoViewer), rebuilt from the unsaved state a moment after
- *               each edit (liveModel.js)
- *   selection   shared both ways between the panes (sharedSelection.js)
+ *               prints instead (reviewPane.js). For a profile, the profile editor (profile-editor/editor.js, mounted
+ *               with hooks, #225), its form in the right-hand panel
+ *   3D pane     the detail on its own (buildAxoModel, AxoViewer), or the profile swept along a straight sample
+ *               (sampleSweep.js, the model editor's sweep), rebuilt from the unsaved state a moment after each edit
+ *               (liveModel.js, createSampleLive)
+ *   selection   shared both ways between the panes (sharedSelection.js; a profile's layer by its index)
  *
- * The bundle is a session of the shared store (#223), opened here or joined with ?session=<id>; Save writes every
- * window's changes, and undo is the detail editor's own, so it undoes only the edits made in this window.
+ * The bundle is a session of the shared store (#223), opened here (by the detail editor) or joined with ?session=<id>,
+ * and handed to the profile editor. Save writes every window's changes. Each editor keeps its own undo, so undo undoes
+ * only the edits made in this window; a profile's edits reach the open details here (editor.reload) and every other
+ * window on the bundle (the store) before Save.
  */
 
 import { startDetailEditor } from '../detail-editor/editor.js';
+import { startProfileEditor } from '../profile-editor/editor.js';
 import { toJsonText } from '../detail-editor/detailSerializer.js';
 import { isDirty } from '../detail-editor/pageState.js';
 import { AxoViewer } from '../detail-axo/axoScene.js';
@@ -24,7 +28,8 @@ import { createSharedSelection } from './sharedSelection.js';
 import { createLiveModel } from './liveModel.js';
 import { createWorkspaceState, selectItem, setMode, togglePane, parseWorkspaceUrl, workspaceSearch } from './workspaceState.js';
 import { createReviewPane } from './reviewPane.js';
-import { profileViewHtml, detailsUsingProfile } from './profileView.js';
+import { createSampleLive, solidIdsOfLayer, layerOfSolid, clampSampleLength, DEFAULT_SAMPLE_LENGTH_M } from './sampleSweep.js';
+import { toDisplay, fromDisplay, unitLabel } from '../editor/units.js';
 import { esc } from '../detail-review/reviewInfo.js';
 import { fitSelectToChoice } from '../ui/selectWidth.js';
 import { attachSplit } from '../ui/splitPane.js';
@@ -38,7 +43,10 @@ let ws = createWorkspaceState(parseWorkspaceUrl(location.search));
 const wanted = { ...ws };          // what the URL asked for, applied once the bundle is open
 const shared = createSharedSelection();
 const live = createLiveModel();
+const sampleLive = createSampleLive();
+let shownKind = null;              // what the 3D pane shows: 'detail' or 'profile'
 let editor = null;
+let profileEditor = null;
 let lastBundle = null;
 let original = { id: null, doc: null };   // the detail as it is in the bundle's files (compare, Download edit)
 let showOriginal = false;
@@ -63,7 +71,7 @@ $('png-btn').addEventListener('click', async () => {
   if (!blob) { editor.status('Could not save the view.', true); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${editor.state()?.doc.id ?? 'detail'}-${viewer.view}.png`;
+  a.download = `${(ws.kind === 'profile' ? ws.id : editor.state()?.doc.id) ?? 'detail'}-${viewer.view}.png`;
   a.click();
   URL.revokeObjectURL(a.href);
 });
@@ -74,6 +82,24 @@ $('axo-canvas').addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
   pick(viewer.pick(e.clientX, e.clientY));
 });
+
+// the length of a profile's sample sweep, in the display unit
+let sampleLength = DEFAULT_SAMPLE_LENGTH_M;
+try { sampleLength = clampSampleLength(localStorage.getItem('oebf-sample-length') ?? DEFAULT_SAMPLE_LENGTH_M); } catch { /* optional */ }
+function syncSampleLength() {
+  $('sample-length').value = toDisplay(sampleLength);
+  $('sample-length').step = unitLabel() === 'mm' ? '100' : '0.1';
+  $('sample-length-unit').textContent = unitLabel();
+}
+$('sample-length').addEventListener('change', () => {
+  const v = parseFloat($('sample-length').value);
+  sampleLength = clampSampleLength(Number.isFinite(v) ? fromDisplay(v) : DEFAULT_SAMPLE_LENGTH_M);
+  try { localStorage.setItem('oebf-sample-length', String(sampleLength)); } catch { /* optional */ }
+  syncSampleLength();
+  scheduleLive(true);
+});
+// after the editors' own handlers, which set the unit
+$('units-select').addEventListener('change', () => setTimeout(() => { syncSampleLength(); scheduleLive(true); }));
 
 attachSplit({ divider: $('divider'), container: $('panes'), first: $('canvas-wrap'), second: $('pane-3d'), onResize: () => viewer.resize() });
 new ResizeObserver(() => viewer.resize()).observe($('pane-3d'));
@@ -89,6 +115,13 @@ const review = createReviewPane({
 // ── shared selection ─────────────────────────────────────────────────────────
 /** A solid picked in 3D or in the review drawing (null: nothing): the 2D selects its member or region. */
 function pick(id) {
+  if (ws.kind === 'profile') {
+    // a solid of the sample is one layer: clicking the selected one again clears the selection
+    const index = layerOfSolid(sampleLive.current(), id);
+    profileEditor.select(index === profileEditor.selected() ? null : index);
+    paint3dSelection();
+    return;
+  }
   const model = live.current();
   const r = shared.pick(model, id);
   if (r.changed) {
@@ -100,6 +133,7 @@ function pick(id) {
 
 /** The 3D highlight and colours, from the shared selection and the review overlay. */
 function paint3dSelection() {
+  if (ws.kind === 'profile') { viewer.setOverlay(null, solidIdsOfLayer(sampleLive.current(), profileEditor?.selected())); return; }
   const overlay = ws.mode === 'review' ? review.overlayColours() : null;
   viewer.setOverlay(overlay, shared.highlighted(live.current()));
 }
@@ -121,7 +155,9 @@ function shownDoc() {
 }
 function updateLive() {
   clearTimeout(liveTimer); liveTimer = null;
-  if (ws.kind === 'profile') return;   // the panes are hidden; the detail's model is kept for when it comes back
+  const kind = ws.kind === 'profile' ? 'profile' : 'detail';
+  if (kind !== shownKind) { shownKind = kind; live.reset(); sampleLive.reset(); }   // the other kind was on show: build afresh
+  if (kind === 'profile') { updateProfileLive(); return; }
   const b = editor.bundle();
   const doc = ws.kind === 'detail' ? shownDoc() : null;   // no item: nothing to show
   const r = live.update(doc, b?.ctx.profiles ?? {});
@@ -141,6 +177,25 @@ function updateLive() {
       showingOriginal: showOriginal, highlighted: shared.highlighted(r.model), item: shared.item(), hairline: editor.isThin(),
     });
   }
+}
+
+/** The profile on screen, as edited, swept along the sample length (#225). */
+function updateProfileLive() {
+  if (!profileEditor) return;
+  const r = sampleLive.update(profileEditor.profileJson(), sampleLength);
+  if (r.error) profileEditor.status(`The 3D view could not follow the last edit: ${r.error}`, true);
+  if (r.changed) {
+    const mats = profileEditor.materials();
+    if (r.model) viewer.setModel(r.model, (id) => mats[id]?.colour_hex, r.sameProfile);
+    $('empty-3d').hidden = !!r.model?.prisms.length;
+    $('empty-3d').textContent = r.model ? 'This profile has no layers to sweep.' : 'The sample sweep of the profile you pick appears here.';
+    $('caption').hidden = !r.model;
+    if (r.model) {
+      const what = r.model.kind === 'wall' ? 'Wall' : r.model.kind === 'slab' ? 'Slab' : 'Slab, laid flat';
+      $('caption').textContent = `${what} · ${toDisplay(r.model.length)} ${unitLabel()} sample · ${r.model.prisms.length} solid${r.model.prisms.length === 1 ? '' : 's'} · Z up`;
+    }
+  }
+  paint3dSelection();
 }
 
 // ── the original (compare, Download edit) ────────────────────────────────────
@@ -192,12 +247,14 @@ function renderLibrary() {
   }, filter);
   const row = (it) => `<div class="lib-item${ws.kind === it.kind && ws.id === it.id ? ' selected' : ''}" data-kind="${it.kind}" data-id="${esc(it.id)}" title="${esc(it.title)}" role="button" tabindex="0">` +
     `<span class="name">${esc(it.label)}</span>${it.unsaved ? '<span class="unsaved" title="Unsaved changes">●</span>' : ''}<span class="meta">${esc(it.meta)}</span></div>`;
-  const section = (title, items, total) => `<h3>${title}<span class="count">${items.length === total ? total : `${items.length} of ${total}`}</span></h3>` +
+  const section = (title, items, total, extra = '') => `<h3>${title}<span class="count">${items.length === total ? total : `${items.length} of ${total}`}</span>${extra}</h3>` +
     (items.length ? items.map(row).join('') : `<div class="note">${total ? 'None match the filter.' : 'None in this bundle.'}</div>`);
-  list.innerHTML = section('Details', lib.details, lib.total.details) + section('Profiles', lib.profiles, lib.total.profiles);
+  const newProfile = '<button class="lib-new" data-new="profile" title="New profile" aria-label="New profile">+</button>';
+  list.innerHTML = section('Details', lib.details, lib.total.details) + section('Profiles', lib.profiles, lib.total.profiles, newProfile);
 }
 $('library-filter').addEventListener('input', (e) => { filter = e.target.value; renderLibrary(); });
 $('library-list').addEventListener('click', (e) => {
+  if (e.target.closest('[data-new="profile"]')) { profileEditor.create(); return; }   // opens here once it has an id
   const item = e.target.closest('.lib-item');
   if (item) openItem(item.dataset.kind, item.dataset.id);
 });
@@ -213,26 +270,19 @@ async function openItem(kind, id) {
     ws = selectItem(ws, 'detail', id);
     if (isPhone()) document.body.classList.remove('show-left');
   } else {
+    if (!profileEditor || !await profileEditor.open(id)) return;
     ws = selectItem(ws, 'profile', id);
-    renderProfile();
+    if (isPhone()) document.body.classList.remove('show-left');
   }
   sync();
+  if (kind === 'profile') afterProfileShown();
+  scheduleLive(true);
 }
 
-function renderProfile() {
-  const b = editor.bundle();
-  if (!b || ws.kind !== 'profile') return;
-  $('profile-view').innerHTML = profileViewHtml(ws.id, b.ctx.profiles[ws.id], {
-    materials: b.ctx.materials, usedBy: detailsUsingProfile(ws.id, b.ctx.details),
-  });
+/** The profile's drawing has just been shown: draw it for the room its pane has (all of it, as the page opens one). */
+function afterProfileShown() {
+  requestAnimationFrame(() => { profileEditor.redraw(); viewer.resize(); });
 }
-$('profile-view').addEventListener('click', (e) => {
-  const btn = e.target.closest('#open-profile-editor-btn');
-  const s = editor.session();
-  if (!btn || !s) return;
-  const tab = window.open(`${BASE}${s.url('profile-editor.html', { profile: btn.dataset.profile })}`, '_blank');
-  if (!tab) editor.status('The browser blocked the profile editor tab. Allow pop-ups for this site.', true);
-});
 
 // ── modes and panes ──────────────────────────────────────────────────────────
 function setWorkspaceMode(mode) {
@@ -249,7 +299,12 @@ $('mode-edit-btn').addEventListener('click', () => setWorkspaceMode('edit'));
 $('mode-review-btn').addEventListener('click', () => setWorkspaceMode('review'));
 /** The panes changed size (a pane or the library opened or closed): fit both drawings to their new room. */
 function refitPanes() {
-  setTimeout(() => { viewer.resize(); if (editor.state() && ws.kind === 'detail') editor.fit(); review.resetZoom(); }, 60);   // after the layout settles
+  setTimeout(() => {   // after the layout settles
+    viewer.resize();
+    if (editor.state() && ws.kind === 'detail') editor.fit();
+    if (ws.kind === 'profile') profileEditor?.redraw();
+    review.resetZoom();
+  }, 60);
 }
 $('pane2d-btn').addEventListener('click', () => { ws = togglePane(ws, '2d'); sync(); refitPanes(); });
 $('library-btn').addEventListener('click', () => {
@@ -291,7 +346,6 @@ function sync() {
   $('mode-review-btn').disabled = !st;
   $('pane2d-btn').classList.toggle('active', ws.panes['2d']);
   $('view3d-btn').classList.toggle('active', ws.panes['3d']);
-  $('profile-view').hidden = ws.kind !== 'profile';
   $('review-2d').hidden = !(ws.mode === 'review' && ws.kind === 'detail');
   syncReviewButtons();
   renderLibrary();
@@ -333,9 +387,29 @@ function onRefresh(api) {
   if (!st && ws.kind === 'detail') ws = { ...ws, kind: null, id: null };
   if (st && original.id !== st.doc.id) { original = { id: st.doc.id, doc: null }; showOriginal = false; loadOriginal(st.doc.id); }
   shared.fromEditor(live.current(), st?.selection);
-  if (ws.kind === 'profile') renderProfile();
   sync();
   scheduleLive();
+  if (api.session() !== profileSession) adoptSession(api.session());
+}
+
+// ── the profile editor, mounted here (#225) ──────────────────────────────────
+// It works on the detail editor's session: handed over whenever a bundle is opened, then the profile the workspace
+// shows is opened in it.
+let profileSession = null;
+async function adoptSession(s) {
+  if (!profileEditor || s === profileSession) return;
+  profileSession = s;
+  if (!s) return;
+  try {
+    await profileEditor.useSession(s);
+    if (s !== profileSession) return;   // another bundle was opened meanwhile
+    if (ws.kind === 'profile') {
+      if (await profileEditor.open(ws.id)) afterProfileShown();
+      else ws = { ...ws, kind: null, id: null };
+    }
+    sync();
+    scheduleLive(true);
+  } catch (err) { editor.status(`The profile tools could not open the bundle: ${err.message}`, true); }
 }
 
 editor = startDetailEditor({
@@ -345,8 +419,33 @@ editor = startDetailEditor({
   onFit: () => { viewer.fit(); review.resetZoom(); },
   onThin: () => scheduleLive(true),
   keysEnabled: () => ws.kind === 'detail' && ws.mode === 'edit',
+  active: () => ws.kind !== 'profile',
+  editProfile: (id) => openItem('profile', id),   // a member's profile opens here (step 4, #226, adds the way back)
   smallScreen: { key: 'workspace', text: 'The workspace is made for a larger screen. Here you can open and look at a detail; the buttons at the ends of the toolbar show the library and the properties.' },
 });
+
+profileEditor = startProfileEditor({
+  // the workspace's toolbar has its own Save, Undo, Fit and status for a detail; the profile's are beside them
+  ids: {
+    'save-btn': 'profile-save-btn', 'undo-btn': 'profile-undo-btn', 'redo-btn': 'profile-redo-btn', dirty: 'profile-dirty',
+    status: 'profile-status', 'fit-btn': 'profile-fit-btn', 'new-btn': 'profile-new-btn',
+    'open-btn': null, 'project-name': null, 'profile-search': null,
+  },
+  hooks: {
+    onChange: () => { if (ws.kind === 'profile') scheduleLive(); },
+    onSelect: () => paint3dSelection(),
+    onOpen: (id) => {
+      ws = id ? selectItem(ws, 'profile', id) : { ...ws, kind: null, id: null };
+      sync();
+      scheduleLive(true);
+    },
+    onWrite: (paths) => editor.reload(paths),   // the details here follow the profile; the library shows it unsaved
+    keysEnabled: () => ws.kind === 'profile',
+  },
+});
+$('profile-fit-btn').addEventListener('click', () => viewer.fit());
+syncSampleLength();
+if (editor.session()) adoptSession(editor.session());
 
 $('nmb-btn').addEventListener('click', () => editor.openServed('nmb-two-storey.oebf', 'detail-nmb-ew-slab-edge-section'));
 document.addEventListener('keydown', (e) => {
@@ -359,7 +458,9 @@ sync();
 // Read-only hook for headless checks and bug reports (the detail editor's own is window.__detailEditor).
 window.__workspace = {
   state: () => ws,
-  model: () => live.current(),
+  model: () => (ws.kind === 'profile' ? sampleLive.current() : live.current()),
+  profileEditor: () => profileEditor,
+  bundle: () => editor.bundle(),
   highlighted: () => shared.highlighted(live.current()),
   item: () => shared.item(),
   viewer: () => viewer,

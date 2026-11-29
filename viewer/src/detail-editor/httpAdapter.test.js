@@ -33,6 +33,10 @@ describe('HttpAdapter', () => {
     vi.stubGlobal('fetch', stub());
     await expect(new HttpAdapter('http://x/b.oebf/', 'b').readJson('nope.json')).rejects.toThrow('Missing file in bundle: nope.json');
   });
+  test('an HTML page in place of a file (a development server\'s fallback) is a missing file', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, headers: new Map([['content-type', 'text/html']]), text: async () => '<!DOCTYPE html>' })));
+    await expect(new HttpAdapter('http://x/b.oebf/', 'b').readJson('profiles/new.json')).rejects.toMatchObject({ name: 'NotFoundError' });
+  });
   test('open() lists the profiles used by details and elements, without duplicates', async () => {
     vi.stubGlobal('fetch', stub());
     const a = await HttpAdapter.open('http://x/b.oebf/', 'b');

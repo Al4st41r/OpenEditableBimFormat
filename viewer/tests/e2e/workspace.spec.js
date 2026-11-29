@@ -55,19 +55,21 @@ test('workspace: the library lists profiles and details, filters them, and the t
   await expect.poll(() => page.evaluate(() => window.__workspace.model()?.plane)).toBe('section');
   expect(new URL(page.url()).searchParams.get('detail')).toBe('detail-wall-cavity-section');
 
-  // a profile: the detail tools and panes give way to its description and the profile editor
+  // a profile: the detail tools give way to the profile editor's, and the 3D pane to its sample sweep (#225)
   await items('profile').filter({ hasText: 'cavity-250' }).click();
-  await expect(page.locator('#profile-view')).toBeVisible();
-  await expect(page.locator('#profile-view')).toContainText('profile-cavity-250');
-  await expect(page.locator('#profile-view')).toContainText('External Brick Leaf');
-  await expect(page.locator('#panes')).toBeHidden();
+  await expect(page.locator('#profile-svg')).toBeVisible();
+  await expect(page.locator('#layer-list .layer-name').first()).toHaveValue('External Brick Leaf');
+  await expect(page.locator('#panes')).toBeVisible();
   await expect(page.locator('#tool-rect')).toBeHidden();
+  await expect(page.locator('#tool-rect-btn')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__workspace.model()?.plane)).toBe('sweep');
   expect(new URL(page.url()).searchParams.get('profile')).toBe('profile-cavity-250');
 
   // and back: the detail is as it was
   await items('detail').filter({ hasText: 'wall-cavity-section' }).click();
-  await expect(page.locator('#panes')).toBeVisible();
+  await expect(page.locator('#profile-svg')).toBeHidden();
   await expect(page.locator('#tool-rect')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__workspace.model()?.plane)).toBe('section');
 });
 
 // ── live 3D and shared selection ─────────────────────────────────────────────

@@ -68,6 +68,9 @@ import { renderIcons } from '../ui/icons.js';
  *   onFit()          after Fit (the button or F)
  *   onThin(thin)     after the Thin button
  *   keysEnabled()    false while the page is not editing (eg the workspace in review mode): only Ctrl shortcuts work
+ *   active()         false while the host shows something else (the workspace with a profile open, #225): no key,
+ *                    clipboard or Ctrl shortcut reaches the detail editor
+ *   editProfile(id)  Edit profile on a member; without it the profile editor opens in a tab on this session
  *   smallScreen      { key, text } for the phone note
  * @returns the API the host uses (see the end of this function)
  */
@@ -578,8 +581,10 @@ export function startDetailEditor(hooks = {}) {
     if (st.tool === 'rect' && !controller.draft && !controller.pick) closeCmd();   // the rectangle is complete
   });
 
+  const inactive = () => !!hooks.active && !hooks.active();
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Alt') pointer.alt = true;
+    if (inactive()) return;
     if (typingPoints() && !e.ctrlKey && !e.metaKey && !e.altKey && /^[0-9@.\-]$/.test(e.key)
         && !['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) {
       e.preventDefault();
@@ -833,20 +838,20 @@ export function startDetailEditor(hooks = {}) {
    * Edits made in another window on this bundle: profiles (the layers of this detail move with theirs), materials,
    * junctions, and the detail itself when it has no unsaved changes here.
    */
-  async function onRemoteEdits(paths) {
+  async function onRemoteEdits(paths, { local = false } = {}) {
     if (!bundle || !session) return;
     try {
       const before = bundle.ctx;
       const ctx = await loadDetailContext(bundle.adapter);
       bundle.ctx = ctx;
-      let note = `Changed in another window: ${paths.length} file${paths.length === 1 ? '' : 's'}`;
+      let note = local ? '' : `Changed in another window: ${paths.length} file${paths.length === 1 ? '' : 's'}`;
       if (st) {
         for (const p of paths) {
           const id = /^profiles\/(.+)\.json$/.exec(p)?.[1];
           if (!id || !before.profiles[id] || !ctx.profiles[id]) continue;
           const remap = remapDocLayers(st.doc, id, before.profiles[id], ctx.profiles[id]);
           if (remap.changed) st = commit(st, remap.doc);
-          note = remap.changed ? `Profile ${id} updated. Layer settings moved with their layers${remap.dropped ? `; ${remap.dropped} for removed layers dropped` : ''}.` : `Profile ${id} updated in another window.`;
+          note = remap.changed ? `Profile ${id} updated. Layer settings moved with their layers${remap.dropped ? `; ${remap.dropped} for removed layers dropped` : ''}.` : local ? note : `Profile ${id} updated in another window.`;
         }
         if (paths.includes(`details/${st.doc.id}.json`) && !isDirty(st)) {
           const doc = ctx.details.find((d) => d.id === st.doc.id);
@@ -859,8 +864,8 @@ export function startDetailEditor(hooks = {}) {
       }
       if (paths.includes('materials/library.json')) fillMaterialPicker(lastToolbarMaterial);
       refresh();
-      status(note);
-    } catch (err) { status(`An edit from another window could not be shown: ${err.message}`, true); }
+      if (note) status(note);
+    } catch (err) { status(`An edit from ${local ? 'the profile editor' : 'another window'} could not be shown: ${err.message}`, true); }
   }
 
   /**
@@ -1117,6 +1122,7 @@ export function startDetailEditor(hooks = {}) {
 
   /** Open the profile editor on a profile of this bundle. */
   function openProfileEditor(active) {
+    if (hooks.editProfile && bundle && active) { hooks.editProfile(active); return; }
     if (!bundle || !st || !session) { status('Open a detail first.', true); return; }
     const tab = window.open(`${import.meta.env.BASE_URL}${session.url('profile-editor.html', { profile: active })}`, '_blank');
     if (!tab) status('The browser blocked the profile editor tab. Allow pop-ups for this site.', true);
@@ -1324,10 +1330,10 @@ export function startDetailEditor(hooks = {}) {
       st = select(st, null); refresh();
     }
   }
-  document.addEventListener('copy', (e) => doCopy(e, false));
-  document.addEventListener('cut', (e) => doCopy(e, true));
+  document.addEventListener('copy', (e) => { if (!inactive()) doCopy(e, false); });
+  document.addEventListener('cut', (e) => { if (!inactive()) doCopy(e, true); });
   document.addEventListener('paste', (e) => {
-    if (!st || editingText(e)) return;
+    if (!st || editingText(e) || inactive()) return;
     const payload = parsePayload(e.clipboardData.getData('text/plain'));
     if (!payload) { status('The clipboard holds no regions or annotations from the detail editor.', true); return; }
     e.preventDefault();
@@ -1372,5 +1378,10 @@ export function startDetailEditor(hooks = {}) {
   };
   /** Push the detail on screen into the shared bundle now (it is otherwise pushed a moment after each change). */
   api.pushLive = () => pushDetailLive();
+  /**
+   * Re-read the bundle after another editor in this window wrote to it (the workspace's profile editor, #225): as an
+   * edit from another window would be, so the detail's layers follow a changed profile, without saying so.
+   */
+  api.reload = (paths) => onRemoteEdits(paths, { local: true });
   return api;
 }

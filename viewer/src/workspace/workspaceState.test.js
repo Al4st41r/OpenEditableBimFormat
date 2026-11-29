@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { createWorkspaceState, selectItem, setMode, togglePane, parseWorkspaceUrl, workspaceSearch, toolsetFor } from './workspaceState.js';
 
 describe('tool sets', () => {
-  it('a detail has edit and review; a profile is only viewed for now (#225)', () => {
+  it('a detail has edit and review; a profile is edited, with both panes (#225)', () => {
     expect(toolsetFor('detail').modes).toEqual(['edit', 'review']);
-    expect(toolsetFor('profile').modes).toEqual(['view']);
+    expect(toolsetFor('profile')).toEqual({ modes: ['edit'], panes: true });
     expect(toolsetFor(null)).toBeNull();
   });
 });
@@ -13,7 +13,7 @@ describe('workspace state', () => {
   it('selecting a profile takes its tool set; a detail after it returns to the mode the last detail had', () => {
     let s = createWorkspaceState({ kind: 'detail', id: 'd1', mode: 'review' });
     s = selectItem(s, 'profile', 'p1');
-    expect(s).toMatchObject({ kind: 'profile', id: 'p1', mode: 'view' });
+    expect(s).toMatchObject({ kind: 'profile', id: 'p1', mode: 'edit' });
     s = selectItem(s, 'detail', 'd2');
     expect(s).toMatchObject({ kind: 'detail', id: 'd2', mode: 'review' });
   });
