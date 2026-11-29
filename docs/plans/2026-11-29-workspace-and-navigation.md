@@ -79,6 +79,10 @@ Each step is one issue in milestone v0.5.
 - **FileSystem Access handles across windows.** A handle can be sent to another window of the same origin by
   `postMessage`, but `BroadcastChannel` carries only structured-clone data, which includes handles in Chromium.
   Check this in step 1 before building on it; the fallback is a `postMessage` from the window that holds the handle.
+  Checked in step 1 (#223): a `FileSystemDirectoryHandle` posted on a `BroadcastChannel` arrives as a working handle
+  in another window of the origin (Chromium build 1234, headless, an origin-private folder; the e2e test
+  `shared-bundle.spec.js` reads and writes through it). `store/session.js` still falls back to asking the opener by
+  `postMessage` if a browser throws `DataCloneError`.
 - **Memory bundles** (`.oebfz`, blank bundles) have no file on disk, so the first window to open one is the owner of
   the bytes until Save writes an `.oebfz`. The other window receives the snapshot when it joins.
 - **Tests.** The existing e2e specs for the profile editor, detail editor and review page move to the workspace in

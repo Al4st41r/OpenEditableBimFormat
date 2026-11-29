@@ -1,7 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { materialFields, materialFromAnswers, addToContext, similarNote, materialFooter, NEW_MATERIAL, IMPORT_MATERIAL } from './newMaterial.js';
 import { saveNewMaterials } from './detailStore.js';
-import { materialsAddedMessage, parseMaterialsAdded } from './messages.js';
 import { checkFields } from '../ui/dialog.js';
 import { MemoryAdapter } from '../editor/storageAdapter.js';
 import { readExample, makeMemoryAdapter } from './testUtils.js';
@@ -138,29 +137,6 @@ describe('saveNewMaterials', () => {
     const a = new MemoryAdapter(new Map(), 'b');
     expect(await saveNewMaterials(a, [])).toEqual([]);
     await expect(a.readJson('materials/library.json')).rejects.toThrow();
-  });
-});
-
-describe('materials-added message', () => {
-  const OWN = 'https://architools.drawingtable.net';
-  const tab = { name: 'tab' };
-  const c = { ownOrigin: OWN, tab };
-  const m = materialFromAnswers(answers(), existing);
-
-  test('round trips and survives structured clone', () => {
-    const msg = materialsAddedMessage({ materials: [m], persisted: true });
-    expect(() => structuredClone(msg)).not.toThrow();
-    expect(parseMaterialsAdded({ origin: OWN, source: tab, data: msg }, c)).toEqual({ materials: [m], persisted: true });
-    expect(parseMaterialsAdded({ origin: OWN, source: tab, data: materialsAddedMessage({ materials: [m] }) }, c).persisted).toBe(false);
-  });
-
-  test('another origin or window, or a malformed payload, is ignored', () => {
-    const msg = materialsAddedMessage({ materials: [m] });
-    expect(parseMaterialsAdded({ origin: 'https://evil.example', source: tab, data: msg }, c)).toBeNull();
-    expect(parseMaterialsAdded({ origin: OWN, source: {}, data: msg }, c)).toBeNull();
-    for (const data of [null, 'x', { type: 'materials-added' }, { ...msg, materials: [] }, { ...msg, materials: [{ id: 3 }, { id: 'mat-x', type: 'Profile' }] }]) {
-      expect(parseMaterialsAdded({ origin: OWN, source: tab, data }, c)).toBeNull();
-    }
   });
 });
 

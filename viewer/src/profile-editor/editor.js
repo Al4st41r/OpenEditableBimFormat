@@ -2,7 +2,7 @@
  * editor.js — Profile Editor orchestrator
  *
  * Responsibilities:
- *   - Receive FileSystemDirectoryHandle from opener or prompt user to open one
+ *   - Open a folder, or join the bundle another window has open (?session=, #223), or a served bundle (?bundle=)
  *   - List profiles in bundle, populate selector
  *   - Load selected profile into canvas + form
  *   - Keep canvas and form in sync (bidirectional)
@@ -11,6 +11,8 @@
  */
 
 import { HttpAdapter, BUNDLE_NAME } from '../detail-editor/httpAdapter.js';
+import { FsaAdapter, readJsonOr, isNotFound } from '../editor/storageAdapter.js';
+import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
 import { loadDetailContext } from '../detail-editor/detailStore.js';
 import { initCanvas, renderCanvas, setOriginSnap, setView, fitBox, contentSize, visibleBox } from './profileCanvas.js';
 import { snapTargets, snapToTargets } from './profileSnap.js';
@@ -67,7 +69,10 @@ unitsSelect.addEventListener('change', () => {
 });
 
 // ── State ─────────────────────────────────────────────────────────────────────
-let dirHandle  = null;
+// The bundle is a session's store (#223): what is read includes the unsaved edits of every window on the bundle, and
+// what is written here shows in them at once. Save writes every window's changes to the bundle's files.
+let session    = null;
+let adapter    = null;
 let matMap     = {};
 let matIds     = [];
 
@@ -77,16 +82,11 @@ async function _onNewMaterial(mat) {
   _newMaterials[mat.id] = mat;
   matMap[mat.id] = mat;
   if (!matIds.includes(mat.id)) matIds.push(mat.id);
-  if (!dirHandle) return;
-  let lib = { '$schema': 'oebf://schema/0.1/materials', materials: [] };
-  try {
-    const mh = await dirHandle.getDirectoryHandle('materials');
-    const fh = await mh.getFileHandle('library.json');
-    lib = JSON.parse(await (await fh.getFile()).text());
-  } catch { /* no materials dir yet */ }
+  if (!adapter || memoryMode) return;
+  const lib = await readJsonOr(adapter, 'materials/library.json', { '$schema': 'oebf://schema/0.1/materials', materials: [] });
   if (!Array.isArray(lib.materials)) lib.materials = [];
   if (!lib.materials.some(m => m.id === mat.id)) lib.materials.push(mat);
-  await _writeFile('materials/library.json', JSON.stringify(lib, null, 2));
+  await adapter.writeJson('materials/library.json', lib);
 }
 let currentId  = null;
 let currentDesc = '';
@@ -133,9 +133,31 @@ function _flushRecord() {
   if (_recordTimer === null) return;
   clearTimeout(_recordTimer);
   _recordTimer = null;
-  if (currentId) _history.record(_snapshot());
+  if (currentId) { _history.record(_snapshot()); _pushLive(); }
   _syncHistoryUi();
 }
+
+/**
+ * The profile on screen, into the shared bundle at once (#223): the walls and slabs that use it redraw in the other
+ * windows before Save. A step of this window's undo is pushed the same way, so it syncs like any edit.
+ */
+let _pushing = Promise.resolve();
+function _pushLive() {
+  if (!session || memoryMode || !currentId) return _pushing;
+  const id = currentId;
+  const current = getLayers(layerList);
+  const json = buildJson({ layers: current, originX, id, description: currentDesc, profileType, alignment, planWidth, ffl_m, height_limit_m, detail, lineweights });
+  const svg  = buildSvg({ layers: current, originX, matMap, profileType, alignment, planWidth });
+  _pushing = _pushing.then(async () => {
+    _ownWrite = true;
+    try {
+      await adapter.writeJson(`profiles/${id}.json`, json);
+      await adapter.writeRaw(`profiles/${id}.svg`, svg);
+    } finally { _ownWrite = false; }
+  }).catch((e) => _setError(`The profile was not shared: ${e.message}`));
+  return _pushing;
+}
+let _ownWrite = false;
 
 /** Note an edit: recorded as one undo step once the changes pause. */
 function _noteChange() {
@@ -148,7 +170,7 @@ function _noteChange() {
 function _syncHistoryUi() {
   undoBtn.disabled = !_history.canUndo;
   redoBtn.disabled = !_history.canRedo;
-  const dirty = _history.dirty;
+  const dirty = _history.dirty || !!session?.store.isDirty();   // the bundle's unsaved changes, from every window
   dirtyEl.hidden = !dirty;
   document.title = dirty ? `• ${_baseTitle}` : _baseTitle;
 }
@@ -158,6 +180,7 @@ function _undo() {
   const snap = _history.undo();
   if (!snap) return;
   _applySnapshot(snap);
+  _pushLive();
   _syncHistoryUi();
   _setStatus('Undone');
 }
@@ -167,12 +190,16 @@ function _redo() {
   const snap = _history.redo();
   if (!snap) return;
   _applySnapshot(snap);
+  _pushLive();
   _syncHistoryUi();
   _setStatus('Redone');
 }
 
-/** Whether the profile on screen has changes that are not saved. */
-function _isDirty() { _flushRecord(); return _history.dirty; }
+/**
+ * Whether the profile on screen has changes that would be lost. In a shared bundle every step is already in the
+ * bundle's unsaved state, so only a page with no session (a served bundle) can lose work by switching profile.
+ */
+function _isDirty() { _flushRecord(); return session ? false : _history.dirty; }
 
 /** Ask before discarding unsaved changes; true when it is fine to go on. */
 async function _okToDiscard() {
@@ -181,7 +208,8 @@ async function _okToDiscard() {
 }
 
 window.addEventListener('beforeunload', (e) => {
-  if (!_isDirty()) return;
+  // the last window on a bundle holds its unsaved changes; others still have them
+  if (!_isDirty() && !(session?.store.isDirty() && session.kind !== 'server')) return;
   e.preventDefault();
   e.returnValue = '';
 });
@@ -328,22 +356,36 @@ layerList.addEventListener('layers-changed', () => {
 openBtn.addEventListener('click', async () => {
   if (!await _okToDiscard()) return;
   try {
-    dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
-    await _loadBundle(dirHandle);
+    const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+    _useSession(hostSession(new FsaAdapter(handle)));
+    await _loadBundle();
   } catch (e) {
     if (e.name !== 'AbortError') _setError(`Error: ${e.message}`);
   }
 });
 
-async function _loadBundle(handle) {
-  dirHandle = handle;
-  const manifest  = await _readJson('manifest.json');
-  const materials = await _readJson('materials/library.json');
+/** Work on a session's bundle (#223). */
+let _offRemote = () => {};
+let _offUi = () => {};
+function _useSession(s) {
+  _offRemote(); _offUi();
+  session?.close();
+  session = s;
+  adapter = s.adapter;
+  memoryMode = false;
+  _offRemote = onRemoteChange(s.store, _onRemoteEdits);
+  _offUi = s.store.onChange(() => _syncHistoryUi());
+}
 
-  projectName.textContent = manifest.project_name;
+/** Read the open bundle: its name, materials and profiles, then open `requested` or the first profile. */
+async function _loadBundle(requested = null) {
+  const manifest  = await readJsonOr(adapter, 'manifest.json', {});
+  const materials = await readJsonOr(adapter, 'materials/library.json', { materials: [] });
+
+  projectName.textContent = manifest.project_name ?? adapter.name ?? '';
   matMap = {};
   matIds = [];
-  for (const m of materials.materials) {
+  for (const m of materials.materials ?? []) {
     matMap[m.id] = m;
     matIds.push(m.id);
   }
@@ -354,7 +396,43 @@ async function _loadBundle(handle) {
   profileSelect.disabled = false;
   newBtn.disabled        = false;
   addLayerBtn.disabled   = false;
-  _openInitialProfile(null);
+  _openInitialProfile(requested);
+}
+
+/**
+ * Edits made in another window on this bundle (#223): new or removed profiles are listed, new materials offered, and
+ * the profile on screen is shown as it now is (it becomes a new undo base: this window's undo covers its own steps).
+ */
+async function _onRemoteEdits(paths) {
+  if (!adapter || _ownWrite) return;
+  try {
+    if (paths.includes('materials/library.json')) {
+      const lib = await readJsonOr(adapter, 'materials/library.json', { materials: [] });
+      for (const m of lib.materials ?? []) { matMap[m.id] = m; if (!matIds.includes(m.id)) matIds.push(m.id); }
+      initForm(layerList, matIds, matMap, { onNewMaterial: _onNewMaterial });
+      if (currentId) setLayers(layerList, getLayers(layerList));
+    }
+    if (paths.some((p) => p.startsWith('profiles/'))) {
+      const keep = currentId;
+      const shown = new Set([...profileSelect.options].map((o) => o.value).filter(Boolean));
+      const onFile = new Set((await adapter.listDir('profiles')).filter((n) => n.endsWith('.json')).map((n) => n.replace(/\.json$/, '')));
+      for (const id of onFile) if (!shown.has(id)) profileSelect.appendChild(Object.assign(document.createElement('option'), { value: id, textContent: id }));
+      for (const id of shown) if (!onFile.has(id) && id !== keep) _dropOption(id);
+      profileSelect.value = keep ?? '';
+      _applySearch();
+    }
+    if (currentId && paths.includes(`profiles/${currentId}.json`) && _recordTimer === null) {
+      let data;
+      try { data = await adapter.readJson(`profiles/${currentId}.json`); }
+      catch (e) { if (isNotFound(e)) { _setStatus(`${currentId} was removed in another window`); return; } throw e; }
+      const st = editorStateFromJson(data);
+      ({ description: currentDesc, originX, layers, profileType, alignment, planWidth, ffl_m, height_limit_m, detail, lineweights } = st);
+      _applySnapshot({ layers, originX, profileType, alignment, planWidth, ffl_m, height_limit_m, detail, lineweights });
+      _history.record(_snapshot());
+      _syncHistoryUi();
+      _setStatus(`${currentId} changed in another window`);
+    }
+  } catch (e) { _setError(`An edit from another window could not be shown: ${e.message}`); }
 }
 
 /** Open the requested profile, or the first one, so a freshly loaded bundle does not show a blank canvas (#162). */
@@ -380,8 +458,7 @@ async function _listProfiles() {
 async function _listProfilesFromFsa() {
   profileSelect.innerHTML = '<option value="">— select profile —</option>';
   try {
-    const profilesDir = await dirHandle.getDirectoryHandle('profiles');
-    for await (const [name] of profilesDir) {
+    for (const name of (await adapter.listDir('profiles')).sort()) {
       if (name.endsWith('.json')) {
         const id = name.replace('.json', '');
         const opt = document.createElement('option');
@@ -454,6 +531,7 @@ document.getElementById('dup-btn').addEventListener('click', async () => {
   profileSelect.value = id;
   _renderCanvas();
   _history.reset(_snapshot(), { saved: false });
+  _pushLive();   // into the shared bundle at once, so it is not lost on switching profile (#223)
   _syncHistoryUi();
   _setStatus(`Copy as ${id}: unsaved`);
 });
@@ -473,23 +551,18 @@ searchInput.addEventListener('input', _applySearch);
 async function _readReferencingDocs() {
   const docs = {};
   for (const folder of ['elements', 'details']) {
-    let dir;
-    try { dir = await dirHandle.getDirectoryHandle(folder); } catch { continue; }
-    for await (const [name] of dir) {
+    for (const name of await adapter.listDir(folder)) {
       if (name.endsWith('.json')) docs[`${folder}/${name}`] = await _readJson(`${folder}/${name}`);
     }
   }
   return docs;
 }
 async function _removeFile(path) {
-  const parts = path.split('/');
-  let handle = dirHandle;
-  for (let i = 0; i < parts.length - 1; i++) handle = await handle.getDirectoryHandle(parts[i]);
-  try { await handle.removeEntry(parts.at(-1)); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+  try { await adapter.deleteFile(path); } catch (e) { if (!isNotFound(e)) throw e; }
 }
+/** Whether the profile is in the bundle (saved, or written by any window since). */
 async function _onDisk(id) {
-  try { await (await dirHandle.getDirectoryHandle('profiles')).getFileHandle(`${id}.json`); return true; }
-  catch { return false; }
+  return (await adapter.listDir('profiles')).includes(`${id}.json`);
 }
 function _dropOption(id) {
   [...profileSelect.options].find(o => o.value === id)?.remove();
@@ -509,7 +582,7 @@ document.getElementById('delete-btn').addEventListener('click', async () => {
   if (!currentId) return;
   const id = currentId;
   try {
-    if (dirHandle && !memoryMode && await _onDisk(id)) {
+    if (adapter && !memoryMode && await _onDisk(id)) {
       const uses = findUses(await _readReferencingDocs(), id);
       if (uses.length) {
         const list = uses.slice(0, 8).map(u => `${u.path} (${u.count})`).join('\n');
@@ -540,7 +613,7 @@ document.getElementById('rename-btn').addEventListener('click', async () => {
   if (!raw || raw.toLowerCase() === oldId) return;
   const id = raw.toLowerCase();
   try {
-    if (dirHandle && !memoryMode && await _onDisk(oldId)) {
+    if (adapter && !memoryMode && await _onDisk(oldId)) {
       layers = getLayers(layerList);
       const docs = await _readReferencingDocs();
       const uses = findUses(docs, oldId);
@@ -589,6 +662,7 @@ newBtn.addEventListener('click', async () => {
   saveBtn.disabled = false;
   _renderCanvas();
   _history.reset(_snapshot(), { saved: false });
+  _pushLive();   // into the shared bundle at once, so it is not lost on switching profile (#223)
   _syncHistoryUi();
   _setStatus('Unsaved new profile');
 
@@ -638,27 +712,23 @@ async function _save() {
     const svg  = buildSvg({ layers, originX, matMap, profileType, alignment, planWidth });
 
     if (memoryMode) {
-      if (window.opener) {
-        window.opener.postMessage(
-          { type: 'profile-saved', id: currentId, json, svg, newMaterials: Object.values(_newMaterials) },
-          window.location.origin,
-        );
-        _history.markSaved();
-        _setStatus('Saved');
-      } else {
-        // opened on its own (?bundle=): hand the files over as downloads
-        _download(`${currentId}.json`, JSON.stringify(json, null, 2), 'application/json');
-        _download(`${currentId}.svg`, svg, 'image/svg+xml');
-        const lib = Object.values(_newMaterials);
-        if (lib.length) _download('new-materials.json', JSON.stringify(lib, null, 2), 'application/json');
-        _history.markSaved();
-        _setStatus('Downloaded. Put the files in the bundle\'s profiles/ folder (see Publish in the detail editor).');
-      }
-    } else {
-      await _writeFile(`profiles/${currentId}.json`, JSON.stringify(json, null, 2));
-      await _writeFile(`profiles/${currentId}.svg`,  svg);
+      // a served bundle opened on its own (?bundle=): hand the files over as downloads
+      _download(`${currentId}.json`, JSON.stringify(json, null, 2), 'application/json');
+      _download(`${currentId}.svg`, svg, 'image/svg+xml');
+      const lib = Object.values(_newMaterials);
+      if (lib.length) _download('new-materials.json', JSON.stringify(lib, null, 2), 'application/json');
       _history.markSaved();
-      _setStatus('Saved');
+      _setStatus('Downloaded. Put the files in the bundle\'s profiles/ folder (see Publish in the detail editor).');
+    } else {
+      await _pushing;
+      await adapter.writeJson(`profiles/${currentId}.json`, json);
+      await adapter.writeRaw(`profiles/${currentId}.svg`,  svg);
+      // shared Save (#223): every window's unsaved changes to this bundle are written
+      const how = await session.save();
+      _history.markSaved();
+      _setStatus(how === 'unsaved'
+        ? 'Saved into the open bundle. It is held in memory: save it as an .oebfz in the editor window.'
+        : 'Saved');
     }
   } catch (e) {
     _setError(`Save failed: ${e.message}`);
@@ -742,26 +812,13 @@ async function _readJson(path) {
     if (!data) throw new Error(`Profile not found in memory bundle: ${id}`);
     return data;  // already a parsed object
   }
-  const parts = path.split('/');
-  let handle = dirHandle;
-  for (let i = 0; i < parts.length - 1; i++) {
-    handle = await handle.getDirectoryHandle(parts[i]);
-  }
-  const fh   = await handle.getFileHandle(parts.at(-1));
-  const file = await fh.getFile();
-  return JSON.parse(await file.text());
+  return adapter.readJson(path);
 }
 
+/** Write a file into the bundle: a .json is an entity, merged field by field with other windows' edits. */
 async function _writeFile(path, content) {
-  const parts = path.split('/');
-  let handle = dirHandle;
-  for (let i = 0; i < parts.length - 1; i++) {
-    handle = await handle.getDirectoryHandle(parts[i], { create: true });
-  }
-  const fh     = await handle.getFileHandle(parts.at(-1), { create: true });
-  const writer = await fh.createWritable();
-  await writer.write(content);
-  await writer.close();
+  if (path.endsWith('.json')) await adapter.writeJson(path, JSON.parse(content));
+  else await adapter.writeRaw(path, content);
 }
 
 
@@ -795,7 +852,18 @@ async function _openFromUrl(name, profileId) {
   } catch (err) { _setError(`Could not open ${name}: ${err.message}`); }
 }
 const _query = new URLSearchParams(window.location.search);
-if (_query.has('bundle') && !window.opener) _openFromUrl(_query.get('bundle'), _query.get('profile'));
+if (sessionIdFromUrl()) _joinFromUrl(sessionIdFromUrl(), _query.get('profile'));
+else if (_query.has('bundle')) _openFromUrl(_query.get('bundle'), _query.get('profile'));
+
+/** ?session=<id>: the bundle another window has open (#223), shared live with it. */
+async function _joinFromUrl(id, profileId) {
+  try {
+    _setStatus('Joining the bundle open in another window…');
+    _useSession(await joinSession(id));
+    await _loadBundle(profileId);
+    _setStatus(profileId && ![...profileSelect.options].some((o) => o.value === profileId) ? `Profile "${profileId}" is not in this bundle` : '');
+  } catch (err) { _setError(`Could not open the bundle: ${err.message}`); }
+}
 
 function _download(name, text, type) {
   const a = document.createElement('a');
@@ -805,26 +873,6 @@ function _download(name, text, type) {
   URL.revokeObjectURL(a.href);
 }
 
-// ── postMessage handle transfer ───────────────────────────────────────────────
-if (window.opener) {
-  window.opener.postMessage({ type: 'ready' }, window.location.origin);
-  window.addEventListener('message', async e => {
-    if (e.origin !== window.location.origin) return;
-
-    if (e.data?.type === 'bundle-handle') {
-      try {
-        await _loadBundle(e.data.handle);
-      } catch (err) {
-        _setError(`Error loading bundle: ${err.message}`);
-      }
-    }
-
-    if (e.data?.type === 'memory-bundle') {
-      try { _openMemoryBundle(e.data); }
-      catch (err) { _setError(`Error loading memory bundle: ${err.message}`); }
-    }
-  });
-}
 
 renderIcons();
 _renderCanvas();

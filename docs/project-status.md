@@ -1,14 +1,16 @@
 # OEBF Project Status
 
-**Date:** 2026-11-22
-**Branch:** main
-**Tests:** 2612 JS (Vitest, 165 test files) + 656 Python (641 ifc-tools, 15 live-server) + 73 Playwright e2e
+**Date:** 2026-11-29
+**Branch:** workspace-navigation
+**Tests:** 2584 JS (Vitest, 163 test files) + 656 Python (641 ifc-tools, 15 live-server) + 74 Playwright e2e
 
 ---
 
 ## Summary
 
 v0.1.0, `v0.2.0-editor-alpha` and v0.4.0 are tagged. v0.4.0 (2026-11-20) covers the work planned for v0.3 (IFC in the editor, snapping, the full properties panel) and v0.4 (the junction detail system) and Phase 8. Since then the project has added the detail review page with seven overlays, the New Model Building example bundle, `oebf validate` and `oebf apply`, openings cut through walls, and editor undo and redo. Phase 8 (editor polish and spec conformance) is in progress. The build is deployed at `architools.drawingtable.net/oebf/`.
+
+**One bundle shared by every window (#223, 2026-11-29).** Step 1 of the workspace plan (`docs/plans/2026-11-29-workspace-and-navigation.md`). A bundle opened in any of the four pages is a session: a store in front of the storage adapter (`viewer/src/store/bundleStore.js`) holds the edits since it was opened, merged field by field with a Lamport clock per field so that two windows converge, last edit winning; `bundleSync.js` sends each edit to the other windows on a `BroadcastChannel` named after the session, and `session.js` hosts or joins one (`?session=<id>`). A window that joins gets the state from a peer, which is how an archive or a blank bundle (no file on disk) reaches it; a folder handle travels on the channel (checked in Chromium). The four handoffs (folder handle by message, bundle snapshot, `localStorage` draft, `axo-bundle`) are replaced by this one route: the model editor, the profile editor, the detail editor and the review page each open the others with the session. Edits show in the other windows before Save (a profile edited in the profile editor redraws the walls in the model editor). Save in any window writes every window's changes; a folder is now written on Save rather than as each edit is made, and the live copy still saves as it goes. Undo stays per window and syncs like any edit; the model editor's undo puts back only the fields its own step changed. `tests/e2e/shared-bundle.spec.js` drives two windows on a folder.
 
 **Sloping wall tops and slab regions (#187, #195, 2026-11-22).** An element may carry `top`: one plane, or a list where the lowest wins (a gable). The editor and the guide use the start/end form (`height_at_start_m`, `height_at_end_m`, above the path's ends); import and hand editing may give a point and normal. When present it sets the wall's height, above the profile's `height_limit_m` if need be. The 3D sweep makes the bands tall enough, adds a path point at a ridge and cuts every layer down to the top (`viewer/src/geometry/wallTop.js`, `ifc-tools/src/oebf/wall_top.py`). Both exporters write each plane as a half-space clip, and both importers read an unbounded sloping clip back as `top` instead of dropping it. The properties panel has Top at start and Top at end fields. On a slab profile aligned to a face, a region's y now runs from that face into the slab (down from a top face, up from a bottom face): the profile editor draws and saves such regions, and the bottom-face canvas is now y-up. Follow-ups: #221 (slab regions in 3D and the detail drawings), #222 (sloping tops in the detail views, coursed gables, bounded clips).
 

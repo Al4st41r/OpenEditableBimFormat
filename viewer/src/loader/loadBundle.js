@@ -28,15 +28,17 @@ import { loadDetails, detailContext } from '../detail/loadDetails.js';
 import { isMembrane }        from '../membrane.js';
 
 /**
- * Load an OEBF bundle from a File System Access API directory handle.
+ * Load an OEBF bundle from a File System Access API directory handle, or through `readJson` (eg a bundle store).
  *
  * @param {FileSystemDirectoryHandle} dirHandle
  * @returns {Promise<{ meshes: Array, manifest: object, junctions: Array, arrays: Array, grids: Array, openings: Array, objects: Array, details: Array, materials: Array }>}
  */
-export async function loadBundle(dirHandle) {
-  const manifest  = await _readJson(dirHandle, 'manifest.json');
-  const model     = await _readJson(dirHandle, 'model.json');
-  const materials = await _readJson(dirHandle, 'materials/library.json');
+export async function loadBundle(dirHandle, { readJson = null } = {}) {
+  // a reader in place of the handle: the editor reads through its bundle store, which holds unsaved edits (#223)
+  const read = readJson ?? ((rel) => _readJson(dirHandle, rel));
+  const manifest  = await read('manifest.json');
+  const model     = await read('model.json');
+  const materials = await read('materials/library.json');
 
   const matMap = {};
   for (const m of materials.materials) matMap[m.id] = m;
@@ -46,9 +48,9 @@ export async function loadBundle(dirHandle) {
 
   for (const elementId of model.elements) {
     try {
-      const element  = await _readJson(dirHandle, `elements/${elementId}.json`);
-      const pathData = await _readJson(dirHandle, `paths/${element.path_id}.json`);
-      const profData = await _readJson(dirHandle, `profiles/${element.profile_id}.json`);
+      const element  = await read(`elements/${elementId}.json`);
+      const pathData = await read(`paths/${element.path_id}.json`);
+      const profData = await read(`profiles/${element.profile_id}.json`);
 
       const parsedPath    = parsePath(pathData);
       const profileShapes = buildProfileShape(profData);
@@ -61,11 +63,9 @@ export async function loadBundle(dirHandle) {
   const junctions = [];
   for (const junctionId of (model.junctions ?? [])) {
     try {
-      const junction = await _readJson(dirHandle, `junctions/${junctionId}.json`);
+      const junction = await read(`junctions/${junctionId}.json`);
       if (junction.rule === 'custom' && junction.custom_geometry) {
-        junction.geomData = await _readJson(
-          dirHandle,
-          `junctions/${junction.custom_geometry}`,
+        junction.geomData = await read(`junctions/${junction.custom_geometry}`,
         );
       }
       junctions.push(junction);
@@ -75,7 +75,7 @@ export async function loadBundle(dirHandle) {
   }
 
   // the details are read first, so a corner can take its layer ends from its detail (#206)
-  const readRel = (rel) => _readJson(dirHandle, rel);
+  const readRel = read;
   const detailCtx = await detailContext(readRel, model, new Map(prepared.map(p => [p.profile.id, p.profile])));
   const bonds = junctionBonds(prepared, junctions, detailCtx);
   for (const { id: elementId, element, points, shapes, options } of prepared) {
@@ -100,8 +100,8 @@ export async function loadBundle(dirHandle) {
 
   for (const slabId of (model.slabs ?? [])) {
     try {
-      const slab     = await _readJson(dirHandle, `slabs/${slabId}.json`);
-      const pathData = await _readJson(dirHandle, `paths/${slab.boundary_path_id}.json`);
+      const slab     = await read(`slabs/${slabId}.json`);
+      const pathData = await read(`paths/${slab.boundary_path_id}.json`);
       const mat      = matMap[slab.material_id];
       meshes.push({
         ...buildSlabMeshData(slab, pathData),
@@ -118,9 +118,9 @@ export async function loadBundle(dirHandle) {
   const arrays = [];
   for (const arrayId of (model.arrays ?? [])) {
     try {
-      const arrayDef   = await _readJson(dirHandle, `arrays/${arrayId}.json`);
-      const pathData   = await _readJson(dirHandle, `paths/${arrayDef.path_id}.json`);
-      const symbolDef  = await _readJson(dirHandle, `symbols/${arrayDef.source_id}.json`);
+      const arrayDef   = await read(`arrays/${arrayId}.json`);
+      const pathData   = await read(`paths/${arrayDef.path_id}.json`);
+      const symbolDef  = await read(`symbols/${arrayDef.source_id}.json`);
       const parsedPath = parsePath(pathData);
       arrays.push({ arrayDef, pathPoints: parsedPath.points, symbolDef });
     } catch (err) {
@@ -131,7 +131,7 @@ export async function loadBundle(dirHandle) {
   const grids = [];
   for (const gridId of (model.grids ?? [])) {
     try {
-      const grid = await _readJson(dirHandle, `grids/${gridId}.json`);
+      const grid = await read(`grids/${gridId}.json`);
       grids.push(grid);
     } catch (err) {
       console.warn(`[OEBF] Skipping grid ${gridId}: ${err.message}`);
@@ -141,8 +141,8 @@ export async function loadBundle(dirHandle) {
   const openings = [];
   for (const openingId of (model.openings ?? [])) {
     try {
-      const opening  = await _readJson(dirHandle, `openings/${openingId}.json`);
-      const pathData = await _readJson(dirHandle, `paths/${opening.path_id}.json`);
+      const opening  = await read(`openings/${openingId}.json`);
+      const pathData = await read(`paths/${opening.path_id}.json`);
       openings.push({ ...buildOpeningOutline(opening, pathData), opening, pathData });
     } catch (err) {
       console.warn(`[OEBF] Skipping opening ${openingId}: ${err.message}`);
@@ -153,10 +153,10 @@ export async function loadBundle(dirHandle) {
   const objects = [];
   for (const objectId of (model.objects ?? [])) {
     try {
-      const object = await _readJson(dirHandle, `objects/${objectId}.json`);
+      const object = await read(`objects/${objectId}.json`);
       const files = {};
       for (const rel of [`symbols/${object.symbol_id}.json`, `paths/${object.path_id}.json`, ...(object.opening_id ? [`openings/${object.opening_id}.json`] : [])]) {
-        files[rel] = await _readJson(dirHandle, rel);
+        files[rel] = await read(rel);
       }
       objects.push({ object, ...loadObjectPlacement(object, (rel) => files[rel]) });
     } catch (err) {

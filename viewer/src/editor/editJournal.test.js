@@ -12,8 +12,8 @@ describe('createJournal', () => {
     j.record({ path: 'b', before: 'x', after: 'y' });
     j.begin();
     j.record({ path: 'a', before: '1', after: '2' });
-    expect(j.undo()).toEqual([{ path: 'a', content: '1' }]);
-    expect(j.undo()).toEqual([{ path: 'b', content: 'x' }, { path: 'a', content: null }]);   // newest write first
+    expect(j.undo()).toEqual([{ path: 'a', content: '1', expected: '2' }]);
+    expect(j.undo()).toEqual([{ path: 'b', content: 'x', expected: 'y' }, { path: 'a', content: null, expected: '1' }]);   // newest write first
     expect(j.undo()).toBeNull();
   });
   it('keeps the first before and the last after when a file is written twice in a step', () => {
@@ -21,8 +21,8 @@ describe('createJournal', () => {
     j.begin();
     j.record({ path: 'a', before: '0', after: '1' });
     j.record({ path: 'a', before: '1', after: '2' });
-    expect(j.undo()).toEqual([{ path: 'a', content: '0' }]);
-    expect(j.redo()).toEqual([{ path: 'a', content: '2' }]);
+    expect(j.undo()).toEqual([{ path: 'a', content: '0', expected: '2' }]);
+    expect(j.redo()).toEqual([{ path: 'a', content: '2', expected: '0' }]);
   });
   it('ignores a write that changes nothing, and a step that ends where it began', () => {
     const j = createJournal();

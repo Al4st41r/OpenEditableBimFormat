@@ -58,14 +58,17 @@ test('detail editor: region priority and plan cut height; trim into two, extend 
   const report = await page.evaluate(fs.readFileSync(new URL('./detail-editor-props.checks.js', import.meta.url), 'utf8'));
   expect(report.filter((line) => !line.startsWith('PASS')), report.join('\n')).toEqual([]);
 
-  // 3D hands the detail to the review page with both fields, and the review page takes it
+  // 3D opens the review page on this bundle's session (#223): it shows the detail with both fields, unsaved
   const [review] = await Promise.all([context.waitForEvent('page'), page.click('#view3d-btn')]);
-  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem('oebf-detail-draft')));
-  expect(draft.json.cut_height_m).toBe(1.5);
-  expect(draft.json.geometry.regions[0].priority).toBe(5);
   await review.waitForLoadState();
-  await expect(review.locator('#download-btn')).toBeVisible();
-  await expect(review.locator('#status')).not.toContainText('No unsaved detail');
+  await expect(review.locator('#download-btn')).toBeVisible({ timeout: 30_000 });
+  await review.waitForFunction(() => window.__axo?.detail('detail-corner-cavity-butt'));
+  const shown = await review.evaluate((id) => window.__axo.detail(id), 'detail-corner-cavity-butt');
+  const stored = await page.evaluate(async () => window.__detailEditor.session().adapter.readJson(`details/${window.__detailEditor.state().doc.id}.json`));
+  expect(stored.cut_height_m).toBe(1.5);
+  expect(stored.geometry.regions[0].priority).toBe(5);
+  expect(shown.cut_height_m).toBe(1.5);
+  await expect(review.locator('#status')).not.toContainText(/Could not/);
 });
 
 test('detail editor: DXF import reads bulged polyline segments as arcs (#166)', async ({ page }) => {

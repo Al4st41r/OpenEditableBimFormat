@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { DETAIL_FIELDS, applyJunctionFields, validateJunctionFields, junctionMessage, parseJunctionMessage } from './junctionFields.js';
+import { DETAIL_FIELDS, applyJunctionFields, validateJunctionFields } from './junctionFields.js';
 import { deepFreeze } from './testUtils.js';
 
 const LOC = { grid_id: 'grid-structural', axes: ['2', 'B'], level_id: 'storey-gf' };
@@ -79,37 +79,5 @@ describe('validateJunctionFields', () => {
     expect(bad({ detail_overrides: { w_m: NaN } })).toEqual(['detail_overrides']);
     expect(bad({ detail_overrides: [1] })).toEqual(['detail_overrides']);
     expect(bad({ detail_mirrored: 'yes' })).toEqual(['detail_mirrored']);
-  });
-});
-
-describe('junction messages', () => {
-  const OWN = 'https://architools.drawingtable.net';
-  const tab = { name: 'tab' };
-  const c = { ownOrigin: OWN, tab };
-  const fields = { detail_id: 'detail-x', location: LOC };
-
-  test('build and parse round trip', () => {
-    const m = junctionMessage({ junctionId: 'j1', fields, persisted: true });
-    expect(m).toEqual({ type: 'detail-junction', junctionId: 'j1', fields, persisted: true });
-    expect(parseJunctionMessage({ origin: OWN, source: tab, data: m }, c)).toEqual({ junctionId: 'j1', fields, persisted: true });
-  });
-
-  test('persisted defaults to false and the message is structured-clone safe', () => {
-    expect(junctionMessage({ junctionId: 'j1', fields }).persisted).toBe(false);
-    expect(() => structuredClone(junctionMessage({ junctionId: 'j1', fields }))).not.toThrow();
-  });
-
-  test('wrong origin, window or type are ignored', () => {
-    const m = junctionMessage({ junctionId: 'j1', fields });
-    expect(parseJunctionMessage({ origin: 'https://evil.example', source: tab, data: m }, c)).toBeNull();
-    expect(parseJunctionMessage({ origin: OWN, source: {}, data: m }, c)).toBeNull();
-    expect(parseJunctionMessage({ origin: OWN, source: tab, data: { ...m, type: 'detail-saved' } }, c)).toBeNull();
-  });
-
-  test('malformed payloads and invalid fields are ignored', () => {
-    const m = junctionMessage({ junctionId: 'j1', fields });
-    for (const data of [null, 'x', { ...m, junctionId: 3 }, { ...m, fields: null }, { ...m, fields: { rule: 'mitre' } }, { ...m, fields: { location: { grid_id: 'g' } } }]) {
-      expect(parseJunctionMessage({ origin: OWN, source: tab, data }, c)).toBeNull();
-    }
   });
 });

@@ -47,13 +47,17 @@ export function createJournal(limit = 100) {
     undoLabel: () => (undoStack.length ? describeStep(undoStack.at(-1)) : null),
     redoLabel: () => (redoStack.length ? describeStep(redoStack.at(-1)) : null),
 
-    /** The files to restore to undo the last step, newest write first: [{ path, content }], or null. */
+    /**
+     * The files to restore to undo the last step, newest write first: [{ path, content, expected }], or null.
+     * `expected` is what the file held after the step, so a shared bundle store can put back only the fields that
+     * still hold it (another window's later edits are kept, #223).
+     */
     undo() {
       const step = undoStack.pop();
       if (!step) return null;
       redoStack.push(step);
       fresh = true; revision++; changed();
-      return [...step].reverse().map(([path, c]) => ({ path, content: c.before }));
+      return [...step].reverse().map(([path, c]) => ({ path, content: c.before, expected: c.after }));
     },
 
     redo() {
@@ -61,7 +65,7 @@ export function createJournal(limit = 100) {
       if (!step) return null;
       undoStack.push(step);
       fresh = true; revision++; changed();
-      return [...step].map(([path, c]) => ({ path, content: c.after }));
+      return [...step].map(([path, c]) => ({ path, content: c.after, expected: c.before }));
     },
 
     /** Forget everything (a different bundle was opened). */
@@ -161,7 +165,9 @@ export function journalled(inner, journal) {
     journal.record({ path, before, after: null });
   };
   a.restore = async (ops) => {
-    for (const { path, content } of ops) {
+    for (const { path, content, expected } of ops) {
+      // a shared bundle store (#223): field by field, leaving what another window has changed since
+      if (inner.revert && expected !== undefined) { await inner.revert(path, content, expected); continue; }
       if (content === null) {
         try { await inner.deleteFile(path); } catch (err) { if (!isNotFound(err)) throw err; }   // already gone
       } else if (isJson(path) && parses(content)) await inner.writeJson(path, JSON.parse(content));

@@ -7,20 +7,20 @@
  *
  *   ?bundle=<name>   bundle folder served next to this page (default nmb-two-storey.oebf)
  *   ?detail=<id>     detail to select on load
+ *   ?session=<id>    the bundle another window has open, shared live with it (#223)
  */
 
 import { FsaAdapter } from '../editor/storageAdapter.js';
+import { HttpAdapter } from '../detail-editor/httpAdapter.js';
+import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
 import { renderIcons } from '../ui/icons.js';
 import { fitSelectToChoice } from '../ui/selectWidth.js';
 import { isPhone } from '../ui/smallScreen.js';
-import { AXO_READY, AXO_BUNDLE, isMessage, readerFor } from './editorHandoff.js';
 import { AxoViewer } from './axoScene.js';
 import { buildAxoModel, materialsUsed, usagesOf, AXO_VIEWS } from './detailAxo.js';
-import { httpReader, loadDetailData } from './loadDetailData.js';
+import { loadDetailData } from './loadDetailData.js';
 import { buildDetailSvg } from '../detail-review/detailSvg.js';
 import { createSelection, describeItem } from '../detail-review/selection.js';
-import { buildSnapshot } from '../detail-editor/bundleSnapshot.js';
-import { isTrustedReady, buildOpenerReply, parseSaved } from '../detail-editor/messages.js';
 import { detailToDxf } from '../detail-editor/dxfExport.js';
 import { buildDetailSheet, embeddedFontCss, deliverSheet } from '../detail-review/sheetExport.js';
 import { diffDetails } from '../detail-review/detailDiff.js';
@@ -40,11 +40,11 @@ let model = null;
 const selection = createSelection();
 const view2d = { on: true, scale: 5, hairline: false, overlay: '', carbonUnit: 'kg' };
 let overlayResult = null;
-let source = { kind: 'http', readJson: null, handle: null };
+let session = null;   // the bundle, shared live with the other windows on it (#223)
 let editorTab = null;
 const originals = new Map();  // detail id -> the detail as first loaded, kept once it has been edited
 let showOriginal = false;
-const edited = new Map();   // detail id -> JSON edited in this page but not written to disk
+const edited = new Map();   // detail id -> JSON edited (in any window on the bundle) but not saved
 
 function status(text, error = false) {
   $('status').textContent = text;
@@ -296,32 +296,30 @@ function select(id) {
 }
 
 /**
- * "3D" in the detail editor leaves the detail it is showing, saved or not, in localStorage and opens this page with
- * ?draft=1. It shows in place of the stored one, marked as an edit, and nothing is written back.
+ * The details edited since the bundle was opened, in any window on it (#223): each is marked as an edit, Original
+ * shows it as it is in the bundle's files, and Download edit keeps it (a served example is never written).
  */
-function applyDraft() {
-  if (!params.has('draft')) return;
-  let draft = null;
-  try { draft = JSON.parse(localStorage.getItem('oebf-detail-draft') ?? 'null'); } catch { /* treated as no draft */ }
-  if (!draft?.json || draft.id !== params.get('detail')) { status('No unsaved detail from the editor was found.', true); return; }
-  const at = data.details.findIndex((d) => d.id === draft.id);
-  if (at >= 0 && !originals.has(draft.id)) originals.set(draft.id, structuredClone(data.details[at]));
-  if (at >= 0) data.details[at] = draft.json; else data.details.push(draft.json);
-  data.details.sort((a, b) => a.id.localeCompare(b.id));
-  for (const [id, profile] of Object.entries(draft.profiles ?? {})) data.profiles.set(id, profile);   // profiles edited in the editor
-  for (const m of draft.materials ?? []) data.materials.set?.(m.id, m);                               // and materials added there
-  edited.set(draft.id, draft.json);
-  $('download-btn').hidden = false;
+async function markEdits() {
+  edited.clear();
+  if (!session) return;
+  for (const d of data.details) {
+    const path = `details/${d.id}.json`;
+    if (!session.store.isPathDirty(path)) { originals.delete(d.id); continue; }
+    edited.set(d.id, d);
+    if (!originals.has(d.id)) {
+      try { originals.set(d.id, await session.store.base.readJson(path)); } catch { /* new: no original */ }
+    }
+  }
+  $('download-btn').hidden = edited.size === 0;
 }
 
-async function open(readJson, label, handle = null) {
+async function open(readJson, label) {
   try {
-    source = { kind: handle ? 'fsa' : 'http', readJson, handle };
     status('Loading…');
     data = await loadDetailData(readJson);
     $('project-name').textContent = data.projectName ?? label;
     if (!data.details?.some((d) => d.id === selectedId)) selectedId = null;
-    applyDraft();   // first: a new detail from the editor may be the only one (#216)
+    await markEdits();
     renderList();
     if (!data.details.length) { status('This bundle has no details.', true); return; }
     $('edit-btn').disabled = false;
@@ -333,6 +331,22 @@ async function open(readJson, label, handle = null) {
     console.error(err);
     status(`Could not open ${label}: ${err.message}`, true);
   }
+}
+
+// ── the shared bundle (#223) ─────────────────────────────────────────────────
+// Whatever this page opens is a session; the detail editor opened from here joins it, and so does this page when
+// another window opens it (?session=). Edits from any window on the bundle redraw both panes before Save.
+let offRemote = () => {};
+async function openSession(s) {
+  offRemote();
+  session?.close();
+  session = s;
+  originals.clear();
+  offRemote = onRemoteChange(s.store, async (paths) => {
+    await open((p) => s.adapter.readJson(p), s.name);
+    status(`Changed in another window: ${paths.length} file${paths.length === 1 ? '' : 's'}.`);
+  });
+  await open((p) => s.adapter.readJson(p), s.name);
 }
 
 $('view-select').innerHTML = Object.entries(AXO_VIEWS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
@@ -348,7 +362,10 @@ for (const [btn, key] of [['members-btn', 'members'], ['regions-btn', 'regions']
 }
 $('fit-btn').addEventListener('click', () => { viewer.fit(); resetZoom(); });   // both panes (#163)
 $('filter').addEventListener('input', renderList);
-$('demo-btn').addEventListener('click', () => open(httpReader(import.meta.env.BASE_URL + DEMO_BUNDLE), DEMO_BUNDLE));
+$('demo-btn').addEventListener('click', async () => {
+  try { await openSession(hostSession(await HttpAdapter.open(`${import.meta.env.BASE_URL}${DEMO_BUNDLE}/`, DEMO_BUNDLE.replace(/\.oebf$/, '')))); }
+  catch (err) { status(`Could not open ${DEMO_BUNDLE}: ${err.message}`, true); }
+});
 $('png-btn').addEventListener('click', async () => {
   const blob = await viewer.snapshot();
   if (!blob) { status('Could not save the view.', true); return; }
@@ -401,8 +418,7 @@ $('export-select').addEventListener('change', async (e) => {
 $('open-btn').addEventListener('click', async () => {
   try {
     const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
-    const adapter = new FsaAdapter(handle);
-    await open((p) => adapter.readJson(p), handle.name, handle);
+    await openSession(hostSession(new FsaAdapter(handle)));
   } catch (err) {
     if (err.name !== 'AbortError') status(`Could not open the folder: ${err.message}`, true);
   }
@@ -440,50 +456,13 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ── editing ──────────────────────────────────────────────────────────────────
-// The detail editor is its own page. This page is its opener: it answers the editor's ready message with
-// the bundle (a folder handle, so the editor writes the file itself, or a snapshot for the served example)
-// and takes the saved detail back to redraw both panes.
-function snapshotOfData() {
-  return buildSnapshot({
-    projectName: data.projectName,
-    details: data.details,
-    profiles: Object.fromEntries(data.profiles),
-    materials: Object.fromEntries(data.materials),
-    junctions: data.junctions,
-    elements: {},
-  }, selectedId);
-}
-
+// The detail editor is its own page, opened on this bundle's session (#223): what it changes is in the shared bundle
+// at once and redraws both panes here (openSession).
 $('edit-btn').addEventListener('click', () => {
-  if (!selectedId) return;
+  if (!selectedId || !session) return;
   if (editorTab && !editorTab.closed) { editorTab.focus(); return; }
-  editorTab = window.open(import.meta.env.BASE_URL + 'detail-editor.html', 'oebf-detail-editor');
+  editorTab = window.open(`${import.meta.env.BASE_URL}${session.url('detail-editor.html', { detail: selectedId })}`, 'oebf-detail-editor');
   if (!editorTab) status('The browser blocked the editor window. Allow pop-ups for this site.', true);
-});
-
-window.addEventListener('message', async (event) => {
-  const own = window.location.origin;
-  if (isTrustedReady(event, { ownOrigin: own, tab: editorTab })) {
-    const reply = source.kind === 'fsa'
-      ? buildOpenerReply({ adapterType: 'fsa', handle: source.handle, activeDetailId: selectedId })
-      : buildOpenerReply({ adapterType: 'memory', snapshot: snapshotOfData(), activeDetailId: selectedId });
-    editorTab.postMessage(reply, own);
-    return;
-  }
-  const saved = parseSaved(event, { ownOrigin: own, tab: editorTab });
-  if (!saved) return;
-  const at = data.details.findIndex((d) => d.id === saved.id);
-  if (at >= 0 && !originals.has(saved.id)) originals.set(saved.id, structuredClone(data.details[at]));
-  showOriginal = false;
-  if (at >= 0) data.details[at] = saved.json; else data.details.push(saved.json);
-  data.details.sort((a, b) => a.id.localeCompare(b.id));
-  if (!saved.persisted) {
-    edited.set(saved.id, saved.json);
-    $('download-btn').hidden = false;
-  }
-  if (saved.persisted && source.readJson) await open(source.readJson, data.projectName, source.handle);  // pick up new profiles
-  else select(saved.id);
-  status(saved.persisted ? `Saved ${saved.id}.` : `Updated ${saved.id} in this page only. The example is read-only: use Download edit to keep it.`);
 });
 
 $('compare-btn').addEventListener('click', () => {
@@ -493,7 +472,7 @@ $('compare-btn').addEventListener('click', () => {
 
 $('download-btn').addEventListener('click', () => {
   const json = edited.get(selectedId);
-  if (!json) { status('This detail has not been edited in this page.', true); return; }
+  if (!json) { status('This detail has not been edited.', true); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(json, null, 2) + '\n'], { type: 'application/json' }));
   a.download = `${selectedId}.json`;
@@ -501,22 +480,14 @@ $('download-btn').addEventListener('click', () => {
   URL.revokeObjectURL(a.href);
 });
 
-// Opened from the 3D editor (?from=editor): ask it for the bundle it has open and show that.
-if (params.get('from') === 'editor' && window.opener) {
-  status('Waiting for the editor…');
-  window.addEventListener('message', async function onBundle(e) {
-    if (!isMessage(e, AXO_BUNDLE, { ownOrigin: window.location.origin, source: window.opener })) return;
-    window.removeEventListener('message', onBundle);
-    try {
-      const { readJson, label, handle } = readerFor(e.data, {
-        fsaReader: (h) => { const a = new FsaAdapter(h); return (p) => a.readJson(p); },
-        httpReader,
-      });
-      await open(readJson, label, handle);
-    } catch (err) { status(`Could not read the editor's bundle: ${err.message}`, true); }
-  });
-  window.opener.postMessage({ type: AXO_READY }, window.location.origin);
+// Opened on another window's bundle (?session=): join it. Otherwise load the example straight away when a detail or
+// bundle is named in the URL, so a link opens the picture.
+if (sessionIdFromUrl()) {
+  status('Joining the bundle open in another window…');
+  joinSession(sessionIdFromUrl()).then(openSession, (err) => status(`Could not open the bundle: ${err.message}`, true));
 } else if (params.has('detail') || params.has('bundle')) {
-  // Load the example straight away when a detail is named in the URL, so a link opens the picture.
   $('demo-btn').click();
 }
+
+// Read-only hook for headless checks and bug reports.
+window.__axo = { detail: (id) => data?.details.find((d) => d.id === id) ?? null, session: () => session, selected: () => selectedId, status: () => $('status').textContent };
