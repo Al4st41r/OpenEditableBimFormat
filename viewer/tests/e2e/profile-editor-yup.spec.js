@@ -31,7 +31,7 @@ test('a DPC 150 mm up is drawn near the base, and the profile saves unchanged', 
   expect(await screenY(page, 0)).toBeGreaterThan(await screenY(page, 0.15));
   await expect(page.locator('#profile-alignment-select')).toHaveValue('center');
   await expect(page.locator('#height-limit-input')).toHaveValue('');
-  await page.locator('#profile-save-btn').click();
+  await page.locator('#save-btn').click();
   await expect(page.locator('#profile-status')).toContainText('Saved');
   expect(await stored(page, 'profile-cavity-dpc')).toEqual(example('membrane-trial.oebf', 'profile-cavity-dpc'));
 });
@@ -43,7 +43,7 @@ test('a coursed brick leaf shows its left-face alignment, starts at the base and
   const box = await page.locator('#profile-svg').boundingBox();
   const brick = await page.locator('#profile-svg > polygon[fill]:not([data-membrane-layer])').last().boundingBox();
   expect(brick.y + brick.height - box.y).toBeGreaterThan(box.height * 0.95);   // the drawn brick is the bottom course
-  await page.locator('#profile-save-btn').click();
+  await page.locator('#save-btn').click();
   await expect(page.locator('#profile-status')).toContainText('Saved');
   expect(await stored(page, 'profile-brick-leaf-coursed')).toEqual(example('terraced-house.oebf', 'profile-brick-leaf-coursed'));
 });
@@ -72,7 +72,7 @@ test('a height limit is drawn measured up from the base, and a region drawn near
   await page.mouse.move(b.x, b.y, { steps: 4 });
   await page.mouse.up();
   await page.keyboard.up('Alt');
-  await page.locator('#profile-save-btn').click();
+  await page.locator('#save-btn').click();
   await expect(page.locator('#profile-status')).toContainText('Saved');
   const json = await stored(page, 'profile-cavity-250');
   expect(json.height_limit_m).toBeCloseTo(2.4, 6);

@@ -43,15 +43,11 @@
       <button id="zip-btn" hidden title="Save the whole bundle as a .oebfz file"><i data-icon="download"></i><span class="lbl">Download .oebfz</span></button>
       <button id="publish-btn" title="Download the edited files and show how to put them on the site"><i data-icon="publish"></i><span class="lbl">Publish…</span></button>
     </div></details>
-    <button id="save-btn" class="primary for-detail" disabled title="Save (Ctrl+S): writes every unsaved change to the bundle, from every window on it"><i data-icon="save"></i><span class="lbl">Save</span></button>
-    <button id="undo-btn" class="for-detail" disabled title="Undo (Ctrl+Z): only the edits made in this window" aria-label="Undo"><i data-icon="undo"></i></button>
-    <button id="redo-btn" class="for-detail" disabled title="Redo (Ctrl+Y)" aria-label="Redo"><i data-icon="redo"></i></button>
-    <span id="dirty" class="for-detail" hidden title="Unsaved changes" aria-label="Unsaved changes">●</span>
+    <button id="save-btn" class="primary" disabled title="Save (Ctrl+S): writes every unsaved change to the bundle, from every window on it"><i data-icon="save"></i><span class="lbl">Save</span></button>
+    <button id="undo-btn" disabled title="Undo (Ctrl+Z): the last edit made in this window, to a detail or a profile" aria-label="Undo"><i data-icon="undo"></i></button>
+    <button id="redo-btn" disabled title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo"><i data-icon="redo"></i></button>
+    <span id="dirty" hidden title="Unsaved changes" aria-label="Unsaved changes">●</span>
     <span id="profile-tools" class="tools for-profile">
-      <button id="profile-save-btn" class="primary" disabled title="Save (Ctrl+S): writes every unsaved change to the bundle, from every window on it"><i data-icon="save"></i><span class="lbl">Save</span></button>
-      <button id="profile-undo-btn" disabled title="Undo (Ctrl+Z): only the edits made to profiles in this window" aria-label="Undo"><i data-icon="undo"></i></button>
-      <button id="profile-redo-btn" disabled title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo"><i data-icon="redo"></i></button>
-      <span id="profile-dirty" hidden title="Unsaved changes" aria-label="Unsaved changes">●</span>
       <span class="sep"></span>
       <select id="profile-select" hidden disabled aria-label="Profile"><option value="">— select profile —</option></select>
       <button id="profile-new-btn" disabled title="New profile" class="short" aria-label="New profile"><i data-icon="new"></i><span class="lbl">New</span></button>

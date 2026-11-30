@@ -12,9 +12,11 @@
  *   selection   shared both ways between the panes (sharedSelection.js; a profile's layer by its index)
  *
  * The bundle is a session of the shared store (#223), opened here (by the detail editor) or joined with ?session=<id>,
- * and handed to the profile editor. Save writes every window's changes. Each editor keeps its own undo, so undo undoes
- * only the edits made in this window; a profile's edits reach the open details here (editor.reload) and every other
- * window on the bundle (the store) before Save.
+ * and handed to the profile editor. Save writes every window's changes. Undo is one history for the window (#233,
+ * windowHistory.js): each editor keeps its own undo, and the window's history notes which editor and item each step
+ * was made in, so Ctrl+Z undoes the last edit made in this window, to a detail or a profile, and shows that item
+ * first. Edits made in other windows are never undone here. A profile's edits reach the open details here
+ * (editor.reload) and every other window on the bundle (the store) before Save.
  */
 
 import { startDetailEditor } from '../detail-editor/editor.js';
@@ -26,6 +28,7 @@ import { AXO_VIEWS } from '../detail-axo/detailAxo.js';
 import { buildLibrary } from './library.js';
 import { createSharedSelection } from './sharedSelection.js';
 import { createLiveModel } from './liveModel.js';
+import { createWindowHistory } from './windowHistory.js';
 import { createWorkspaceState, selectItem, setMode, togglePane, parseWorkspaceUrl, workspaceSearch, recordVisit, backTarget, popHistory, pruneHistory } from './workspaceState.js';
 import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse, createUsageStepper } from '../store/windowLinks.js';
 import { usagesOf } from '../detail-axo/detailAxo.js';
@@ -498,6 +501,69 @@ $('model-nav').addEventListener('change', (e) => {
   renderNav();
 });
 
+// ── one undo history for the window, and one Save (#233) ─────────────────────
+const windowHistory = createWindowHistory({
+  editors: {
+    detail: {
+      current: () => editor.state()?.doc.id ?? null,
+      canUndo: () => editor.canUndo(), canRedo: () => editor.canRedo(),
+      undo: () => editor.undo(), redo: () => editor.redo(),
+    },
+    profile: {
+      current: () => profileEditor?.current() ?? null,
+      canUndo: () => profileEditor.canUndo(), canRedo: () => profileEditor.canRedo(),
+      undo: () => profileEditor.undo(), redo: () => profileEditor.redo(),
+      flush: () => profileEditor?.flush(),
+    },
+  },
+  // the step's item on show, so the undone edit is seen where it was made
+  show: async (kind, id) => {
+    if (ws.kind === kind && ws.id === id) return true;
+    return openItem(kind, id);
+  },
+  onChange: () => syncHistoryUi(),
+});
+
+/** The toolbar's Save, Undo, Redo and unsaved marker, for both editors. */
+function syncHistoryUi() {
+  if (!editor || !profileEditor) return;
+  const profileUnsaved = profileEditor.dirty() || profileEditor.pending();
+  $('undo-btn').disabled = !(windowHistory.canUndo || profileEditor.pending());
+  $('redo-btn').disabled = !windowHistory.canRedo;
+  // Save writes the detail when it is valid; a profile on show can always be saved (as the profile editor's Save was)
+  $('save-btn').disabled = !(editor.saveEnabled() || profileUnsaved || (ws.kind === 'profile' && !!profileEditor.current()));
+  // this window's unsaved edits (the library marks every unsaved item, from any window)
+  $('dirty').hidden = !(editor.isDirty() || profileUnsaved);
+}
+
+/**
+ * Save: the detail when it has unsaved changes (it is checked first, and a detail with problems stops the Save), then
+ * the profile. Each writes every window's changes to the bundle (the shared Save, #223).
+ */
+async function saveWindow() {
+  profileEditor.flush();
+  if (editor.state() && (editor.isDirty() || (ws.kind !== 'profile' && !profileEditor.current()))) {
+    if (!await editor.save()) return;
+  }
+  const s = editor.session();
+  if (profileEditor.current() && (profileEditor.dirty() || ws.kind === 'profile' || s?.store.isDirty())) await profileEditor.save();
+  syncHistoryUi();
+}
+$('save-btn').addEventListener('click', () => { if (!$('save-btn').disabled) saveWindow(); });
+$('undo-btn').addEventListener('click', () => windowHistory.undo());
+$('redo-btn').addEventListener('click', () => windowHistory.redo());
+// on window, as the detail editor's keys are; Ctrl+Z in a field undoes the typing, as everywhere
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (document.querySelector('dialog[open]')) return;
+  const key = e.key.toLowerCase();
+  if (key === 's') { e.preventDefault(); saveWindow(); return; }
+  const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName) || e.target?.isContentEditable;
+  if (typing) return;
+  if (key === 'z') { e.preventDefault(); if (e.shiftKey) windowHistory.redo(); else windowHistory.undo(); }
+  else if (key === 'y') { e.preventDefault(); windowHistory.redo(); }
+});
+
 // ── the detail editor, mounted here ──────────────────────────────────────────
 // A Save in any window: the files now hold the edits, so the original is the saved detail. The session changes only
 // when a bundle is opened, which always refreshes the editor.
@@ -535,6 +601,7 @@ function onRefresh(api) {
   sync();
   scheduleLive();
   if (api.session() !== profileSession) adoptSession(api.session());
+  syncHistoryUi();
 }
 
 // ── the profile editor, mounted here (#225) ──────────────────────────────────
@@ -566,13 +633,17 @@ editor = startDetailEditor({
   keysEnabled: () => ws.kind === 'detail' && ws.mode === 'edit',
   active: () => ws.kind !== 'profile',
   editProfile: (id) => openItem('profile', id),   // a member's profile opens here; Back returns to the detail (#226)
+  hostHistory: true,   // Save, Undo and Redo are the window's (#233)
+  onStep: (id) => windowHistory.record('detail', id),
+  onHistoryReset: () => windowHistory.forget('detail'),
   smallScreen: { key: 'workspace', text: 'The workspace is made for a larger screen. Here you can open and look at a detail; the buttons at the ends of the toolbar show the library and the properties.' },
 });
 
 profileEditor = startProfileEditor({
-  // the workspace's toolbar has its own Save, Undo, Fit and status for a detail; the profile's are beside them
+  // the workspace's toolbar has its own Fit and status for a detail, and the profile's are beside them; Save, Undo and
+  // Redo are the window's (#233)
   ids: {
-    'save-btn': 'profile-save-btn', 'undo-btn': 'profile-undo-btn', 'redo-btn': 'profile-redo-btn', dirty: 'profile-dirty',
+    'save-btn': null, 'undo-btn': null, 'redo-btn': null, dirty: null,
     status: 'profile-status', 'fit-btn': 'profile-fit-btn', 'new-btn': 'profile-new-btn',
     'open-btn': null, 'project-name': null, 'profile-search': null,
   },
@@ -586,6 +657,10 @@ profileEditor = startProfileEditor({
     },
     onWrite: (paths) => editor.reload(paths),   // the details here follow the profile; the library shows it unsaved
     keysEnabled: () => ws.kind === 'profile',
+    hostHistory: true,
+    onStep: (id) => windowHistory.record('profile', id),
+    onHistoryReset: () => windowHistory.forget('profile'),
+    onHistory: () => syncHistoryUi(),
   },
 });
 $('profile-fit-btn').addEventListener('click', () => viewer.fit());
@@ -612,6 +687,8 @@ window.__workspace = {
   viewer: () => viewer,
   original: () => original,
   history: () => ws.history ?? [],
+  /** The window's undo steps (#233): { past, future }, each { kind, id }. */
+  undoSteps: () => windowHistory.steps(),
   nav: () => (nav ? { kind: nav.kind, id: nav.id, offer: !!nav.offer, count: nav.count ?? null, index: nav.stepper?.index ?? null, junctions: nav.stepper?.list.map((u) => u.id) ?? null } : null),
   hasModel: () => !!links?.presence.has(ROLES.MODEL),
 };

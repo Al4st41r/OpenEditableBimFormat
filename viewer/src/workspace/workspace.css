@@ -14,7 +14,6 @@ body.mode-review .for-edit, body:not(.mode-review) .for-review { display: none !
 body.kind-profile .for-detail, body.kind-profile .for-edit, body.kind-profile .for-review, body:not(.kind-profile) .for-profile { display: none !important; }
 /* the profile's tools take the place of the detail's in the toolbar; below 1600 px they show only their icons */
 @media (max-width: 1599px) { #profile-tools > button .lbl { display: none; } }
-#profile-dirty { color: #fc6; }
 
 /* sidebar: the library over the detail's own lists (layers, members, regions) */
 #side { width: 260px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; background: #1e1e1e; border-right: 1px solid #333; }

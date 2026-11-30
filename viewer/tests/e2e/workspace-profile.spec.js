@@ -28,10 +28,11 @@ const at = (page, x, y) => page.evaluate(([x, y]) => {
 test('a profile opens in the workspace with the profile tools, both panes and its sample sweep', async ({ page }) => {
   await open(page, 'terraced-house.oebf', 'profile-cavity-250');
   await expect(page.locator('#library-list .lib-item.selected')).toHaveAttribute('data-id', 'profile-cavity-250');
-  for (const id of ['#profile-svg', '#profile-panel', '#pane-3d', '#profile-save-btn', '#tool-rect-btn', '#tool-poly-btn', '#add-h-guide-btn', '#dup-btn', '#rename-btn', '#delete-btn', '#profile-new-btn', '#sample-length']) {
+  for (const id of ['#profile-svg', '#profile-panel', '#pane-3d', '#save-btn', '#undo-btn', '#redo-btn', '#tool-rect-btn', '#tool-poly-btn', '#add-h-guide-btn', '#dup-btn', '#rename-btn', '#delete-btn', '#profile-new-btn', '#sample-length']) {
     await expect(page.locator(id), id).toBeVisible();
   }
-  for (const id of ['#tool-rect', '#save-btn', '#mode-switch', '#right-panel', '#clip-btn']) await expect(page.locator(id), id).toBeHidden();
+  for (const id of ['#tool-rect', '#mode-switch', '#right-panel', '#clip-btn']) await expect(page.locator(id), id).toBeHidden();
+  await expect(page.locator('#save-btn')).toHaveText('Save');   // one Save, labelled, for both kinds (#233)
   const m = await model(page);
   expect(m).toMatchObject({ kind: 'wall', length: 1.2, height: 2.7, ids: ['layer-0', 'layer-1', 'layer-2', 'layer-3'] });
   expect(m.bounds.max.x).toBeCloseTo(1.2, 5);
@@ -41,7 +42,7 @@ test('a profile opens in the workspace with the profile tools, both panes and it
   expect(await page.evaluate(() => window.__errors)).toEqual([]);
 });
 
-test('a layer thickness edit updates the sample sweep, the shared bundle and the open details before Save; undo is this editor\'s', async ({ page }) => {
+test('a layer thickness edit updates the sample sweep, the shared bundle and the open details before Save; the window\'s undo takes it back', async ({ page }) => {
   await open(page, 'terraced-house.oebf', 'profile-cavity-250');
   await page.locator('#units-select').selectOption('mm');
   const width = async () => { const b = (await model(page)).bounds; return b.max.y - b.min.y; };
@@ -53,16 +54,15 @@ test('a layer thickness edit updates the sample sweep, the shared bundle and the
   await expect.poll(async () => (await stored(page, 'profile-cavity-250')).assembly[0].thickness).toBeCloseTo(0.152, 6);   // the store
   await expect.poll(() => page.evaluate(() => window.__workspace.bundle().ctx.profiles['profile-cavity-250'].assembly[0].thickness)).toBeCloseTo(0.152, 6);
   await expect(page.locator('#library-list .lib-item.selected .unsaved')).toBeVisible();
-  await expect(page.locator('#profile-dirty')).toBeVisible();
+  await expect(page.locator('#dirty')).toBeVisible();
 
-  // Ctrl+Z undoes the profile edit, not the detail editor's
-  const detailUndo = await page.locator('#undo-btn').isDisabled();
+  // Ctrl+Z undoes the profile edit, the window's only step
   await page.locator('#profile-svg').click({ position: { x: 2, y: 2 } });   // focus off the field
   await page.keyboard.press('Control+z');
   await expect.poll(width).toBeCloseTo(0.29, 5);
   await expect.poll(async () => (await stored(page, 'profile-cavity-250')).assembly[0].thickness).toBeCloseTo(0.102, 6);
-  expect(await page.locator('#undo-btn').isDisabled()).toBe(detailUndo);
-  await page.locator('#profile-redo-btn').click();
+  await expect(page.locator('#undo-btn')).toBeDisabled();
+  await page.locator('#redo-btn').click();
   await expect.poll(width).toBeCloseTo(0.34, 5);
 });
 
@@ -116,7 +116,7 @@ test('a height limit and a region drawn in 2D show in the sample sweep at once, 
   await page.keyboard.up('Alt');
   await expect.poll(async () => (await model(page)).kinds.filter((k) => k === 'region').length).toBe(1);
 
-  await page.locator('#profile-save-btn').click();
+  await page.locator('#save-btn').click();
   await expect(page.locator('#profile-status')).toContainText('Saved');
   const json = await stored(page, 'profile-cavity-250');
   expect(json.height_limit_m).toBeCloseTo(2.4, 6);
@@ -148,7 +148,7 @@ test('a coursed brick leaf is swept in courses, keeps its left-face alignment an
   const m = await model(page);
   expect(m.kinds).toEqual(['region']);
   expect(m.bounds.max.z).toBeLessThanOrEqual(2.7 + 1e-6);
-  await page.locator('#profile-save-btn').click();
+  await page.locator('#save-btn').click();
   await expect(page.locator('#profile-status')).toContainText('Saved');
   expect(await stored(page, 'profile-brick-leaf-coursed')).toEqual(example('terraced-house.oebf', 'profile-brick-leaf-coursed'));
 });
@@ -224,7 +224,7 @@ test('Edit profile on a detail opens the member\'s profile in the workspace, and
   await expect.poll(() => page.evaluate(() => window.__workspace.state())).toMatchObject({ kind: 'profile', id: profile });
   await expect.poll(() => page.evaluate(() => window.__workspace.model()?.plane)).toBe('sweep');
   await expect(page.locator('#profile-svg')).toBeVisible();
-  // Ctrl+Z here belongs to the profile editor: the detail's state is untouched
+  // no edit made in this window yet: Ctrl+Z leaves the detail as it is
   const doc = await page.evaluate(() => JSON.stringify(window.__detailEditor.state().doc));
   await page.keyboard.press('Control+z');
   expect(await page.evaluate(() => JSON.stringify(window.__detailEditor.state().doc))).toBe(doc);
@@ -232,6 +232,67 @@ test('Edit profile on a detail opens the member\'s profile in the workspace, and
   await expect.poll(() => page.evaluate(() => window.__workspace.model()?.plane)).toBe('plan');
   await expect(page.locator('#tool-rect')).toBeVisible();
   await expect(page.locator('#profile-svg')).toBeHidden();
+});
+
+test('one undo for the window (#233): a detail edit, then a profile edit; Undo twice takes back both, going back to the detail', async ({ page }) => {
+  await page.goto('workspace.html?demo=1');
+  await page.waitForFunction(() => window.__detailEditor?.state() && window.__workspace?.model());
+  await page.locator('#units-select').selectOption('mm');
+  const detail = await page.evaluate(() => window.__detailEditor.state().doc.id);
+  const member = await page.evaluate(() => window.__detailEditor.state().doc.members[0]);
+  const offset = () => page.evaluate((role) => window.__detailEditor.state().doc.members.find((m) => m.role === role).placement.offset_x_m ?? 0, member.role);
+  const before = await offset();
+
+  // the detail: the first member's insertion x, through its properties
+  await page.locator('#left-panel .item', { hasText: member.role }).first().click();
+  const insertX = page.locator('#right-panel .row', { hasText: /^Insert x/ }).locator('input');
+  await insertX.fill(String(Math.round(before * 1000) + 25));
+  await insertX.dispatchEvent('change');
+  await expect.poll(offset).toBeCloseTo(before + 0.025, 6);
+  await expect(page.locator('#undo-btn')).toBeEnabled();
+
+  // the member's profile, in the same window: one layer thicker
+  await page.locator('#profile-btn').click();
+  await expect.poll(() => page.evaluate(() => window.__workspace.state())).toMatchObject({ kind: 'profile', id: member.profile_id });
+  const thickness = () => page.evaluate(() => window.__workspace.profileEditor().profileJson()?.assembly[0].thickness);
+  const t0 = await thickness();
+  const thick = page.locator('#layer-list .layer-thick').first();
+  await thick.fill(String(Math.round(t0 * 1000) + 30));
+  await thick.dispatchEvent('input');
+  await thick.dispatchEvent('change');
+  await expect.poll(thickness).toBeCloseTo(t0 + 0.03, 6);
+  await expect.poll(() => page.evaluate(() => window.__workspace.undoSteps().past)).toEqual([{ kind: 'detail', id: detail }, { kind: 'profile', id: member.profile_id }]);
+
+  // Undo: the profile edit, with the profile still on show
+  await page.locator('#undo-btn').click();
+  await expect.poll(thickness).toBeCloseTo(t0, 6);
+  await expect.poll(async () => (await stored(page, member.profile_id)).assembly[0].thickness).toBeCloseTo(t0, 6);
+  expect(await page.evaluate(() => window.__workspace.state().kind)).toBe('profile');
+  expect(await offset()).toBeCloseTo(before + 0.025, 6);
+
+  // Undo again (Ctrl+Z): the detail edit, made before the profile was opened; the detail comes back on show
+  await page.locator('#profile-svg').click({ position: { x: 2, y: 2 } });   // focus off the field
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__workspace.state())).toMatchObject({ kind: 'detail', id: detail });
+  await expect.poll(offset).toBeCloseTo(before, 6);
+  await expect(page.locator('#tool-rect')).toBeVisible();
+  await expect(page.locator('#undo-btn')).toBeDisabled();
+
+  // Redo twice: the detail edit here, then the profile's, which opens it again
+  await page.locator('#redo-btn').click();
+  await expect.poll(offset).toBeCloseTo(before + 0.025, 6);
+  await page.keyboard.press('Control+y');
+  await expect.poll(() => page.evaluate(() => window.__workspace.state())).toMatchObject({ kind: 'profile', id: member.profile_id });
+  await expect.poll(thickness).toBeCloseTo(t0 + 0.03, 6);
+  await expect(page.locator('#redo-btn')).toBeDisabled();
+
+  // one Save, labelled, writes both
+  await expect(page.locator('#save-btn')).toHaveText('Save');
+  await page.locator('#save-btn').click();
+  await expect(page.locator('#dirty')).toBeHidden();   // neither the detail nor the profile has unsaved edits
+  await expect(page.locator('#profile-status')).toContainText('Saved');
+  expect((await stored(page, member.profile_id)).assembly[0].thickness).toBeCloseTo(t0 + 0.03, 6);
+  expect(await page.evaluate(() => window.__errors)).toEqual([]);
 });
 
 test('guides, FFL, profile type and alignment: the 2D and the sample sweep follow', async ({ page }) => {

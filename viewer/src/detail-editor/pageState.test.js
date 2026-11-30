@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { createState, commit, undo, redo, select, setPreview, setTool, markSaved, isDirty, reconcileSelection, canUndo, canRedo } from './pageState.js';
+import { createState, commit, rewrite, undo, redo, select, setPreview, setTool, markSaved, isDirty, reconcileSelection, canUndo, canRedo } from './pageState.js';
 import { moveMember, setDescription } from './detailDocument.js';
 import { makeDetail } from '../detail/fixtures.js';
 import { deepFreeze } from './testUtils.js';
@@ -60,6 +60,21 @@ describe('history', () => {
     const s = deepFreeze(createState(base()));
     expect(() => commit(s, setDescription(s.doc, 'x'))).not.toThrow();
     expect(() => select(s, { type: 'member', role: 'a' })).not.toThrow();
+  });
+});
+
+describe('rewrite (#233)', () => {
+  test('changes the document and every step the same way, adding no step and keeping the saved document', () => {
+    let s = createState(base());
+    s = commit(s, setDescription(s.doc, 'one'));
+    s = commit(s, setDescription(s.doc, 'two'));
+    s = undo(s);
+    const r = rewrite(s, (d) => ({ ...d, plane: 'plan' }));
+    expect(r.past).toHaveLength(1); expect(r.future).toHaveLength(1);
+    expect([r.doc, ...r.past, ...r.future].map((d) => d.plane)).toEqual(['plan', 'plan', 'plan']);
+    expect(r.saved).toBe(s.saved);
+    expect(undo(r).doc).toEqual({ ...base(), plane: 'plan' });
+    expect(redo(r).doc.description).toBe('two');
   });
 });
 

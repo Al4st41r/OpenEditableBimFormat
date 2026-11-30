@@ -85,7 +85,7 @@ test('a stacked slab profile opens in the workspace, draws as bands and saves un
   // a region on a stacked slab is measured from its origin face (#195), so the tools to draw one are on
   await expect(popup.locator('#tool-rect-btn')).toBeEnabled();
   await expect(popup.locator('#tool-poly-btn')).toBeEnabled();
-  await popup.locator('#profile-save-btn').click();
+  await popup.locator('#save-btn').click();
   // the saved profile is in the opener's copy of the bundle
   await expect.poll(() => page.evaluate(async () => (await window.__host.adapter.readJson('profiles/profile-test-slab.json')).alignment)).toBe('top-face');
   const saved = await page.evaluate(async () => ({

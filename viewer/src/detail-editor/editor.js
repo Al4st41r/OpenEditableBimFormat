@@ -37,7 +37,7 @@ import { buildBuildingReference } from './buildingReference.js';
 import { DETAIL_FIELDS, applyJunctionFields, validateJunctionFields } from './junctionFields.js';
 import { assignDetail, unassignDetail, setOverride, setMirrored, setLocation, suggestLocation, validateLocation } from './junctionAssign.js';
 import { regionIndices, selectionOfRegions } from './pageState.js';
-import { createState, commit, undo, redo, select, setPreview, setTool, markSaved, isDirty, canUndo, canRedo } from './pageState.js';
+import { createState, commit, rewrite, undo, redo, select, setPreview, setTool, markSaved, isDirty, canUndo, canRedo } from './pageState.js';
 import { buildCanvasModel, rulerTicks } from './canvasModel.js';
 import { createController, setControllerTool, handleEvent, startPick } from './canvasController.js';
 import { buildPanelModel } from './panelModel.js';
@@ -72,6 +72,11 @@ import { renderIcons } from '../ui/icons.js';
  *                    clipboard or Ctrl shortcut reaches the detail editor
  *   editProfile(id)  Edit profile on a member; without it the profile editor opens in a tab on this session
  *   smallScreen      { key, text } for the phone note
+ *   hostHistory      true when the host has the Save, Undo and Redo buttons and Ctrl+S, Ctrl+Z and Ctrl+Y (the
+ *                    workspace's one history per window, #233): the editor leaves them alone; the host uses api.save,
+ *                    api.undo and api.redo
+ *   onStep(id)       a step was added to this editor's undo, on detail `id` (an edit made here, not one from elsewhere)
+ *   onHistoryReset() this editor's undo was discarded (another detail opened, a new one made, a bundle opened)
  * @returns the API the host uses (see the end of this function)
  */
 export function startDetailEditor(hooks = {}) {
@@ -202,18 +207,19 @@ export function startDetailEditor(hooks = {}) {
     if (!id) return;
     try {
       const doc = counterpartDraft(st.doc, bundle.ctx.detailIds, id);
-      st = { ...createState(doc), saved: null };   // new, so dirty until first save
+      st = { ...freshState(doc), saved: null };   // new, so dirty until first save
       display = null; draft = null; controller = createController('select');
       updateDetailSelect(); refresh(); fit();
       status(`New ${doc.plane} view ${doc.id}. Draw it, then Save.`);
     } catch (err) { status(err.message, true); }
   });
 
+  let saveEnabled = false;     // the detail has unsaved changes and is valid
   function refresh() {
     if (!bundle) return;
     const has = !!st;
     $('empty').hidden = has;
-    $('save-btn').disabled = true;
+    if (!hooks.hostHistory) $('save-btn').disabled = true;
     updateViewSwitch();
     if (has) {
       const validation = validateDetail(st.doc, validationContext());
@@ -234,16 +240,20 @@ export function startDetailEditor(hooks = {}) {
       renderPanels({ left: $('left-panel'), right: $('right-panel') }, pm, {
         profileIds: bundle.ctx.profileIds, materialIds: bundle.ctx.materialIds, materials: bundle.ctx.materials, previewValues: st.preview, reference, anchors, layers,
       }, actions);
-      $('save-btn').disabled = !pm.saveEnabled;
-      $('undo-btn').disabled = !pm.canUndo;
-      $('redo-btn').disabled = !pm.canRedo;
-      $('dirty').hidden = !pm.dirty;
+      if (!hooks.hostHistory) {
+        $('save-btn').disabled = !pm.saveEnabled;
+        $('undo-btn').disabled = !pm.canUndo;
+        $('redo-btn').disabled = !pm.canRedo;
+        $('dirty').hidden = !pm.dirty;
+      }
+      saveEnabled = pm.saveEnabled;
       updateDetailSelect();
       document.title = `${pm.dirty ? '● ' : ''}${st.doc.id} — ${hooks.title ?? 'OEBF Detail Editor'}`;
       scheduleLivePush();   // into the shared bundle (#223)
     } else {
       $('left-panel').replaceChildren(); $('right-panel').replaceChildren();
-      $('undo-btn').disabled = $('redo-btn').disabled = true; $('dirty').hidden = true;
+      if (!hooks.hostHistory) { $('undo-btn').disabled = $('redo-btn').disabled = true; $('dirty').hidden = true; }
+      saveEnabled = false;
     }
     for (const t of TOOLS) $(`tool-${t}`).classList.toggle('active', st?.tool === t || (!st && t === 'select'));
     const mark = MARK_TOOLS.includes(st?.tool);
@@ -263,10 +273,22 @@ export function startDetailEditor(hooks = {}) {
   const staticModels = new WeakMap();   // snap scenes for the drawing as a drag began, one per document
 
   // ── applying edits ───────────────────────────────────────────────────────────
+  /** A step of this editor's undo; the host hears of it (#233). */
+  function commitStep(state, doc) {
+    const next = commit(state, doc);
+    if (next !== state) hooks.onStep?.(next.doc.id);
+    return next;
+  }
+  /** A detail with a history of its own: the undo of the one before is discarded. */
+  function freshState(doc) {
+    hooks.onHistoryReset?.();
+    return createState(doc);
+  }
+
   function apply(fn) {
     if (!st) return;
     try {
-      st = commit(st, fn(st.doc));
+      st = commitStep(st, fn(st.doc));
       display = null;
       status('');
       refresh();
@@ -420,8 +442,10 @@ export function startDetailEditor(hooks = {}) {
   // ── undo / redo / tools ──────────────────────────────────────────────────────
   function doUndo() { if (st && canUndo(st)) { st = undo(st); display = null; refresh(); } }
   function doRedo() { if (st && canRedo(st)) { st = redo(st); display = null; refresh(); } }
-  $('undo-btn').addEventListener('click', doUndo);
-  $('redo-btn').addEventListener('click', doRedo);
+  if (!hooks.hostHistory) {
+    $('undo-btn').addEventListener('click', doUndo);
+    $('redo-btn').addEventListener('click', doRedo);
+  }
   $('fit-btn').addEventListener('click', () => { fit(); hooks.onFit?.(); });
 
   function chooseTool(tool) {
@@ -463,7 +487,7 @@ export function startDetailEditor(hooks = {}) {
       switch (e.type) {
         case 'doc':
           if (e.transient) display = e.doc;
-          else { st = commit(st, e.doc); display = null; needsRefresh = true; status(''); }
+          else { st = commitStep(st, e.doc); display = null; needsRefresh = true; status(''); }
           break;
         case 'select': {
           // something just drawn on a hidden or locked layer brings that layer back, so it is not lost from view
@@ -593,6 +617,7 @@ export function startDetailEditor(hooks = {}) {
     }
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName);
     const mod = e.ctrlKey || e.metaKey;
+    if (mod && hooks.hostHistory && ['s', 'z', 'y'].includes(e.key.toLowerCase())) return;   // the host's
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
@@ -787,6 +812,7 @@ export function startDetailEditor(hooks = {}) {
     fillMaterialPicker(ctx.materialIds[0] ?? '');   // the first material in the library stays the default
 
     st = null; display = null; draft = null; controller = createController('select');
+    hooks.onHistoryReset?.();
     updateDetailSelect();
     const first = activeId && ctx.detailIds.includes(activeId) ? activeId : ctx.detailIds.length === 1 ? ctx.detailIds[0] : null;
     if (first) openDetail(first); else refresh();
@@ -806,7 +832,7 @@ export function startDetailEditor(hooks = {}) {
   function openDetail(id) {
     const doc = bundle.ctx.details.find((d) => d.id === id);
     if (!doc) { status(`Detail "${id}" is not in this bundle`, true); return; }
-    st = createState(structuredClone(doc));
+    st = freshState(structuredClone(doc));
     lastPushed = toJsonText(st.doc);   // as it is in the bundle
     display = null; draft = null; controller = createController('select'); refHighlight = null;
     $('empty').hidden = true;
@@ -850,13 +876,15 @@ export function startDetailEditor(hooks = {}) {
           const id = /^profiles\/(.+)\.json$/.exec(p)?.[1];
           if (!id || !before.profiles[id] || !ctx.profiles[id]) continue;
           const remap = remapDocLayers(st.doc, id, before.profiles[id], ctx.profiles[id]);
-          if (remap.changed) st = commit(st, remap.doc);
+          // not a step of this window's undo: the steps already taken move with the layers too, so undoing the
+          // profile edit (here or in its own window) moves them back (#233)
+          if (remap.changed) st = rewrite(st, (d) => remapDocLayers(d, id, before.profiles[id], ctx.profiles[id]).doc);
           note = remap.changed ? `Profile ${id} updated. Layer settings moved with their layers${remap.dropped ? `; ${remap.dropped} for removed layers dropped` : ''}.` : local ? note : `Profile ${id} updated in another window.`;
         }
         if (paths.includes(`details/${st.doc.id}.json`) && !isDirty(st)) {
           const doc = ctx.details.find((d) => d.id === st.doc.id);
           if (doc && toJsonText(doc) !== toJsonText(st.doc)) {
-            st = createState(structuredClone(doc));
+            st = freshState(structuredClone(doc));
             lastPushed = toJsonText(st.doc);
             note = `${doc.id} changed in another window.`;
           }
@@ -964,7 +992,7 @@ export function startDetailEditor(hooks = {}) {
           name: name.value, description: desc.value || name.value, plane: plane.value,
           members: members.map(({ k, p }) => ({ kind: k.value, profile_id: p.value })), existingIds: bundle.ctx.detailIds,
         });
-        st = { ...createState(doc), saved: null };   // new, so dirty until first save
+        st = { ...freshState(doc), saved: null };   // new, so dirty until first save
         display = null; draft = null; controller = createController('select');
         dlg.close(); refresh(); fit(); status('New detail. Add regions with the Rect or Polygon tool, then Save.');
       } catch (err) { status(err.message, true); }
@@ -1056,10 +1084,11 @@ export function startDetailEditor(hooks = {}) {
   }
 
   // ── save ─────────────────────────────────────────────────────────────────────
+  /** Save the detail on screen, and every window's changes with it; true when it was saved. */
   async function save() {
-    if (!st || !bundle) return;
+    if (!st || !bundle) return false;
     const problems = validateDetail(st.doc, validationContext());
-    if (problems.length) { status(`Not saved: ${problems[0].message}`, true); return; }
+    if (problems.length) { status(`Not saved: ${problems[0].message}`, true); return false; }
     try {
       await saveDetail(bundle.adapter, st.doc, validationContext());
       lastPushed = toJsonText(st.doc);
@@ -1073,9 +1102,10 @@ export function startDetailEditor(hooks = {}) {
       st = markSaved(st);
       status(target === 'archive' ? 'Saved in memory. Use Download .oebfz to keep it.' : target === 'windows' ? `${SAVED_IN_WINDOWS} Export, Detail JSON keeps it.` : 'Saved');
       refresh();
-    } catch (err) { status(`Save failed: ${err.message}`, true); }
+      return true;
+    } catch (err) { status(`Save failed: ${err.message}`, true); return false; }
   }
-  $('save-btn').addEventListener('click', save);
+  if (!hooks.hostHistory) $('save-btn').addEventListener('click', save);
 
   window.addEventListener('beforeunload', (e) => { if (st && isDirty(st)) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -1278,7 +1308,7 @@ export function startDetailEditor(hooks = {}) {
     const dropped = material ? 0 : found.regions.length;
     if (!regions.length && !found.annotations.length) { status(dropped ? `Choose a material in the toolbar to import closed shapes as regions.` : `Nothing in that ${label} could be imported.`, true); return; }
     const r = pasteInto(st.doc, { regions, annotations: found.annotations }, { materialIds: bundle.ctx.materialIds });
-    st = commit(st, r.doc); st = select(st, r.selection); display = null; refresh(); fit();
+    st = commitStep(st, r.doc); st = select(st, r.selection); display = null; refresh(); fit();
     const skipped = Object.entries(found.skipped).map(([t, n]) => `${n} ${t}`).join(', ');
     status([`Imported ${regions.length} region(s) and ${found.annotations.length} mark(s)${unitsNote}.`,
       dropped ? `${dropped} closed shape(s) skipped: choose a material first.` : '', skipped ? `Skipped ${skipped}.` : '', ...found.notes].filter(Boolean).join(' '));
@@ -1335,7 +1365,7 @@ export function startDetailEditor(hooks = {}) {
     const shift = again ? 0.05 * ++pasteCount : 0;
     try {
       const r = pasteInto(st.doc, payload, { dx: shift, dy: -shift, materialIds: bundle.ctx.materialIds });
-      st = commit(st, r.doc); st = select(st, r.selection); display = null; refresh();
+      st = commitStep(st, r.doc); st = select(st, r.selection); display = null; refresh();
       status(`Pasted ${payload.regions.length + payload.annotations.length} item(s).`);
     } catch (err) { status(err.message, true); }
   });
@@ -1377,5 +1407,16 @@ export function startDetailEditor(hooks = {}) {
    * edit from another window would be, so the detail's layers follow a changed profile, without saying so.
    */
   api.reload = (paths) => onRemoteEdits(paths, { local: true });
+  // the host's Save, Undo and Redo (hooks.hostHistory, #233)
+  api.canUndo = () => !!st && canUndo(st);
+  api.canRedo = () => !!st && canRedo(st);
+  /** Undo a step of the detail on screen; false when there was none. */
+  api.undo = () => { if (!api.canUndo()) return false; doUndo(); return true; };
+  api.redo = () => { if (!api.canRedo()) return false; doRedo(); return true; };
+  api.isDirty = () => !!st && isDirty(st);
+  /** The detail has unsaved changes and is valid, so Save would write it. */
+  api.saveEnabled = () => saveEnabled;
+  /** Save, as the Save button does; true when saved. */
+  api.save = () => save();
   return api;
 }

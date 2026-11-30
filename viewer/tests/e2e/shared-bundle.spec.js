@@ -110,16 +110,16 @@ test('two windows on one bundle: live profile edit, per-window undo, shared save
   await expect(page.locator('#save-btn')).toHaveClass(/unsaved/);
 
   // undo in window 2 undoes only its own edit: the profile goes back, window 1's storey stays
-  await pe.locator('#profile-undo-btn').click();
+  await pe.locator('#undo-btn').click();
   await expect.poll(async () => (await page.evaluate(async (p) => (await window.__editor.adapter().readJson(p)).assembly[0].thickness, profilePath)), { timeout: 15_000 })
     .toBeCloseTo(firstThickness, 6);
   expect(JSON.stringify(await page.evaluate(() => window.__editor.adapter().readJson('model.json')))).toContain('storey-shared-floor');
-  await pe.locator('#profile-redo-btn').click();
+  await pe.locator('#redo-btn').click();
   await expect.poll(async () => (await page.evaluate(async (p) => (await window.__editor.adapter().readJson(p)).assembly[0].thickness, profilePath)), { timeout: 15_000 })
     .toBeCloseTo(firstThickness + 0.04, 6);
 
   // Save in window 2 writes both windows' edits, and both windows are clean after
-  await pe.locator('#profile-save-btn').click();
+  await pe.locator('#save-btn').click();
   await expect.poll(async () => (await onDisk(page, profilePath)).assembly[0].thickness, { timeout: 15_000 }).toBeCloseTo(firstThickness + 0.04, 6);
   expect(JSON.stringify(await onDisk(page, 'model.json'))).toContain('storey-shared-floor');
   await expect(page.locator('#save-btn')).not.toHaveClass(/unsaved/);
