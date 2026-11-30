@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
-  resolveLevelZ, listLevels, withStoreyGroups, loadStoreyGroups, hierarchyStoreyGroups, mergeStoreyGroups, syncHierarchyStoreys,
+  resolveLevelZ, listLevels, withStoreyGroups, loadStoreyGroups, hierarchyStoreyGroups, mergeStoreyGroups, storeyGroupPaths, syncHierarchyStoreys,
 } from './levelResolver.js';
 
 const MODEL = {
@@ -170,5 +170,16 @@ describe('editor storeys from the hierarchy', () => {
     syncHierarchyStoreys(MODEL.hierarchy, [{ id: 'storey-gf', z_m: 1 }]);
     expect(JSON.stringify(MODEL.hierarchy)).toBe(before);
     expect(syncHierarchyStoreys(undefined, [{ id: 'x', z_m: 0 }])).toBeUndefined();
+  });
+});
+
+describe('storeyGroupPaths (#234)', () => {
+  const hierarchy = { type: 'Project', id: 'p', children: [{ type: 'Storey', id: 'storey-gf', elevation: 0, children: [] }] };
+  test('leaves out storeys the hierarchy describes, so no request fails for them', () => {
+    expect(storeyGroupPaths({ storeys: ['storey-gf', 'storey-new'], hierarchy })).toEqual(['groups/storey-new.json']);
+  });
+  test('without a hierarchy every storey id is read', () => {
+    expect(storeyGroupPaths({ storeys: ['a', 'b'] })).toEqual(['groups/a.json', 'groups/b.json']);
+    expect(storeyGroupPaths(undefined)).toEqual([]);
   });
 });

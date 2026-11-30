@@ -55,7 +55,7 @@ import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, readJsonOr, read
 import { ARCHIVE_ACCEPT } from '../loader/loadBundleZstd.js';
 import { icon } from '../ui/icons.js';
 import { materialLabel } from '../ui/materialNames.js';
-import { mergeStoreyGroups, syncHierarchyStoreys } from '../detail/levelResolver.js';
+import { mergeStoreyGroups, syncHierarchyStoreys, storeyGroupPaths } from '../detail/levelResolver.js';
 import { buildOpeningOutline } from '../loader/loadOpening.js';
 import { objectPlacement, buildObjectGroup, colourLookup } from '../loader/loadObject.js';
 import { symbolParts } from '../loader/symbolParts.js';
@@ -989,7 +989,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   setLibraryAdapter(adapter);
   // Only a missing group file is skipped. Any other failure stops the load, as a failed model.json read does: the
   // storey would otherwise be left out here and its id dropped by the next model.json sync (#171).
-  const storeyGroups = await readJsonSkippingMissing(adapter, (model.storeys ?? []).map(id => `groups/${id}.json`));
+  const storeyGroups = await readJsonSkippingMissing(adapter, storeyGroupPaths(model));
   try {
     // Bundles that describe their levels in model.hierarchy (the examples) have no group files: take them from there.
     storeyManager.loadFromBundle(mergeStoreyGroups(model, storeyGroups));

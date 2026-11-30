@@ -64,11 +64,21 @@ export function withStoreyGroups(model, groups) {
   return { ...model, hierarchy };
 }
 
-/** Read groups/<id>.json for every id in model.storeys; unreadable ones are skipped. */
+/**
+ * The group files worth reading: groups/<id>.json for each id in model.storeys that the hierarchy does not already
+ * describe. The hierarchy wins for a storey in both, so reading its file would only be a request that fails for the
+ * examples, which have no groups/ folder (#234).
+ */
+export function storeyGroupPaths(model) {
+  const inHierarchy = new Set(listLevels(model).map((l) => l.id));
+  return (model?.storeys ?? []).filter((id) => !inHierarchy.has(id)).map((id) => `groups/${id}.json`);
+}
+
+/** Read the group files of the storeys the hierarchy does not describe; unreadable ones are skipped. */
 export async function loadStoreyGroups(readJson, model) {
   const groups = [];
-  for (const id of model?.storeys ?? []) {
-    try { groups.push(await readJson(`groups/${id}.json`)); } catch { /* skipped */ }
+  for (const path of storeyGroupPaths(model)) {
+    try { groups.push(await readJson(path)); } catch { /* skipped */ }
   }
   return groups;
 }

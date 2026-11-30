@@ -29,3 +29,17 @@ test('detail-axo.html opens the detail in review mode in the workspace', async (
   await expect(selected(page)).toHaveAttribute('data-id', 'detail-nmb-ew-slab-edge-section', { timeout: 30_000 });
   await page.waitForSelector('#drawing svg polygon[data-item]', { timeout: 30_000 });
 });
+
+test('detail-axo.html without ?bundle= opens the NMB example, as the old page did (#231)', async ({ page }) => {
+  await page.goto('detail-axo.html?detail=detail-nmb-ew-slab-edge-section');
+  await expect(page).toHaveURL(/workspace\.html\?.*bundle=nmb-two-storey\.oebf/);
+  await expect(selected(page)).toHaveAttribute('data-id', 'detail-nmb-ew-slab-edge-section', { timeout: 30_000 });
+});
+
+test('loading the NMB example requests no groups/ files that are not there (#234)', async ({ page }) => {
+  const failed = [];
+  page.on('response', (r) => { if (r.status() === 404) failed.push(r.url()); });
+  await page.goto('workspace.html?bundle=nmb-two-storey.oebf&detail=detail-nmb-ew-slab-edge-section');
+  await expect(selected(page)).toHaveAttribute('data-id', 'detail-nmb-ew-slab-edge-section', { timeout: 30_000 });
+  expect(failed.filter((u) => u.includes('/groups/'))).toEqual([]);
+});
