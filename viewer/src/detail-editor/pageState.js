@@ -66,6 +66,21 @@ export function commit(state, doc) {
   };
 }
 
+/**
+ * Change the document and every step of its history the same way, without adding a step: eg a profile's layers moved
+ * by an edit made elsewhere, which undo here should not undo (#233). The saved document is left as it is.
+ */
+export function rewrite(state, fn) {
+  const doc = fn(state.doc);
+  return {
+    ...state,
+    doc,
+    past: state.past.map(fn),
+    future: state.future.map(fn),
+    selection: reconcileSelection(doc, state.selection),
+  };
+}
+
 export const canUndo = (s) => s.past.length > 0;
 export const canRedo = (s) => s.future.length > 0;
 

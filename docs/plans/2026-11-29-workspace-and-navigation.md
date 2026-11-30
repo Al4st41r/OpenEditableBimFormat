@@ -56,7 +56,8 @@ The browser tools are four separate pages: the 3D editor (`editor.html`), the pr
    so the files on disk are never half of a consistent edit (eg a junction pointing at a detail not yet written).
    When both windows change the same entity, the last edit wins field by field. There are no locks.
 10. **Undo per window.** Ctrl+Z undoes only the edits made in that window; the undo syncs to the other window like
-    any edit.
+    any edit. In the workspace it is one history for the window, whichever item each edit was on: Ctrl+Z opens that
+    item if another is on show, and the toolbar has one Undo, Redo and Save for details and profiles (#233).
 
 ## Order of Work
 

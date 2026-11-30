@@ -44,6 +44,11 @@ import { renderIcons } from '../ui/icons.js';
  *   onOpen(id)        the editor now shows another profile (a new one, a copy, a rename; null after a delete)
  *   onWrite(paths)    the files it wrote into the bundle, a moment after the last
  *   keysEnabled()     false while the host shows something else: Ctrl+S, Ctrl+Z and Ctrl+Y are left alone
+ *   hostHistory       true when the host has Save, Undo and Redo and Ctrl+S, Ctrl+Z and Ctrl+Y (the workspace's one
+ *                     history per window, #233): their ids map to null, and the host uses api.save, api.undo, api.redo
+ *   onStep(id)        a step was added to this editor's undo, on profile `id`
+ *   onHistoryReset()  this editor's undo was discarded (another profile opened, a new one, a copy, a rename)
+ *   onHistory()       its undo, redo or unsaved state may have changed
  *   With hooks the page's URL is not read, the session is the host's (api.useSession) and nothing opens until api.open.
  * @returns the API a host uses (see the end of this function)
  */
@@ -164,7 +169,10 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     if (_recordTimer === null) return;
     clearTimeout(_recordTimer);
     _recordTimer = null;
-    if (currentId) { _history.record(_snapshot()); _pushLive(); }
+    if (currentId) {
+      if (_history.record(_snapshot())) hooks.onStep?.(currentId);
+      _pushLive();
+    }
     _syncHistoryUi();
   }
 
@@ -196,35 +204,46 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     if (!currentId) return;
     clearTimeout(_recordTimer);
     _recordTimer = setTimeout(_flushRecord, 300);
-    dirtyEl.hidden = false;      // show the marker at once; the history confirms it when the step is recorded
+    if (dirtyEl) dirtyEl.hidden = false;   // show the marker at once; the history confirms it when the step is recorded
+    hooks.onHistory?.();
+  }
+
+  /** Start the undo afresh (snap: the profile now on screen; null: none); the host forgets this editor's steps. */
+  function _resetHistory(snap, opts) {
+    if (snap) _history.reset(snap, opts); else _history.clear();
+    hooks.onHistoryReset?.();
   }
 
   function _syncHistoryUi() {
-    undoBtn.disabled = !_history.canUndo;
-    redoBtn.disabled = !_history.canRedo;
+    if (undoBtn) undoBtn.disabled = !_history.canUndo;
+    if (redoBtn) redoBtn.disabled = !_history.canRedo;
     const dirty = _history.dirty || !!session?.store.isDirty();   // the bundle's unsaved changes, from every window
-    dirtyEl.hidden = !dirty;
+    if (dirtyEl) dirtyEl.hidden = !dirty;
+    hooks.onHistory?.();
     if (!hosted) document.title = dirty ? `• ${_baseTitle}` : _baseTitle;
   }
 
+  /** @returns {boolean} whether a step was undone */
   function _undo() {
     _flushRecord();
     const snap = _history.undo();
-    if (!snap) return;
+    if (!snap) return false;
     _applySnapshot(snap);
     _pushLive();
     _syncHistoryUi();
     _setStatus('Undone');
+    return true;
   }
 
   function _redo() {
     _flushRecord();
     const snap = _history.redo();
-    if (!snap) return;
+    if (!snap) return false;
     _applySnapshot(snap);
     _pushLive();
     _syncHistoryUi();
     _setStatus('Redone');
+    return true;
   }
 
   /**
@@ -542,9 +561,9 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     setView(null);            // a different profile: show all of it
     setLayers(layerList, layers);
     _lastWidth = _bandWidth();
-    saveBtn.disabled = false;
+    if (saveBtn) saveBtn.disabled = false;
     _renderCanvas();
-    _history.reset(_snapshot());
+    _resetHistory(_snapshot());
     _syncHistoryUi();
     _setStatus('');
     hooks.onSelect?.(null);
@@ -577,7 +596,7 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     profileSelect.appendChild(opt);
     profileSelect.value = id;
     _renderCanvas();
-    _history.reset(_snapshot(), { saved: false });
+    _resetHistory(_snapshot(), { saved: false });
     _pushLive();   // into the shared bundle at once, so it is not lost on switching profile (#223)
     _syncHistoryUi();
     _setStatus(`Copy as ${id}: unsaved`);
@@ -621,9 +640,9 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     currentId = null; layers = []; selectedLayerIndex = null;
     setLayers(layerList, []);
     profileSelect.value = '';
-    saveBtn.disabled = true;
+    if (saveBtn) saveBtn.disabled = true;
     clearTimeout(_recordTimer); _recordTimer = null;
-    _history.clear();
+    _resetHistory(null);
     _syncHistoryUi();
     _renderCanvas();
     if (!silent) hooks.onOpen?.(null);
@@ -711,9 +730,9 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     setView(null);            // a different profile: show all of it
     setLayers(layerList, layers);
     _lastWidth = _bandWidth();
-    saveBtn.disabled = false;
+    if (saveBtn) saveBtn.disabled = false;
     _renderCanvas();
-    _history.reset(_snapshot(), { saved: false });
+    _resetHistory(_snapshot(), { saved: false });
     _pushLive();   // into the shared bundle at once, so it is not lost on switching profile (#223)
     _syncHistoryUi();
     _setStatus('Unsaved new profile');
@@ -754,9 +773,10 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
   });
 
   // ── Save ──────────────────────────────────────────────────────────────────────
-  saveBtn.addEventListener('click', _save);
+  saveBtn?.addEventListener('click', _save);
+  /** Save the profile on screen, and every window's changes with it; true when saved. */
   async function _save() {
-    if (!currentId || saveBtn.disabled) return;
+    if (!currentId || saveBtn?.disabled) return false;
     _flushRecord();
     layers = getLayers(layerList);
     try {
@@ -785,15 +805,18 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
       }
     } catch (e) {
       _setError(`Save failed: ${e.message}`);
+      _syncHistoryUi();
+      return false;
     }
     _syncHistoryUi();
+    return true;
   }
 
   // ── Undo, redo and shortcuts ─────────────────────────────────────────────────
-  undoBtn.addEventListener('click', _undo);
-  redoBtn.addEventListener('click', _redo);
+  undoBtn?.addEventListener('click', _undo);
+  redoBtn?.addEventListener('click', _redo);
   document.addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
+    if (!(e.ctrlKey || e.metaKey) || hooks.hostHistory) return;
     if (hooks.keysEnabled && !hooks.keysEnabled()) return;   // the host shows something else
     const key = e.key.toLowerCase();
     if (key === 's') { e.preventDefault(); _save(); return; }
@@ -974,5 +997,18 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     redraw: () => _renderCanvas(),
     fit: () => _fit(),
     status: (msg, error = false) => (error ? _setError(msg) : _setStatus(msg)),
+    // the host's Save, Undo and Redo (hooks.hostHistory, #233)
+    /** Record the edit under way (one waiting for the changes to pause) as a step now. */
+    flush: () => _flushRecord(),
+    /** An edit is waiting to be recorded. */
+    pending: () => _recordTimer !== null,
+    canUndo: () => !!currentId && _history.canUndo,
+    canRedo: () => !!currentId && _history.canRedo,
+    undo: () => _undo(),
+    redo: () => _redo(),
+    /** The profile on screen differs from the one last saved (or was never saved). */
+    dirty: () => !!currentId && _history.dirty,
+    /** Save, as the Save button does; true when saved. */
+    save: () => _save(),
   };
 }
