@@ -85,3 +85,42 @@ export function profileMembraneMarks(layers, matMap = {}, { stacked = false, ali
   });
   return marks;
 }
+
+/**
+ * Polygon offsets (factor and units) of faces in the workspace's 3D pane (AxoViewer). Faces are pushed back, never
+ * pulled forward: a member most, a region less, a membrane not at all. So where a DPC region shares a plane with
+ * the leaf it crosses the membrane always wins, and its own outline (lines are drawn at true depth) is never
+ * hidden behind its faces, which is what keeps a sheet thinner than a pixel steady. The selection highlight
+ * (AXO_HIGHLIGHT_OFFSET) is pulled slightly forward so it shows over everything.
+ */
+export const AXO_MEMBER_OFFSET = 4;
+export const AXO_REGION_OFFSET = 2;
+export const AXO_MEMBRANE_OFFSET = 0;
+export const AXO_HIGHLIGHT_OFFSET = -1;
+
+/**
+ * Whether a prism of an axonometric model (buildAxoModel or a profile's sample sweep) is a membrane. Member and
+ * sample-sweep prisms carry `function`; region prisms carry `materialId`, looked up in `materials` (id -> material).
+ *
+ * @param {{ function?: string, materialId?: string }} prism
+ * @param {object|Map} [materials]
+ */
+export function isMembranePrism(prism, materials = {}) {
+  const id = prism?.materialId;
+  const material = id === undefined ? undefined : (materials instanceof Map ? materials.get(id) : materials?.[id]);
+  return isMembrane({ function: prism?.function, material });
+}
+
+/** Per prism of a model, in order: true when it is a membrane. */
+export function markMembranes(model, materials = {}) {
+  return (model?.prisms ?? []).map((p) => isMembranePrism(p, materials));
+}
+
+/**
+ * The polygon-offset parameters of a 3D face material: `polygonOffset`, `polygonOffsetFactor`, `polygonOffsetUnits`.
+ * A membrane is nearest (0), then a region, then a member.
+ */
+export function axoMaterialParams({ region = false, membrane = false } = {}) {
+  const v = membrane ? AXO_MEMBRANE_OFFSET : region ? AXO_REGION_OFFSET : AXO_MEMBER_OFFSET;
+  return { polygonOffset: v !== 0, polygonOffsetFactor: v, polygonOffsetUnits: v };
+}

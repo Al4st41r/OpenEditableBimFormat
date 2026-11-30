@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 1.000 0.1712"
+     width="1000mm" height="171.2mm">
+  <!-- Bituminous roofing membrane: 0.0-3.0 mm from the top face -->
+  <rect x="0" y="0.0000" width="1.000" height="0.0030" fill="#2e2e2e" stroke="#888" stroke-width="0.002"/>
+  <!-- PIR insulation: 3.0-153.0 mm from the top face -->
+  <rect x="0" y="0.0030" width="1.000" height="0.1500" fill="#e8d5a3" stroke="#888" stroke-width="0.002"/>
+  <!-- Vapour control layer: 153.0-153.2 mm from the top face -->
+  <rect x="0" y="0.1530" width="1.000" height="0.0002" fill="#3f9f9f" stroke="#888" stroke-width="0.002"/>
+  <!-- OSB/3 deck: 153.2-171.2 mm from the top face -->
+  <rect x="0" y="0.1532" width="1.000" height="0.0180" fill="#c8a96e" stroke="#888" stroke-width="0.002"/>
+</svg>

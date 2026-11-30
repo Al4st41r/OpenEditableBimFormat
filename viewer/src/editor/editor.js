@@ -51,7 +51,7 @@ import { FramePreview } from './framePreview.js';
 import { JunctionEditor } from './junctionEditor.js';
 import { DrawingTool } from './drawingTool.js';
 import { PathEditTool } from './pathEditTool.js';
-import { FsaAdapter, MemoryAdapter, ServerAdapter, LIVE_BASE, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
+import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
 import { ARCHIVE_ACCEPT } from '../loader/loadBundleZstd.js';
 import { icon } from '../ui/icons.js';
 import { materialLabel } from '../ui/materialNames.js';
@@ -2533,7 +2533,7 @@ for (const starter of STARTERS) {
 {
   const params = new URLSearchParams(window.location.search);
   if (sessionIdFromUrl()) _joinFromUrl(sessionIdFromUrl());
-  else if (params.has('live')) _openLive();
+  else if (params.has('live')) _openLive(params.get('live'));
   else if (params.has('demo')) _openStarter(starterFor(params.get('demo')));
 }
 
@@ -2554,10 +2554,12 @@ async function _joinFromUrl(id) {
 }
 
 // ── The private live copy (?live): a bundle on the server, behind a password, saved as it is edited ─────────
-async function _openLive() {
+async function _openLive(which = '') {
+  const copy = liveCopyFor(which);
+  if (!copy) { _reportError(`There is no live copy called "${which}".`); return; }
   try {
     statusBar.textContent = 'Opening the live copy…';
-    const live = new ServerAdapter(LIVE_BASE, 'Live copy');
+    const live = new ServerAdapter(copy.base, copy.name);
     try { live.name = (await live.readJson('manifest.json')).project_name ?? live.name; } catch { /* keep the default name */ }
     _useAdapter(live);
     await _loadAndRenderBundle(adapter);

@@ -1,0 +1,45 @@
+{
+  "$schema": "oebf://schema/0.1/profile",
+  "id": "profile-flat-roof",
+  "type": "Profile",
+  "description": "Warm flat roof: 3 mm bituminous roofing membrane (a thick membrane, drawn as a band or a line? design question 1), PIR, VCL 0.2 mm, OSB deck",
+  "svg_file": "profiles/profile-flat-roof.svg",
+  "width": 1.0,
+  "height": 0.1712,
+  "origin": {
+    "x": 0.5,
+    "y": 0.0
+  },
+  "alignment": "top-face",
+  "profile_type": "slab",
+  "assembly": [
+    {
+      "layer": 1,
+      "name": "Bituminous roofing membrane",
+      "material_id": "mat-bitumen-membrane",
+      "thickness": 0.003,
+      "function": "membrane"
+    },
+    {
+      "layer": 2,
+      "name": "PIR insulation",
+      "material_id": "mat-pir",
+      "thickness": 0.15,
+      "function": "insulation"
+    },
+    {
+      "layer": 3,
+      "name": "Vapour control layer",
+      "material_id": "mat-vcl",
+      "thickness": 0.0002,
+      "function": "membrane"
+    },
+    {
+      "layer": 4,
+      "name": "OSB/3 deck",
+      "material_id": "mat-osb",
+      "thickness": 0.018,
+      "function": "structure"
+    }
+  ]
+}

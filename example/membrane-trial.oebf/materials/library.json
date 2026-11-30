@@ -151,6 +151,22 @@
       "name": "Ground bearing concrete",
       "category": "concrete",
       "colour_hex": "#b0b0b0"
+    },
+    {
+      "id": "mat-bitumen-membrane",
+      "type": "Material",
+      "name": "Bituminous roofing membrane, 3 mm",
+      "category": "membrane",
+      "colour_hex": "#2e2e2e",
+      "properties": {
+        "density_kg_m3": 1100,
+        "embodied_carbon_kgco2e_m3": 1500
+      },
+      "classification": {
+        "barrier": [
+          "water"
+        ]
+      }
     }
   ]
 }

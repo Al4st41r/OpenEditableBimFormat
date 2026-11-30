@@ -137,7 +137,7 @@ describe('2D: on top in the detail review and the detail editor', () => {
   it('styles membrane layers and the tape region as membranes with the heavy pen', () => {
     const membranes = model.prisms.filter((p) => styleFor(p, { materials, profiles }).membrane);
     expect(membranes.map((p) => p.kind === 'region' ? 'tape' : `${p.role}:${p.layer}`).sort())
-      .toEqual(['butting-wall:2', 'butting-wall:5', 'tape', 'through-wall:2', 'through-wall:5']);
+      .toEqual(['butting-wall:2', 'butting-wall:5', 'tape', 'tape', 'through-wall:2', 'through-wall:5']);
     expect(styleFor(membranes[0], { materials, profiles }).membranePen).toBe(MEMBRANE_PEN_MM);
   });
 
@@ -147,7 +147,7 @@ describe('2D: on top in the detail review and the detail editor', () => {
     const group = svg.indexOf('<g class="membranes">');
     expect(group).toBeGreaterThan(outlines);
     const lines = svg.slice(group).match(/<polygon class="membrane"[^>]*>/g);
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(6);   // two wall bands twice, the VCL tape and the outside breather membrane region
     expect(lines[0]).toContain(`stroke="${MEMBRANE_INK}"`);
     expect(lines[0]).toContain(`stroke-width="${MEMBRANE_PEN_MM}"`);
   });

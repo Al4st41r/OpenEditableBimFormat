@@ -212,3 +212,17 @@ describe('newBundleFolder: Save to folder makes a new bundle folder (#147)', () 
     expect(bundleFolderBase('')).toBe('bundle');
   });
 });
+
+describe('liveCopyFor (#127: a second live copy for the membranes trial)', () => {
+  test('gives the terraced house for a bare ?live and the trial by name', async () => {
+    const { liveCopyFor, LIVE_BASE: base } = await import('./storageAdapter.js');
+    expect(liveCopyFor('').base).toBe(base);
+    expect(liveCopyFor(null).base).toBe(base);
+    expect(liveCopyFor('membrane-trial').base).toBe('/oebf-live-trial/api/');
+  });
+  test('gives null for an unknown name, including inherited keys', async () => {
+    const { liveCopyFor } = await import('./storageAdapter.js');
+    expect(liveCopyFor('nope')).toBeNull();
+    expect(liveCopyFor('toString')).toBeNull();
+  });
+});

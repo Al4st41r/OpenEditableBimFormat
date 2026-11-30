@@ -25,6 +25,21 @@ The profile and detail editors opened from the live copy hand their saves back t
 
 There is no history on the server beyond the editor's undo. Copy the folder before a large change.
 
+## The membranes trial copy (#127)
+
+`https://architools.drawingtable.net/oebf/editor.html?live=membrane-trial` opens a second live copy: the membranes
+trial bundle, so the user's edits for #127 are saved on the Pi where Claude can read them. It works like the
+terraced-house copy, with the same password.
+
+| Part | Where |
+|---|---|
+| The bundle | `live/membrane-trial.oebf/` (not in git) |
+| Service | `oebf-live-trial.service`, the same `live_server.py` on port 5081 |
+| nginx | `location /oebf-live-trial/`, same password file and rate limit, proxied to `/oebf-live/` on port 5081 |
+| Editor | `?live=<name>` picks an entry of `LIVE_COPIES` in `viewer/src/editor/storageAdapter.js` |
+
+**Start again from the example:** `rm -r live/membrane-trial.oebf && cp -rL example/membrane-trial.oebf live/`.
+
 ## Save to folder
 
 A bundle held in memory (the demo, or an opened `.oebfz`) shows a Save to folder button next to Save, in Chromium browsers (Chrome, Edge). Pick a folder: the editor makes a new `<name>.oebf` folder inside it (`<name>-2.oebf` and so on if that is taken), writes the bundle there and carries on there, so from then on every change is written to the folder as you make it. Next time, open that folder with Open.

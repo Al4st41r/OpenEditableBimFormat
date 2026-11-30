@@ -165,7 +165,7 @@ function updateLive() {
   const r = live.update(doc, b?.ctx.profiles ?? {});
   if (r.error) editor.status(`The 3D view could not follow the last edit: ${r.error}`, true);
   if (r.changed) {
-    if (r.model) viewer.setModel(r.model, (id) => b.ctx.materials[id]?.colour_hex, r.sameDetail);
+    if (r.model) viewer.setModel(r.model, (id) => b.ctx.materials[id]?.colour_hex, r.sameDetail, b.ctx.materials);
     $('empty-3d').hidden = !!r.model?.prisms.length;
     $('empty-3d').textContent = r.model ? 'This detail has no solids to draw in 3D.' : 'The 3D view of the detail you pick appears here.';
     $('caption').hidden = !r.model;
@@ -188,7 +188,7 @@ function updateProfileLive() {
   if (r.error) profileEditor.status(`The 3D view could not follow the last edit: ${r.error}`, true);
   if (r.changed) {
     const mats = profileEditor.materials();
-    if (r.model) viewer.setModel(r.model, (id) => mats[id]?.colour_hex, r.sameProfile);
+    if (r.model) viewer.setModel(r.model, (id) => mats[id]?.colour_hex, r.sameProfile, mats);
     $('empty-3d').hidden = !!r.model?.prisms.length;
     $('empty-3d').textContent = r.model ? 'This profile has no layers to sweep.' : 'The sample sweep of the profile you pick appears here.';
     $('caption').hidden = !r.model;
@@ -593,6 +593,7 @@ syncSampleLength();
 if (editor.session()) adoptSession(editor.session());
 
 $('nmb-btn').addEventListener('click', () => editor.openServed('nmb-two-storey.oebf', 'detail-nmb-ew-slab-edge-section'));
+$('membrane-btn').addEventListener('click', () => editor.openServed('membrane-trial.oebf', 'detail-timber-frame-corner'));
 document.addEventListener('keydown', (e) => {
   if (e.target.matches?.('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (ws.mode === 'review' && e.key.toLowerCase() === 'f') { viewer.fit(); review.resetZoom(); }

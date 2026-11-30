@@ -1,4 +1,4 @@
-# Membranes and tapes: design note (round 1)
+# Membranes and tapes: design note (rounds 1 and 2)
 
 Issue #127. Date: 2026-11-12. Status: first round implemented for trial; questions for the next round at the end.
 
@@ -143,3 +143,88 @@ reads the saved bundle.
    thickness), or hidden by a layer toggle?
 8. **IFC.** Should a region DPC export as its own `IfcCovering` (MEMBRANE) or as an `IfcBuildingElementProxy`, and
    should imported `IfcCovering` MEMBRANE come back as a membrane slab?
+
+---
+
+# Round 2 (2026-11-30): the workspace, a live trial copy, more cases
+
+Round 1 had no saved edits or answers back from the user. As the comment on #127 asks, round 2 moves the trial into
+the workspace (`workspace.html`, #224), so the questions above can be answered there. It also gives the trial a copy
+on the Pi that the user's edits are saved to, which Claude reads for the next round.
+
+## Membranes in the workspace's 3D pane
+
+The workspace's 3D pane (`AxoViewer` in `detail-axo/axoScene.js`, for a detail and for a profile's sample sweep) had
+none of round 1's handling. Before this round, regions were pulled 2 units forward and members were not offset, so a
+DPC region sharing a plane with a leaf could still z-fight. It now uses round 1's rules:
+
+| Solid | Polygon offset (factor, units) | Edges |
+|---|---|---|
+| Member (a band of a profile) | +4, pushed back | `#2a2a2a`, hidden by the edges toggle |
+| Region | +2, pushed back | as members |
+| Membrane (function `membrane`, or a material of category `membrane`) | 0, at its true depth | `MEMBRANE_INK`, every edge (1° threshold), always shown |
+| Selection highlight | -1, pulled forward | – |
+
+Faces are pushed back, never pulled forward. A membrane stays at its true depth, the same depth as its outline,
+so its own faces never hide its outline. This matters most for a sheet thinner than a pixel, because the outline is
+all that shows of it. It still wins over any solid it shares a plane with. Overlay materials keep the same offsets,
+so a strategy overlay does not bring the z-fighting back. The rules are in `membrane.js` (`axoMaterialParams`,
+`isMembranePrism`), with tests in `membrane3d.test.js`.
+
+The 2D side needed no change. The workspace mounts the detail editor, the review drawing and the profile editor,
+and each of them already draws membranes last, with the heavy pen.
+
+## The trial bundle, round 2
+
+`example/membrane-trial.oebf` now has these items. They are served as `/oebf/membrane-trial.oebf`, packed as
+`membrane-trial.oebfz`, and the workspace's File menu has **Open membrane trial**.
+
+| Item | Tests |
+|---|---|
+| `detail-timber-frame-corner` (plan) | Adds an L-shaped breather membrane region round the outside of the corner, on the line of each wall's breather band. Question 5: does the detail draw the continuity, or should the walls join? |
+| `detail-cavity-base-section` (section, new) | A DPC in each leaf at floor level, and the 0.3 mm DPM as one L-shaped region under the slab and up the inner leaf to its DPC. Tests section drawing and L-shaped membranes. |
+| `detail-flat-roof-build-up` (section, new) | A flat roof on the timber frame wall. Question 1: should the 3 mm bituminous membrane be a band with a fill, or a line? Question 5 again: should the roof VCL meet the wall VCL? |
+| `profile-flat-roof` (slab, top face, new) | 3 mm bituminous membrane, 150 mm PIR, 0.2 mm VCL, 18 mm OSB. Open it to see the sample sweep in 3D. |
+| `profile-ground-slab` (new) | 150 mm concrete, for the base section. |
+| `mat-bitumen-membrane` (new) | Category `membrane`, barrier `water`. Its density and carbon figures are placeholders, not sourced. |
+
+## How to edit the trial so Claude can read it
+
+**Recommended: the live trial copy.** Open
+`https://architools.drawingtable.net/oebf/editor.html?live=membrane-trial`. It uses the same password as the
+terraced-house live copy (user `oebf`). Every edit is stored on the Pi as you make it, in
+`live/membrane-trial.oebf/` (not in git). Edit detail and Edit profile open the workspace on that copy, and
+its edits are saved there too. You do not need to download anything. Write any answers or comments in the detail
+descriptions or on #127.
+
+The other ways are:
+
+- **Workspace, Open membrane trial** opens the served copy. Edits stay in the browser, and Publish lists the files
+  to copy. Use this to look, not to hand edits back.
+- **Download .oebfz** after you edit. Then attach the file to #127, or put it in `uploads/` on the Pi.
+
+Claude reads the live copy for the next round. To compare it with the repository:
+`diff -r example/membrane-trial.oebf live/membrane-trial.oebf`. To start again:
+`rm -r live/membrane-trial.oebf && cp -rL example/membrane-trial.oebf live/`.
+
+## Found in round 2 (not specific to membranes)
+
+- A slab profile aligned to a face is left out of a detail's 3D (`isStackedSlab`, the known gap #221). The ground
+  slab in the base section and the roof in the roof section show in 2D only.
+- In a section detail's 3D, the wall is re-based to frame the regions. Region layers of the profile (the DPCs)
+  move with it, and so they sit 150 mm below where the 2D drawing puts them (#243).
+- A served bundle finds its profiles only through details and elements, so a profile that nothing uses does not
+  show in the library (#244). (`detail-flat-roof-build-up` exists partly for this reason.)
+
+## Questions for the user, round 2
+
+The eight questions from round 1 are still open. The new cases make these the quickest to answer on screen:
+
+1. **Question 1 (line or band).** In `profile-flat-roof` and `detail-flat-roof-build-up`, should the 3 mm
+   bituminous membrane be one heavy teal line, as it is now, or a band with a dark fill?
+2. **Question 5 (corners).** In `detail-timber-frame-corner`, is the breather membrane region drawn round the
+   corner what you want to draw, or should the two walls' breather bands join on their own?
+3. **Question 2 (ink).** Now that you can see several membranes in one drawing (DPC, DPM, VCL, breather), is one
+   teal ink enough, or should the line style change with the barrier?
+4. **3D.** In the workspace's 3D pane, do the DPCs, the DPM and the VCL stay steady as you orbit, with no
+   flicker?

@@ -1,0 +1,24 @@
+{
+  "$schema": "oebf://schema/0.1/profile",
+  "id": "profile-ground-slab",
+  "type": "Profile",
+  "description": "Ground bearing concrete slab, 150 mm, for the base section detail",
+  "svg_file": "profiles/profile-ground-slab.svg",
+  "width": 1.0,
+  "height": 0.15,
+  "origin": {
+    "x": 0.0,
+    "y": 0.0
+  },
+  "alignment": "top-face",
+  "profile_type": "slab",
+  "assembly": [
+    {
+      "layer": 1,
+      "name": "Ground bearing concrete",
+      "material_id": "mat-concrete",
+      "thickness": 0.15,
+      "function": "structure"
+    }
+  ]
+}

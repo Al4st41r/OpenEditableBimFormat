@@ -4,6 +4,7 @@
  * the demo silently shows an older model. Re-pack both demo archives with:
  *   cd ifc-tools && uv run oebf pack ../example/terraced-house.oebf ../viewer/public/terraced-house.oebfz
  *   cd ifc-tools && uv run oebf pack ../example/nmb-two-storey.oebf ../viewer/public/nmb-two-storey.oebfz
+ *   cd ifc-tools && uv run oebf pack ../example/membrane-trial.oebf ../viewer/public/membrane-trial.oebfz
  * The last describe block compares every file of each archive with its source bundle, so any drift fails here (#209).
  */
 import { describe, test, expect, vi } from 'vitest';
@@ -53,7 +54,7 @@ function readFolder(dir, rel = '', out = new Map()) {
   return out;
 }
 
-describe.each(['terraced-house', 'nmb-two-storey'])('demo archive %s against its source bundle', (name) => {
+describe.each(['terraced-house', 'nmb-two-storey', 'membrane-trial'])('demo archive %s against its source bundle', (name) => {
   const files = readArchiveFiles(new Uint8Array(fs.readFileSync(path.join(ROOT, `viewer/public/${name}.oebfz`))));
   const source = readFolder(path.join(ROOT, `example/${name}.oebf`));
 
@@ -67,6 +68,7 @@ describe.each(['terraced-house', 'nmb-two-storey'])('demo archive %s against its
   });
 
   test('the guide carries the layer_ends note', () => {
+    if (name === 'membrane-trial') return;   // the trial bundle has no guide
     expect(files.get('OEBF-GUIDE.md')).toContain('layer_ends');
   });
 });

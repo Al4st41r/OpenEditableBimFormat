@@ -259,6 +259,21 @@ export class MemoryAdapter {
 /** Where the live copy is served (nginx asks for its password). */
 export const LIVE_BASE = '/oebf-live/api/';
 
+/**
+ * The private live copies on the server, by the value of ?live (each is its own live_server.py process behind the
+ * same password; see docs/live-copy.md). `?live` alone opens the terraced house; `?live=membrane-trial` the
+ * membranes trial of #127, which the user edits and Claude reads back from live/membrane-trial.oebf.
+ */
+export const LIVE_COPIES = {
+  '': { base: LIVE_BASE, name: 'Live copy' },
+  'membrane-trial': { base: '/oebf-live-trial/api/', name: 'Membrane trial' },
+};
+
+/** The live copy a ?live value names; an unknown value gives null. */
+export function liveCopyFor(value) {
+  return Object.hasOwn(LIVE_COPIES, value ?? '') ? LIVE_COPIES[value ?? ''] : null;
+}
+
 export class ServerAdapter {
   /**
    * @param {string} base - the API root, eg LIVE_BASE

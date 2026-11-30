@@ -42,6 +42,8 @@
   "grids": [],
   "arrays": [],
   "details": [
-    "detail-timber-frame-corner"
+    "detail-timber-frame-corner",
+    "detail-cavity-base-section",
+    "detail-flat-roof-build-up"
   ]
 }

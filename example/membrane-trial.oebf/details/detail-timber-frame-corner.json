@@ -2,7 +2,7 @@
   "$schema": "oebf://schema/0.1/detail",
   "id": "detail-timber-frame-corner",
   "type": "Detail",
-  "description": "Plan detail: two timber frame walls at a butt corner. The breather membrane and the VCL run round the corner, and a VCL tape seals the internal corner.",
+  "description": "Plan detail: two timber frame walls at a butt corner. The breather membrane and the VCL run round the corner. A VCL tape seals the internal corner and a breather membrane region runs continuously round the outside corner, so the drawing carries the continuity the two wall profiles cannot (design question 5).",
   "condition": {
     "rule": "butt",
     "member_count": 2,
@@ -39,6 +39,17 @@
           { "x": 0.18, "y": -0.0804 },
           { "x": 0.18, "y": -0.0801 },
           { "x": 0.0801, "y": -0.0801 }
+        ]
+      },
+      {
+        "material_id": "mat-breather-membrane",
+        "vertices": [
+          { "x": -0.0726, "y": -0.18 },
+          { "x": -0.0721, "y": -0.18 },
+          { "x": -0.0721, "y": 0.0721 },
+          { "x": 0.18, "y": 0.0721 },
+          { "x": 0.18, "y": 0.0726 },
+          { "x": -0.0726, "y": 0.0726 }
         ]
       }
     ]

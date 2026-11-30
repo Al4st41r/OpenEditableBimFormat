@@ -11,6 +11,7 @@ import { AXO_VIEWS, clipPolygon, guideSegments } from './detailAxo.js';
 import { signedArea } from '../detail/regionGeometry.js';
 import { priorityOf } from '../detail-review/visibleArea.js';
 import { NONE_COLOUR } from '../detail-review/overlays.js';
+import { MEMBRANE_INK, isMembranePrism, axoMaterialParams, AXO_HIGHLIGHT_OFFSET } from '../membrane.js';
 
 const FALLBACK_COLOUR = '#999999';
 
@@ -68,26 +69,30 @@ export class AxoViewer {
    * @param {object} model - from buildAxoModel, or a profile's sample sweep (workspace/sampleSweep.js), whose solids
    *   carry a world-space `mesh` and which has `lines` of its own (the height limit, the FFL)
    * @param {(id: string) => string} colourOf
+   * @param {boolean} [keepCamera]
+   * @param {object|Map} [bundleMaterials] - material id -> material, for the membrane test (#127); without it only
+   *   `function === 'membrane'` marks a membrane. Kept for the re-clip in setShow.
    */
-  setModel(model, colourOf, keepCamera = false) {
-    this.model = model; this.colourOf = colourOf;
+  setModel(model, colourOf, keepCamera = false, bundleMaterials = this.materials) {
+    this.model = model; this.colourOf = colourOf; this.materials = bundleMaterials;
     if (this.group) {
       this.scene.remove(this.group);
       this.group.traverse((o) => { o.geometry?.dispose(); if (o.material?.dispose) o.material.dispose(); });
     }
     this.group = new THREE.Group();
     const materials = new Map();
-    const materialFor = (id, region) => {
-      const key = `${id}|${region}`;
+    const materialFor = (id, region, membrane) => {
+      const key = `${id}|${region}|${membrane}`;
       if (!materials.has(key)) {
         materials.set(key, new THREE.MeshStandardMaterial({
           color: colourOf(id) ?? FALLBACK_COLOUR, roughness: 0.85, metalness: 0, side: THREE.DoubleSide,
-          polygonOffset: region, polygonOffsetFactor: region ? -2 : 0, polygonOffsetUnits: region ? -2 : 0,
+          ...axoMaterialParams({ region, membrane }),
         }));
       }
       return materials.get(key);
     };
     const edgeMaterial = new THREE.LineBasicMaterial({ color: '#2a2a2a' });
+    const membraneEdgeMaterial = new THREE.LineBasicMaterial({ color: MEMBRANE_INK });
 
     for (const prism of model.prisms) {
       if (!(prism.points.length >= 3) || !(prism.w1 > prism.w0)) continue;
@@ -101,11 +106,13 @@ export class AxoViewer {
         if (points.length < 3) continue;
         geometry = prismGeometry(model.plane, { ...prism, points });
       }
-      const mesh = new THREE.Mesh(geometry, materialFor(prism.materialId, prism.kind === 'region'));
-      mesh.userData = { kind: prism.kind, edges: false, itemId: prism.id, baseMaterial: mesh.material, materialColour: mesh.material, area: Math.abs(signedArea(prism.points)), priority: priorityOf(prism) };
+      const membrane = isMembranePrism(prism, this.materials ?? {});
+      const mesh = new THREE.Mesh(geometry, materialFor(prism.materialId, prism.kind === 'region', membrane));
+      mesh.userData = { kind: prism.kind, edges: false, membrane, itemId: prism.id, baseMaterial: mesh.material, materialColour: mesh.material, area: Math.abs(signedArea(prism.points)), priority: priorityOf(prism) };
       this.group.add(mesh);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 25), edgeMaterial);
-      edges.userData = { kind: prism.kind, edges: true };
+      // A membrane's outline is always drawn (it is all that shows of a sub-pixel sheet), with every edge of a thin band.
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, membrane ? 1 : 25), membrane ? membraneEdgeMaterial : edgeMaterial);
+      edges.userData = { kind: prism.kind, edges: true, membrane };
       this.group.add(edges);
     }
     this.scene.add(this.group);
@@ -160,9 +167,10 @@ export class AxoViewer {
         const c = colours.get(o.userData.itemId);
         // Solids outside the overlay ("none") and with no data are faded, so the ones that matter show through.
         const faded = !c || c === NONE_COLOUR;
-        o.userData.baseMaterial = made(c ?? 'nodata', () => new THREE.MeshStandardMaterial({
+        o.userData.baseMaterial = made(`${c ?? 'nodata'}|${o.userData.kind === 'region'}|${!!o.userData.membrane}`, () => new THREE.MeshStandardMaterial({
           color: c ?? '#cfcfcf', roughness: 0.85, metalness: 0, side: THREE.DoubleSide,
           transparent: faded, opacity: faded ? (c ? 0.22 : 0.5) : 1, depthWrite: !faded,
+          ...axoMaterialParams({ region: o.userData.kind === 'region', membrane: o.userData.membrane }),
         }));
       }
     }
@@ -174,7 +182,7 @@ export class AxoViewer {
     this.selectedId = id;
     const chosen = id instanceof Set ? id : new Set([id ?? []].flat());
     if (!this.group) return;
-    this.highlight ??= new THREE.MeshStandardMaterial({ color: '#e0523d', emissive: '#a02010', emissiveIntensity: 0.6, roughness: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.highlight ??= new THREE.MeshStandardMaterial({ color: '#e0523d', emissive: '#a02010', emissiveIntensity: 0.6, roughness: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: AXO_HIGHLIGHT_OFFSET, polygonOffsetUnits: AXO_HIGHLIGHT_OFFSET });
     for (const o of this.group.children) {
       if (o.userData.edges || !o.isMesh) continue;
       o.material = chosen.has(o.userData.itemId) ? this.highlight : o.userData.baseMaterial;
@@ -203,7 +211,7 @@ export class AxoViewer {
     if (!this.group) return;
     for (const o of this.group.children) {
       const kindOn = o.userData.kind === 'region' ? this.show.regions : this.show.members;
-      o.visible = kindOn && (!o.userData.edges || this.show.edges);
+      o.visible = kindOn && (!o.userData.edges || this.show.edges || !!o.userData.membrane);
     }
     for (const g of this.guides?.children ?? []) g.visible = g.userData.guide === 'clip' ? this.show.clip : this.show.guides;
     this.render();
@@ -213,7 +221,7 @@ export class AxoViewer {
     const reclip = 'clip' in patch && patch.clip !== this.show.clip && this.model;
     Object.assign(this.show, patch);
     if (reclip) {
-      this.setModel(this.model, this.colourOf, true);   // the cut is in the geometry
+      this.setModel(this.model, this.colourOf, true, this.materials);   // the cut is in the geometry
       this.setOverlay(this.overlayColours ?? null, this.selectedId ?? null);   // the new meshes lost the overlay and highlight
     }
     this.applyVisibility();

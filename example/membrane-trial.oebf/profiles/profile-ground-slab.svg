@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 1.000 0.150"
+     width="1000mm" height="150mm">
+  <!-- Ground bearing concrete: 0-150 mm from the top face -->
+  <rect x="0" y="0.000" width="1.000" height="0.150" fill="#b0b0b0" stroke="#888" stroke-width="0.002"/>
+</svg>

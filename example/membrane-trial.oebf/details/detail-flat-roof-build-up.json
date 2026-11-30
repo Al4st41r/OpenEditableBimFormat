@@ -1,0 +1,51 @@
+{
+  "$schema": "oebf://schema/0.1/detail",
+  "id": "detail-flat-roof-build-up",
+  "type": "Detail",
+  "description": "Section at the edge of the flat roof over the timber frame wall. Roof build-up: 18 mm OSB deck, 0.2 mm VCL, 150 mm PIR and a 3 mm bituminous roofing membrane on top. Tests whether a membrane thick enough to see (3 mm) should be drawn as a band with a fill or as a line (design question 1), and how the roof VCL meets the wall VCL (question 5).",
+  "condition": {
+    "rule": "butt",
+    "member_count": 2,
+    "member_kinds": [
+      "wall",
+      "slab"
+    ]
+  },
+  "members": [
+    {
+      "role": "wall",
+      "kind": "wall",
+      "profile_id": "profile-timber-frame",
+      "placement": {
+        "offset_x_m": 0,
+        "offset_y_m": -2.7,
+        "rotation_deg": 0
+      }
+    },
+    {
+      "role": "roof",
+      "kind": "slab",
+      "profile_id": "profile-flat-roof",
+      "placement": {
+        "offset_x_m": -0.1,
+        "offset_y_m": 0.1712,
+        "rotation_deg": 0
+      }
+    }
+  ],
+  "datum": {
+    "kind": "storey",
+    "reference": "elevation"
+  },
+  "plane": "section",
+  "view_direction": "across_path",
+  "geometry": {
+    "extrusion_m": 1.0,
+    "regions": []
+  },
+  "tags": [
+    "section",
+    "roof",
+    "membrane-trial"
+  ]
+}

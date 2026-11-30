@@ -2,7 +2,9 @@
 
 **Date:** 2026-11-30
 **Branch:** main
-**Tests:** 2723 JS (Vitest, 176 test files) + 656 Python (641 ifc-tools, 15 live-server) + 107 Playwright e2e
+**Tests:** 2737 JS (Vitest, 177 test files) + 656 Python (641 ifc-tools, 15 live-server) + 107 Playwright e2e
+
+**Membranes and tapes, round 2 (2026-11-30, #127).** The trial moves into the workspace. Its 3D pane (`AxoViewer`) now follows round 1's rules: faces are pushed back by polygon offset (members +4, regions +2) and membranes stay at their true depth (0). So a membrane wins over any solid it shares a plane with, and its own outline, drawn in the membrane ink and shown even with edges turned off, is never hidden behind its faces (`membrane.js`: `axoMaterialParams`, `isMembranePrism`). The trial bundle gains a section at the base of the cavity wall (an L-shaped DPM lapped up to the DPC), a flat roof section and profile with a 3 mm bituminous membrane, and a breather membrane run round the timber frame corner. It is packed as `membrane-trial.oebfz` and opened from the workspace's File menu (Open membrane trial). A second live copy, `editor.html?live=membrane-trial` (`oebf-live-trial.service`), holds the user's edits on the Pi so the next round can read them. Questions for the user are at the end of `docs/plans/2026-11-12-membranes-design.md`. Found on the way: #243 (section 3D places profile region layers off the 2D drawing) and #244 (a served bundle lists only the profiles that something uses).
 
 **Quantities and embodied carbon (2026-11-30, #117).** Materials gain optional `properties.density_kg_m3`, `properties.embodied_carbon_kgco2e_m3` (a hand-entered A1-A3 factor) and a typed `properties.carbon` snapshot in the schema and guide. Basis: modules A1-A3 only (cradle to gate); biogenic carbon is reported separately and never netted off. The 3D editor's Quantities button opens a read-only panel (`viewer/src/quantities/`) listing volume, area, mass, A1-A3 and biogenic carbon per material from elements, slabs, arrays and objects, with a CSV download. Quantities are gross: openings and junction overlaps are not deducted. The grid frame generator (#104) work in progress is committed alongside.
 
@@ -131,7 +133,7 @@ GitHub milestones are the plan: `gh issue list --state open --milestone "<title>
 
 | # | Title | Milestone |
 |---|---|---|
-| #127 | Membranes and tapes: round 1 delivered; awaiting the user's answers (decision needed) | v0.5 |
+| #127 | Membranes and tapes: round 2 delivered (workspace 3D, live trial copy); awaiting the user's edits and answers (decision needed) | v0.5 |
 | #168 | CI/SfB codes on the NMB materials need a check against a real CI/SfB table (decision needed) | v0.5 |
 | #221 | Slab profiles aligned to a face: region layers in 3D and the detail drawings (#195 phase 2) | v0.5 |
 | #222 | Sloping wall tops: follow-ups after #187 (detail views, coursed gables, bounded clips) | v0.5 |
