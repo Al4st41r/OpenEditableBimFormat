@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OEBF Editor</title>
+  <title>OEBF Model editor</title>
   <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/fonts/barlow.css">
   <link rel="stylesheet" href="/src/ui/ui.css">
@@ -304,7 +304,7 @@
 <body>
   <div id="welcome-overlay">
     <div id="welcome-box">
-      <h1>OEBF Editor</h1>
+      <h1>OEBF Model editor</h1>
       <p>Open Editable BIM Format</p>
       <div class="welcome-btns">
         <button id="welcome-new">New project</button>
@@ -401,9 +401,9 @@
 
         <div class="tree-section-header">
           Details
-          <button class="tree-section-add" id="add-detail-btn" disabled title="Open the detail editor" aria-label="Open the detail editor"><i data-icon="add" data-size="14"></i></button>
+          <button class="tree-section-add" id="add-detail-btn" disabled title="New detail: opens the New detail dialog in the workspace" aria-label="New detail in the workspace"><i data-icon="add" data-size="14"></i></button>
         </div>
-        <div class="tree-items" id="details-list" data-empty="No details yet. Use + to open the detail editor."></div>
+        <div class="tree-items" id="details-list" data-empty="No details yet. Use + to make one in the workspace."></div>
 
         <div class="tree-section-header">
           Sub-assembly profiles

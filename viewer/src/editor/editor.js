@@ -1364,7 +1364,7 @@ function _addDetailToTree(id) {
   span.textContent = id;
   const review = document.createElement('button');
   review.className = 'tree-item-btn';
-  review.title = 'Open in the detail review: 3D axonometric and drawing';
+  review.title = 'Open in Review mode (in the workspace): 3D axonometric and drawing';
   review.setAttribute('aria-label', `Review ${id} in 3D`);
   review.append(icon('model', 13));
   review.addEventListener('click', (e) => { e.stopPropagation(); _openDetailReview(id); });
@@ -3055,7 +3055,7 @@ async function _openPlaceObject(hostId) {
   if (!adapter || !reg?.pathData) return;
   const symbols = await _symbolsOfBundle();
   const ids = Object.keys(symbols);
-  if (!ids.length) { statusBar.textContent = 'This bundle has no symbols. Make one with Objects in the detail editor.'; return; }
+  if (!ids.length) { statusBar.textContent = 'This bundle has no symbols. Make one with Objects in the workspace.'; return; }
   const host = await readEntity(adapter, `elements/${hostId}.json`);
   const pathLength = pathSummary(reg.pathData).length;
   const dlg = document.getElementById('object-dialog');
@@ -3270,5 +3270,5 @@ storeyManager.onSelect = _showStoreyProps;
 
 renderIcons();
 tidyToolbarSeparators(document.getElementById('toolbar'));
-noteSmallScreen('editor', 'The editor is made for a larger screen. Here you can open and view a model; the panels open from the strips at each side.');
+noteSmallScreen('editor', 'The model editor is made for a larger screen. Here you can open and view a model; the panels open from the strips at each side.');
 enableTreeKeyboard(document.getElementById('scene-tree-body'));

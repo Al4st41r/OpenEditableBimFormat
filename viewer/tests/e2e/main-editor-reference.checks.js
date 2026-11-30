@@ -35,14 +35,14 @@
 
     // click a marker: highlights its row
     marker('junction-se-corner').dispatchEvent(new P.MouseEvent('click', { bubbles: true }));
-    await wait(() => d.querySelector('#right-panel .box.hl') && d.querySelector('#right-panel').textContent.includes('Show in 3D editor'));
+    await wait(() => d.querySelector('#right-panel .box.hl') && d.querySelector('#right-panel').textContent.includes('Show in model editor'));
     const hl = d.querySelector('#right-panel .box.hl');
     note(hl && hl.getAttribute('data-id') === 'junction-se-corner', 'click a marker: its usage row is highlighted');
-    note(!!d.querySelector('#right-panel .ref + .legend') && d.querySelector('#right-panel').textContent.includes('Show in 3D editor'), 'click a marker: Show in 3D editor offered');
+    note(!!d.querySelector('#right-panel .ref + .legend') && d.querySelector('#right-panel').textContent.includes('Show in model editor'), 'click a marker: Show in model editor offered');
 
     // show in 3D
     const t0 = E.cameraTarget();
-    [...d.querySelectorAll('#right-panel button')].find((b) => b.textContent === 'Show in 3D editor').click();
+    [...d.querySelectorAll('#right-panel button')].find((b) => b.textContent === 'Show in model editor').click();
     await until(() => near(E.cameraTarget().x, 5.4) && near(E.cameraTarget().y, 0));
     note(near(E.cameraTarget().x, 5.4) && near(E.cameraTarget().y, 0), 'show in 3D: the 3D camera now looks at the SE corner', { from: [+t0.x.toFixed(2), +t0.y.toFixed(2)], to: [E.cameraTarget().x, E.cameraTarget().y] });
     const panel = document.getElementById('props-content').textContent;
