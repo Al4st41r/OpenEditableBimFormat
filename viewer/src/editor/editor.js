@@ -28,7 +28,7 @@ import { junctionPoint } from '../detail/junctionPosition.js';
 import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
 import { refreshDetail, groupsForDetail } from './detailIntegration.js';
-import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
+import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange, saveTarget, saveNote, SAVED_IN_WINDOWS } from '../store/session.js';
 import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse } from '../store/windowLinks.js';
 import { buildArrayGroup }    from '../array/arrayRenderer.js';
 import { buildSymbolGeometries, symbolMaterials } from '../loader/loadSymbol.js';
@@ -112,14 +112,11 @@ function _dismissWelcome() {
 /* global __APP_VERSION__ */
 treeVersion.textContent = `v${__APP_VERSION__}`;
 
-function _setBundleOpen(name, memoryMode = false) {
+function _setBundleOpen(name) {
   treeFilename.textContent = name;
   statusBar.textContent = `Opened ${name}`;
-  document.getElementById('status-mode').textContent = adapter?.type === 'server'
-    ? 'Live copy on the server: changes are stored as you make them'
-    : memoryMode
-      ? 'In memory: Save writes the bundle as a .oebfz file, or Save to folder keeps working on it as files'
-      : 'Folder open: Save writes the changes from every window on this bundle into it';
+  // what Save does with this kind of bundle, as the workspace says it (#229): never "Folder open" without a folder
+  document.getElementById('status-mode').textContent = saveNote(adapter?.type);
   // a bundle in memory can become a folder (Chromium browsers only)
   document.getElementById('save-folder-btn').hidden = !(adapter?.type === 'memory' && window.showDirectoryPicker);
 }
@@ -139,16 +136,17 @@ const storeyManager = new StoreyManager(
 storeyManager.onWritten = async () => {
   if (!adapter) return;
   try {
-    const m = await readEntity(adapter, 'model.json');
-    const all = storeyManager.getAll();
-    const next = { ...m, storeys: all.map(s => s.id) };   // registered now, so a reload sees a storey made a moment ago
-    if (m.hierarchy) next.hierarchy = syncHierarchyStoreys(m.hierarchy, all.map(s => ({ id: s.id, name: s.name, z_m: s.z_m })));
-    await writeEntity(adapter, 'model.json', next);
+    await _updateModelJson((m) => {
+      const all = storeyManager.getAll();
+      const next = { ...m, storeys: all.map(s => s.id) };   // registered now, so a reload sees a storey made a moment ago
+      if (m.hierarchy) next.hierarchy = syncHierarchyStoreys(m.hierarchy, all.map(s => ({ id: s.id, name: s.name, z_m: s.z_m })));
+      return next;
+    });
   } catch (e) { _reportError(`The storey was not registered in model.json: ${e.message}`); }
 };
 
 document.getElementById('add-storey-btn').addEventListener('click', () => {
-  storeyManager.createStorey();
+  journal.track(storeyManager.createStorey());   // the group file and model.json are one undo step (#230)
 });
 
 // ── In-memory model state ─────────────────────────────────────────────────────
@@ -164,11 +162,12 @@ const gridManager = new GridOverlayManager(
   document.getElementById('grids-list'),
   (gridId) => {
     if (!_modelState.grids.includes(gridId)) _modelState.grids.push(gridId);
+    _queueModelSync();
   },
 );
 
 editorScene.onBeforeRender((view) => gridManager.placeLines(view));   // axis lines under the ground slab in 3D (#173)
-document.getElementById('add-gridset-btn').addEventListener('click', () => gridManager.addGrid());
+document.getElementById('add-gridset-btn').addEventListener('click', () => journal.track(gridManager.addGrid()));
 {
   const planesBtn = document.getElementById('grid-planes-btn');
   const showPlanesState = () => { planesBtn.style.opacity = gridManager.planesVisible ? '1' : '0.4'; };
@@ -181,7 +180,7 @@ gridManager.isAxisUsed = (gridId, axisId) =>
   (_bundleCtx?.junctions ?? []).some(j => j.location?.grid_id === gridId && (j.location.axes ?? []).includes(axisId));
 
 document.getElementById('add-grid-btn').addEventListener('click', () => {
-  gridManager.addAxisNumeric();
+  journal.track(gridManager.addAxisNumeric());
 });
 
 // ── Guide manager ─────────────────────────────────────────────────────────────
@@ -190,12 +189,14 @@ const guideManager = new GuideManager(
   document.getElementById('guides-list'),
   (pathId) => {
     if (!_modelState.paths.includes(pathId)) _modelState.paths.push(pathId);
+    _queueModelSync();
   },
   (pathId) => {
     const i = _modelState.paths.indexOf(pathId);
     if (i >= 0) _modelState.paths.splice(i, 1);
   },
 );
+guideManager.updateModel = (change) => _updateModelJson(change);
 
 // ── State ────────────────────────────────────────────────────────────────────
 let adapter = null;
@@ -274,7 +275,7 @@ _fileInput.addEventListener('change', async () => {
     _useAdapter(await MemoryAdapter.fromFile(file));
     await _loadAndRenderBundle(adapter);
     _enableEditorTools();
-    _setBundleOpen(adapter.name, true);
+    _setBundleOpen(adapter.name);
     saveBtn.disabled = false;
   } catch (e) {
     _reportError(`Error: ${e.message}`);
@@ -309,13 +310,13 @@ _ifcInput.addEventListener('change', async () => {
     }
 
     // Update model.json
-    const model = await readJsonOr(adapter, 'model.json',
-      { hierarchy: { type: 'Project', id: 'project-root', description: projectName, children: [] }, elements: [], slabs: [], objects: [], arrays: [], junctions: [] });
-    model.elements = [...new Set([...(model.elements ?? []), ...elementIds])];
-    model.slabs    = [...new Set([...(model.slabs    ?? []), ...slabIds])];
-    if (openingIds.length) model.openings = [...new Set([...(model.openings ?? []), ...openingIds])];   // #181
-    if (objectIds.length) model.objects = [...new Set([...(model.objects ?? []), ...objectIds])];   // doors and windows (#189)
-    await adapter.writeJson('model.json', model);
+    await _updateModelJson((model) => {
+      model.elements = [...new Set([...(model.elements ?? []), ...elementIds])];
+      model.slabs    = [...new Set([...(model.slabs    ?? []), ...slabIds])];
+      if (openingIds.length) model.openings = [...new Set([...(model.openings ?? []), ...openingIds])];   // #181
+      if (objectIds.length) model.objects = [...new Set([...(model.objects ?? []), ...objectIds])];   // doors and windows (#189)
+      return model;
+    }, { hierarchy: { type: 'Project', id: 'project-root', description: projectName, children: [] }, elements: [], slabs: [], objects: [], arrays: [], junctions: [] });
 
     // Update _modelState
     for (const id of elementIds) if (!_modelState.elements.includes(id)) _modelState.elements.push(id);
@@ -494,7 +495,7 @@ document.getElementById('new-btn').addEventListener('click', async () => {
   await _loadAndRenderBundle(adapter);
   _enableEditorTools();
   saveBtn.disabled = false;
-  _setBundleOpen(adapter.name, true);
+  _setBundleOpen(adapter.name);
 });
 
 document.getElementById('welcome-new').addEventListener('click', async () => {
@@ -505,7 +506,7 @@ document.getElementById('welcome-new').addEventListener('click', async () => {
   await _loadAndRenderBundle(adapter);
   _enableEditorTools();
   saveBtn.disabled = false;
-  _setBundleOpen(adapter.name, true);
+  _setBundleOpen(adapter.name);
 });
 
 document.getElementById('welcome-open').addEventListener('click', () => {
@@ -552,7 +553,7 @@ function _showOpenMenu() {
       statusBar.textContent = 'Loading…';
       await _loadAndRenderBundle(adapter);
       _enableEditorTools();
-      _setBundleOpen(adapter.name, false);
+      _setBundleOpen(adapter.name);
       saveBtn.disabled = false;
     } catch (e) {
       if (e.name !== 'AbortError') _reportError(`Error: ${e.message}`);
@@ -606,8 +607,8 @@ document.getElementById('add-guide-btn').addEventListener('click', async () => {
   statusBar.textContent = 'Click to place guide points. Double-click or Enter to finish.';
 });
 
-document.getElementById('add-height-guide-btn').addEventListener('click', async () => {
-  if (!adapter) return;
+document.getElementById('add-height-guide-btn').addEventListener('click', () => { if (adapter) journal.track(_addHeightGuide()); });
+async function _addHeightGuide() {
   const v = await askForm({
     title: 'Add height guide',
     ok: 'Add',
@@ -619,9 +620,9 @@ document.getElementById('add-height-guide-btn').addEventListener('click', async 
   if (!v) return;
   const name = v.name;
   const z_m = fromDisplay(Number(v.z));
-  const id = await guideManager.addZGuide(name, z_m);
+  await guideManager.addZGuide(name, z_m);
   statusBar.textContent = `Height guide added: ${name}`;
-});
+}
 
 document.getElementById('tool-guide').addEventListener('click', () => {
   if (!adapter) return;
@@ -633,14 +634,12 @@ document.getElementById('tool-guide').addEventListener('click', () => {
       canvas,
     );
     guideTool.snapFn = _planSnap;
-    guideTool.onCommit = async (points) => {
+    guideTool.onCommit = (points) => journal.track((async () => {
       const name = _pendingGuideName ?? 'guide';
       _pendingGuideName = null;
-      await guideManager.addGuideFromPoints(points, name);
-      const id = guideManager.getGuides().at(-1)?.id;
-      if (id && !_modelState.paths.includes(id)) _modelState.paths.push(id);
+      await guideManager.addGuideFromPoints(points, name);   // registers its path (onGuideAdded)
       statusBar.textContent = `Guide added: ${name}`;
-    };
+    })());
     guideTool.onCancel = () => { statusBar.textContent = 'Guide cancelled'; };
   }
   _setActiveTool(guideTool, document.getElementById('tool-guide'));
@@ -768,9 +767,10 @@ async function _applyFrame(params) {
   _frameApplying = true;
   // model.json is written here, once, with the new storeys: the automatic sync would rebuild the storey list from
   // the storey manager, which does not know them until the reload
-  const wasSyncing = _syncingModel;
-  _syncingModel = true;
+  const wasHeld = _modelSyncHeld;
+  _modelSyncHeld = true;
   try {
+    await _modelQueue;   // what other actions are writing to model.json is in it before it is read here
     const model = await readJsonOr(adapter, 'model.json', {});
     const existingIds = await _bundleIds();
     const existingStoreys = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name, z_m: s.z_m }));
@@ -811,7 +811,7 @@ async function _applyFrame(params) {
   } catch (e) {
     _reportError(`The frame was not generated: ${e.message}`);
   } finally {
-    _syncingModel = wasSyncing;
+    _modelSyncHeld = wasHeld;
     _frameApplying = false;
     _syncJournalUi();
   }
@@ -1091,9 +1091,11 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
     getStoreyId:       () => storeyManager.getActive()?.id ?? null,
     readProfile:       (path) => readEntity(adapter, path),
     matMap:            activeProfileMap,
+    track:             (p) => journal.track(p),   // the path, the element and model.json are one undo step (#230)
     onElementCreated:  (info) => {
       _modelState.elements.push(info.id);
       _modelState.paths.push(info.pathId);
+      _queueModelSync();
       if (junctionEditor) junctionEditor.addElement(info.id, info.pathData);
       _elementRegistry.set(info.id, { pathData: info.pathData, profileId: info.profileId, description: 'Wall', kind: 'element', sweep: sweepOptionsFromElement({}) });
       _addElementToTree(info.id, 'Wall');
@@ -1117,6 +1119,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
     readProfile:         (path) => readEntity(adapter, path),
     ensureUnsetMaterial: _ensureUnsetMaterial,
     matMap:              activeProfileMap,
+    track:               (p) => journal.track(p),
     onElementCreated:    (info) => {
       if (info.type === 'slab') {
         _modelState.slabs.push(info.id);
@@ -1124,6 +1127,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
         _modelState.elements.push(info.id);
       }
       _modelState.paths.push(info.pathId);
+      _queueModelSync();
       const label = info.type === 'slab' ? 'Slab' : 'Floor';
       _elementRegistry.set(info.id, { pathData: info.pathData, profileId: info.profileId, description: label, kind: info.type === 'slab' ? 'slab' : 'element', sweep: sweepOptionsFromElement({}) });
       _addElementToTree(info.id, label);
@@ -2057,7 +2061,34 @@ function _offerProfile(id) {
  * junctions, storeys), and the display units. Save does this, and so does anything that reloads the bundle from its
  * files, so that nothing added since the last save is dropped by the reload.
  */
-async function _writeModelJson() {
+function _writeModelJson() { return _editModelJson(_writeModelJsonNow); }
+
+// model.json is read, changed and written by one action at a time, and each change is tracked by the undo journal, so
+// an action's undo step holds model.json as well as its entity files (#230). Writes are queued, never nested: a function
+// given to _editModelJson must not call it (or _writeModelJson) itself.
+let _modelQueue = Promise.resolve();
+/**
+ * Run `fn` when no other model.json change is running; the journal keeps its writes in the current step.
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+function _editModelJson(fn) {
+  const run = _modelQueue.then(fn);
+  _modelQueue = run.catch(() => {});
+  return journal.track(run);
+}
+/** Read model.json, apply `change(model)` (which returns the new model), write it. Queued as _editModelJson. */
+function _updateModelJson(change, fallback) {
+  return _editModelJson(async () => {
+    const m = fallback === undefined ? await readEntity(adapter, 'model.json') : await readJsonOr(adapter, 'model.json', fallback);
+    const next = await change(m);
+    await writeEntity(adapter, 'model.json', next);
+    return next;
+  });
+}
+
+async function _writeModelJsonNow() {
   // Only a model.json that is not there is a new bundle; a failed read (a server error, a file that does not parse)
   // is thrown, so the index is never rewritten from what this session alone knows (#141).
   const existingModel = await readJsonOr(adapter, 'model.json', {});
@@ -2085,14 +2116,18 @@ saveBtn.addEventListener('click', async () => {
   statusBar.textContent = 'Saving…';
   try {
     await _writeModelJson();
-    // one shared unsaved state (#223): every window's changes to this bundle are written, and every window is clean
-    const how = await session.save({ archive: adapter.type === 'memory' });
+    // one shared unsaved state (#223): every window's changes to this bundle are written, and every window is clean.
+    // What Save can do depends on the bundle, decided once for every window (saveTarget, #229).
+    const target = saveTarget(adapter.type);
+    const how = await session.save({ archive: target === 'archive' });
     if (how === 'cancelled') { statusBar.textContent = 'Save cancelled'; return; }   // nothing saved: the changes stay unsaved
     if (how !== 'unsaved') journal.markSaved();
     const now = new Date();
     const clock = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
     statusBar.textContent = how === 'download' ? `Downloaded ${adapter.name}.oebfz ${clock}`
       : how === 'picker' ? `Saved ${adapter.name}.oebfz ${clock}`
+      : target === 'windows' ? `${SAVED_IN_WINDOWS} A served example is never written: to keep the changes, open a copy of it from the welcome screen (Examples) and make them there.`
+      : how === 'unsaved' ? 'Not saved: the changes stay unsaved.'
       : `Saved ${clock}`;
   } catch (e) {
     _reportError(`Save failed: ${e.message}`);
@@ -2107,6 +2142,8 @@ const undoBtn = document.getElementById('undo-btn');
 const redoBtn = document.getElementById('redo-btn');
 
 async function _undoRedo(kind) {
+  if (!adapter || _restoring || _loading) return;
+  await journal.idle();   // an add still writing (its model.json entry) finishes first, so its step is whole (#230)
   if (!adapter || _restoring || _loading) return;
   const label = kind === 'undo' ? journal.undoLabel() : journal.redoLabel();
   // set before undo() and redo(), which notify the journal's listeners: the model.json sync must not run against
@@ -2174,17 +2211,19 @@ function _syncJournalUi() {
 }
 
 // The model index (model.json) follows every edit, so the files always agree with each other and an undo step holds
-// the whole change. It runs as a microtask of the write that changed something, inside the same step.
-let _syncingModel = false;
-journal.onChange(() => {
+// the whole change (#230). A write to any other file queues a sync; the ids an action registers after its writes (a
+// wall once it is swept, a grid once it is written) queue one too. Syncs coalesce: one waits while one runs.
+let _modelSyncHeld = false;   // an action is writing model.json itself (a generated frame)
+let _modelSyncQueued = false;
+function _queueModelSync() {
+  if (_loading || _restoring || _modelSyncHeld || !adapter || _modelSyncQueued) return;
+  _modelSyncQueued = true;
+  _editModelJson(() => { _modelSyncQueued = false; return _writeModelJsonNow(); })
+    .catch((e) => _reportError(`model.json was not updated: ${e.message}`));
+}
+journal.onChange((change) => {
   _syncJournalUi();
-  if (_loading || _restoring || _syncingModel || !adapter) return;
-  _syncingModel = true;
-  queueMicrotask(async () => {
-    try { await _writeModelJson(); }
-    catch (e) { _reportError(`model.json was not updated: ${e.message}`); }
-    finally { _syncingModel = false; }
-  });
+  if (change?.path && change.path !== 'model.json') _queueModelSync();
 });
 _syncJournalUi();
 
@@ -2472,7 +2511,7 @@ async function _moveToFolder(memory, handle) {
   _useAdapter(folder);
   await _loadAndRenderBundle(adapter);
   _enableEditorTools();
-  _setBundleOpen(handle.name, false);
+  _setBundleOpen(handle.name);
   saveBtn.disabled = false;
   return files.size;
 }
@@ -2481,7 +2520,7 @@ async function _openStarterInMemory(memory) {
   _useAdapter(memory);
   await _loadAndRenderBundle(adapter);
   _enableEditorTools();
-  _setBundleOpen(adapter.name, true);
+  _setBundleOpen(adapter.name);
   saveBtn.disabled = false;
 }
 
@@ -2545,7 +2584,7 @@ async function _joinFromUrl(id) {
     statusBar.textContent = `Loading ${adapter.name ?? 'the bundle'}…`;
     await _loadAndRenderBundle(adapter);
     _enableEditorTools();
-    _setBundleOpen(adapter.name, adapter.type === 'memory');
+    _setBundleOpen(adapter.name);
     saveBtn.disabled = false;
     // opened by the workspace's Show in model (#226): show what it asked for
     const q = new URLSearchParams(window.location.search);
@@ -2736,11 +2775,11 @@ async function _openJunctionDialog() {
   elementSel.focus();
 }
 
-async function _createJunction(id, spec) {
+function _createJunction(id, spec) { return journal.track(_createJunctionNow(id, spec)); }   // one undo step (#230)
+async function _createJunctionNow(id, spec) {
   const entity = buildJunction(id, spec);
   await writeEntity(adapter, `junctions/${id}.json`, entity);
-  const m = await readEntity(adapter, 'model.json');
-  await writeEntity(adapter, 'model.json', withJunctionRegistered(m, id));
+  await _updateModelJson((m) => withJunctionRegistered(m, id));
   await _writeModelJson();            // elements, grids and storeys added this session are in the files before the reload
   await _loadAndRenderBundle(adapter, { keepView: true });
   _focusJunction(id);
@@ -2857,12 +2896,15 @@ async function _loadOpenings(model) {
   }
 }
 
-async function _setOpeningRegistered(id, on) {
-  const m = await readEntity(adapter, 'model.json');
-  await writeEntity(adapter, 'model.json', on ? withOpeningRegistered(m, id) : withOpeningUnregistered(m, id));
+function _setOpeningRegistered(id, on) {
+  return _updateModelJson((m) => (on ? withOpeningRegistered(m, id) : withOpeningUnregistered(m, id)));
 }
 
-async function _addOpening(hostId, ifcType) {
+/** Add or remove an opening as one undo step: its file, model.json and the wall (#230). */
+function _addOpening(hostId, ifcType) { return journal.track(_addOpeningNow(hostId, ifcType)); }
+function _removeOpening(id, hostId) { return journal.track(_removeOpeningNow(id, hostId)); }
+
+async function _addOpeningNow(hostId, ifcType) {
   const reg = _elementRegistry.get(hostId);
   if (!adapter || !reg?.pathData) return;
   const id = nextOpeningId([..._openings.keys()], hostId, ifcType);
@@ -2876,7 +2918,7 @@ async function _addOpening(hostId, ifcType) {
   await _showElementProps(hostId);
 }
 
-async function _removeOpening(id, hostId) {
+async function _removeOpeningNow(id, hostId) {
   if (!await confirmDialog(`Remove opening ${id}?`, { ok: 'Remove', danger: true })) return;
   await adapter.deleteFile(`openings/${id}.json`);
   await _setOpeningRegistered(id, false);
@@ -2998,10 +3040,11 @@ function _addObjectRows(panel, hostId, reg) {
   panel.appendChild(b);
 }
 
-async function _removeObject(id, hostId) {
+function _removeObject(id, hostId) { return journal.track(_removeObjectNow(id, hostId)); }   // one undo step (#230)
+async function _removeObjectNow(id, hostId) {
   if (!await confirmDialog(`Remove object ${id}?`, { ok: 'Remove', danger: true })) return;
   await adapter.deleteFile(`objects/${id}.json`);
-  await writeEntity(adapter, 'model.json', withObjectUnregistered(await readEntity(adapter, 'model.json'), id));
+  await _updateModelJson((m) => withObjectUnregistered(m, id));
   await _reloadObjects();
   statusBar.textContent = `Removed ${id}`;
   await _showElementProps(hostId);
@@ -3047,19 +3090,19 @@ async function _openPlaceObject(hostId) {
   };
   for (const el of [position, height, nAlong, stepAlong, nUp, stepUp]) el.addEventListener('input', check);
 
-  place.addEventListener('click', async () => {
+  place.addEventListener('click', () => journal.track((async () => {   // the object and model.json: one undo step (#230)
     if (!check()) return;
     const { position: pos, baseHeight, grid } = read();
     const model = await readEntity(adapter, 'model.json');
     const id = nextObjectId([..._objects.keys(), ...(model.objects ?? [])], hostId, symbol.value);
     const entity = newObject({ id, symbolId: symbol.value, symbol: symbols[symbol.value], hostId, pathId: reg.pathData.id, parentGroupId: host.parent_group_id, position: pos, baseHeight, array: grid });
     await writeEntity(adapter, `objects/${id}.json`, entity);
-    await writeEntity(adapter, 'model.json', withObjectRegistered(model, id, host.parent_group_id));
+    await _updateModelJson((m) => withObjectRegistered(m, id, host.parent_group_id));
     dlg.close();
     await _reloadObjects();
     statusBar.textContent = `Placed ${id}${instanceCount(entity.array) > 1 ? ` (${instanceCount(entity.array)} instances)` : ''}.`;
     await _showElementProps(hostId);
-  });
+  })()));
   cancel.addEventListener('click', () => dlg.close());
 
   dlg.replaceChildren(

@@ -220,3 +220,73 @@ describe('journalled adapter: a failed read is not "no file" (#142)', () => {
     expect(await inner.readRaw('model.json')).toBe('{oops');
   });
 });
+
+describe('journal.track: an add is one step with its model.json entry (#230)', () => {
+  const STOREY = { id: 'storey-review-floor', type: 'Group', z_m: 6.5 };
+  /** An add as the editor makes it: the entity, then (after other awaits) its entry in model.json. */
+  async function addStorey(a, gestureMidway) {
+    await a.writeJson('groups/storey-review-floor.json', STOREY);
+    await Promise.resolve();
+    gestureMidway?.();                     // eg a click elsewhere while the add is still writing
+    const m = await a.readJson('model.json');
+    await a.writeJson('model.json', { ...m, storeys: [...(m.storeys ?? []), STOREY.id] });
+  }
+
+  it('without tracking, a gesture in the middle splits the add (the gap #230 found)', async () => {
+    const j = createJournal();
+    const a = journalled(bundle(), j);
+    j.begin();
+    await addStorey(a, () => j.begin());
+    expect(j.undo().map((o) => o.path)).toEqual(['model.json']);
+  });
+
+  it('a gesture while a tracked add runs waits: undo puts back the entity and model.json together, redo both', async () => {
+    const j = createJournal();
+    const inner = bundle();
+    const a = journalled(inner, j);
+    j.begin();
+    await j.track(addStorey(a, () => j.begin()));
+    expect(j.undoLabel()).toBe('add storey-review-floor');
+    await a.restore(j.undo());
+    expect(await inner.readJson('model.json')).toEqual({ elements: [] });
+    await expect(inner.readJson('groups/storey-review-floor.json')).rejects.toThrow();
+    expect(j.canUndo()).toBe(false);
+    await a.restore(j.redo());
+    expect((await inner.readJson('model.json')).storeys).toEqual(['storey-review-floor']);
+    expect(await inner.readJson('groups/storey-review-floor.json')).toEqual(STOREY);
+  });
+
+  it('the gesture that came during the add starts the next step once the add has finished', async () => {
+    const j = createJournal();
+    const a = journalled(bundle(), j);
+    j.begin();
+    await j.track(addStorey(a, () => j.begin()));
+    await a.writeJson('paths/p.json', { x: 2 });
+    expect(j.undo().map((o) => o.path)).toEqual(['paths/p.json']);
+    expect(j.undo().map((o) => o.path)).toEqual(['model.json', 'groups/storey-review-floor.json']);
+  });
+
+  it('idle() waits for every tracked action, and a failed one still ends', async () => {
+    const j = createJournal();
+    let done = false;
+    let release;
+    j.track(new Promise((r) => { release = r; }));
+    j.track(Promise.reject(new Error('no'))).catch(() => {});
+    const waiting = j.idle().then(() => { done = true; });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    release();
+    await waiting;
+    expect(done).toBe(true);
+    await j.idle();   // nothing running: resolves at once
+  });
+
+  it('tells its listeners which file a recorded write changed', () => {
+    const j = createJournal();
+    const seen = [];
+    j.onChange((c) => seen.push(c?.path ?? null));
+    j.record({ path: 'grids/g.json', before: null, after: '{}' });
+    j.markSaved();
+    expect(seen).toEqual(['grids/g.json', null]);
+  });
+});

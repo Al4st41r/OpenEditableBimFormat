@@ -32,7 +32,7 @@ import { librarySource, inProjectIds } from '../materials/libraryData.js';
 import { openLibraryPanel } from '../materials/libraryPanel.js';
 import { libraryMaterialToBundle } from '../loader/loadProfile.js';
 import { blankDetailBundle } from './blankBundle.js';
-import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
+import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange, saveTarget, SAVED_IN_WINDOWS } from '../store/session.js';
 import { buildBuildingReference } from './buildingReference.js';
 import { DETAIL_FIELDS, applyJunctionFields, validateJunctionFields } from './junctionFields.js';
 import { assignDetail, unassignDetail, setOverride, setMirrored, setLocation, suggestLocation, validateLocation } from './junctionAssign.js';
@@ -1064,13 +1064,14 @@ export function startDetailEditor(hooks = {}) {
       await saveDetail(bundle.adapter, st.doc, validationContext());
       lastPushed = toJsonText(st.doc);
       // shared Save (#223): a folder or the live copy is written with every window's changes; a bundle in memory keeps
-      // them until Download .oebfz, and a served example is never written
-      if (bundle.source === 'fsa' || bundle.source === 'server') await session.save();
+      // them until Download .oebfz, and a served example is never written (saveTarget, shared with the model editor, #229)
+      const target = saveTarget(bundle.source);
+      if (target === 'files') await session.save();
       const saved = structuredClone(st.doc);
       const at = bundle.ctx.details.findIndex((d) => d.id === saved.id);
       if (at >= 0) bundle.ctx.details[at] = saved; else { bundle.ctx.details.push(saved); bundle.ctx.detailIds.push(saved.id); }
       st = markSaved(st);
-      status(bundle.source === 'memory' ? 'Saved in memory. Use Download .oebfz to keep it.' : bundle.source === 'http' ? 'Saved in the open windows only. Export, Detail JSON keeps it.' : 'Saved');
+      status(target === 'archive' ? 'Saved in memory. Use Download .oebfz to keep it.' : target === 'windows' ? `${SAVED_IN_WINDOWS} Export, Detail JSON keeps it.` : 'Saved');
       refresh();
     } catch (err) { status(`Save failed: ${err.message}`, true); }
   }

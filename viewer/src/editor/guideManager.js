@@ -144,9 +144,9 @@ export class GuideManager {
     if (this._onGuideRemoved) this._onGuideRemoved(id);
     if (!this._adapter) return;
     try {
-      const model = await this._adapter.readJson('model.json');
-      model.paths = (model.paths ?? []).filter(p => p !== id);
-      await writeEntity(this._adapter, 'model.json', model);
+      const unlist = (model) => ({ ...model, paths: (model.paths ?? []).filter(p => p !== id) });
+      if (this.updateModel) await this.updateModel(unlist);   // the editor's one model.json writer (#230)
+      else await writeEntity(this._adapter, 'model.json', unlist(await this._adapter.readJson('model.json')));
       await this._adapter.deleteFile?.(`paths/${id}.json`);
     } catch { /* bundle not yet saved: nothing to remove */ }
   }
