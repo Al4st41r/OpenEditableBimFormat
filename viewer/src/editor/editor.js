@@ -28,7 +28,7 @@ import { junctionPoint } from '../detail/junctionPosition.js';
 import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
 import { refreshDetail, groupsForDetail } from './detailIntegration.js';
-import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
+import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange, saveTarget, saveNote, SAVED_IN_WINDOWS } from '../store/session.js';
 import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse } from '../store/windowLinks.js';
 import { buildArrayGroup }    from '../array/arrayRenderer.js';
 import { buildSymbolGeometries, symbolMaterials } from '../loader/loadSymbol.js';
@@ -112,14 +112,11 @@ function _dismissWelcome() {
 /* global __APP_VERSION__ */
 treeVersion.textContent = `v${__APP_VERSION__}`;
 
-function _setBundleOpen(name, memoryMode = false) {
+function _setBundleOpen(name) {
   treeFilename.textContent = name;
   statusBar.textContent = `Opened ${name}`;
-  document.getElementById('status-mode').textContent = adapter?.type === 'server'
-    ? 'Live copy on the server: changes are stored as you make them'
-    : memoryMode
-      ? 'In memory: Save writes the bundle as a .oebfz file, or Save to folder keeps working on it as files'
-      : 'Folder open: Save writes the changes from every window on this bundle into it';
+  // what Save does with this kind of bundle, as the workspace says it (#229): never "Folder open" without a folder
+  document.getElementById('status-mode').textContent = saveNote(adapter?.type);
   // a bundle in memory can become a folder (Chromium browsers only)
   document.getElementById('save-folder-btn').hidden = !(adapter?.type === 'memory' && window.showDirectoryPicker);
 }
@@ -274,7 +271,7 @@ _fileInput.addEventListener('change', async () => {
     _useAdapter(await MemoryAdapter.fromFile(file));
     await _loadAndRenderBundle(adapter);
     _enableEditorTools();
-    _setBundleOpen(adapter.name, true);
+    _setBundleOpen(adapter.name);
     saveBtn.disabled = false;
   } catch (e) {
     _reportError(`Error: ${e.message}`);
@@ -494,7 +491,7 @@ document.getElementById('new-btn').addEventListener('click', async () => {
   await _loadAndRenderBundle(adapter);
   _enableEditorTools();
   saveBtn.disabled = false;
-  _setBundleOpen(adapter.name, true);
+  _setBundleOpen(adapter.name);
 });
 
 document.getElementById('welcome-new').addEventListener('click', async () => {
@@ -505,7 +502,7 @@ document.getElementById('welcome-new').addEventListener('click', async () => {
   await _loadAndRenderBundle(adapter);
   _enableEditorTools();
   saveBtn.disabled = false;
-  _setBundleOpen(adapter.name, true);
+  _setBundleOpen(adapter.name);
 });
 
 document.getElementById('welcome-open').addEventListener('click', () => {
@@ -552,7 +549,7 @@ function _showOpenMenu() {
       statusBar.textContent = 'Loading…';
       await _loadAndRenderBundle(adapter);
       _enableEditorTools();
-      _setBundleOpen(adapter.name, false);
+      _setBundleOpen(adapter.name);
       saveBtn.disabled = false;
     } catch (e) {
       if (e.name !== 'AbortError') _reportError(`Error: ${e.message}`);
@@ -2085,14 +2082,18 @@ saveBtn.addEventListener('click', async () => {
   statusBar.textContent = 'Saving…';
   try {
     await _writeModelJson();
-    // one shared unsaved state (#223): every window's changes to this bundle are written, and every window is clean
-    const how = await session.save({ archive: adapter.type === 'memory' });
+    // one shared unsaved state (#223): every window's changes to this bundle are written, and every window is clean.
+    // What Save can do depends on the bundle, decided once for every window (saveTarget, #229).
+    const target = saveTarget(adapter.type);
+    const how = await session.save({ archive: target === 'archive' });
     if (how === 'cancelled') { statusBar.textContent = 'Save cancelled'; return; }   // nothing saved: the changes stay unsaved
     if (how !== 'unsaved') journal.markSaved();
     const now = new Date();
     const clock = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
     statusBar.textContent = how === 'download' ? `Downloaded ${adapter.name}.oebfz ${clock}`
       : how === 'picker' ? `Saved ${adapter.name}.oebfz ${clock}`
+      : target === 'windows' ? `${SAVED_IN_WINDOWS} A served example is never written: to keep the changes, open a copy of it from the welcome screen (Examples) and make them there.`
+      : how === 'unsaved' ? 'Not saved: the changes stay unsaved.'
       : `Saved ${clock}`;
   } catch (e) {
     _reportError(`Save failed: ${e.message}`);
@@ -2472,7 +2473,7 @@ async function _moveToFolder(memory, handle) {
   _useAdapter(folder);
   await _loadAndRenderBundle(adapter);
   _enableEditorTools();
-  _setBundleOpen(handle.name, false);
+  _setBundleOpen(handle.name);
   saveBtn.disabled = false;
   return files.size;
 }
@@ -2481,7 +2482,7 @@ async function _openStarterInMemory(memory) {
   _useAdapter(memory);
   await _loadAndRenderBundle(adapter);
   _enableEditorTools();
-  _setBundleOpen(adapter.name, true);
+  _setBundleOpen(adapter.name);
   saveBtn.disabled = false;
 }
 
@@ -2544,7 +2545,7 @@ async function _joinFromUrl(id) {
     _useSession(await joinSession(id));
     await _loadAndRenderBundle(adapter);
     _enableEditorTools();
-    _setBundleOpen(adapter.name, adapter.type === 'memory');
+    _setBundleOpen(adapter.name);
     saveBtn.disabled = false;
     // opened by the workspace's Show in model (#226): show what it asked for
     const q = new URLSearchParams(window.location.search);

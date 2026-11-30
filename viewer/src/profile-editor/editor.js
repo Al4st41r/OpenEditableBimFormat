@@ -13,7 +13,7 @@
 
 import { HttpAdapter, BUNDLE_NAME } from '../detail-editor/httpAdapter.js';
 import { FsaAdapter, readJsonOr, isNotFound } from '../editor/storageAdapter.js';
-import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
+import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange, SAVED_IN_WINDOWS } from '../store/session.js';
 import { loadDetailContext } from '../detail-editor/detailStore.js';
 import { initCanvas, renderCanvas, setOriginSnap, setView, fitBox, contentSize, visibleBox } from './profileCanvas.js';
 import { snapTargets, snapToTargets } from './profileSnap.js';
@@ -779,7 +779,9 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
         // shared Save (#223): every window's unsaved changes to this bundle are written
         const how = await session.save();
         _history.markSaved();
-        _setStatus(how === 'unsaved'
+        _setStatus(session.saveTarget === 'windows'
+          ? `${SAVED_IN_WINDOWS} A served example is never written.`
+          : how === 'unsaved'
           ? `Saved into the open bundle. It is held in memory: ${hosted ? 'use Download .oebfz in the File menu' : 'save it as an .oebfz in the editor window'} to keep it.`
           : 'Saved');
       }

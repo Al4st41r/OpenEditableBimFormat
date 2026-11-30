@@ -74,6 +74,36 @@ export function baseFromDescriptor(d) {
 }
 const toMap = (files) => (files instanceof Map ? files : new Map(Object.entries(files ?? {})));
 
+/**
+ * What Save does with a bundle of each kind (#229). Every window's Save and its note on the open bundle use this, so
+ * the model editor and the workspace tell the same story about the same bundle.
+ *   files    a folder or the live copy: Save writes the changes into it
+ *   archive  a bundle in memory (an archive, a blank bundle): Save keeps it as an .oebfz
+ *   windows  a served example: nothing is written; the changes stay in the open windows
+ * @param {string} kind - the base adapter's type: 'fsa', 'server', 'memory' or 'http'
+ * @returns {'files'|'archive'|'windows'}
+ */
+export function saveTarget(kind) {
+  if (kind === 'fsa' || kind === 'server') return 'files';
+  if (kind === 'memory') return 'archive';
+  return 'windows';
+}
+
+/** The status after Save on a bundle that is never written (saveTarget 'windows'). Pages add how to keep the work. */
+export const SAVED_IN_WINDOWS = 'Saved in the open windows only.';
+
+/**
+ * A line saying what Save does with the bundle open, for a page's status bar. Never says "Folder open" without a
+ * folder (#229).
+ * @param {string} kind - as saveTarget
+ */
+export function saveNote(kind) {
+  if (kind === 'server') return 'Live copy on the server: changes are stored as you make them';
+  if (kind === 'fsa') return 'Folder open: Save writes the changes from every window on this bundle into it';
+  if (kind === 'memory') return 'In memory: Save writes the bundle as a .oebfz file, or Save to folder keeps working on it as files';
+  return 'Served example: nothing is written to it. Changes stay in the open windows until they are closed';
+}
+
 /** A memory copy (an archive, a blank bundle, a served example's cache) keeps one copy per window. */
 const keepsOwnCopy = (adapter) => adapter.type === 'memory' || adapter.type === 'http';
 
@@ -112,6 +142,8 @@ function makeSession({ id, store, channel, early = [], windowRef }) {
     adapter: store,
     get kind() { return base.type; },
     get name() { return base.name; },
+    /** What Save does with this bundle: see saveTarget. */
+    get saveTarget() { return saveTarget(base.type); },
     /**
      * Save every unsaved change from every window. A folder or the live copy is written in place. A memory bundle is
      * written to its copy and then, with `archive`, saved as an .oebfz (a cancelled picker leaves it unsaved);
@@ -120,8 +152,9 @@ function makeSession({ id, store, channel, early = [], windowRef }) {
      * @returns {Promise<'saved'|'picker'|'download'|'cancelled'|'unsaved'>}
      */
     async save({ archive = false } = {}) {
-      if (base.type === 'http') { await store.flush(); return 'unsaved'; }
-      if (base.type === 'memory') {
+      const target = saveTarget(base.type);
+      if (target === 'windows') { await store.flush(); return 'unsaved'; }
+      if (target === 'archive') {
         if (!archive) { await store.flush(); return 'unsaved'; }
         let how = null;
         const r = await sync.save(async () => { how = await base.saveOebfz(); return how !== 'cancelled'; });

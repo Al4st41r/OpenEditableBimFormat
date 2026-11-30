@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { MemoryAdapter, isNotFound } from '../editor/storageAdapter.js';
 import { createBundleStore, newer } from './bundleStore.js';
 import { createBundleSync, createFakeChannelHub } from './bundleSync.js';
-import { hostSession, joinSession, describeBase, baseFromDescriptor, sessionUrl, sessionIdFromUrl } from './session.js';
+import { hostSession, joinSession, describeBase, baseFromDescriptor, sessionUrl, sessionIdFromUrl, saveTarget, saveNote } from './session.js';
+import { HttpAdapter } from '../detail-editor/httpAdapter.js';
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -319,5 +320,36 @@ describe('bundleStore: key order', () => {
     await s.writeJson('b.json', { id: 'b', n: 1 });
     expect(await s.revert('b.json', null, JSON.stringify({ n: 1, id: 'b' }))).toBe(true);
     await expect(s.readJson('b.json')).rejects.toSatisfy(isNotFound);
+  });
+});
+
+describe('session: what Save does with each kind of bundle (#229)', () => {
+  it('a folder or the live copy is written, a bundle in memory becomes an .oebfz, a served example stays in the windows', () => {
+    expect(saveTarget('fsa')).toBe('files');
+    expect(saveTarget('server')).toBe('files');
+    expect(saveTarget('memory')).toBe('archive');
+    expect(saveTarget('http')).toBe('windows');
+    expect(saveTarget(undefined)).toBe('windows');   // unknown: never claim a write
+  });
+
+  it('says "Folder open" only for a folder', () => {
+    expect(saveNote('fsa')).toMatch(/^Folder open/);
+    for (const kind of ['http', 'memory', 'server', undefined]) expect(saveNote(kind)).not.toMatch(/Folder open/);
+    expect(saveNote('http')).toMatch(/Served example/);
+  });
+
+  it('Save on a served example writes nothing and leaves the changes unsaved in every window', async () => {
+    const base = new HttpAdapter('http://example.invalid/b.oebf/', 'b');
+    base._map.set('model.json', JSON.stringify({ elements: [] }));
+    const writes = [];
+    const write = base.writeJson.bind(base);
+    base.writeJson = async (p, d) => { writes.push(p); return write(p, d); };   // the window's own copy, not the server
+    const s = hostSession(base, { id: 'sess-http', channelFor: () => createFakeChannelHub().channel(), windowRef: null });
+    expect(s.saveTarget).toBe('windows');
+    await s.adapter.writeJson('model.json', { elements: ['element-a'] });
+    expect(await s.save()).toBe('unsaved');
+    expect(s.store.isDirty()).toBe(true);
+    expect(writes).toEqual(['model.json']);   // into this window's memory copy only
+    s.close();
   });
 });
