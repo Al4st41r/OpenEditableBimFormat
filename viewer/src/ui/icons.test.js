@@ -9,7 +9,7 @@ test('every icon name resolves to a Lucide drawing', () => {
   }
 });
 
-const OWN = new Set(['arc']);   // drawn here, in Lucide's form, where Lucide has no icon
+const OWN = new Set(['arc', 'frame']);   // drawn here, in Lucide's form, where Lucide has no icon
 
 test('the drawings are Lucide exports (a renamed icon in an upgrade fails here), apart from our own', () => {
   const exported = new Set(Object.values(lucide).filter(Array.isArray));

@@ -35,6 +35,21 @@ Read this before editing any file in this bundle. Every 3D element sweeps a
 
 **Carbon factors (optional).** A material may name a row of the CarbonBench material database with `carbonbench_id`, record the release with `carbonbench_version`, and say whether the row is the same product or a stand-in with `carbon_match` (`exact` or `proxy`). `node scripts/sync-carbonbench.mjs <bundle>` then copies the A1-A3 factor, its unit, the density and any biogenic factor into `properties.carbon`, so the bundle stays self-contained. A material with no match shows as no data in the carbon overlay. The detail review panel totals a detail's A1-A3 carbon from each solid's volume times its per-m3 factor; where solids overlap, the one drawn on top owns the overlap, so nothing is counted twice. The smaller solid is drawn on top unless a detail region sets `priority` (a whole number from -99 to 99; members and regions without one have 0): a higher priority is drawn over a lower one whatever its size, so a large region, such as a concrete slab with a bar cast into it, can own the overlap.
 
+**Quantities and carbon basis.** The editor's Quantities panel (toolbar button Quantities) lists volume, area, mass and A1-A3 embodied carbon per material. It sums them from elements (profile layer area times swept length), slabs (plan area times thickness) and arrays (instance count times the symbol's parts). OEBF reports modules A1-A3 only (product stage, cradle to gate, in EN 15804 / EN 15978 terms). Later stages (A4-A5 transport and construction, B use, C end of life, D) are out of scope. Biogenic carbon (`carbon.biogenic_factor`) has its own column and is never netted off. The factor comes from `properties.embodied_carbon_kgco2e_m3` if set, else from `properties.carbon`: a per-kg factor is multiplied by the density, and a per-m2 factor cannot be used and shows as no data. The density comes from `properties.density_kg_m3`, else from `properties.carbon.density_kg_m3`. Quantities are gross: openings and junction overlaps are not deducted, and a repeated (coursed) region counts its units only.
+
+```json
+{
+  "id": "mat-brick-common",
+  "type": "Material",
+  "name": "Common Brick",
+  "category": "masonry",
+  "properties": {
+    "density_kg_m3": 1800,
+    "embodied_carbon_kgco2e_m3": 430
+  }
+}
+```
+
 ---
 
 ## Bundle layout

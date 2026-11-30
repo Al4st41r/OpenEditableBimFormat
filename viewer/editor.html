@@ -12,7 +12,7 @@
     @media (max-width: 1799px) {
       .short .lbl { display: none; }
       .short-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }   /* still read out */
-      #toolbar { gap: 6px; }
+      body #toolbar { gap: 6px; }   /* body: the base #toolbar rule below would otherwise win */
     }   /* secondary commands show only their icon on narrower screens */
 
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -37,6 +37,7 @@
     }
     #toolbar button:hover { background: #3a3a3a; }
     #toolbar button.active { background: #2a4a6a; border-color: #4a8aaa; }
+    #toolbar #tool-quantities[aria-pressed="true"] { background: #2a4a6a; border-color: #4a8aaa; }   /* a panel, not a tool: not cleared when the tool changes */
     #toolbar button:disabled { opacity: 0.4; cursor: default; }
     .toolbar-sep { width: 1px; background: #444; height: 22px; margin: 0 4px; }
     #toolbar select { background: #333; color: #ddd; border: 1px solid #555; padding: 3px 6px; border-radius: 3px; font-size: 12px; }
@@ -125,6 +126,75 @@
     .tree-item-meta { margin-left: 2px; color: #aaa; }
 
     #viewport { flex: 1; position: relative; overflow: hidden; }
+
+    /* The grid frame generator's panel (#104): floats over the 3D view, which stays live for the preview. */
+    .frame-panel {
+      position: absolute; top: 8px; right: 8px; z-index: 30; width: 300px; max-height: calc(100% - 16px);
+      display: flex; flex-direction: column; background: rgba(30,30,30,0.96); color: #ddd;
+      border: 1px solid #555; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.5); font-size: 12px;
+      overflow: hidden;
+    }
+    .frame-panel > :not(.fp-footer) { padding-left: 12px; padding-right: 12px; }
+    .frame-panel .fp-header { padding-top: 10px; }
+    .frame-panel h3 { font-size: 14px; margin-bottom: 4px; }
+    .frame-panel .fp-section { border-top: 1px solid #333; padding-top: 8px; padding-bottom: 6px; }
+    .frame-panel .fp-section:first-of-type { margin-top: 6px; }
+    .frame-panel h4 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #aaa; margin-bottom: 6px; }
+    .frame-panel .fp-scroll { overflow-y: auto; flex: 1; min-height: 0; }
+    .frame-panel .fp-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 7px; }
+    .frame-panel .fp-row > label { color: #aaa; }
+    .frame-panel .fp-pair { display: flex; gap: 8px; align-items: center; }
+    .frame-panel input[type=range] { flex: 1; min-width: 0; accent-color: #6e8ec8; }
+    .frame-panel input[type=number], .frame-panel select {
+      background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 3px; padding: 3px 6px; font-size: 12px;
+    }
+    .frame-panel input[type=number] { width: 76px; }
+    .frame-panel .fp-row > select { width: 100%; }
+    .frame-panel .fp-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 3px 0; color: #aaa; }
+    .frame-panel .fp-inline { display: flex; gap: 10px; }
+    .frame-panel .fp-inline .fp-field { flex: 1; }
+    .frame-panel .fp-inline input[type=number] { width: 64px; }
+    .frame-panel .fp-check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+    .frame-panel .fp-details { margin: 2px 0 8px; }
+    .frame-panel .fp-details summary { cursor: pointer; color: #aaa; }
+    .frame-panel .fp-list { padding: 4px 0 0 12px; }
+    .frame-panel .fp-note { color: #999; }
+    .frame-panel .fp-readout { color: #aaa; margin-bottom: 4px; }
+    .frame-panel .fp-readout output { color: #ddd; }
+    .frame-panel .fp-footer { border-top: 1px solid #444; padding: 8px 12px 10px; }
+    .frame-panel .fp-summary { color: #cfd8e6; margin-bottom: 8px; }
+    .frame-panel .fp-actions { display: flex; justify-content: flex-end; gap: 6px; }
+    .frame-panel .fp-actions button { padding: 5px 14px; }
+    .frame-panel button.primary { background: #2a4a6a; border-color: #4a8aaa; }
+    .frame-panel button.primary:hover { background: #3a5a7a; }
+
+    /* The quantities and embodied carbon panel (#117): read-only, floats over the 3D view at the left. */
+    .qty-panel {
+      position: absolute; top: 8px; left: 8px; z-index: 30; width: 560px; max-width: calc(100% - 16px); max-height: calc(100% - 16px);
+      display: flex; flex-direction: column; background: rgba(30,30,30,0.96); color: #ddd;
+      border: 1px solid #555; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.5); font-size: 12px;
+      overflow: hidden;
+    }
+    .qty-panel .qp-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 4px; }
+    .qty-panel h3 { font-size: 14px; }
+    .qty-panel .qp-close { background: none; border: none; color: #aaa; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; }
+    .qty-panel .qp-close:hover { color: #fff; }
+    .qty-panel .qp-scroll { overflow: auto; flex: 1; min-height: 0; padding: 4px 12px 8px; }
+    .qty-panel .qp-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .qty-panel .qp-table th, .qty-panel .qp-table td { padding: 3px 6px; border-bottom: 1px solid #333; }
+    .qty-panel .qp-table thead th { color: #aaa; font-weight: 700; text-align: right; white-space: nowrap; }
+    .qty-panel .qp-table thead th:first-child { text-align: left; }
+    .qty-panel .qp-name { text-align: left; }
+    .qty-panel .qp-num { text-align: right; white-space: nowrap; }
+    .qty-panel .qp-total td, .qty-panel .qp-total th { border-top: 1px solid #666; border-bottom: none; font-weight: 700; color: #fff; text-align: right; }
+    .qty-panel .qp-total th { text-align: left; }
+    .qty-panel .qp-empty { color: #aaa; text-align: left; }
+    .qty-panel .qp-note { color: #aaa; margin: 8px 0 4px; }
+    .qty-panel .qp-details { margin: 4px 0; }
+    .qty-panel .qp-details summary { cursor: pointer; color: #aaa; }
+    .qty-panel .qp-list { padding: 4px 0 0 18px; color: #bbb; }
+    .qty-panel .qp-footer { border-top: 1px solid #444; padding: 8px 12px 10px; display: flex; justify-content: flex-end; gap: 6px; }
+    .qty-panel .qp-footer button { padding: 5px 12px; display: inline-flex; align-items: center; gap: 4px; }
     #canvas { display: block; width: 100%; height: 100%; }
 
     #props-panel {
@@ -220,6 +290,8 @@
       #welcome-box { min-width: 0; margin: 16px; padding: 24px 20px; }
       #welcome-box .welcome-btns { flex-wrap: wrap; }
       #help-dialog dl { grid-template-columns: 1fr; }
+      .frame-panel { left: 8px; width: auto; }
+      .qty-panel { right: 8px; width: auto; }
     }
   </style>
   <script>
@@ -262,7 +334,8 @@
     <button id="tool-path-edit" disabled aria-label="Path edit tool" title="Edit the path of the selected element: drag a node, click a midpoint to add one (E)"><i data-icon="edit-path"></i><span class="lbl">Edit</span></button>
     <button id="tool-wall" disabled aria-label="Wall tool" title="Draw a wall (W)"><i data-icon="wall"></i><span class="lbl">Wall</span></button>
     <button id="tool-floor" disabled aria-label="Floor tool" title="Draw a floor (F)"><i data-icon="floor"></i><span class="lbl">Floor</span></button>
-    <button id="tool-grid" disabled aria-label="Add grid axis" title="Add a grid axis"><i data-icon="grid"></i><span class="lbl">Grid</span></button>
+    <button id="tool-frame" disabled class="short" aria-label="Frame generator" title="Generate a grid frame: columns, beams, floors and roof"><i data-icon="frame"></i><span class="lbl">Frame</span></button>
+    <button id="tool-grid" disabled class="short" aria-label="Add grid axis" title="Add a grid axis"><i data-icon="grid"></i><span class="lbl">Grid</span></button>
     <button id="tool-guide" disabled aria-label="Add guide" title="Draw a reference guide"><i data-icon="guide"></i><span class="lbl">Guide</span></button>
     <span class="toolbar-group">
     <button id="snap-toggle" class="active" title="Smart cursor (S): snap to endpoints, midpoints, intersections, grid and alignments. Hold Alt to suspend." aria-label="Toggle snapping"><i data-icon="snap"></i><span class="lbl">Snap</span></button>
@@ -280,6 +353,7 @@
     </span>
     <div class="toolbar-sep"></div>
     <button id="lib-btn" title="Material library" class="short" aria-label="Library"><i data-icon="library"></i><span class="lbl">Library</span></button>
+    <button id="tool-quantities" disabled class="short" aria-label="Quantities" aria-pressed="false" title="Quantities and embodied carbon (A1-A3) by material, read-only"><i data-icon="quantities"></i><span class="lbl">Quantities</span></button>
     <div class="toolbar-sep"></div>
     <label for="units-select" class="short-text">Units</label>
     <select id="units-select" title="Display units">

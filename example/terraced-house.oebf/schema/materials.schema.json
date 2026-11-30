@@ -36,7 +36,27 @@
           "colour_hex":         { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
           "opacity":            { "type": "number", "minimum": 0, "maximum": 1, "description": "How opaque the material is drawn in 3D: 1 (the default) is solid, 0 is invisible. Air and other voids are drawn see-through so the layers behind them show." },
           "ifc_material_name":  { "type": "string" },
-          "properties":         { "type": "object" },
+          "properties":         {
+            "type": "object",
+            "description": "Free material properties. Other keys, such as thermal_conductivity_W_mK, are allowed. The keys below are read by the quantities panel.",
+            "additionalProperties": true,
+            "properties": {
+              "density_kg_m3": { "type": "number", "minimum": 0, "description": "Mass per cubic metre, used for mass in the quantities panel. Preferred over carbon.density_kg_m3." },
+              "embodied_carbon_kgco2e_m3": { "type": "number", "minimum": 0, "description": "A hand-entered A1-A3 (cradle to gate, EN 15804 modules A1 to A3) factor in kgCO2e per m3, for example from a product EPD. Where set it is used in place of the CarbonBench snapshot in properties.carbon." },
+              "carbon": {
+                "type": "object",
+                "description": "CarbonBench snapshot written by scripts/sync-carbonbench.mjs.",
+                "additionalProperties": true,
+                "properties": {
+                  "factor":          { "type": ["number", "null"], "description": "A1-A3 factor in the unit given by `unit`." },
+                  "unit":            { "type": ["string", "null"], "enum": ["kgCO2e/kg", "kgCO2e/m3", "kgCO2e/m2", null] },
+                  "density_kg_m3":   { "type": ["number", "null"] },
+                  "biogenic_factor": { "type": ["number", "null"] },
+                  "biogenic_unit":   { "type": ["string", "null"] }
+                }
+              }
+            }
+          },
           "classification":     { "$ref": "#/definitions/classification" },
           "carbonbench_id":      { "type": "string", "description": "Id of the matching row in the CarbonBench material database. The factors are copied into properties.carbon by scripts/sync-carbonbench.mjs." },
           "carbonbench_version": { "type": "string", "description": "CarbonBench database release the snapshot was taken from, for example 1.7.9." },

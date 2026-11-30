@@ -19,7 +19,7 @@ import {
   PanelLeft, PanelRight, BookOpen, Columns2, Feather, Shapes, Crop, Frame, ImageDown, PencilRuler, History,
   Download, Copy, PencilLine, SeparatorHorizontal, SeparatorVertical, File, Package, Upload, ArrowLeftRight, PenTool,
   Minus, Circle, MoveHorizontal, MessageSquareText, Cuboid, PenLine, Grid2x2, FolderDown, Scissors, ArrowRightToLine,
-  House, ScanEye, ArrowLeft, Building2,
+  House, ScanEye, ArrowLeft, Building2, Calculator, RefreshCw,
 } from 'lucide';
 
 /** Our own drawings in Lucide's form (24 grid, stroke only), for commands Lucide has no icon for. */
@@ -27,6 +27,16 @@ const ARC = [
   ['path', { d: 'M5 19A14 14 0 0 1 19 5' }],
   ['circle', { cx: '5', cy: '19', r: '1.5' }],
   ['circle', { cx: '19', cy: '5', r: '1.5' }],
+];
+
+/** A grid frame (#104): three columns, two levels of beams, on the ground. */
+const GRID_FRAME = [
+  ['path', { d: 'M5 20V5' }],
+  ['path', { d: 'M12 20V5' }],
+  ['path', { d: 'M19 20V5' }],
+  ['path', { d: 'M3 5h18' }],
+  ['path', { d: 'M3 12.5h18' }],
+  ['path', { d: 'M2 20h20' }],
 ];
 
 /** Our name for each icon → its Lucide drawing. Names are the roles they play, not Lucide's names. */
@@ -43,6 +53,7 @@ export const ICONS = {
   'edit-path': SplinePointer,
   wall: BrickWall,
   floor: SquareDashed,
+  frame: GRID_FRAME,
   grid: Grid3x3,
   guide: Ruler,
   snap: Magnet,
@@ -86,6 +97,8 @@ export const ICONS = {
   edges: Frame,
   solid: Cuboid,
   xray: ScanEye,
+  quantities: Calculator,
+  refresh: RefreshCw,
   drawing: PenLine,
   planes: Grid2x2,
   'h-guide': SeparatorHorizontal,

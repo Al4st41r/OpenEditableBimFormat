@@ -51,6 +51,7 @@ Add a read-only quantities panel: volume, area and mass per material, summed fro
 
 - Open question: which factor source and which life-cycle stages. Branch cites the IStructE SCORS scheme; OEBF should state its own basis rather than copy theirs.
 - Depends on: #61 (material library browser) for the data source.
+- Decision: report A1-A3 only (EN 15804 / EN 15978); the factor is the CarbonBench snapshot or a hand-entered per-m3 `properties.embodied_carbon_kgco2e_m3`; biogenic carbon is shown separately and never netted off (#117).
 
 ### 4.3 Starter models (new issue)
 

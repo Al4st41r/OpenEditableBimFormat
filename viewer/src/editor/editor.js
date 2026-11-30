@@ -43,6 +43,11 @@ import { GuideManager } from './guideManager.js';
 import { readEntity, writeEntity } from './bundleWriter.js';
 import { WallTool } from './wallTool.js';
 import { FloorTool } from './floorTool.js';
+import { DEFAULT_FRAME_PARAMS, uniquePrefix, buildFrame } from './frameGenerator.js';
+import { openFramePanel, describeCounts } from './framePanel.js';
+import { computeQuantities, readQuantityInputs } from '../quantities/quantities.js';
+import { openQuantitiesPanel } from '../quantities/quantitiesPanel.js';
+import { FramePreview } from './framePreview.js';
 import { JunctionEditor } from './junctionEditor.js';
 import { DrawingTool } from './drawingTool.js';
 import { PathEditTool } from './pathEditTool.js';
@@ -688,6 +693,173 @@ document.getElementById('tool-floor').addEventListener('click', async () => {
   floorTool.activate();
 });
 
+// ── Grid frame generator (#104) ───────────────────────────────────────────────
+// The panel floats over the 3D view with a live preview; Apply writes the frame's files and model.json, then reloads.
+let _framePanel = null;
+let _framePreview = null;
+let _frameApplying = false;
+/** The frame "tool": activating another tool cancels the panel. */
+const frameTool = { deactivate: () => _closeFramePanel() };
+
+function _closeFramePanel() {
+  _framePanel?.close();
+  _framePanel = null;
+  _framePreview?.dispose();
+  _framePreview = null;
+}
+
+/** Every id the bundle uses: what model.json lists, and the files in each entity folder. */
+async function _bundleIds() {
+  const model = await readJsonOr(adapter, 'model.json', {});
+  const ids = new Set();
+  for (const v of Object.values(model)) if (Array.isArray(v)) for (const id of v) if (typeof id === 'string') ids.add(id);
+  for (const dir of ['elements', 'slabs', 'junctions', 'grids', 'paths', 'profiles', 'groups', 'objects', 'openings', 'arrays', 'details', 'symbols']) {
+    for (const name of await adapter.listDir(dir)) ids.add(name.replace(/\.(json|svg)$/, ''));
+  }
+  for (const s of storeyManager.getAll()) ids.add(s.id);
+  return ids;
+}
+
+document.getElementById('tool-frame').addEventListener('click', async () => {
+  if (!adapter) return;
+  if (_framePanel) { _framePanel.element.querySelector('input')?.focus(); return; }
+  let existingIds;
+  try {
+    await _ensureUnsetMaterial();
+    if (!activeProfileMap['mat-unset']) {
+      const lib = await readJsonOr(adapter, 'materials/library.json', { materials: [] });
+      for (const m of lib.materials ?? []) if (!activeProfileMap[m.id]) activeProfileMap[m.id] = m;
+    }
+    existingIds = await _bundleIds();
+  } catch (e) { _reportError(`The frame generator could not read the bundle: ${e.message}`); return; }
+  _setActiveTool(frameTool, document.getElementById('tool-frame'));
+  const materials = Object.values(activeProfileMap)
+    .map((m) => ({ id: m.id, name: materialLabel(m.id, activeProfileMap) }))
+    .sort((a, b) => (a.id === 'mat-unset' ? -1 : b.id === 'mat-unset' ? 1 : a.name.localeCompare(b.name)));
+  const initial = structuredClone(DEFAULT_FRAME_PARAMS);
+  initial.prefix = uniquePrefix('frame', [...existingIds]);
+  _framePreview = new FramePreview(editorScene.overlayGroup, () => editorScene.requestRender());
+  _framePanel = openFramePanel({
+    parent: document.getElementById('viewport'),
+    materials,
+    initial,
+    units: { toDisplay, fromDisplay, label: unitLabel() },
+    onChange: (params) => {
+      try { _framePreview?.update(params); }
+      catch (e) { statusBar.textContent = `The frame preview could not be drawn: ${e.message}`; }
+    },
+    onApply: (params) => _applyFrame(params),
+    onCancel: () => {
+      _framePanel = null;
+      _closeFramePanel();
+      _setActiveTool(null, document.getElementById('tool-select'));
+      statusBar.textContent = 'Frame cancelled';
+    },
+  });
+  statusBar.textContent = 'Grid frame: set the grid, levels and members, then Apply';
+});
+
+/**
+ * Write a generated frame into the bundle: every entity and profile file, then model.json with the new ids merged
+ * in and the new storeys in level order. The writes follow the Apply click, so they are one undo step.
+ */
+async function _applyFrame(params) {
+  if (!adapter || _frameApplying) return;
+  _frameApplying = true;
+  // model.json is written here, once, with the new storeys: the automatic sync would rebuild the storey list from
+  // the storey manager, which does not know them until the reload
+  const wasSyncing = _syncingModel;
+  _syncingModel = true;
+  try {
+    const model = await readJsonOr(adapter, 'model.json', {});
+    const existingIds = await _bundleIds();
+    const existingStoreys = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name, z_m: s.z_m }));
+    const result = buildFrame(params, { existingIds: [...existingIds], existingStoreys });
+    for (const f of result.files) {
+      if (f.data !== undefined) await writeEntity(adapter, f.path, f.data);
+      else await adapter.writeRaw(f.path, f.text);
+    }
+    const ids = result.modelIds;
+    const merged = (key) => [...new Set([...(model[key] ?? []), ...(ids[key] ?? [])])];
+    const next = { ...model };
+    for (const key of ['elements', 'slabs', 'junctions', 'grids', 'paths', 'groups']) {
+      if ((ids[key] ?? []).length || model[key]) next[key] = merged(key);
+    }
+    // the storeys in level order: the ones the editor has, and the new ones at the levels their group files give
+    const zOf = new Map(existingStoreys.map((s) => [s.id, s.z_m]));
+    const newStoreys = [];
+    for (const id of ids.storeys ?? []) {
+      const g = result.files.find((f) => f.path === `groups/${id}.json`)?.data;
+      zOf.set(id, g?.z_m ?? g?.elevation ?? 0);
+      newStoreys.push({ id, name: g?.name ?? id, z_m: zOf.get(id) });
+    }
+    const storeyIds = [...new Set([...(model.storeys ?? existingStoreys.map((s) => s.id)), ...(ids.storeys ?? [])])];
+    next.storeys = storeyIds.map((id, i) => ({ id, i })).sort((a, b) => (zOf.get(a.id) ?? 0) - (zOf.get(b.id) ?? 0) || a.i - b.i).map((s) => s.id);
+    next.units = getUnit();
+    if (model.hierarchy) next.hierarchy = syncHierarchyStoreys(model.hierarchy, [...existingStoreys, ...newStoreys]);
+    await writeEntity(adapter, 'model.json', next);
+    // the session's own lists keep the new ids if model.json is written again from them before the reload ends
+    for (const key of ['elements', 'slabs', 'junctions', 'grids', 'paths', 'groups']) {
+      for (const id of ids[key] ?? []) if (!_modelState[key].includes(id)) _modelState[key].push(id);
+    }
+    _framePanel?.close();
+    _framePanel = null;
+    _closeFramePanel();
+    _setActiveTool(null, document.getElementById('tool-select'));
+    await _reloadKeepingView();
+    statusBar.textContent = `Frame generated: ${describeCounts(result.summary)}`;
+  } catch (e) {
+    _reportError(`The frame was not generated: ${e.message}`);
+  } finally {
+    _syncingModel = wasSyncing;
+    _frameApplying = false;
+    _syncJournalUi();
+  }
+}
+
+// ── Quantities and embodied carbon (#117) ─────────────────────────────────────
+// A read-only panel over the 3D view. It reads through the bundle store, so unsaved edits are counted; Refresh
+// recomputes. Not a tool: drawing and selecting carry on while it is open.
+let _qtyPanel = null;
+const _qtyBtn = document.getElementById('tool-quantities');
+
+function _closeQtyPanel() {
+  _qtyPanel?.close();
+  _qtyPanel = null;
+  _qtyBtn.setAttribute('aria-pressed', 'false');
+}
+
+async function _computeQuantities() {
+  return computeQuantities(await readQuantityInputs(adapter));
+}
+
+async function _refreshQuantities() {
+  if (!adapter || !_qtyPanel) return;
+  try {
+    _qtyPanel.update(await _computeQuantities());
+    statusBar.textContent = 'Quantities recomputed';
+  } catch (e) { _reportError(`The quantities could not be worked out: ${e.message}`); }
+}
+
+_qtyBtn.addEventListener('click', async () => {
+  if (!adapter) return;
+  if (_qtyPanel) { _closeQtyPanel(); return; }
+  let result;
+  try { result = await _computeQuantities(); }
+  catch (e) { _reportError(`The quantities could not be worked out: ${e.message}`); return; }
+  if (_qtyPanel) return;   // a second click while reading
+  _qtyPanel = openQuantitiesPanel({
+    parent: document.getElementById('viewport'),
+    result,
+    name: adapter.name ?? 'bundle',
+    onClose: () => { _qtyPanel = null; _qtyBtn.setAttribute('aria-pressed', 'false'); _qtyBtn.focus(); },
+    onRefresh: () => _refreshQuantities(),
+  });
+  _qtyBtn.setAttribute('aria-pressed', 'true');
+  statusBar.textContent = `Quantities: ${result.rows.length} material${result.rows.length === 1 ? '' : 's'}, `
+    + `${Math.round(result.totals.carbonKg).toLocaleString('en-GB')} kgCO2e A1-A3`;
+});
+
 // ── Load and render bundle ────────────────────────────────────────────────────
 /** An error the user should see: in the status bar, and in a banner that stays until dismissed. */
 function _reportError(message) {
@@ -698,6 +870,8 @@ function _reportError(message) {
 async function _loadAndRenderBundle(adapter, { keepView = false } = {}) {
   _loading = true;
   journal.setSuspended(true);         // what loading writes (registrations, defaults) is bookkeeping, not an edit
+  if (!keepView && _framePanel) { _closeFramePanel(); _setActiveTool(null, document.getElementById('tool-select')); }   // a frame for another bundle
+  if (!keepView) _closeQtyPanel();   // quantities of another bundle
   if (!keepView) {
     showBusy(document.getElementById('viewport'), `Opening ${adapter.name ?? 'bundle'}…`);
     await new Promise((r) => requestAnimationFrame(() => r()));   // let the veil paint before the heavy work
@@ -1104,6 +1278,8 @@ async function _loadBundleFromAdapter(adapter) {
 function _enableEditorTools() {
   document.getElementById('tool-wall').disabled  = false;
   document.getElementById('tool-floor').disabled = false;
+  document.getElementById('tool-frame').disabled = false;
+  _qtyBtn.disabled = false;
   document.getElementById('tool-grid').disabled  = false;
   document.getElementById('tool-guide').disabled     = false;
   document.getElementById('tool-path-edit').disabled = false;
@@ -1933,10 +2109,12 @@ const redoBtn = document.getElementById('redo-btn');
 async function _undoRedo(kind) {
   if (!adapter || _restoring || _loading) return;
   const label = kind === 'undo' ? journal.undoLabel() : journal.redoLabel();
-  const ops = kind === 'undo' ? journal.undo() : journal.redo();
-  if (!ops) { statusBar.textContent = kind === 'undo' ? 'Nothing to undo' : 'Nothing to redo'; return; }
-  const done = `${kind === 'undo' ? 'Undone' : 'Redone'}: ${label}`;
+  // set before undo() and redo(), which notify the journal's listeners: the model.json sync must not run against
+  // the restore (it would write back the storeys the step removed, from the storey manager, before the reload)
   _restoring = true;
+  const ops = kind === 'undo' ? journal.undo() : journal.redo();
+  if (!ops) { _restoring = false; statusBar.textContent = kind === 'undo' ? 'Nothing to undo' : 'Nothing to redo'; return; }
+  const done = `${kind === 'undo' ? 'Undone' : 'Redone'}: ${label}`;
   // A path edit (the commonest step) redraws only the elements swept along that path; anything else reloads the
   // bundle so the scene cannot drift from the files. The path tool holds its own copy of the path, so it reloads too.
   const ownedPaths = new Set([..._elementRegistry.values()].map((r) => r.pathData?.id).filter(Boolean));

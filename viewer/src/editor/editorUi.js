@@ -21,7 +21,7 @@ export function elementLabel(id, kind, description) {
 /** Groups of [keys, what it does] for the help dialog. */
 export const SHORTCUTS = [
   ['File', [['Ctrl+S', 'Save (writes every unsaved change from both windows)'], ['Ctrl+Z', 'Undo (only the edits made in this window)'], ['Ctrl+Shift+Z or Ctrl+Y', 'Redo']]],
-  ['Tools', [['V', 'Select'], ['E', 'Edit the path of the selected element'], ['W', 'Draw a wall'], ['F', 'Draw a floor'], ['S', 'Snapping on or off'], ['Alt (hold)', 'Suspend snapping']]],
+  ['Tools', [['V', 'Select'], ['E', 'Edit the path of the selected element'], ['W', 'Draw a wall'], ['F', 'Draw a floor'], ['S', 'Snapping on or off'], ['Alt (hold)', 'Suspend snapping'], ['Quantities (toolbar)', 'Volume, mass and A1-A3 carbon by material, read-only; Refresh recomputes with unsaved edits']]],
   ['Drawing', [['Click', 'Place a point'], ['Double-click or Enter', 'Finish'], ['Esc', 'Cancel'], ['Type x1000y2000', 'Place a point by coordinates']]],
   ['View', [['3', '3D view'], ['2', 'Plan view'], ['Drag', 'Orbit (3D) or pan (plan)'], ['Right-drag', 'Pan'], ['Wheel', 'Zoom'], ['?', 'This help']]],
   ['Two windows', [['Model editor + Workspace', 'The model editor (editor.html) and the workspace (workspace.html) share one bundle state and show each other\'s edits live before Save'], ['Edit profile / Edit detail', 'Opens or brings forward the workspace on this bundle with that item selected']]],

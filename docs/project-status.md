@@ -1,8 +1,10 @@
 # OEBF Project Status
 
-**Date:** 2026-11-29
-**Branch:** workspace-navigation
-**Tests:** 2652 JS (Vitest, 172 test files) + 656 Python (641 ifc-tools, 15 live-server) + 104 Playwright e2e
+**Date:** 2026-11-30
+**Branch:** main
+**Tests:** 2723 JS (Vitest, 176 test files) + 656 Python (641 ifc-tools, 15 live-server) + 107 Playwright e2e
+
+**Quantities and embodied carbon (2026-11-30, #117).** Materials gain optional `properties.density_kg_m3`, `properties.embodied_carbon_kgco2e_m3` (a hand-entered A1-A3 factor) and a typed `properties.carbon` snapshot in the schema and guide. Basis: modules A1-A3 only (cradle to gate); biogenic carbon is reported separately and never netted off. The 3D editor's Quantities button opens a read-only panel (`viewer/src/quantities/`) listing volume, area, mass, A1-A3 and biogenic carbon per material from elements, slabs, arrays and objects, with a CSV download. Quantities are gross: openings and junction overlaps are not deducted. The grid frame generator (#104) work in progress is committed alongside.
 
 ---
 

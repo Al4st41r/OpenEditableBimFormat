@@ -10,6 +10,7 @@
       "ifc_material_name": "Common Brick",
       "properties": {
         "density_kg_m3": 1800,
+        "embodied_carbon_kgco2e_m3": 430,
         "thermal_conductivity_W_mK": 0.7,
         "specific_heat_J_kgK": 840,
         "vapour_resistance_factor": 16
@@ -63,6 +64,7 @@
       "ifc_material_name": "Concrete Block Dense",
       "properties": {
         "density_kg_m3": 2000,
+        "embodied_carbon_kgco2e_m3": 180,
         "thermal_conductivity_W_mK": 1.13
       },
       "interactions": {}
