@@ -13,7 +13,7 @@
 
 import { HttpAdapter, BUNDLE_NAME } from '../detail-editor/httpAdapter.js';
 import { FsaAdapter, readJsonOr, isNotFound } from '../editor/storageAdapter.js';
-import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
+import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
 import { loadDetailContext } from '../detail-editor/detailStore.js';
 import { initCanvas, renderCanvas, setOriginSnap, setView, fitBox, contentSize, visibleBox } from './profileCanvas.js';
 import { snapTargets, snapToTargets } from './profileSnap.js';
@@ -916,7 +916,8 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
   async function _joinFromUrl(id, profileId) {
     try {
       _setStatus('Joining the bundle open in another window…');
-      _useSession(await joinSession(id));
+      _useSession(await joinSession(id, { onRetry: (n, of) => _setStatus(joinRetryText(n, of)) }));
+      _setStatus('Loading the bundle…');
       await _loadBundle(profileId);
       _setStatus(profileId && ![...profileSelect.options].some((o) => o.value === profileId) ? `Profile "${profileId}" is not in this bundle` : '');
     } catch (err) { _setError(`Could not open the bundle: ${err.message}`); }

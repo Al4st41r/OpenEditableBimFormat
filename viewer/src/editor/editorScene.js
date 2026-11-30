@@ -215,8 +215,13 @@ export function initEditorScene(canvas) {
   const requestRender = scheduler.request;
   controls.addEventListener('change', requestRender);
   orthoControls.addEventListener('change', requestRender);
+  // A pointer moving or a wheel turning over the panels changes nothing in the scene: drawing a frame for each was
+  // seconds of software WebGL, which held back a window opened from this one (they share an event loop, #240). A drag
+  // that leaves the canvas still draws: the controls capture the pointer, so its events stay on the canvas.
+  const overScene = (e) => (e.type !== 'pointermove' && e.type !== 'wheel') || !e.target?.nodeType || viewport.contains(e.target);
+  const onInput = (e) => { if (overScene(e)) scheduler.afterInput(); };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'focus', 'message']) {
-    window.addEventListener(type, scheduler.afterInput, { passive: true, capture: true });
+    window.addEventListener(type, onInput, { passive: true, capture: true });
   }
   new ResizeObserver(requestRender).observe(viewport);   // after handleResize's observer, so the new size is drawn
   watchSceneGraph(scene, requestRender);

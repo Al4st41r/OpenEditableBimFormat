@@ -32,7 +32,7 @@ import { librarySource, inProjectIds } from '../materials/libraryData.js';
 import { openLibraryPanel } from '../materials/libraryPanel.js';
 import { libraryMaterialToBundle } from '../loader/loadProfile.js';
 import { blankDetailBundle } from './blankBundle.js';
-import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
+import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
 import { buildBuildingReference } from './buildingReference.js';
 import { DETAIL_FIELDS, applyJunctionFields, validateJunctionFields } from './junctionFields.js';
 import { assignDetail, unassignDetail, setOverride, setMirrored, setLocation, suggestLocation, validateLocation } from './junctionAssign.js';
@@ -1082,7 +1082,8 @@ export function startDetailEditor(hooks = {}) {
   async function joinFromUrl(id, detailId) {
     try {
       status('Joining the bundle open in another window…');
-      const s = await joinSession(id);
+      const s = await joinSession(id, { onRetry: (n, of) => status(joinRetryText(n, of)) });
+      status(`Loading ${s.name ?? 'the bundle'}…`);
       await openOnSession(s, s.kind, detailId);
       // a served example: Publish names it
       const served = s.kind === 'http' ? /([^/]+\.oebf)\/?$/.exec(s.store.base.base ?? '')?.[1] : null;

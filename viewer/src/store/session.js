@@ -152,20 +152,29 @@ export function hostSession(adapter, { id = newSessionId(), channelFor = default
 
 /**
  * Join a session another window has open.
+ * The other windows are asked for the bundle again if none answers, and the join fails with a message after the last
+ * attempt (requestSnapshot, #240). `onRetry(attempt, attempts)` is called before each new attempt, for a status.
+ *
  * @param {string} id
- * @param {{ channelFor?: (id: string) => object, windowRef?: Window, timeoutMs?: number }} [opts]
+ * @param {{ channelFor?: (id: string) => object, windowRef?: Window, timeoutMs?: number, attempts?: number,
+ *   onRetry?: (attempt: number, attempts: number) => void, clock?: object }} [opts]
  */
-export async function joinSession(id, { channelFor = defaultChannel, windowRef = globalThis.window, timeoutMs = 5000 } = {}) {
+export async function joinSession(id, { channelFor = defaultChannel, windowRef = globalThis.window, timeoutMs, attempts, onRetry, clock } = {}) {
   const windowId = newWindowId();
   const channel = channelFor(id);
   let answer;
-  try { answer = await requestSnapshot(channel, { windowId, timeoutMs }); }
+  try { answer = await requestSnapshot(channel, { windowId, timeoutMs, attempts, onRetry, clock }); }
   catch (err) { channel.close?.(); throw err; }
   const desc = answer.base;
   if (desc.kind === 'fsa' && !desc.handle) desc.handle = await handleFromOpener(id, windowRef);
   const store = createBundleStore({ base: baseFromDescriptor(desc), windowId });
   store.loadSnapshot(answer.snapshot);
   return makeSession({ id, store, channel, early: answer.early, windowRef });
+}
+
+/** The status a joining page shows while it asks again (joinSession's onRetry). */
+export function joinRetryText(attempt, attempts) {
+  return `No answer yet from the window that has the bundle open. Asking again (${attempt} of ${attempts})…`;
 }
 
 /** Ask the opener for the folder handle by postMessage (the fallback where BroadcastChannel cannot carry one). */
