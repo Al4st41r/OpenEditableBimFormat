@@ -7,6 +7,10 @@
  * Undo puts the "before" contents back, newest first; redo puts the "after" contents back. The editor then reloads
  * the scene from the bundle, so the 3D view always matches the files.
  *
+ * An action whose writes are spread over several awaits (an add writes its entity, then model.json) is passed to
+ * `track(promise)`: while it runs, a new gesture does not start a step, so every file the action touched is one
+ * step and its undo puts all of them back (#230). `idle()` waits for the tracked actions to finish.
+ *
  * No DOM and no adapter specifics: contents are strings (null for "no file").
  */
 
@@ -19,12 +23,36 @@ export function createJournal(limit = 100) {
   let revision = 0;        // counts changes, for the unsaved flag
   let saved = 0;
   let suspended = false;   // writes made while a bundle is being read are bookkeeping, not edits
+  let busy = 0;            // tracked actions still running
+  let beginLater = false;  // a gesture came while one ran: the next step starts when they have finished
+  let waiters = [];
   const listeners = new Set();
-  const changed = () => { for (const fn of listeners) fn(); };
+  const changed = (change) => { for (const fn of listeners) fn(change); };
+  const settle = () => {
+    if (--busy > 0) return;
+    if (beginLater) { fresh = true; beginLater = false; }
+    const w = waiters; waiters = [];
+    for (const r of w) r();
+  };
 
   return {
-    /** A new user gesture: the writes that follow belong to one step. */
-    begin() { fresh = true; },
+    /** A new user gesture: the writes that follow belong to one step (once any tracked action has finished). */
+    begin() { if (busy > 0) beginLater = true; else fresh = true; },
+
+    /**
+     * Keep the writes of an action that is still running in one step: `begin()` waits until it settles.
+     * @template T
+     * @param {Promise<T>} promise
+     * @returns {Promise<T>} the same promise
+     */
+    track(promise) {
+      busy++;
+      Promise.resolve(promise).then(settle, settle);
+      return promise;
+    },
+
+    /** Resolves when no tracked action is running. */
+    idle() { return busy === 0 ? Promise.resolve() : new Promise((r) => waiters.push(r)); },
 
     /** @param {{ path: string, before: string|null, after: string|null }} change */
     record({ path, before, after }) {
@@ -37,7 +65,7 @@ export function createJournal(limit = 100) {
       if (step.size === 0) { undoStack.pop(); fresh = true; }
       redoStack = [];
       revision++;
-      changed();
+      changed({ path });
     },
 
     canUndo: () => undoStack.length > 0,
@@ -76,6 +104,7 @@ export function createJournal(limit = 100) {
 
     markSaved() { saved = revision; changed(); },
     isDirty: () => revision !== saved,
+    /** `fn(change)` on every change; `change` is `{ path }` when a write was recorded, undefined otherwise. */
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };
 }

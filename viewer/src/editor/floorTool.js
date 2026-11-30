@@ -69,7 +69,9 @@ export class FloorTool {
     );
     this._drawingTool.snapFn = opts.snapFn ?? null;
 
-    this._drawingTool.onCommit = (points, closed) => this._onCommit(points, closed);
+    // opts.track: keeps the writes of one commit in one undo step (the editor's journal, #230)
+    this._track = opts.track ?? ((p) => p);
+    this._drawingTool.onCommit = (points, closed) => this._track(this._onCommit(points, closed));
     this._drawingTool.onCancel = () => {};
 
     // Shift key listener — stored so it can be removed on deactivate

@@ -57,7 +57,9 @@ export class WallTool {
     );
 
     this._drawingTool.snapFn = opts.snapFn ?? null;
-    this._drawingTool.onCommit = (points) => this._onCommit(points);
+    // opts.track: keeps the writes of one commit in one undo step (the editor's journal, #230)
+    this._track = opts.track ?? ((p) => p);
+    this._drawingTool.onCommit = (points) => this._track(this._onCommit(points));
     this._drawingTool.onCancel = () => {};
   }
 
