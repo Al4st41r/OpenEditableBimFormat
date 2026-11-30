@@ -62,7 +62,7 @@ import { renderIcons } from '../ui/icons.js';
 /**
  * Mount the detail editor on the page: the elements it works with are found by id (see detail-editor.html and
  * workspace.html, which share the markup). `hooks` lets a host page (the workspace, #224) follow and steer it:
- *   title            the page name in the tab title (default "OEBF Detail Editor")
+ *   title            the page name in the tab title (default "OEBF Workspace")
  *   onRefresh(api)   after every redraw of the panels: the detail, its selection or the bundle may have changed
  *   view3d()         the 3D button; without it the button opens the review page on this session
  *   onFit()          after Fit (the button or F)
@@ -239,7 +239,7 @@ export function startDetailEditor(hooks = {}) {
       $('redo-btn').disabled = !pm.canRedo;
       $('dirty').hidden = !pm.dirty;
       updateDetailSelect();
-      document.title = `${pm.dirty ? '● ' : ''}${st.doc.id} — ${hooks.title ?? 'OEBF Detail Editor'}`;
+      document.title = `${pm.dirty ? '● ' : ''}${st.doc.id} — ${hooks.title ?? 'OEBF Workspace'}`;
       scheduleLivePush();   // into the shared bundle (#223)
     } else {
       $('left-panel').replaceChildren(); $('right-panel').replaceChildren();
@@ -402,7 +402,7 @@ export function startDetailEditor(hooks = {}) {
     referenceShow3D: (id) => {
       // any model editor window on this bundle shows it (#223)
       session?.sync.send('focus-junction', { junctionId: id });
-      status(`Showing ${id} in the 3D editor, if one is open on this bundle.`);
+      status(`Showing ${id} in the model editor, if one is open on this bundle.`);
     },
     junctionMirror: (id, v) => updateJunction(id, (j) => setMirrored(j, v)),
     junctionOverride: (id, name, value) => updateJunction(id, (j) => setOverride(j, st.doc, name, value)),
@@ -865,7 +865,7 @@ export function startDetailEditor(hooks = {}) {
       if (paths.includes('materials/library.json')) fillMaterialPicker(lastToolbarMaterial);
       refresh();
       if (note) status(note);
-    } catch (err) { status(`An edit from ${local ? 'the profile editor' : 'another window'} could not be shown: ${err.message}`, true); }
+    } catch (err) { status(`An edit from ${local ? 'the profile view' : 'another window'} could not be shown: ${err.message}`, true); }
   }
 
   /**
@@ -1011,7 +1011,7 @@ export function startDetailEditor(hooks = {}) {
     const opt = (v, t = v) => mk('option', { value: v, textContent: t });
     const row = (label, control) => mk('div', { className: 'row' }, mk('label', { textContent: label }), control);
 
-    if (grids.length === 0 || levels.length === 0) { status('This bundle has no grid or no storey to place a detail on. Add them in the main editor first.', true); return; }
+    if (grids.length === 0 || levels.length === 0) { status('This bundle has no grid or no storey to place a detail on. Add them in the model editor first.', true); return; }
     const start = (mode === 'change' ? live.location : null) ?? suggestLocation(live, bundle.ctx) ?? { grid_id: grids[0].id, axes: [], level_id: levels[0].id, level_offset_m: 0 };
 
     const grid = mk('select'); grids.forEach((g) => grid.append(opt(g.id))); grid.value = start.grid_id;
@@ -1327,7 +1327,7 @@ export function startDetailEditor(hooks = {}) {
   document.addEventListener('paste', (e) => {
     if (!st || editingText(e) || inactive()) return;
     const payload = parsePayload(e.clipboardData.getData('text/plain'));
-    if (!payload) { status('The clipboard holds no regions or annotations from the detail editor.', true); return; }
+    if (!payload) { status('The clipboard holds no regions or annotations from the workspace.', true); return; }
     e.preventDefault();
     const again = clipFrom === st.doc.id;   // pasting back into the same detail would hide the copy, so step it aside
     const shift = again ? 0.05 * ++pasteCount : 0;
@@ -1341,7 +1341,7 @@ export function startDetailEditor(hooks = {}) {
 
   renderIcons();
   tidyToolbarSeparators(document.getElementById('header'));
-  noteSmallScreen(hooks.smallScreen?.key ?? 'detail-editor', hooks.smallScreen?.text ?? 'The detail editor is made for a larger screen. Here you can open and view a detail; the panel buttons in the toolbar show the lists and properties.');
+  noteSmallScreen(hooks.smallScreen?.key ?? 'workspace', hooks.smallScreen?.text ?? 'The workspace is made for a larger screen. Here you can open and view a detail; the panel buttons in the toolbar show the lists and properties.');
 
   // ── what a host page uses (the workspace, #224) ─────────────────────────────
   api.state = () => st;

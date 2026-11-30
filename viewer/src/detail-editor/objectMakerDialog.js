@@ -107,7 +107,7 @@ export function openObjectMaker({ dialog, adapter, symbols, materials, status })
         await adapter.writeJson(`symbols/${id}.json`, entity);
         symbols[id] = entity;
         editingId = id;
-        status(`Saved ${id}. Place it on a wall from the main editor (select the wall, Add object).`);
+        status(`Saved ${id}. Place it on a wall from the model editor (select the wall, Add object).`);
         render();
       } catch (err) { status(`Could not save ${id}: ${err.message}`, true); }
     });

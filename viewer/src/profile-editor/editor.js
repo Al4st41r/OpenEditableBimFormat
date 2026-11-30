@@ -771,7 +771,7 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
         const lib = Object.values(_newMaterials);
         if (lib.length) _download('new-materials.json', JSON.stringify(lib, null, 2), 'application/json');
         _history.markSaved();
-        _setStatus('Downloaded. Put the files in the bundle\'s profiles/ folder (see Publish in the detail editor).');
+        _setStatus('Downloaded. Put the files in the bundle\'s profiles/ folder (see Publish in the workspace).');
       } else {
         await _pushing;
         await adapter.writeJson(`profiles/${currentId}.json`, json);
@@ -780,7 +780,7 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
         const how = await session.save();
         _history.markSaved();
         _setStatus(how === 'unsaved'
-          ? `Saved into the open bundle. It is held in memory: ${hosted ? 'use Download .oebfz in the File menu' : 'save it as an .oebfz in the editor window'} to keep it.`
+          ? `Saved into the open bundle. It is held in memory: ${hosted ? 'use Download .oebfz in the File menu' : 'save it as an .oebfz in the model editor window'} to keep it.`
           : 'Saved');
       }
     } catch (e) {
