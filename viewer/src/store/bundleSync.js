@@ -15,32 +15,71 @@
  * ops in the order they were made; the store's clocks make the result the same in every window regardless.
  */
 
+/** Why a join gave up: no window answered. */
+export const NO_PEER_MESSAGE = 'No other window has this bundle open any more, so it could not be shared with this one. '
+  + 'Open the bundle again (Open, or a starter on the launch page).';
+
 /**
  * Join a session: ask the other windows for the state and wait for the first answer. Ops that arrive before it are
  * kept and returned, to apply once the store is built.
  *
+ * The ask ('hello') is sent again when no answer comes, up to `attempts` times, each wait twice the last (#240). A
+ * window opened from another shares its event loop (same origin, with an opener), so a long task in either (a page
+ * loading, a frame drawn with software WebGL) holds back both the answer and the timer. A wait whose timer fires well
+ * after it was due was held back, not unanswered: it asks again without counting the attempt. `maxWaitMs` caps the
+ * whole join however held back it is.
+ *
  * @param {{ postMessage: Function, addEventListener: Function, removeEventListener: Function }} channel
- * @param {{ windowId: string, timeoutMs?: number }} opts
- * @returns {Promise<{ snapshot: object, base: object, early: object[] }>}
+ * @param {object} opts
+ * @param {string} opts.windowId
+ * @param {number} [opts.timeoutMs] - the first wait for an answer; each later one is twice as long
+ * @param {number} [opts.attempts] - how many times to ask before giving up
+ * @param {number} [opts.lateMs] - a timer this late was held back by a long task (the wait is not counted)
+ * @param {number} [opts.maxWaitMs] - give up after this long in any case
+ * @param {(attempt: number, attempts: number) => void} [opts.onRetry] - called before asking again (eg for a status)
+ * @param {{ now?: () => number, setTimer?: Function, clearTimer?: Function }} [opts.clock] - for tests
+ * @returns {Promise<{ snapshot: object, base: object, from: string, early: object[], attempts: number }>}
  */
-export function requestSnapshot(channel, { windowId, timeoutMs = 4000 }) {
+export function requestSnapshot(channel, {
+  windowId, timeoutMs = 2000, attempts = 3, lateMs = 1000, maxWaitMs = 60_000, onRetry = null, clock = {},
+}) {
+  const now = clock.now ?? (() => Date.now());
+  const setTimer = clock.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearTimer = clock.clearTimer ?? ((id) => clearTimeout(id));
   return new Promise((resolve, reject) => {
     const early = [];
+    const startedAt = now();
+    let attempt = 1;
+    let wait = timeoutMs;
     let timer = null;
+    let done = false;
+    const finish = () => { done = true; clearTimer(timer); channel.removeEventListener('message', onMessage); };
     const onMessage = (e) => {
       const m = e.data;
+      if (done) return;
       if (m?.type === 'op') { early.push(m.op); return; }
       if (m?.type !== 'snapshot' || m.to !== windowId) return;
-      channel.removeEventListener('message', onMessage);
-      clearTimeout(timer);
-      resolve({ snapshot: m.snapshot, base: m.base, from: m.from, early });
+      finish();
+      resolve({ snapshot: m.snapshot, base: m.base, from: m.from, early, attempts: attempt });
+    };
+    const ask = () => {
+      const due = now() + wait;
+      timer = setTimer(() => {
+        if (done) return;
+        const late = now() - due > lateMs;
+        if (now() - startedAt >= maxWaitMs || (!late && attempt >= attempts)) {
+          finish();
+          reject(new Error(NO_PEER_MESSAGE));
+          return;
+        }
+        if (!late) { attempt++; wait *= 2; onRetry?.(attempt, attempts); }
+        ask();
+      }, wait);
+      try { channel.postMessage({ type: 'hello', from: windowId }); }
+      catch (err) { finish(); reject(err); }
     };
     channel.addEventListener('message', onMessage);
-    timer = setTimeout(() => {
-      channel.removeEventListener('message', onMessage);
-      reject(new Error('No other window has this bundle open any more. Open the bundle again.'));
-    }, timeoutMs);
-    channel.postMessage({ type: 'hello', from: windowId });
+    ask();
   });
 }
 

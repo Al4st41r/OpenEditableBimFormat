@@ -28,7 +28,7 @@ import { junctionPoint } from '../detail/junctionPosition.js';
 import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
 import { refreshDetail, groupsForDetail } from './detailIntegration.js';
-import { hostSession, joinSession, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
+import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange } from '../store/session.js';
 import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse } from '../store/windowLinks.js';
 import { buildArrayGroup }    from '../array/arrayRenderer.js';
 import { buildSymbolGeometries, symbolMaterials } from '../loader/loadSymbol.js';
@@ -2541,7 +2541,8 @@ for (const starter of STARTERS) {
 async function _joinFromUrl(id) {
   try {
     statusBar.textContent = 'Joining the bundle open in another window…';
-    _useSession(await joinSession(id));
+    _useSession(await joinSession(id, { onRetry: (n, of) => { statusBar.textContent = joinRetryText(n, of); } }));
+    statusBar.textContent = `Loading ${adapter.name ?? 'the bundle'}…`;
     await _loadAndRenderBundle(adapter);
     _enableEditorTools();
     _setBundleOpen(adapter.name, adapter.type === 'memory');
