@@ -51,6 +51,7 @@ test('the launch page has a card for the viewer, the model editor and the worksp
   const launch = read('launch.html');
   expect(launch.match(/<a href="[^"]+" class="card">/g)).toHaveLength(3);
   for (const app of APPS) expect(launch, app).toContain(`<a href="${app}" class="card">`);
+  for (const title of ['Viewer', 'Model editor', 'Workspace']) expect(launch, title).toContain(`<span class="card-title">${title}</span>`);
   for (const page of REDIRECTS) expect(launch, page).not.toContain(page);
   const title = (html) => html.match(/<title>([^<]+)<\/title>/)[1];
   expect(title(launch)).not.toBe(title(read('index.html')));

@@ -30,7 +30,7 @@ The core modelling principle is path-first geometry: every building element is d
 - Reusable construction details placed at junctions by grid location and level
 - IFC 4x3 import and export, both in the browser editor and through the Python CLI (IfcOpenShell)
 - `oebf validate` checks a bundle (folder or `.oebfz`) against its schemas and cross-references, and `oebf pack` and `oebf unpack` convert between the two; `oebf apply` runs a validated batch of commands (`spec/commands.json`)
-- Browser apps: a 3D viewer, a 3D editor, a profile editor, a detail editor and a detail review page with analytical overlays
+- Browser apps: a 3D viewer, and two editing windows on one bundle — the 3D model editor and the workspace (profiles, details and their 3D views, with analytical review overlays as a mode)
 - Desktop wrapper: Tauri v2 with live file watching (planned, Issue #10)
 - JSON Schema draft-07 validation for all entity types, schemas embedded in every bundle
 
