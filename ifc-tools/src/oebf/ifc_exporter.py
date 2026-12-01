@@ -100,6 +100,10 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
         print(f"  Warning: skipping {element_id}: {exc}")
         return None
 
+    # start_offset / end_offset: metres removed from that end of the path, negative extends (#98, #220); the
+    # sloping top (#187) stays on the whole path, as in the viewer
+    whole_path = path_data
+    path_data = _offset_path(path_data, elem.get("start_offset") or 0.0, elem.get("end_offset") or 0.0)
     path_length, tangent = _path_length_and_tangent(path_data)
     regions = [l for l in profile_data["assembly"] if l.get("type") == "region" and len(l.get("vertices") or []) >= 3]
     # A section (a beam or column: regions only) is swept as solids per region; a wall with bands keeps its layer
@@ -124,10 +128,12 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
         origin_x = profile_data.get("origin", {}).get("x", total_width / 2)
         pieces = _plan_pieces(path_data)
         height = _wall_height(profile_data)
-        tops = _top_planes(elem, path_data)
+        tops = _top_planes(elem, whole_path)
         if tops:   # a sloping top (#187) sets the height: the body reaches its highest point and is clipped to it
             pts = _path_points(path_data)
-            height = max(wall_top.max_above(tops, pts, max(origin_x, total_width - origin_x)) + 0.01, 0.01)
+            above = wall_top.max_above(tops, pts, max(origin_x, total_width - origin_x))
+            if above > -math.inf:   # only bounded planes (#222): the body keeps its profile height
+                height = max(above + 0.01, 0.01)
         if len(pieces) == 1 and pieces[0]["type"] == "line":
             _assign_body_geometry(ifc, entity, body_context,
                                   start, tangent, path_length, total_width, origin_x, height,
@@ -144,6 +150,111 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
 
     ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[entity])
     return entity
+
+
+# ── start and end offsets (#220) ─────────────────────────────────────────────
+
+def _seg_kind(seg):
+    if seg.get("type") == "arc" and seg.get("mid") and _circle_through(
+            (seg["start"]["x"], seg["start"]["y"]), (seg["mid"]["x"], seg["mid"]["y"]), (seg["end"]["x"], seg["end"]["y"])):
+        return "arc"
+    return "points" if seg.get("points") else "line"
+
+
+def _v(p):
+    return np.array([float(p["x"]), float(p["y"]), float(p.get("z", 0.0))])
+
+
+def _p(v, like=None):
+    return {**(like or {}), "x": float(v[0]), "y": float(v[1]), "z": float(v[2])}
+
+
+def _arc_geom(seg):
+    """(centre, radius, start angle, signed sweep, z0, z1, 3D length) of an arc segment."""
+    a, m, b = (_v(seg[k]) for k in ("start", "mid", "end"))
+    piece = {"start": tuple(a), "mid": tuple(m), "end": tuple(b)}
+    (cx, cy), r = _circle_through(tuple(a[:2]), tuple(m[:2]), tuple(b[:2]))
+    sweep = _arc_sweep(piece) * (1.0 if _arc_ccw(piece) else -1.0)
+    a0 = math.atan2(a[1] - cy, a[0] - cx)
+    return (cx, cy), r, a0, sweep, a[2], b[2], math.hypot(abs(sweep) * r, b[2] - a[2])
+
+
+def _seg_length(seg):
+    kind = _seg_kind(seg)
+    if kind == "arc":
+        return _arc_geom(seg)[-1]
+    pts = [_v(p) for p in seg["points"]] if kind == "points" else [_v(seg["start"]), _v(seg["end"])]
+    return float(sum(np.linalg.norm(q - p) for p, q in zip(pts, pts[1:])))
+
+
+def _reverse_seg(seg):
+    if seg.get("points"):
+        return {**seg, "points": list(reversed(seg["points"]))}
+    return {**seg, "start": seg["end"], "end": seg["start"]}
+
+
+def _trim_start(segments, d):
+    """The segments with d metres removed from the start along the path (negative: extended along the start
+    tangent). The caller makes sure d is less than the path's length."""
+    segs = list(segments)
+    if d < 0:
+        seg, kind = segs[0], _seg_kind(segs[0])
+        if kind == "line":
+            a, b = _v(seg["start"]), _v(seg["end"])
+            t = (b - a) / max(np.linalg.norm(b - a), 1e-12)
+            segs[0] = {**seg, "start": _p(a + t * d, seg["start"])}
+        elif kind == "points":
+            pts = seg["points"]
+            a, b = _v(pts[0]), _v(pts[1])
+            t = (b - a) / max(np.linalg.norm(b - a), 1e-12)
+            segs[0] = {**seg, "points": [_p(a + t * d, pts[0])] + pts[1:]}
+        else:   # an arc gets a straight piece along its start tangent, rising as the arc does
+            (cx, cy), r, a0, sweep, z0, z1, length = _arc_geom(seg)
+            sign = 1.0 if sweep > 0 else -1.0
+            t = np.array([-math.sin(a0) * sign * abs(sweep) * r, math.cos(a0) * sign * abs(sweep) * r, z1 - z0]) / length
+            a = _v(seg["start"])
+            segs.insert(0, {"type": "line", "start": _p(a + t * d), "end": seg["start"]})
+        return segs
+    remaining = d
+    while len(segs) > 1 and _seg_length(segs[0]) <= remaining:
+        remaining -= _seg_length(segs.pop(0))
+    if remaining <= 0:
+        return segs
+    seg, kind = segs[0], _seg_kind(segs[0])
+    if kind == "line":
+        a, b = _v(seg["start"]), _v(seg["end"])
+        segs[0] = {**seg, "start": _p(a + (b - a) * remaining / np.linalg.norm(b - a), seg["start"])}
+    elif kind == "points":
+        pts = list(seg["points"])
+        while len(pts) > 2 and np.linalg.norm(_v(pts[1]) - _v(pts[0])) <= remaining:
+            remaining -= float(np.linalg.norm(_v(pts[1]) - _v(pts[0])))
+            pts.pop(0)
+        a, b = _v(pts[0]), _v(pts[1])
+        pts[0] = _p(a + (b - a) * remaining / np.linalg.norm(b - a), pts[0])
+        segs[0] = {**seg, "points": pts}
+    else:
+        (cx, cy), r, a0, sweep, z0, z1, length = _arc_geom(seg)
+        at = lambda f: np.array([cx + r * math.cos(a0 + sweep * f), cy + r * math.sin(a0 + sweep * f), z0 + (z1 - z0) * f])
+        f = remaining / length
+        segs[0] = {**seg, "start": _p(at(f), seg["start"]), "mid": _p(at((1.0 + f) / 2), seg["mid"])}
+    return segs
+
+
+def _offset_path(path_data, start_offset=0.0, end_offset=0.0):
+    """The path with start_offset metres removed from its start and end_offset from its end, measured along it
+    (negative extends), as the viewer does (sweep.js offsetPolyline). Offsets that would use up the whole path are
+    left out. A path with an offset is no longer closed."""
+    start_offset, end_offset = float(start_offset or 0.0), float(end_offset or 0.0)
+    segments = path_data.get("segments") or []
+    if not segments or (abs(start_offset) < 1e-12 and abs(end_offset) < 1e-12):
+        return path_data
+    if start_offset + end_offset >= sum(_seg_length(s) for s in segments) - 1e-9:
+        return path_data
+    segs = _trim_start(segments, start_offset)
+    segs = [_reverse_seg(s) for s in reversed(_trim_start([_reverse_seg(s) for s in reversed(segs)], end_offset))]
+    out = {**path_data, "segments": segs}
+    out.pop("closed", None)
+    return out
 
 
 def _path_length_and_tangent(path_data):
@@ -193,14 +304,16 @@ def _top_planes(elem, path_data):
 def _clip_top(ifc, entity, tops):
     """Clip each body item of the entity by the half-space above each top plane (IfcBooleanClippingResult), after
     any angled-end clips, so the wall's clipping chain keeps its order. The planes are turned into the entity's own
-    placement, as its body is."""
+    placement, as its body is. A plane with a plan boundary (#222) is an IfcPolygonalBoundedHalfSpace whose Position
+    is the entity's own frame (Z up), so its boundary prism runs straight up and down."""
     m = np.linalg.inv(np.array(ifcopenshell.util.placement.get_local_placement(entity.ObjectPlacement), dtype=float))
     for rep in entity.Representation.Representations:
         if rep.RepresentationIdentifier != "Body":
             continue
         items, csg = [], False
         for body in rep.Items:
-            for point, normal in tops:
+            for point, normal, *rest in tops:
+                bound = rest[0] if rest else None
                 p = m @ np.array([*point, 1.0])
                 n = m[:3, :3] @ np.array(normal)
                 n = n / np.linalg.norm(n)
@@ -212,7 +325,16 @@ def _clip_top(ifc, entity, tops):
                     Axis=ifc.create_entity("IfcDirection", DirectionRatios=[float(v) for v in n]),
                     RefDirection=ifc.create_entity("IfcDirection", DirectionRatios=[float(v) for v in ref])))
                 # AgreementFlag FALSE: the half-space is above the plane (the side its normal points to) and is removed
-                half = ifc.create_entity("IfcHalfSpaceSolid", BaseSurface=plane, AgreementFlag=False)
+                if bound:
+                    local = [tuple(float(v) for v in (m @ np.array([x, y, 0.0, 1.0]))[:2]) for x, y in bound]
+                    half = ifc.create_entity(
+                        "IfcPolygonalBoundedHalfSpace", BaseSurface=plane, AgreementFlag=False,
+                        Position=ifc.create_entity("IfcAxis2Placement3D", Location=ifc.create_entity(
+                            "IfcCartesianPoint", Coordinates=[0.0, 0.0, 0.0])),
+                        PolygonalBoundary=_curve(ifc, [{"type": "line", "start": a, "end": b}
+                                                       for a, b in zip(local, local[1:] + local[:1])], closed=True))
+                else:
+                    half = ifc.create_entity("IfcHalfSpaceSolid", BaseSurface=plane, AgreementFlag=False)
                 # a clipping result takes only a swept solid or another clipping result as its first operand
                 clip = body.is_a("IfcSweptAreaSolid") or body.is_a("IfcSweptDiskSolid") or body.is_a("IfcBooleanClippingResult")
                 body = ifc.create_entity("IfcBooleanClippingResult" if clip else "IfcBooleanResult", Operator="DIFFERENCE",

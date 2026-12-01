@@ -1863,7 +1863,7 @@ async function _showElementProps(id) {
   if (entity) {
     const specs = reg.kind === 'slab'
       ? withMaterialOptions(slabFieldSpecs(), activeProfileMap)   // names in name order, the id stored (#178)
-      : elementFieldSpecs(entity);
+      : elementFieldSpecs(entity, reg.pathData);
     _fieldRows(panel, specs, entity, (key, value) => _commitEntityField(id, reg, entityPath, key, value));
   }
 
@@ -3211,6 +3211,13 @@ const FIELD_CSS = 'background:#2a2a2a;color:#ddd;border:1px solid #444;padding:4
 function _fieldRows(panel, specs, entity, commit, idPrefix = '') {
   const unit = getUnit();
   for (const spec of specs) {
+    if (spec.kind === 'note') {
+      const note = document.createElement('div');
+      note.className = 'note';
+      note.textContent = spec.text;
+      panel.appendChild(note);
+      continue;
+    }
     const current = fieldValue(entity, spec.key);
     let widget;
     if (spec.kind === 'enum') {
@@ -3237,6 +3244,7 @@ function _fieldRows(panel, specs, entity, commit, idPrefix = '') {
     widget.id = `field-${idPrefix}${spec.key}`;
     widget.style.cssText = FIELD_CSS;
     if (spec.hint) widget.title = spec.hint;
+    if (spec.readOnly) widget.disabled = true;
     const shown = widget.value;
     widget.addEventListener('change', () => {
       const r = parseFieldValue(spec, widget.value, { unit });

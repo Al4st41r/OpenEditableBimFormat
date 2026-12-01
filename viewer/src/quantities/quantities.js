@@ -98,8 +98,10 @@ function binormal(a, b) {
  * across the wall (trapezoid rule on each leg, split at ridges and subdivided, so a top that dips below the path is
  * clipped at 0 closely).
  */
-function heightIntegral(points, planes, xMid) {
+function heightIntegral(points, planes, xMid, bandTop) {
   const pts = insertTopBreaks(points, planes);
+  // bounded planes only cut down (#222): with no unbounded plane the band keeps its profile height where none applies
+  const cap = planes.some((p) => !p.boundary) ? Infinity : bandTop;
   const SUB = 16;
   let total = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -109,7 +111,7 @@ function heightIntegral(points, planes, xMid) {
     const h = (t) => {
       const x = a.x + (b.x - a.x) * t + bn.x * xMid, y = a.y + (b.y - a.y) * t + bn.y * xMid;
       const z = (a.z ?? 0) + ((b.z ?? 0) - (a.z ?? 0)) * t;
-      return Math.max(0, topZ(planes, x, y) - z);
+      return Math.max(0, Math.min(topZ(planes, x, y) - z, cap));
     };
     for (let k = 0; k < SUB; k++) total += ((h(k / SUB) + h((k + 1) / SUB)) / 2) * (seg / SUB);
   }
@@ -196,7 +198,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
         } else if (shape.width > 0) {
           if (planes.length && !vertical) {
             const xMid = (shape.points[0].x + shape.points[1].x) / 2;
-            const face = heightIntegral(points, planes, xMid);
+            const face = heightIntegral(points, planes, xMid, Math.max(...shape.points.map((p) => p.y)));
             add(shape.materialId, shape.width * face, face);
           } else {
             const height = Math.max(...shape.points.map((p) => p.y)) - Math.min(...shape.points.map((p) => p.y));

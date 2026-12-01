@@ -1,0 +1,4667 @@
+{
+  "generated": "2026-11-30 03:21",
+  "schema_inventory": {
+    "array": {
+      "file": "spec/schema/array.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "source_id",
+        "path_id",
+        "mode",
+        "alignment",
+        "axes"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "source_id",
+        "path_id",
+        "mode",
+        "spacing",
+        "count",
+        "start_offset",
+        "end_offset",
+        "alignment",
+        "axes",
+        "offset_local",
+        "rotation_local_deg"
+      ],
+      "top_level_count": 15,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "source_id",
+        "path_id",
+        "mode",
+        "spacing",
+        "count",
+        "start_offset",
+        "end_offset",
+        "alignment",
+        "axes",
+        "offset_local",
+        "offset_local.x",
+        "offset_local.y",
+        "offset_local.z",
+        "rotation_local_deg"
+      ],
+      "all_field_count": 18
+    },
+    "detail": {
+      "file": "spec/schema/detail.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "members",
+        "datum"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "condition",
+        "members",
+        "datum",
+        "plane",
+        "cut_height_m",
+        "view_direction",
+        "geometry",
+        "reference_lines",
+        "clip",
+        "annotations",
+        "parameters",
+        "tags"
+      ],
+      "top_level_count": 16,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "condition",
+        "condition.rule",
+        "condition.member_count",
+        "condition.member_kinds",
+        "members",
+        "members.[].role",
+        "members.[].kind",
+        "members.[].profile_id",
+        "members.[].extent",
+        "members.[].insertion",
+        "members.[].insertion.layer",
+        "members.[].insertion.at",
+        "members.[].layer_ends",
+        "members.[].layer_ends.[].layer",
+        "members.[].layer_ends.[].near_m",
+        "members.[].layer_ends.[].far_m",
+        "members.[].layer_units",
+        "members.[].layer_units.[].layer",
+        "members.[].layer_units.[].depth_m",
+        "members.[].layer_units.[].repeat_m",
+        "members.[].layer_units.[].count",
+        "members.[].layer_units.[].start_m",
+        "members.[].layer_units.[].height_m",
+        "members.[].layer_units.[].course_m",
+        "members.[].layer_units.[].bond",
+        "members.[].layer_units.[].material_id",
+        "members.[].layer_units.[].joint_material_id",
+        "members.[].layer_starts",
+        "members.[].layer_starts.[].layer",
+        "members.[].layer_starts.[].start_m",
+        "members.[].placement",
+        "members.[].placement.offset_x_m",
+        "members.[].placement.offset_y_m",
+        "members.[].placement.rotation_deg",
+        "members.[].placement.reference",
+        "members.[].placement.reference.x",
+        "members.[].placement.reference.y",
+        "datum",
+        "datum.kind",
+        "datum.reference",
+        "plane",
+        "cut_height_m",
+        "view_direction",
+        "geometry",
+        "geometry.extrusion_m",
+        "geometry.regions",
+        "geometry.regions.[].material_id",
+        "geometry.regions.[].depth_m",
+        "geometry.regions.[].repeat_x_m",
+        "geometry.regions.[].repeat_y_m",
+        "geometry.regions.[].stagger_x_m",
+        "geometry.regions.[].count_x",
+        "geometry.regions.[].count_y",
+        "geometry.regions.[].priority",
+        "geometry.regions.[].tags",
+        "geometry.regions.[].tags.package",
+        "geometry.regions.[].tags.barrier",
+        "geometry.regions.[].tags.fire_role",
+        "geometry.regions.[].tags.sequence",
+        "geometry.regions.[].tags.shearing_layer",
+        "geometry.regions.[].tags.sfb",
+        "geometry.regions.[].outline_mm",
+        "geometry.regions.[].vertices",
+        "geometry.regions.[].vertices.[].x",
+        "geometry.regions.[].vertices.[].y",
+        "reference_lines",
+        "reference_lines.[].id",
+        "reference_lines.[].kind",
+        "reference_lines.[].name",
+        "reference_lines.[].axis",
+        "reference_lines.[].offset_m",
+        "clip",
+        "clip.x_min_m",
+        "clip.x_max_m",
+        "clip.y_min_m",
+        "clip.y_max_m",
+        "annotations",
+        "annotations.[].type",
+        "annotations.[].points",
+        "annotations.[].points.[].x",
+        "annotations.[].points.[].y",
+        "annotations.[].style",
+        "annotations.[].centre",
+        "annotations.[].centre.x",
+        "annotations.[].centre.y",
+        "annotations.[].radius_m",
+        "annotations.[].start_deg",
+        "annotations.[].end_deg",
+        "annotations.[].from",
+        "annotations.[].from.x",
+        "annotations.[].from.y",
+        "annotations.[].to",
+        "annotations.[].to.x",
+        "annotations.[].to.y",
+        "annotations.[].offset_m",
+        "annotations.[].at",
+        "annotations.[].at.x",
+        "annotations.[].at.y",
+        "annotations.[].text",
+        "annotations.[].leader_to",
+        "annotations.[].leader_to.x",
+        "annotations.[].leader_to.y",
+        "parameters",
+        "tags"
+      ],
+      "all_field_count": 108
+    },
+    "element": {
+      "file": "spec/schema/element.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "ifc_type",
+        "path_id",
+        "profile_id",
+        "sweep_mode",
+        "cap_start",
+        "cap_end",
+        "parent_group_id"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "path_id",
+        "profile_id",
+        "sweep_mode",
+        "cap_start",
+        "cap_end",
+        "cap_start_angle_deg",
+        "cap_end_angle_deg",
+        "start_offset",
+        "end_offset",
+        "twist_per_metre",
+        "top",
+        "parent_group_id",
+        "properties"
+      ],
+      "top_level_count": 18,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "path_id",
+        "profile_id",
+        "sweep_mode",
+        "cap_start",
+        "cap_end",
+        "cap_start_angle_deg",
+        "cap_end_angle_deg",
+        "start_offset",
+        "end_offset",
+        "twist_per_metre",
+        "top",
+        "top.type",
+        "top.height_at_start_m",
+        "top.height_at_end_m",
+        "top.point",
+        "top.point.x",
+        "top.point.y",
+        "top.point.z",
+        "top.normal",
+        "top.normal.x",
+        "top.normal.y",
+        "top.normal.z",
+        "top.[].type",
+        "top.[].height_at_start_m",
+        "top.[].height_at_end_m",
+        "top.[].point",
+        "top.[].point.x",
+        "top.[].point.y",
+        "top.[].point.z",
+        "top.[].normal",
+        "top.[].normal.x",
+        "top.[].normal.y",
+        "top.[].normal.z",
+        "parent_group_id",
+        "properties"
+      ],
+      "all_field_count": 40
+    },
+    "grid": {
+      "file": "spec/schema/grid.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "axes",
+        "ifc_type"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "axes",
+        "elevations"
+      ],
+      "top_level_count": 7,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "axes",
+        "axes.[].id",
+        "axes.[].direction",
+        "axes.[].offset_m",
+        "axes.[].angle_deg",
+        "axes.[].origin",
+        "axes.[].origin.x",
+        "axes.[].origin.y",
+        "axes.[].radius_m",
+        "elevations",
+        "elevations.[].id",
+        "elevations.[].z_m",
+        "elevations.[].description"
+      ],
+      "all_field_count": 18
+    },
+    "group": {
+      "file": "spec/schema/group.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "elevation_m",
+        "z_m",
+        "name",
+        "children",
+        "properties"
+      ],
+      "top_level_count": 10,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "elevation_m",
+        "z_m",
+        "name",
+        "children",
+        "properties"
+      ],
+      "all_field_count": 10
+    },
+    "ifc-mapping": {
+      "file": "spec/schema/ifc-mapping.schema.json",
+      "required": [
+        "$schema",
+        "type"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "type",
+        "description",
+        "classes",
+        "property_sets",
+        "materials"
+      ],
+      "top_level_count": 6,
+      "all_fields": [
+        "$schema",
+        "type",
+        "description",
+        "classes",
+        "property_sets",
+        "materials"
+      ],
+      "all_field_count": 6
+    },
+    "junction-geometry": {
+      "file": "spec/schema/junction-geometry.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "junction_id",
+        "vertices",
+        "faces"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "junction_id",
+        "vertices",
+        "faces",
+        "normals"
+      ],
+      "top_level_count": 8,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "junction_id",
+        "vertices",
+        "vertices.[].x",
+        "vertices.[].y",
+        "vertices.[].z",
+        "faces",
+        "faces.[].indices",
+        "faces.[].material_id",
+        "normals",
+        "normals.[].x",
+        "normals.[].y",
+        "normals.[].z"
+      ],
+      "all_field_count": 16
+    },
+    "junction": {
+      "file": "spec/schema/junction.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "elements",
+        "rule",
+        "priority"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "elements",
+        "rule",
+        "priority",
+        "butt_axis",
+        "custom_geometry",
+        "trim_planes",
+        "detail_id",
+        "location",
+        "detail_mirrored",
+        "detail_overrides",
+        "trim_method"
+      ],
+      "top_level_count": 15,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "elements",
+        "rule",
+        "priority",
+        "butt_axis",
+        "custom_geometry",
+        "trim_planes",
+        "trim_planes.[].element_id",
+        "trim_planes.[].at_end",
+        "trim_planes.[].plane_normal",
+        "trim_planes.[].plane_origin",
+        "detail_id",
+        "location",
+        "location.grid_id",
+        "location.axes",
+        "location.level_id",
+        "location.level_offset_m",
+        "detail_mirrored",
+        "detail_overrides",
+        "trim_method"
+      ],
+      "all_field_count": 23
+    },
+    "manifest": {
+      "file": "spec/schema/manifest.schema.json",
+      "required": [
+        "format",
+        "format_version",
+        "project_name",
+        "units",
+        "coordinate_system"
+      ],
+      "top_level_fields": [
+        "format",
+        "format_version",
+        "project_name",
+        "description",
+        "created",
+        "author",
+        "units",
+        "coordinate_system",
+        "material_library",
+        "files"
+      ],
+      "top_level_count": 10,
+      "all_fields": [
+        "format",
+        "format_version",
+        "project_name",
+        "description",
+        "created",
+        "author",
+        "units",
+        "coordinate_system",
+        "material_library",
+        "files",
+        "files.model",
+        "files.materials",
+        "files.schema"
+      ],
+      "all_field_count": 13
+    },
+    "materials": {
+      "file": "spec/schema/materials.schema.json",
+      "required": [
+        "$schema",
+        "materials"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "materials"
+      ],
+      "top_level_count": 2,
+      "all_fields": [
+        "$schema",
+        "materials",
+        "materials.[].id",
+        "materials.[].type",
+        "materials.[].name",
+        "materials.[].category",
+        "materials.[].colour_hex",
+        "materials.[].opacity",
+        "materials.[].ifc_material_name",
+        "materials.[].properties",
+        "materials.[].properties.density_kg_m3",
+        "materials.[].properties.embodied_carbon_kgco2e_m3",
+        "materials.[].properties.carbon",
+        "materials.[].properties.carbon.factor",
+        "materials.[].properties.carbon.unit",
+        "materials.[].properties.carbon.density_kg_m3",
+        "materials.[].properties.carbon.biogenic_factor",
+        "materials.[].properties.carbon.biogenic_unit",
+        "materials.[].classification",
+        "materials.[].classification.package",
+        "materials.[].classification.barrier",
+        "materials.[].classification.fire_role",
+        "materials.[].classification.sequence",
+        "materials.[].classification.shearing_layer",
+        "materials.[].classification.sfb",
+        "materials.[].carbonbench_id",
+        "materials.[].carbonbench_version",
+        "materials.[].carbon_match",
+        "materials.[].interactions"
+      ],
+      "all_field_count": 29
+    },
+    "model": {
+      "file": "spec/schema/model.schema.json",
+      "required": [],
+      "top_level_fields": [
+        "units",
+        "elements",
+        "slabs",
+        "junctions",
+        "grids",
+        "paths",
+        "storeys",
+        "details",
+        "arrays",
+        "hierarchy"
+      ],
+      "top_level_count": 10,
+      "all_fields": [
+        "units",
+        "elements",
+        "slabs",
+        "junctions",
+        "grids",
+        "paths",
+        "storeys",
+        "details",
+        "arrays",
+        "hierarchy",
+        "hierarchy.type",
+        "hierarchy.id",
+        "hierarchy.description",
+        "hierarchy.children"
+      ],
+      "all_field_count": 14
+    },
+    "object": {
+      "file": "spec/schema/object.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "symbol_id",
+        "host_element_id",
+        "path_id",
+        "path_position",
+        "parent_group_id"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "symbol_id",
+        "host_element_id",
+        "path_id",
+        "path_position",
+        "opening_id",
+        "parameter_overrides",
+        "parent_group_id",
+        "properties",
+        "base_height_m",
+        "array"
+      ],
+      "top_level_count": 15,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "symbol_id",
+        "host_element_id",
+        "path_id",
+        "path_position",
+        "opening_id",
+        "parameter_overrides",
+        "parent_group_id",
+        "properties",
+        "base_height_m",
+        "array",
+        "array.count_along",
+        "array.spacing_along_m",
+        "array.count_up",
+        "array.spacing_up_m"
+      ],
+      "all_field_count": 19
+    },
+    "opening": {
+      "file": "spec/schema/opening.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "host_element_id",
+        "path_id",
+        "path_position",
+        "width_m",
+        "height_m"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "host_element_id",
+        "path_id",
+        "path_position",
+        "width_m",
+        "height_m",
+        "sill_height_m",
+        "ifc_type"
+      ],
+      "top_level_count": 11,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "host_element_id",
+        "path_id",
+        "path_position",
+        "width_m",
+        "height_m",
+        "sill_height_m",
+        "ifc_type"
+      ],
+      "all_field_count": 11
+    },
+    "path": {
+      "file": "spec/schema/path.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "closed",
+        "segments"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "closed",
+        "guide",
+        "guide_axis",
+        "z_m",
+        "tags",
+        "segments"
+      ],
+      "top_level_count": 10,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "closed",
+        "guide",
+        "guide_axis",
+        "z_m",
+        "tags",
+        "segments",
+        "segments.[].type",
+        "segments.[].start",
+        "segments.[].start.x",
+        "segments.[].start.y",
+        "segments.[].start.z",
+        "segments.[].end",
+        "segments.[].end.x",
+        "segments.[].end.y",
+        "segments.[].end.z",
+        "segments.[].mid",
+        "segments.[].mid.x",
+        "segments.[].mid.y",
+        "segments.[].mid.z",
+        "segments.[].cp1",
+        "segments.[].cp1.x",
+        "segments.[].cp1.y",
+        "segments.[].cp1.z",
+        "segments.[].cp2",
+        "segments.[].cp2.x",
+        "segments.[].cp2.y",
+        "segments.[].cp2.z",
+        "segments.[].points",
+        "segments.[].points.[].x",
+        "segments.[].points.[].y",
+        "segments.[].points.[].z"
+      ],
+      "all_field_count": 35
+    },
+    "profile": {
+      "file": "spec/schema/profile.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "svg_file",
+        "origin",
+        "alignment",
+        "assembly"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "svg_file",
+        "width",
+        "height",
+        "origin",
+        "alignment",
+        "detail",
+        "profile_type",
+        "ffl_m",
+        "height_limit_m",
+        "lineweights",
+        "assembly"
+      ],
+      "top_level_count": 15,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "svg_file",
+        "width",
+        "height",
+        "origin",
+        "origin.x",
+        "origin.y",
+        "alignment",
+        "detail",
+        "profile_type",
+        "ffl_m",
+        "height_limit_m",
+        "lineweights",
+        "lineweights.cut",
+        "lineweights.seen",
+        "lineweights.hatch",
+        "lineweights.annotation",
+        "assembly",
+        "assembly.[].layer",
+        "assembly.[].name",
+        "assembly.[].material_id",
+        "assembly.[].thickness",
+        "assembly.[].function",
+        "assembly.[].outline_mm",
+        "assembly.[].type",
+        "assembly.[].vertices",
+        "assembly.[].vertices.[].x",
+        "assembly.[].vertices.[].y",
+        "assembly.[].depth_m",
+        "assembly.[].repeat_x_m",
+        "assembly.[].repeat_y_m",
+        "assembly.[].offset_x_m",
+        "assembly.[].offset_y_m",
+        "assembly.[].tags",
+        "assembly.[].tags.package",
+        "assembly.[].tags.barrier",
+        "assembly.[].tags.fire_role",
+        "assembly.[].tags.sequence",
+        "assembly.[].tags.shearing_layer",
+        "assembly.[].tags.sfb"
+      ],
+      "all_field_count": 43
+    },
+    "slab": {
+      "file": "spec/schema/slab.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "ifc_type",
+        "boundary_path_id",
+        "thickness_m",
+        "material_id",
+        "parent_group_id"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "boundary_path_id",
+        "thickness_m",
+        "material_id",
+        "function",
+        "elevation_m",
+        "parent_group_id",
+        "properties",
+        "tags"
+      ],
+      "top_level_count": 13,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "boundary_path_id",
+        "thickness_m",
+        "material_id",
+        "function",
+        "elevation_m",
+        "parent_group_id",
+        "properties",
+        "tags"
+      ],
+      "all_field_count": 13
+    },
+    "symbol": {
+      "file": "spec/schema/symbol.schema.json",
+      "required": [
+        "$schema",
+        "id",
+        "type",
+        "ifc_type",
+        "parameters"
+      ],
+      "top_level_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "parameters",
+        "geometry_definition",
+        "ifc_predefined_type",
+        "parts"
+      ],
+      "top_level_count": 9,
+      "all_fields": [
+        "$schema",
+        "id",
+        "type",
+        "description",
+        "ifc_type",
+        "parameters",
+        "geometry_definition",
+        "ifc_predefined_type",
+        "parts",
+        "parts.[].name",
+        "parts.[].shape",
+        "parts.[].material_id",
+        "parts.[].offset_m",
+        "parts.[].offset_m.x",
+        "parts.[].offset_m.y",
+        "parts.[].offset_m.z",
+        "parts.[].size_m",
+        "parts.[].size_m.x",
+        "parts.[].size_m.y",
+        "parts.[].size_m.z",
+        "parts.[].radius_m",
+        "parts.[].length_m",
+        "parts.[].axis"
+      ],
+      "all_field_count": 23
+    }
+  },
+  "evidence_problems": [],
+  "concepts": [
+    {
+      "concept": "Wall",
+      "ifc": "IfcWall / IfcWallStandardCase",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/element.schema.json:45",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:105,554",
+      "cli_import": "yes",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:19-20",
+      "browser_export": "yes",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js:316,459",
+      "note": "Element swept along a Path. Written as IfcWall, never IfcWallStandardCase (unless the bundle's ifc/mapping.json says so). Reader also takes arcs, footprints, BREPs through the mesh."
+    },
+    {
+      "concept": "Slab / floor",
+      "ifc": "IfcSlab",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/slab.schema.json:14",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:782-864",
+      "cli_import": "yes",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:21,508-575",
+      "browser_export": "yes",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js:562",
+      "note": "Boundary path, thickness, one material. Slab properties go through the wall property-set mapping, so a wall mapping puts them in Pset_WallCommon (#219)."
+    },
+    {
+      "concept": "Roof",
+      "ifc": "IfcRoof",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/slab.schema.json:14",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:797-802",
+      "cli_import": "partial",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:24",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js:562",
+      "note": "A flat slab with ifc_type IfcRoof: no pitch, no roof slabs or covering."
+    },
+    {
+      "concept": "Opening",
+      "ifc": "IfcOpeningElement + IfcRelVoidsElement",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/opening.schema.json",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_openings.py:150-163",
+      "cli_import": "yes",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:769-787",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "A box on a wall's path, placed by path_position, width, height and sill. Also read from boolean cuts."
+    },
+    {
+      "concept": "Door and window",
+      "ifc": "IfcDoor / IfcWindow + IfcRelFillsElement",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/object.schema.json; spec/schema/symbol.schema.json:29",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_openings.py:165-202",
+      "cli_import": "partial",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:734,855-899",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Object on a host wall with a box (or box and cylinder parts) Symbol. No frame, panel, swing, IfcDoorType or lining."
+    },
+    {
+      "concept": "Column and beam",
+      "ifc": "IfcColumn / IfcBeam",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/profile.schema.json (region layers); spec/schema/element.schema.json:45",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:690-722",
+      "cli_import": "yes",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:22-23; ifc-tools/src/oebf/ifc_shapes.py:273-348",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Section profile swept along a path; the reader understands 20 profile classes and swept disks."
+    },
+    {
+      "concept": "Member",
+      "ifc": "IfcMember",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/element.schema.json:45",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:105",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:18-25",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Written when ifc_type says so (tested). Not read: IfcMember is not in IFC_TO_OEBF, so it is dropped even from OEBF's own export."
+    },
+    {
+      "concept": "Covering (finish, membrane)",
+      "ifc": "IfcCovering",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/slab.schema.json:18",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:786",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:18-25",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Membrane slabs export as IfcCovering MEMBRANE. IfcCovering is not read back."
+    },
+    {
+      "concept": "Stair",
+      "ifc": "IfcStair / IfcStairFlight",
+      "in_schema": "no",
+      "in_schema_evidence": "spec/schema/element.schema.json:45",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:105",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:18-25",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "No flight, riser, tread or landing concept; a swept element can carry the class name only."
+    },
+    {
+      "concept": "Railing",
+      "ifc": "IfcRailing",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/element.schema.json:45",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:105",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:18-25",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Path-first geometry suits a railing (profile along a path), but posts and infill are not modelled."
+    },
+    {
+      "concept": "Space",
+      "ifc": "IfcSpace",
+      "in_schema": "no",
+      "in_schema_evidence": "spec/schema/group.schema.json:13",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "No room or space entity."
+    },
+    {
+      "concept": "Zone",
+      "ifc": "IfcZone",
+      "in_schema": "no",
+      "in_schema_evidence": "spec/schema/group.schema.json",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "No zoning concept."
+    },
+    {
+      "concept": "Storey",
+      "ifc": "IfcBuildingStorey",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/group.schema.json:13-15; spec/schema/model.schema.json:22-31",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:54-62,954-990",
+      "cli_import": "partial",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:635-668",
+      "browser_export": "partial",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js:172",
+      "note": "Exported with elevation. Imported only from OEBF_Bundle.Levels; a foreign IFC's storeys all collapse into one 'Imported' storey (measured below). Browser export: one storey only (#218)."
+    },
+    {
+      "concept": "Site and Building",
+      "ifc": "IfcSite / IfcBuilding",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/model.schema.json:23-31",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:50-53",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:635-668",
+      "browser_export": "partial",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js:154,163",
+      "note": "Hierarchy nodes are untyped dicts; exporter writes fixed names 'Site' and 'Building', no address, RefElevation or placement."
+    },
+    {
+      "concept": "Grid",
+      "ifc": "IfcGrid",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/grid.schema.json",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:1036",
+      "cli_import": "partial",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:209-230",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "No IfcGrid is written: the grid travels as JSON text in OEBF_Bundle. A foreign IfcGrid is ignored."
+    },
+    {
+      "concept": "Material layer set",
+      "ifc": "IfcMaterialLayerSet(+Usage)",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/profile.schema.json (assembly bands)",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:744-780",
+      "cli_import": "yes",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_reconstruct.py:174-216",
+      "browser_export": "yes",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js:331-337",
+      "note": "Band layers, thicknesses, offset; function guessed from the layer name on import."
+    },
+    {
+      "concept": "Material constituent set",
+      "ifc": "IfcMaterialConstituentSet",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/symbol.schema.json:46",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_openings.py:119",
+      "cli_import": "yes",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_reconstruct.py:242,268-285",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Written for multi-part symbols only; read for walls."
+    },
+    {
+      "concept": "Material profile set",
+      "ifc": "IfcMaterialProfileSet(+Usage)",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/profile.schema.json (region layers)",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:725-741",
+      "cli_import": "yes",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_reconstruct.py:231-266",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Region layers of sections."
+    },
+    {
+      "concept": "Material and its properties",
+      "ifc": "IfcMaterial, IfcMaterialProperties, IfcExternalReference (EPD)",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/materials.schema.json:29-63",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:735",
+      "cli_import": "partial",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_reconstruct.py:224-251",
+      "browser_export": "partial",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js:325",
+      "note": "Only the name is written (density, carbon factor, category, colour are not)."
+    },
+    {
+      "concept": "Colour and surface style",
+      "ifc": "IfcSurfaceStyle / IfcStyledItem",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/materials.schema.json (colour_hex)",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Colours are not exported; the importer gives every material grey (#888888) or a name-derived default."
+    },
+    {
+      "concept": "Property sets",
+      "ifc": "IfcPropertySet (Pset_*)",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/element.schema.json (properties); spec/schema/ifc-mapping.schema.json",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:873-883; ifc-tools/src/oebf/ifc_mapping.py:36-42",
+      "cli_import": "partial",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_reconstruct.py:315-336",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Mapped via ifc/mapping.json, else OEBF_Properties. Import flattens to scalar values, keys slugged."
+    },
+    {
+      "concept": "Quantities",
+      "ifc": "IfcElementQuantity (Qto_*)",
+      "in_schema": "no",
+      "in_schema_evidence": "spec/schema/element.schema.json",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_reconstruct.py:322",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Nothing is exported; the importer reads psets_only=True so foreign quantities are discarded. The viewer computes quantities on its own (#117)."
+    },
+    {
+      "concept": "Classification",
+      "ifc": "IfcClassification / IfcClassificationReference",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/materials.schema.json:19",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "CI/SfB codes exist as a material tag, not a classification system with edition and reference (#168)."
+    },
+    {
+      "concept": "Junction (connection)",
+      "ifc": "IfcRelConnectsPathElements",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/junction.schema.json",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:902-935",
+      "cli_import": "partial",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:168-207",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "First-class in OEBF. Exported as OEBF_Junction_<id> property sets, not IfcRelConnectsPathElements; imported only from those sets."
+    },
+    {
+      "concept": "Aggregation and nesting",
+      "ifc": "IfcRelAggregates / IfcRelNests",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/group.schema.json; spec/schema/element.schema.json (parent_group_id)",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:52-62,561",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "partial",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js:178",
+      "note": "Spatial tree is aggregated; no parts or assemblies (wall as BuildingElementParts is a comment only, #202)."
+    },
+    {
+      "concept": "Systems and MEP",
+      "ifc": "IfcSystem, IfcDistributionElement, IfcFlowSegment",
+      "in_schema": "no",
+      "in_schema_evidence": "spec/schema",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Out of scope of the format."
+    },
+    {
+      "concept": "Annotation",
+      "ifc": "IfcAnnotation",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/detail.schema.json (annotations)",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:1036",
+      "cli_import": "partial",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:209-230",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "2D detail annotations live in Detail files; they are not IfcAnnotation and travel as JSON text only."
+    },
+    {
+      "concept": "Georeferencing",
+      "ifc": "IfcMapConversion / IfcProjectedCRS",
+      "in_schema": "no",
+      "in_schema_evidence": "spec/schema/manifest.schema.json:17",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "coordinate_system is a single enum value (right_hand_z_up)."
+    },
+    {
+      "concept": "Units",
+      "ifc": "IfcUnitAssignment / IfcSIUnit",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/manifest.schema.json:16",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py:40",
+      "cli_import": "yes",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_reconstruct.py:30-37",
+      "browser_export": "yes",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js:133-134",
+      "note": "Metres only. Length units are scaled on import; area and volume units are not modelled."
+    },
+    {
+      "concept": "Owner history and author",
+      "ifc": "IfcOwnerHistory / IfcPerson / IfcOrganization",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/manifest.schema.json:14-15",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "author and created exist in the manifest; neither converter uses them."
+    },
+    {
+      "concept": "Documents",
+      "ifc": "IfcDocumentReference / IfcRelAssociatesDocument",
+      "in_schema": "no",
+      "in_schema_evidence": "spec/schema",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "No document link on any entity."
+    },
+    {
+      "concept": "Type objects",
+      "ifc": "IfcWallType, IfcDoorType, ...",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/profile.schema.json; spec/schema/symbol.schema.json",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "A Profile or Symbol plays the type role, but no IfcTypeObject is written or read."
+    },
+    {
+      "concept": "Generic objects",
+      "ifc": "IfcBuildingElementProxy / IfcFurnishingElement",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/symbol.schema.json; spec/schema/object.schema.json",
+      "cli_export": "yes",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_openings.py:181",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:734",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Symbols with box and cylinder parts export as proxies; the importer reads only doors and windows."
+    },
+    {
+      "concept": "Faceted and BREP geometry",
+      "ifc": "IfcFacetedBrep / IfcTriangulatedFaceSet",
+      "in_schema": "partial",
+      "in_schema_evidence": "spec/schema/junction-geometry.schema.json",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "partial",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_shapes.py:mesh_points",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Only junction meshes are stored. The importer approximates a BREP wall by its base outline or plan bounding box."
+    },
+    {
+      "concept": "Instances and arrays",
+      "ifc": "IfcMappedItem / repeated products",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/array.schema.json",
+      "cli_export": "partial",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_openings.py:176-198",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py:657",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "Object grids (count_along, count_up) are expanded into separate products on export; Array entities (parametric rows along a path) are not exported at all (measured: round trip)."
+    },
+    {
+      "concept": "Start and end offsets",
+      "ifc": "IfcRelConnectsPathElements / body trimming",
+      "in_schema": "yes",
+      "in_schema_evidence": "spec/schema/element.schema.json (start_offset, end_offset)",
+      "cli_export": "no",
+      "cli_export_evidence": "ifc-tools/src/oebf/ifc_exporter.py",
+      "cli_import": "no",
+      "cli_import_evidence": "ifc-tools/src/oebf/ifc_importer.py",
+      "browser_export": "no",
+      "browser_export_evidence": "viewer/src/ifc/ifcExporter.js",
+      "note": "#220: the Python exporter ignores them."
+    }
+  ],
+  "concept_stats": {
+    "schema": {
+      "yes": 16,
+      "partial": 13,
+      "no": 7,
+      "total": 36,
+      "pct_yes": 44.4,
+      "pct_yes_or_partial": 80.6,
+      "weighted_pct": 62.5
+    },
+    "cli_export": {
+      "yes": 10,
+      "partial": 14,
+      "no": 12,
+      "total": 36,
+      "pct_yes": 27.8,
+      "pct_yes_or_partial": 66.7,
+      "weighted_pct": 47.2
+    },
+    "cli_import": {
+      "yes": 8,
+      "partial": 9,
+      "no": 19,
+      "total": 36,
+      "pct_yes": 22.2,
+      "pct_yes_or_partial": 47.2,
+      "weighted_pct": 34.7
+    },
+    "browser_export": {
+      "yes": 4,
+      "partial": 4,
+      "no": 28,
+      "total": 36,
+      "pct_yes": 11.1,
+      "pct_yes_or_partial": 22.2,
+      "weighted_pct": 16.7
+    }
+  },
+  "roundtrips": {
+    "membrane-trial": {
+      "example": "example/membrane-trial.oebf",
+      "export_seconds": 0.39,
+      "source_validate": [],
+      "ifc_validation": {
+        "statements": 0,
+        "by_level": {},
+        "entities": 149,
+        "top_messages": []
+      },
+      "ifc_bytes": 25474,
+      "oebf_psets_removed_for_stripped_variant": 5,
+      "as_is": {
+        "import_seconds": 0.01,
+        "import_log_lines": [],
+        "validate_problem_count": 0,
+        "validate_problems": [],
+        "diff": {
+          "entities": {
+            "elements": {
+              "before": 2,
+              "after": 2,
+              "matched": 2,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "slabs": {
+              "before": 2,
+              "after": 1,
+              "matched": 1,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "paths": {
+              "before": 3,
+              "after": 3,
+              "matched": 3,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "profiles": {
+              "before": 4,
+              "after": 4,
+              "matched": 4,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "junctions": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "details": {
+              "before": 3,
+              "after": 3,
+              "matched": 3,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "grids": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "groups": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "objects": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "openings": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "symbols": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "arrays": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "materials": {
+              "before": 18,
+              "after": 18,
+              "matched": 18,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "svg_profiles": {
+              "before": 4,
+              "after": 4,
+              "matched": 4,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "ifc_mapping": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            }
+          },
+          "field_counts_by_type": {
+            "elements": {
+              "same": 26
+            },
+            "slabs": {
+              "lost_with_entity": 11,
+              "same": 11
+            },
+            "paths": {
+              "same": 57
+            },
+            "profiles": {
+              "same": 160
+            },
+            "details": {
+              "same": 130
+            },
+            "materials": {
+              "same": 105
+            },
+            "svg_profiles": {
+              "same": 4
+            }
+          },
+          "top_differences": {
+            "elements": [],
+            "slabs": [],
+            "paths": [],
+            "profiles": [],
+            "details": [],
+            "materials": [],
+            "svg_profiles": []
+          },
+          "field_totals": {
+            "same": 493,
+            "lost_with_entity": 11
+          },
+          "source_field_count": 504,
+          "pct_fields_identical": 97.8,
+          "entity_totals": {
+            "before": 36,
+            "matched": 35,
+            "lost": 1,
+            "extra_after": 0
+          }
+        }
+      },
+      "stripped": {
+        "import_seconds": 0.01,
+        "import_log_lines": [],
+        "validate_problem_count": 0,
+        "validate_problems": [],
+        "diff": {
+          "entities": {
+            "elements": {
+              "before": 2,
+              "after": 2,
+              "matched": 2,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "slabs": {
+              "before": 2,
+              "after": 1,
+              "matched": 1,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "paths": {
+              "before": 3,
+              "after": 3,
+              "matched": 3,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "profiles": {
+              "before": 4,
+              "after": 2,
+              "matched": 2,
+              "lost": 2,
+              "extra_after": 0
+            },
+            "junctions": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "details": {
+              "before": 3,
+              "after": 0,
+              "matched": 0,
+              "lost": 3,
+              "extra_after": 0
+            },
+            "grids": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "groups": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "objects": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "openings": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "symbols": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "arrays": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "materials": {
+              "before": 18,
+              "after": 15,
+              "matched": 15,
+              "lost": 3,
+              "extra_after": 0
+            },
+            "svg_profiles": {
+              "before": 4,
+              "after": 2,
+              "matched": 0,
+              "lost": 4,
+              "extra_after": 2
+            },
+            "ifc_mapping": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            }
+          },
+          "field_counts_by_type": {
+            "elements": {
+              "same": 24,
+              "changed": 2,
+              "added": 2
+            },
+            "slabs": {
+              "lost_with_entity": 11,
+              "same": 9,
+              "changed": 1,
+              "lost": 1,
+              "added": 1
+            },
+            "paths": {
+              "same": 54,
+              "changed": 3,
+              "added": 3
+            },
+            "profiles": {
+              "same": 77,
+              "changed": 6,
+              "lost": 30,
+              "added": 2,
+              "lost_with_entity": 47
+            },
+            "details": {
+              "lost_with_entity": 130
+            },
+            "materials": {
+              "same": 45,
+              "changed": 30,
+              "added": 15,
+              "lost": 9,
+              "lost_with_entity": 21
+            },
+            "svg_profiles": {
+              "lost_with_entity": 4
+            }
+          },
+          "top_differences": {
+            "elements": [
+              {
+                "kind": "changed",
+                "field": "parent_group_id",
+                "count": 2
+              },
+              {
+                "kind": "added",
+                "field": "properties.imported_from_ifc",
+                "count": 2
+              }
+            ],
+            "slabs": [
+              {
+                "kind": "changed",
+                "field": "parent_group_id",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "function",
+                "count": 1
+              },
+              {
+                "kind": "added",
+                "field": "properties.imported_from_ifc",
+                "count": 1
+              }
+            ],
+            "paths": [
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 3
+              },
+              {
+                "kind": "added",
+                "field": "tags[]",
+                "count": 3
+              }
+            ],
+            "profiles": [
+              {
+                "kind": "lost",
+                "field": "assembly[].vertices[].x",
+                "count": 8
+              },
+              {
+                "kind": "lost",
+                "field": "assembly[].vertices[].y",
+                "count": 8
+              },
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 2
+              },
+              {
+                "kind": "changed",
+                "field": "svg_file",
+                "count": 2
+              },
+              {
+                "kind": "lost",
+                "field": "height",
+                "count": 2
+              },
+              {
+                "kind": "lost",
+                "field": "profile_type",
+                "count": 2
+              },
+              {
+                "kind": "changed",
+                "field": "assembly[].function",
+                "count": 2
+              },
+              {
+                "kind": "lost",
+                "field": "assembly[].layer",
+                "count": 2
+              }
+            ],
+            "details": [],
+            "materials": [
+              {
+                "kind": "changed",
+                "field": "category",
+                "count": 15
+              },
+              {
+                "kind": "changed",
+                "field": "colour_hex",
+                "count": 15
+              },
+              {
+                "kind": "added",
+                "field": "ifc_material_name",
+                "count": 15
+              },
+              {
+                "kind": "lost",
+                "field": "classification.barrier[]",
+                "count": 6
+              },
+              {
+                "kind": "lost",
+                "field": "opacity",
+                "count": 3
+              }
+            ],
+            "svg_profiles": []
+          },
+          "field_totals": {
+            "same": 209,
+            "changed": 42,
+            "added": 23,
+            "lost_with_entity": 213,
+            "lost": 40
+          },
+          "source_field_count": 504,
+          "pct_fields_identical": 41.5,
+          "entity_totals": {
+            "before": 36,
+            "matched": 23,
+            "lost": 13,
+            "extra_after": 2
+          }
+        }
+      }
+    },
+    "nmb-two-storey": {
+      "example": "example/nmb-two-storey.oebf",
+      "export_seconds": 0.45,
+      "source_validate": [],
+      "ifc_validation": {
+        "statements": 0,
+        "by_level": {},
+        "entities": 2908,
+        "top_messages": []
+      },
+      "ifc_bytes": 398452,
+      "oebf_psets_removed_for_stripped_variant": 181,
+      "as_is": {
+        "import_seconds": 0.16,
+        "import_log_lines": [],
+        "validate_problem_count": 0,
+        "validate_problems": [],
+        "diff": {
+          "entities": {
+            "elements": {
+              "before": 36,
+              "after": 36,
+              "matched": 36,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "slabs": {
+              "before": 12,
+              "after": 12,
+              "matched": 12,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "paths": {
+              "before": 38,
+              "after": 38,
+              "matched": 38,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "profiles": {
+              "before": 22,
+              "after": 17,
+              "matched": 17,
+              "lost": 5,
+              "extra_after": 0
+            },
+            "junctions": {
+              "before": 41,
+              "after": 41,
+              "matched": 41,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "details": {
+              "before": 31,
+              "after": 31,
+              "matched": 31,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "grids": {
+              "before": 2,
+              "after": 2,
+              "matched": 2,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "groups": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "objects": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "openings": {
+              "before": 8,
+              "after": 8,
+              "matched": 8,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "symbols": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "arrays": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "materials": {
+              "before": 59,
+              "after": 59,
+              "matched": 59,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "svg_profiles": {
+              "before": 22,
+              "after": 17,
+              "matched": 17,
+              "lost": 5,
+              "extra_after": 0
+            },
+            "ifc_mapping": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            }
+          },
+          "field_counts_by_type": {
+            "elements": {
+              "same": 544
+            },
+            "slabs": {
+              "same": 160
+            },
+            "paths": {
+              "same": 577
+            },
+            "profiles": {
+              "same": 756,
+              "lost_with_entity": 224
+            },
+            "junctions": {
+              "same": 533,
+              "changed": 41,
+              "lost": 41
+            },
+            "details": {
+              "same": 4032
+            },
+            "grids": {
+              "same": 73
+            },
+            "openings": {
+              "same": 79,
+              "lost": 8,
+              "changed": 1
+            },
+            "materials": {
+              "same": 1006
+            },
+            "svg_profiles": {
+              "same": 17,
+              "lost_with_entity": 5
+            }
+          },
+          "top_differences": {
+            "elements": [],
+            "slabs": [],
+            "paths": [],
+            "profiles": [],
+            "junctions": [
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 41
+              },
+              {
+                "kind": "lost",
+                "field": "trim_method",
+                "count": 41
+              }
+            ],
+            "details": [],
+            "grids": [],
+            "openings": [
+              {
+                "kind": "lost",
+                "field": "ifc_type",
+                "count": 8
+              },
+              {
+                "kind": "changed",
+                "field": "sill_height_m",
+                "count": 1
+              }
+            ],
+            "materials": [],
+            "svg_profiles": []
+          },
+          "field_totals": {
+            "same": 7777,
+            "lost_with_entity": 229,
+            "changed": 42,
+            "lost": 49
+          },
+          "source_field_count": 8097,
+          "pct_fields_identical": 96.0,
+          "entity_totals": {
+            "before": 271,
+            "matched": 261,
+            "lost": 10,
+            "extra_after": 0
+          }
+        }
+      },
+      "stripped": {
+        "import_seconds": 0.18,
+        "import_log_lines": [],
+        "validate_problem_count": 0,
+        "validate_problems": [],
+        "diff": {
+          "entities": {
+            "elements": {
+              "before": 36,
+              "after": 38,
+              "matched": 36,
+              "lost": 0,
+              "extra_after": 2
+            },
+            "slabs": {
+              "before": 12,
+              "after": 10,
+              "matched": 10,
+              "lost": 2,
+              "extra_after": 0
+            },
+            "paths": {
+              "before": 38,
+              "after": 48,
+              "matched": 38,
+              "lost": 0,
+              "extra_after": 10
+            },
+            "profiles": {
+              "before": 22,
+              "after": 13,
+              "matched": 11,
+              "lost": 11,
+              "extra_after": 2
+            },
+            "junctions": {
+              "before": 41,
+              "after": 0,
+              "matched": 0,
+              "lost": 41,
+              "extra_after": 0
+            },
+            "details": {
+              "before": 31,
+              "after": 0,
+              "matched": 0,
+              "lost": 31,
+              "extra_after": 0
+            },
+            "grids": {
+              "before": 2,
+              "after": 0,
+              "matched": 0,
+              "lost": 2,
+              "extra_after": 0
+            },
+            "groups": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "objects": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "openings": {
+              "before": 8,
+              "after": 8,
+              "matched": 8,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "symbols": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "arrays": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "materials": {
+              "before": 59,
+              "after": 25,
+              "matched": 25,
+              "lost": 34,
+              "extra_after": 0
+            },
+            "svg_profiles": {
+              "before": 22,
+              "after": 13,
+              "matched": 0,
+              "lost": 22,
+              "extra_after": 13
+            },
+            "ifc_mapping": {
+              "before": 0,
+              "after": 0,
+              "matched": 0,
+              "lost": 0,
+              "extra_after": 0
+            }
+          },
+          "field_counts_by_type": {
+            "elements": {
+              "same": 354,
+              "changed": 114,
+              "lost": 76,
+              "added": 36
+            },
+            "slabs": {
+              "same": 82,
+              "changed": 18,
+              "lost": 33,
+              "added": 10,
+              "lost_with_entity": 27
+            },
+            "paths": {
+              "same": 460,
+              "changed": 76,
+              "lost": 41
+            },
+            "profiles": {
+              "same": 427,
+              "changed": 33,
+              "lost": 22,
+              "lost_with_entity": 498
+            },
+            "junctions": {
+              "lost_with_entity": 615
+            },
+            "details": {
+              "lost_with_entity": 4032
+            },
+            "grids": {
+              "lost_with_entity": 73
+            },
+            "openings": {
+              "same": 79,
+              "lost": 8,
+              "changed": 1
+            },
+            "materials": {
+              "same": 100,
+              "changed": 50,
+              "lost": 295,
+              "lost_with_entity": 561
+            },
+            "svg_profiles": {
+              "lost_with_entity": 22
+            }
+          },
+          "top_differences": {
+            "elements": [
+              {
+                "kind": "changed",
+                "field": "parent_group_id",
+                "count": 36
+              },
+              {
+                "kind": "added",
+                "field": "properties.imported_from_ifc",
+                "count": 36
+              },
+              {
+                "kind": "changed",
+                "field": "end_offset",
+                "count": 24
+              },
+              {
+                "kind": "changed",
+                "field": "start_offset",
+                "count": 22
+              },
+              {
+                "kind": "lost",
+                "field": "properties.load_bearing",
+                "count": 20
+              },
+              {
+                "kind": "lost",
+                "field": "properties.nmb_wall_type",
+                "count": 18
+              },
+              {
+                "kind": "changed",
+                "field": "cap_start",
+                "count": 16
+              },
+              {
+                "kind": "changed",
+                "field": "cap_end",
+                "count": 16
+              }
+            ],
+            "slabs": [
+              {
+                "kind": "lost",
+                "field": "tags[]",
+                "count": 20
+              },
+              {
+                "kind": "changed",
+                "field": "parent_group_id",
+                "count": 10
+              },
+              {
+                "kind": "lost",
+                "field": "properties.slab_type",
+                "count": 10
+              },
+              {
+                "kind": "added",
+                "field": "properties.imported_from_ifc",
+                "count": 10
+              },
+              {
+                "kind": "changed",
+                "field": "boundary_path_id",
+                "count": 8
+              },
+              {
+                "kind": "lost",
+                "field": "properties.load_bearing",
+                "count": 2
+              },
+              {
+                "kind": "lost",
+                "field": "properties.fire_rating",
+                "count": 1
+              }
+            ],
+            "paths": [
+              {
+                "kind": "lost",
+                "field": "tags[]",
+                "count": 41
+              },
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 38
+              },
+              {
+                "kind": "changed",
+                "field": "tags[]",
+                "count": 38
+              }
+            ],
+            "profiles": [
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 11
+              },
+              {
+                "kind": "changed",
+                "field": "svg_file",
+                "count": 11
+              },
+              {
+                "kind": "lost",
+                "field": "height",
+                "count": 11
+              },
+              {
+                "kind": "lost",
+                "field": "profile_type",
+                "count": 11
+              },
+              {
+                "kind": "changed",
+                "field": "assembly[].function",
+                "count": 11
+              }
+            ],
+            "junctions": [],
+            "details": [],
+            "grids": [],
+            "openings": [
+              {
+                "kind": "lost",
+                "field": "ifc_type",
+                "count": 8
+              },
+              {
+                "kind": "changed",
+                "field": "sill_height_m",
+                "count": 1
+              }
+            ],
+            "materials": [
+              {
+                "kind": "changed",
+                "field": "category",
+                "count": 25
+              },
+              {
+                "kind": "changed",
+                "field": "colour_hex",
+                "count": 25
+              },
+              {
+                "kind": "lost",
+                "field": "classification.package",
+                "count": 25
+              },
+              {
+                "kind": "lost",
+                "field": "classification.sequence",
+                "count": 25
+              },
+              {
+                "kind": "lost",
+                "field": "classification.shearing_layer",
+                "count": 25
+              },
+              {
+                "kind": "lost",
+                "field": "classification.sfb",
+                "count": 25
+              },
+              {
+                "kind": "lost",
+                "field": "properties.nmb_item",
+                "count": 22
+              },
+              {
+                "kind": "lost",
+                "field": "properties.carbon.factor",
+                "count": 18
+              }
+            ],
+            "svg_profiles": []
+          },
+          "field_totals": {
+            "same": 1502,
+            "changed": 292,
+            "lost": 475,
+            "added": 46,
+            "lost_with_entity": 5828
+          },
+          "source_field_count": 8097,
+          "pct_fields_identical": 18.6,
+          "entity_totals": {
+            "before": 271,
+            "matched": 128,
+            "lost": 143,
+            "extra_after": 27
+          }
+        }
+      }
+    },
+    "terraced-house": {
+      "example": "example/terraced-house.oebf",
+      "export_seconds": 0.15,
+      "source_validate": [],
+      "ifc_validation": {
+        "statements": 0,
+        "by_level": {},
+        "entities": 1155,
+        "top_messages": []
+      },
+      "ifc_bytes": 76008,
+      "oebf_psets_removed_for_stripped_variant": 43,
+      "as_is": {
+        "import_seconds": 0.03,
+        "import_log_lines": [],
+        "validate_problem_count": 0,
+        "validate_problems": [],
+        "diff": {
+          "entities": {
+            "elements": {
+              "before": 4,
+              "after": 4,
+              "matched": 4,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "slabs": {
+              "before": 1,
+              "after": 1,
+              "matched": 1,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "paths": {
+              "before": 6,
+              "after": 5,
+              "matched": 5,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "profiles": {
+              "before": 3,
+              "after": 3,
+              "matched": 3,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "junctions": {
+              "before": 6,
+              "after": 5,
+              "matched": 5,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "details": {
+              "before": 2,
+              "after": 2,
+              "matched": 2,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "grids": {
+              "before": 1,
+              "after": 1,
+              "matched": 1,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "groups": {
+              "before": 1,
+              "after": 0,
+              "matched": 0,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "objects": {
+              "before": 2,
+              "after": 1,
+              "matched": 1,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "openings": {
+              "before": 1,
+              "after": 1,
+              "matched": 1,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "symbols": {
+              "before": 3,
+              "after": 1,
+              "matched": 0,
+              "lost": 3,
+              "extra_after": 1
+            },
+            "arrays": {
+              "before": 1,
+              "after": 0,
+              "matched": 0,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "materials": {
+              "before": 8,
+              "after": 8,
+              "matched": 8,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "svg_profiles": {
+              "before": 3,
+              "after": 3,
+              "matched": 3,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "ifc_mapping": {
+              "before": 1,
+              "after": 0,
+              "matched": 0,
+              "lost": 1,
+              "extra_after": 0
+            }
+          },
+          "field_counts_by_type": {
+            "elements": {
+              "same": 68
+            },
+            "slabs": {
+              "same": 14
+            },
+            "paths": {
+              "lost_with_entity": 15,
+              "same": 95
+            },
+            "profiles": {
+              "same": 86
+            },
+            "junctions": {
+              "same": 60,
+              "changed": 5,
+              "lost": 33,
+              "lost_with_entity": 59
+            },
+            "details": {
+              "same": 124
+            },
+            "grids": {
+              "same": 23
+            },
+            "groups": {
+              "lost_with_entity": 6
+            },
+            "objects": {
+              "same": 10,
+              "changed": 1,
+              "lost": 1,
+              "added": 1,
+              "lost_with_entity": 15
+            },
+            "openings": {
+              "same": 11
+            },
+            "symbols": {
+              "lost_with_entity": 55
+            },
+            "arrays": {
+              "lost_with_entity": 16
+            },
+            "materials": {
+              "same": 73
+            },
+            "svg_profiles": {
+              "same": 3
+            },
+            "ifc_mapping": {
+              "lost_with_entity": 11
+            }
+          },
+          "top_differences": {
+            "elements": [],
+            "slabs": [],
+            "paths": [],
+            "profiles": [],
+            "junctions": [
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 5
+              },
+              {
+                "kind": "lost",
+                "field": "trim_planes[].element_id",
+                "count": 4
+              },
+              {
+                "kind": "lost",
+                "field": "trim_planes[].at_end",
+                "count": 4
+              },
+              {
+                "kind": "lost",
+                "field": "trim_planes[].plane_normal.x",
+                "count": 4
+              },
+              {
+                "kind": "lost",
+                "field": "trim_planes[].plane_normal.y",
+                "count": 4
+              },
+              {
+                "kind": "lost",
+                "field": "trim_planes[].plane_normal.z",
+                "count": 4
+              },
+              {
+                "kind": "lost",
+                "field": "trim_planes[].plane_origin.x",
+                "count": 4
+              },
+              {
+                "kind": "lost",
+                "field": "trim_planes[].plane_origin.y",
+                "count": 4
+              }
+            ],
+            "details": [],
+            "grids": [],
+            "groups": [],
+            "objects": [
+              {
+                "kind": "changed",
+                "field": "symbol_id",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "properties.fire_rating",
+                "count": 1
+              },
+              {
+                "kind": "added",
+                "field": "properties.imported_from_ifc",
+                "count": 1
+              }
+            ],
+            "openings": [],
+            "symbols": [],
+            "arrays": [],
+            "materials": [],
+            "svg_profiles": [],
+            "ifc_mapping": []
+          },
+          "field_totals": {
+            "same": 567,
+            "lost_with_entity": 177,
+            "changed": 6,
+            "lost": 34,
+            "added": 1
+          },
+          "source_field_count": 784,
+          "pct_fields_identical": 72.3,
+          "entity_totals": {
+            "before": 43,
+            "matched": 34,
+            "lost": 9,
+            "extra_after": 1
+          }
+        }
+      },
+      "stripped": {
+        "import_seconds": 0.03,
+        "import_log_lines": [],
+        "validate_problem_count": 0,
+        "validate_problems": [],
+        "diff": {
+          "entities": {
+            "elements": {
+              "before": 4,
+              "after": 4,
+              "matched": 4,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "slabs": {
+              "before": 1,
+              "after": 1,
+              "matched": 1,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "paths": {
+              "before": 6,
+              "after": 5,
+              "matched": 5,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "profiles": {
+              "before": 3,
+              "after": 1,
+              "matched": 1,
+              "lost": 2,
+              "extra_after": 0
+            },
+            "junctions": {
+              "before": 6,
+              "after": 0,
+              "matched": 0,
+              "lost": 6,
+              "extra_after": 0
+            },
+            "details": {
+              "before": 2,
+              "after": 0,
+              "matched": 0,
+              "lost": 2,
+              "extra_after": 0
+            },
+            "grids": {
+              "before": 1,
+              "after": 0,
+              "matched": 0,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "groups": {
+              "before": 1,
+              "after": 0,
+              "matched": 0,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "objects": {
+              "before": 2,
+              "after": 1,
+              "matched": 1,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "openings": {
+              "before": 1,
+              "after": 1,
+              "matched": 1,
+              "lost": 0,
+              "extra_after": 0
+            },
+            "symbols": {
+              "before": 3,
+              "after": 1,
+              "matched": 1,
+              "lost": 2,
+              "extra_after": 0
+            },
+            "arrays": {
+              "before": 1,
+              "after": 0,
+              "matched": 0,
+              "lost": 1,
+              "extra_after": 0
+            },
+            "materials": {
+              "before": 8,
+              "after": 5,
+              "matched": 5,
+              "lost": 3,
+              "extra_after": 0
+            },
+            "svg_profiles": {
+              "before": 3,
+              "after": 1,
+              "matched": 0,
+              "lost": 3,
+              "extra_after": 1
+            },
+            "ifc_mapping": {
+              "before": 1,
+              "after": 1,
+              "matched": 1,
+              "lost": 0,
+              "extra_after": 0
+            }
+          },
+          "field_counts_by_type": {
+            "elements": {
+              "same": 48,
+              "changed": 12,
+              "lost": 8,
+              "added": 12
+            },
+            "slabs": {
+              "same": 10,
+              "changed": 1,
+              "lost": 3,
+              "added": 1
+            },
+            "paths": {
+              "lost_with_entity": 15,
+              "same": 76,
+              "changed": 10,
+              "lost": 9
+            },
+            "profiles": {
+              "lost_with_entity": 56,
+              "same": 27,
+              "changed": 2,
+              "lost": 1,
+              "added": 1
+            },
+            "junctions": {
+              "lost_with_entity": 157
+            },
+            "details": {
+              "lost_with_entity": 124
+            },
+            "grids": {
+              "lost_with_entity": 23
+            },
+            "groups": {
+              "lost_with_entity": 6
+            },
+            "objects": {
+              "same": 10,
+              "changed": 1,
+              "lost": 1,
+              "added": 1,
+              "lost_with_entity": 15
+            },
+            "openings": {
+              "same": 11
+            },
+            "symbols": {
+              "same": 9,
+              "changed": 1,
+              "lost": 1,
+              "lost_with_entity": 44
+            },
+            "arrays": {
+              "lost_with_entity": 16
+            },
+            "materials": {
+              "same": 17,
+              "changed": 13,
+              "lost": 15,
+              "lost_with_entity": 28
+            },
+            "svg_profiles": {
+              "lost_with_entity": 3
+            },
+            "ifc_mapping": {
+              "same": 6,
+              "changed": 1,
+              "lost": 4,
+              "added": 4
+            }
+          },
+          "top_differences": {
+            "elements": [
+              {
+                "kind": "changed",
+                "field": "cap_start",
+                "count": 4
+              },
+              {
+                "kind": "changed",
+                "field": "cap_end",
+                "count": 4
+              },
+              {
+                "kind": "changed",
+                "field": "parent_group_id",
+                "count": 4
+              },
+              {
+                "kind": "lost",
+                "field": "properties.acoustic_rating_Rw",
+                "count": 4
+              },
+              {
+                "kind": "lost",
+                "field": "properties.u_value_W_m2K",
+                "count": 4
+              },
+              {
+                "kind": "added",
+                "field": "properties.imported_from_ifc",
+                "count": 4
+              },
+              {
+                "kind": "added",
+                "field": "properties.acoustic_rating",
+                "count": 4
+              },
+              {
+                "kind": "added",
+                "field": "properties.thermal_transmittance",
+                "count": 4
+              }
+            ],
+            "slabs": [
+              {
+                "kind": "lost",
+                "field": "tags[]",
+                "count": 2
+              },
+              {
+                "kind": "changed",
+                "field": "parent_group_id",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "properties.slab_type",
+                "count": 1
+              },
+              {
+                "kind": "added",
+                "field": "properties.imported_from_ifc",
+                "count": 1
+              }
+            ],
+            "paths": [
+              {
+                "kind": "lost",
+                "field": "tags[]",
+                "count": 9
+              },
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 5
+              },
+              {
+                "kind": "changed",
+                "field": "tags[]",
+                "count": 5
+              }
+            ],
+            "profiles": [
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 1
+              },
+              {
+                "kind": "changed",
+                "field": "svg_file",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "height",
+                "count": 1
+              },
+              {
+                "kind": "added",
+                "field": "height_limit_m",
+                "count": 1
+              }
+            ],
+            "junctions": [],
+            "details": [],
+            "grids": [],
+            "groups": [],
+            "objects": [
+              {
+                "kind": "changed",
+                "field": "parent_group_id",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "properties.fire_rating",
+                "count": 1
+              },
+              {
+                "kind": "added",
+                "field": "properties.imported_from_ifc",
+                "count": 1
+              }
+            ],
+            "openings": [],
+            "symbols": [
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "parameters.material",
+                "count": 1
+              }
+            ],
+            "arrays": [],
+            "materials": [
+              {
+                "kind": "changed",
+                "field": "category",
+                "count": 5
+              },
+              {
+                "kind": "changed",
+                "field": "colour_hex",
+                "count": 5
+              },
+              {
+                "kind": "lost",
+                "field": "properties.density_kg_m3",
+                "count": 5
+              },
+              {
+                "kind": "lost",
+                "field": "properties.thermal_conductivity_W_mK",
+                "count": 4
+              },
+              {
+                "kind": "changed",
+                "field": "ifc_material_name",
+                "count": 3
+              },
+              {
+                "kind": "lost",
+                "field": "properties.embodied_carbon_kgco2e_m3",
+                "count": 2
+              },
+              {
+                "kind": "lost",
+                "field": "properties.specific_heat_J_kgK",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "properties.vapour_resistance_factor",
+                "count": 1
+              }
+            ],
+            "svg_profiles": [],
+            "ifc_mapping": [
+              {
+                "kind": "changed",
+                "field": "description",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "property_sets.acoustic_rating_Rw.pset",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "property_sets.acoustic_rating_Rw.name",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "property_sets.u_value_W_m2K.pset",
+                "count": 1
+              },
+              {
+                "kind": "lost",
+                "field": "property_sets.u_value_W_m2K.name",
+                "count": 1
+              },
+              {
+                "kind": "added",
+                "field": "property_sets.acoustic_rating.pset",
+                "count": 1
+              },
+              {
+                "kind": "added",
+                "field": "property_sets.acoustic_rating.name",
+                "count": 1
+              },
+              {
+                "kind": "added",
+                "field": "property_sets.thermal_transmittance.pset",
+                "count": 1
+              }
+            ]
+          },
+          "field_totals": {
+            "same": 214,
+            "changed": 41,
+            "lost": 42,
+            "added": 19,
+            "lost_with_entity": 487
+          },
+          "source_field_count": 784,
+          "pct_fields_identical": 27.3,
+          "entity_totals": {
+            "before": 43,
+            "matched": 20,
+            "lost": 23,
+            "extra_after": 1
+          }
+        }
+      }
+    }
+  },
+  "foreign_import": {
+    "files": [
+      {
+        "file": "fixtures/ifc/beam-derived.ifc",
+        "label": "fixtures/ifc/beam-derived.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcBeam": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcBeam": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/beam-i.ifc",
+        "label": "fixtures/ifc/beam-i.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcBeam": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcBeam": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/beam-swept-disk.ifc",
+        "label": "fixtures/ifc/beam-swept-disk.ifc",
+        "import_seconds": 0.0,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcBeam": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcBeam": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/beam-two-legs.ifc",
+        "label": "fixtures/ifc/beam-two-legs.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcBeam": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcBeam": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/column-circle.ifc",
+        "label": "fixtures/ifc/column-circle.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcColumn": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcColumn": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/column-void.ifc",
+        "label": "fixtures/ifc/column-void.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcColumn": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcColumn": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/slab-outline.ifc",
+        "label": "fixtures/ifc/slab-outline.ifc",
+        "import_seconds": 0.0,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcSlab": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcSlab": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 0,
+          "slabs": 1,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 0,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-advanced-brep.ifc",
+        "label": "fixtures/ifc/wall-advanced-brep.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "approximate_base_outline": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "approximate_base_outline": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 0.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 1,
+        "warnings_sample": [
+          "Warning: IfcWall Advanced brep wall: its body (IfcAdvancedBrep) was read from the outline of its base"
+        ],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-arc-angled-end.ifc",
+        "label": "fixtures/ifc/wall-arc-angled-end.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-axis-arc.ifc",
+        "label": "fixtures/ifc/wall-axis-arc.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-axis-mm.ifc",
+        "label": "fixtures/ifc/wall-axis-mm.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-bounded-clip.ifc",
+        "label": "fixtures/ifc/wall-bounded-clip.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-box.ifc",
+        "label": "fixtures/ifc/wall-box.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-brep.ifc",
+        "label": "fixtures/ifc/wall-brep.ifc",
+        "import_seconds": 0.02,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "approximate_base_outline": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "approximate_base_outline": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 0.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 1,
+        "warnings_sample": [
+          "Warning: IfcWall Brep wall: its body (IfcFacetedBrep) was read from the outline of its base"
+        ],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-clipped.ifc",
+        "label": "fixtures/ifc/wall-clipped.ifc",
+        "import_seconds": 0.02,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-closed-loop.ifc",
+        "label": "fixtures/ifc/wall-closed-loop.ifc",
+        "import_seconds": 0.02,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-constituents.ifc",
+        "label": "fixtures/ifc/wall-constituents.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-curved-footprint.ifc",
+        "label": "fixtures/ifc/wall-curved-footprint.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-door-window.ifc",
+        "label": "fixtures/ifc/wall-door-window.ifc",
+        "import_seconds": 0.03,
+        "crashed": false,
+        "ifc_elements_total": 3,
+        "ifc_elements_by_class": {
+          "IfcDoor": 1,
+          "IfcWall": 1,
+          "IfcWindow": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 1,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 3,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 3
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          },
+          "IfcDoor": {
+            "exact": 1
+          },
+          "IfcWindow": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 1,
+          "objects": 2,
+          "junctions": 0,
+          "symbols": 2,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-footprint-l.ifc",
+        "label": "fixtures/ifc/wall-footprint-l.ifc",
+        "import_seconds": 0.02,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-layers-positive.ifc",
+        "label": "fixtures/ifc/wall-layers-positive.ifc",
+        "import_seconds": 0.01,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-opening.ifc",
+        "label": "fixtures/ifc/wall-opening.ifc",
+        "import_seconds": 0.03,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 1,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 1,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-sloping-l.ifc",
+        "label": "fixtures/ifc/wall-sloping-l.ifc",
+        "import_seconds": 0.04,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "fixtures/ifc/wall-sloping.ifc",
+        "label": "fixtures/ifc/wall-sloping.ifc",
+        "import_seconds": 0.04,
+        "crashed": false,
+        "ifc_elements_total": 1,
+        "ifc_elements_by_class": {
+          "IfcWall": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 0,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 1,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 1
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 1,
+          "slabs": 0,
+          "openings": 0,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: synthetic fixture written to exercise the importer"
+      },
+      {
+        "file": "ifc-tools/bench/fixtures/nmb/nmb-two-storey.ifc",
+        "label": "ifc-tools/bench/fixtures/nmb/nmb-two-storey.ifc",
+        "import_seconds": 0.76,
+        "crashed": false,
+        "ifc_elements_total": 48,
+        "ifc_elements_by_class": {
+          "IfcWall": 28,
+          "IfcSlab": 10,
+          "IfcColumn": 8,
+          "IfcRoof": 2
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 3,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 8,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 48,
+        "in_scope_share_of_elements_pct": 100.0,
+        "out_of_scope_elements": 0,
+        "tiers": {
+          "exact": 48
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 28
+          },
+          "IfcSlab": {
+            "exact": 10
+          },
+          "IfcColumn": {
+            "exact": 8
+          },
+          "IfcRoof": {
+            "exact": 2
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 100.0,
+        "bundle_entities": {
+          "elements": 38,
+          "slabs": 10,
+          "openings": 8,
+          "objects": 0,
+          "junctions": 0,
+          "symbols": 0,
+          "profiles": 13,
+          "groups": 0
+        },
+        "ifc_storeys": 3,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: IFC built with IfcOpenShell for the LLM benchmark (no OEBF property sets)"
+      },
+      {
+        "file": "ifc-tools/bench/fixtures/terraced-house.ifc",
+        "label": "ifc-tools/bench/fixtures/terraced-house.ifc",
+        "import_seconds": 0.13,
+        "crashed": false,
+        "ifc_elements_total": 30,
+        "ifc_elements_by_class": {
+          "IfcMechanicalFastener": 24,
+          "IfcWall": 4,
+          "IfcDoor": 1,
+          "IfcSlab": 1
+        },
+        "other_ifc_content": {
+          "IfcSpace": 0,
+          "IfcBuildingStorey": 1,
+          "IfcGrid": 0,
+          "IfcRelConnectsPathElements": 0,
+          "IfcRelVoidsElement": 1,
+          "IfcClassificationReference": 0,
+          "IfcElementQuantity": 0
+        },
+        "in_scope_elements": 6,
+        "in_scope_share_of_elements_pct": 20.0,
+        "out_of_scope_elements": 24,
+        "tiers": {
+          "exact": 6
+        },
+        "tiers_by_class": {
+          "IfcWall": {
+            "exact": 4
+          },
+          "IfcSlab": {
+            "exact": 1
+          },
+          "IfcDoor": {
+            "exact": 1
+          }
+        },
+        "rate_any_geometry_pct": 100.0,
+        "rate_exact_pct": 100.0,
+        "rate_placeholder_or_skipped_pct": 0.0,
+        "rate_of_all_elements_any_geometry_pct": 20.0,
+        "bundle_entities": {
+          "elements": 4,
+          "slabs": 1,
+          "openings": 1,
+          "objects": 1,
+          "junctions": 0,
+          "symbols": 1,
+          "profiles": 1,
+          "groups": 0
+        },
+        "ifc_storeys": 1,
+        "bundle_storeys": 1,
+        "warning_count": 0,
+        "warnings_sample": [],
+        "validate_problem_count": 0,
+        "origin": "foreign: IFC built with IfcOpenShell for the LLM benchmark (no OEBF property sets)"
+      }
+    ],
+    "summary_genuine_all": {
+      "files": 26,
+      "ifc_elements": 104,
+      "in_scope_elements": 80,
+      "exact": 78,
+      "approximate": 2,
+      "placeholder": 0,
+      "skipped": 0,
+      "pct_exact": 97.5,
+      "pct_any_geometry": 100.0,
+      "pct_of_all_ifc_elements_with_geometry": 76.9
+    },
+    "summary_fixtures_ifc": {
+      "files": 24,
+      "ifc_elements": 26,
+      "in_scope_elements": 26,
+      "exact": 24,
+      "approximate": 2,
+      "placeholder": 0,
+      "skipped": 0,
+      "pct_exact": 92.3,
+      "pct_any_geometry": 100.0,
+      "pct_of_all_ifc_elements_with_geometry": 100.0
+    },
+    "summary_bench_native": {
+      "files": 2,
+      "ifc_elements": 78,
+      "in_scope_elements": 54,
+      "exact": 54,
+      "approximate": 0,
+      "placeholder": 0,
+      "skipped": 0,
+      "pct_exact": 100.0,
+      "pct_any_geometry": 100.0,
+      "pct_of_all_ifc_elements_with_geometry": 69.2
+    }
+  },
+  "issues": {
+    "open_total": 34,
+    "relevant": [
+      {
+        "number": 104,
+        "title": "Feature: parametric grid frame generator (sliders place columns, floors, roof and beams)",
+        "area": "schema",
+        "gap": "Parametric grid frame generator"
+      },
+      {
+        "number": 127,
+        "title": "Design: membranes and tapes (drawing, 2D visibility, no 3D flicker)",
+        "area": "schema",
+        "gap": "Membranes and tapes design"
+      },
+      {
+        "number": 128,
+        "title": "Research: compare OEBF with IFC (tokens, readability, schema and CLI completeness)",
+        "area": "research",
+        "gap": "This comparison"
+      },
+      {
+        "number": 129,
+        "title": "Feature: junction-based workflow on an imported IFC (map details to all matching locations)",
+        "area": "IFC import",
+        "gap": "Junction workflow on an imported IFC: foreign IFC has no junctions, they must be inferred"
+      },
+      {
+        "number": 132,
+        "title": "Feature: Archicad import and export alongside IFC",
+        "area": "other format",
+        "gap": "Archicad import and export"
+      },
+      {
+        "number": 168,
+        "title": "Check the CI/SfB codes on the 59 NMB materials against a real SfB table",
+        "area": "schema",
+        "gap": "CI/SfB codes need checking against a real table (classification)"
+      },
+      {
+        "number": 201,
+        "title": "Coursed walls: tooth T junctions; decide whether an example uses coursed walls",
+        "area": "schema/geometry",
+        "gap": "Coursed T junctions"
+      },
+      {
+        "number": 202,
+        "title": "IFC export: angled end on a mitred piece in the browser exporter; optional parts per piece",
+        "area": "IFC export",
+        "gap": "Angled end on a mitred piece in the browser exporter; optional parts per piece (IfcBuildingElementPart)"
+      },
+      {
+        "number": 218,
+        "title": "Browser IFC exporter: one storey per bundle storey",
+        "area": "IFC export",
+        "gap": "Browser exporter writes one storey for all bundle storeys"
+      },
+      {
+        "number": 219,
+        "title": "IFC export: a slab's properties go in Pset_WallCommon",
+        "area": "IFC export",
+        "gap": "Slab properties written into Pset_WallCommon"
+      },
+      {
+        "number": 220,
+        "title": "Python IFC exporter ignores element start_offset and end_offset",
+        "area": "IFC export",
+        "gap": "Python exporter ignores start_offset and end_offset"
+      },
+      {
+        "number": 221,
+        "title": "Slab profiles aligned to a face: draw region layers in 3D and in the detail drawings (#195 phase 2)",
+        "area": "schema/geometry",
+        "gap": "Slab regions on face-aligned profiles in 3D and details"
+      },
+      {
+        "number": 222,
+        "title": "Sloping wall tops: follow-ups after #187",
+        "area": "schema/geometry",
+        "gap": "Sloping wall tops follow-ups (not in IFC export of coursed gables)"
+      },
+      {
+        "number": 235,
+        "title": "Quantities panel: deduct openings and junction overlaps, count sloping coursed layers",
+        "area": "quantities",
+        "gap": "Quantities panel does not deduct openings or junction overlaps (no Qto export either)"
+      }
+    ]
+  },
+  "oebf_strengths": [
+    [
+      "First-class junctions",
+      "A Junction names its elements, a rule, priority, a detail and a grid location (spec/schema/junction.schema.json). IFC has IfcRelConnectsPathElements: two walls and a connection type per end, no detail, no priority, no rule."
+    ],
+    [
+      "Parametric arrays",
+      "Array and an Object's count_along/count_up grid store a rule, not copies (array.schema.json). IFC has no array; instances are separate products or IfcMappedItem repeats."
+    ],
+    [
+      "Path-first geometry",
+      "Every element is a Profile swept along a Path with sweep mode, caps and offsets. IFC offers an Axis representation plus a separate Body: two things that can disagree."
+    ],
+    [
+      "Layered build-ups with function",
+      "Profile bands carry a function (finish, structure, insulation, membrane, service) and region layers carry a drawing; IFC layer sets carry a name and thickness only."
+    ],
+    [
+      "Construction details",
+      "Detail entities hold 2D member geometry, reference lines and annotations tied to junctions. IFC has no equivalent detail-drawing object."
+    ],
+    [
+      "Membranes and tapes",
+      "A membrane is a material category and a drawing priority; IFC expresses it as an IfcCovering MEMBRANE at best."
+    ],
+    [
+      "Carbon and density on the material",
+      "materials.schema.json:44-63 holds density, EPD factor and CarbonBench link; IFC needs IfcMaterialProperties or an EPD document reference."
+    ],
+    [
+      "LLM editability",
+      "One small JSON file per entity, human-readable ids, a command language (`oebf apply`) and a validator with cross-reference checks; IFC STEP is positional and numeric."
+    ]
+  ],
+  "biggest_gaps": [
+    "Export is not lossless without OEBF's private OEBF_Bundle property set: junctions, grids, details, arrays and levels travel as JSON text that other IFC tools cannot read (ifc_exporter.py:993-1038).",
+    "Import of foreign IFC reads only six classes (walls, slabs, beams, columns, roofs, plus doors and windows): everything else is dropped (ifc_importer.py:18-25).",
+    "Even OEBF's own IfcMember, IfcRailing, IfcStair and IfcCovering exports are dropped on re-import (tested: 4 of 4 elements lost).",
+    "6 of 36 concepts are absent everywhere (Space, Zone, Quantities, Systems and MEP, Georeferencing, Documents); 12 have no CLI export at all, and classification, owner history and types are also never written or read.",
+    "No colours or surface styles are exported; material properties (density, carbon) are not written.",
+    "Junctions do not become IfcRelConnectsPathElements, so other tools see no wall connections (and foreign connections are ignored).",
+    "Array entities and start/end offsets are not exported (#220); the browser exporter handles walls and slabs only and one storey (#218).",
+    "Foreign storeys, sites and buildings are collapsed into a single 'Imported' storey."
+  ]
+}

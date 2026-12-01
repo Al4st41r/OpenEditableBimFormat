@@ -332,7 +332,7 @@ class IfcGen {
    */
   clipTop(body, tops, o, tx, ty) {
     const local = (v) => [v[0] * tx + v[1] * ty, -v[0] * ty + v[1] * tx, v[2]];
-    for (const { point, n } of tops) {
+    for (const { point, n, boundary } of tops) {
       const p = local([point[0] - o[0], point[1] - o[1], point[2] - o[2]]);
       const nl = local(n);
       // RefDirection: any direction in the plane
@@ -341,7 +341,14 @@ class IfcGen {
       ref = ref.map(v => v / k);
       const plane = this._emit(this._id(), 'IFCPLANE',
         this._ref(this.axis2place3d(this.pt3(...p), this.dir3(...nl), this.dir3(...ref))));
-      const half = this._emit(this._id(), 'IFCHALFSPACESOLID', this._ref(plane), '.F.');
+      // a plane with a plan boundary (#222): a bounded half-space whose Position is the element's frame (Z up), so
+      // its boundary prism runs straight up and down
+      const bound = boundary?.length >= 3 ? boundary.map(([x, y]) => local([x - o[0], y - o[1], 0]).slice(0, 2)) : null;
+      const half = bound
+        ? this._emit(this._id(), 'IFCPOLYGONALBOUNDEDHALFSPACE', this._ref(plane), '.F.',
+          this._ref(this.axis2place3d(this.pt3(0, 0, 0))),
+          this._ref(this.planCurve(bound.map((p, i) => ({ type: 'line', start: p, end: bound[(i + 1) % bound.length] })), true)))
+        : this._emit(this._id(), 'IFCHALFSPACESOLID', this._ref(plane), '.F.');
       body = this._emit(this._id(), 'IFCBOOLEANCLIPPINGRESULT', '.DIFFERENCE.', this._ref(body), this._ref(half));
     }
     return body;
@@ -365,7 +372,9 @@ class IfcGen {
     const tops = topPlanes(elem.top, pts);
     if (tops.length) {
       const reach = Math.max(Math.abs(originX), Math.abs(totalWidth - originX));
-      wallHeight = Math.max(maxTopAbovePath(tops, insertTopBreaks(pts, tops), reach) + 0.01, 0.01);
+      const above = maxTopAbovePath(tops, insertTopBreaks(pts, tops), reach);
+      // only bounded planes (#222): the body keeps its profile height
+      if (above > -Infinity) wallHeight = Math.max(above + 0.01, 0.01);
     }
 
     let lp, bodies, axisRep = null, clipped = false;
@@ -847,13 +856,17 @@ function _guid() {
   return result;
 }
 
+/**
+ * A STEP real: rounded to 12 decimals, so geometry (a sloping top's plane, #222) comes back exactly, written in its
+ * shortest form with trailing zeros trimmed and always a decimal point.
+ */
 function _f(n) {
   if (n == null || isNaN(n)) return '0.';
-  const f = parseFloat(n);
+  const f = Number(parseFloat(n).toFixed(12));
   if (f === 0) return '0.';
-  const s = f.toFixed(6);
-  const trimmed = s.replace(/0+$/, '');
-  return trimmed.endsWith('.') ? trimmed : trimmed;
+  let s = String(f);
+  if (/e/i.test(s)) s = f.toFixed(12).replace(/0+$/, '');
+  return s.includes('.') ? s : `${s}.`;
 }
 
 function _esc(s) { return String(s ?? '').replace(/'/g, "''"); }

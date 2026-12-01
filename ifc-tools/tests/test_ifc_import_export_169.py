@@ -100,7 +100,7 @@ def _bounded(ifc, origin, normal, boundary, agreement=False):
 
 @pytest.mark.parametrize("boundary, height, warned", [
     ([(-1, -1), (6, -1), (6, 1), (-1, 1)], 2.4, False),   # takes in the whole wall: the top comes down
-    ([(-1, -1), (2, -1), (2, 1), (-1, 1)], 2.7, True),    # only part of it (a gable, say): left out, with a warning
+    ([(-1, -1), (2, -1), (2, 1), (-1, 1)], 2.7, False),   # only part of it: a top plane with a boundary (#222)
     ([(10, 10), (12, 10), (12, 12), (10, 12)], 2.7, False),   # misses the wall: nothing to do
 ])
 def test_a_bounded_top_clip_is_kept_only_where_it_takes_in_the_whole_wall(tmp_path, capsys, boundary, height, warned):
@@ -113,6 +113,9 @@ def test_a_bounded_top_clip_is_kept_only_where_it_takes_in_the_whole_wall(tmp_pa
     element = _element(out, "IfcWall")
     assert _profile(out, element)["height_limit_m"] == pytest.approx(height)
     assert ("bounded to part of the wall" in capsys.readouterr().out) == warned
+    if boundary[1][0] == 2:   # the partial one keeps its boundary (#222)
+        assert element["top"]["boundary"] == [{"x": x, "y": y} for x, y in boundary]
+        assert element["top"]["height_at_start_m"] == pytest.approx(2.4)
 
 
 def test_a_bounded_end_clip_that_misses_the_wall_leaves_the_end_alone(tmp_path, capsys):

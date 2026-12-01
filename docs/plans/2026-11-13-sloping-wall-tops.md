@@ -99,6 +99,12 @@ editor and the guide teach and the point/normal form for everything else:
 Bounded clips (only part of a wall cut) stay a warning under A, as now, and become option C later if they turn out
 to matter; A and C can live together (C would then be the general case, A the easy one).
 
+*Update (#222, 2026-12-01):* a light form of bounded clips now sits within A. A plane may carry a `boundary` (a plan
+polygon in model coordinates) and applies only inside it; a point no plane covers is not cut, and a bounded plane
+only cuts the wall down. The sweep adds a pair of path points 1 mm either side of each boundary crossing, so the top
+steps there almost vertically. Both importers read an `IfcPolygonalBoundedHalfSpace` whose prism is upright and that
+removes the top into such a plane; both exporters write it back that way.
+
 The importer would keep warning for anything A cannot hold (a bounded or curved clip) and the exporter would write
 the planes after the angled-end clips, so a wall's `IfcBooleanClippingResult` chain keeps its order.
 

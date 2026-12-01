@@ -1,0 +1,931 @@
+{
+  "buildings": {
+    "terraced-house": {
+      "wall": "element-wall-south-gf",
+      "sizes": {
+        "oebf_json_bytes": 27058,
+        "oebf_json_files": 35,
+        "ifc_bytes": 76008,
+        "ifc_entities": 1155,
+        "ifc_fixture_bytes": 42159
+      },
+      "self_description": {
+        "ifc": {
+          "tokens": {
+            "ref": 2368,
+            "punct": 8427,
+            "kw": 1326,
+            "guid": 143,
+            "placeholder_null": 1274,
+            "string_text": 500,
+            "id_definition": 1155,
+            "placeholder_derived": 3,
+            "enum": 99,
+            "num": 1401
+          },
+          "chars": {
+            "ref": 7305,
+            "punct": 8427,
+            "kw": 22169,
+            "guid": 3432,
+            "placeholder_null": 1274,
+            "string_text": 23983,
+            "id_definition": 5963,
+            "placeholder_derived": 3,
+            "enum": 631,
+            "num": 3702
+          },
+          "attribute_values": 3633,
+          "null_placeholders": 1274
+        },
+        "oebf": {
+          "tokens": {
+            "punctuation": 2297,
+            "named_key": 898,
+            "id_reference_or_schema": 186,
+            "other_string": 105,
+            "human_text": 63,
+            "word_or_enum_value": 129,
+            "number": 330,
+            "literal": 14
+          },
+          "chars": {
+            "punctuation": 2297,
+            "named_key": 7924,
+            "id_reference_or_schema": 3996,
+            "other_string": 1070,
+            "human_text": 3131,
+            "word_or_enum_value": 1116,
+            "number": 1004,
+            "literal": 61
+          },
+          "named_keys": 898,
+          "json_files": 35
+        },
+        "ifc_fixture": {
+          "tokens": {
+            "ref": 1888,
+            "punct": 6267,
+            "kw": 932,
+            "guid": 57,
+            "placeholder_null": 751,
+            "string_text": 183,
+            "id_definition": 915,
+            "placeholder_derived": 3,
+            "enum": 99,
+            "num": 1367
+          },
+          "chars": {
+            "ref": 5749,
+            "punct": 6267,
+            "kw": 15842,
+            "guid": 1368,
+            "placeholder_null": 751,
+            "string_text": 3923,
+            "id_definition": 4629,
+            "placeholder_derived": 3,
+            "enum": 631,
+            "num": 3637
+          },
+          "attribute_values": 2544,
+          "null_placeholders": 751
+        },
+        "summary": {
+          "ifc_chars_human": [
+            0.6002,
+            76889
+          ],
+          "ifc_tokens_human": [
+            0.1094,
+            16696
+          ],
+          "oebf_chars_human": [
+            0.5909,
+            20599
+          ],
+          "oebf_tokens_human": [
+            0.271,
+            4022
+          ]
+        }
+      },
+      "questions": {
+        "oebf": {
+          "a_height": {
+            "files": [
+              "elements/element-wall-south-gf.json",
+              "profiles/profile-cavity-250.json"
+            ],
+            "hops": 2,
+            "inverse_lookups": 0,
+            "bytes": 1458,
+            "value_found_as": "absent: default 2.7 m comes from the guide, not the bundle",
+            "implicit": "default 2.7 m when height_limit_m is absent; a sloping top on the element overrides"
+          },
+          "b_thickness_layers": {
+            "files": [
+              "elements/element-wall-south-gf.json",
+              "profiles/profile-cavity-250.json",
+              "materials/library.json"
+            ],
+            "hops": 3,
+            "inverse_lookups": 0,
+            "bytes": 4649,
+            "layers": 4,
+            "bytes_without_library": 1458,
+            "note": "assembly lists thickness, function and material_id per layer; material names need the library",
+            "implicit": "total thickness is a sum unless profile.width is given"
+          },
+          "c_storey": {
+            "files": [
+              "elements/element-wall-south-gf.json"
+            ],
+            "hops": 1,
+            "inverse_lookups": 0,
+            "bytes": 551,
+            "storey": "storey-gf",
+            "note": "parent_group_id names the storey; elevation needs model.json (+1476 bytes)",
+            "bytes_with_elevation": 2027
+          },
+          "d_endpoints": {
+            "files": [
+              "elements/element-wall-south-gf.json",
+              "paths/path-wall-south-gf.json"
+            ],
+            "hops": 2,
+            "inverse_lookups": 0,
+            "bytes": 959,
+            "matrix_compositions": 0,
+            "points_read": 2,
+            "start": [
+              5.4,
+              0.0,
+              0.0
+            ],
+            "end": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "note": "path points are absolute in metres",
+            "implicit": "element.start_offset/end_offset trim the path ends; junction trims move the visible end"
+          },
+          "e_openings": {
+            "files": [
+              "openings/opening-door-south-gf.json"
+            ],
+            "hops": 2,
+            "inverse_lookups": 1,
+            "scanned_files": 1,
+            "scan_bytes": 357,
+            "bytes": 1316,
+            "openings": 1,
+            "note": "opening files give host, width, height, sill and path_position directly",
+            "implicit": "path_position is the opening centre in metres along the host path from its start; world position = path start + position * unit direction"
+          },
+          "f_joins": {
+            "files": [
+              "junctions/junction-sw-corner.json",
+              "junctions/junction-se-corner.json"
+            ],
+            "hops": 2,
+            "inverse_lookups": 1,
+            "scanned_files": 6,
+            "scan_bytes": 4263,
+            "bytes": 1381,
+            "junctions": 2,
+            "partners": [
+              "element-wall-east-gf",
+              "element-wall-west-gf"
+            ],
+            "note": "a junction lists its elements and rule; corner type and priority are stated"
+          }
+        },
+        "ifc": {
+          "a_height": {
+            "entities": 11,
+            "depth": 6,
+            "inverse_lookups": 0,
+            "bytes": 531,
+            "note": "wall > ProductDefinitionShape > ShapeRepresentation > ExtrudedAreaSolid > profile; which profile dimension or extrusion is vertical depends on the solid's Position axes",
+            "implicit": "orientation of extrusion axes"
+          },
+          "b_thickness_layers": {
+            "entities": 11,
+            "depth": 5,
+            "inverse_lookups": 1,
+            "bytes": 750,
+            "note": "inverse lookup of IfcRelAssociatesMaterial, then usage > layer set > layers > materials",
+            "implicit": "layer thicknesses summed for total thickness; offset and direction sense in the usage"
+          },
+          "c_storey": {
+            "entities": 2,
+            "depth": 2,
+            "inverse_lookups": 1,
+            "bytes": 311,
+            "note": "inverse lookup of IfcRelContainedInSpatialStructure; the relation line lists every element on the storey",
+            "implicit": "none once found"
+          },
+          "d_endpoints": {
+            "entities": 14,
+            "depth": 4,
+            "inverse_lookups": 0,
+            "bytes": 490,
+            "local_placement_chain_length": 1,
+            "matrix_compositions": 2,
+            "points_and_directions_read": 8,
+            "wall_placement_origin_world": [
+              5.4,
+              0.0,
+              0.0
+            ],
+            "note": "IfcLocalPlacement chain composed to world, then the solid Position, ExtrudedDirection and Depth give the far end",
+            "implicit": "4x4 composition; direction vectors; extrusion depth as length",
+            "oebf_path_start_for_comparison": [
+              5.4,
+              0.0,
+              0.0
+            ]
+          },
+          "e_openings": {
+            "entities": 21,
+            "depth": 7,
+            "inverse_lookups": 1,
+            "bytes": 910,
+            "openings": 1,
+            "note": "inverse lookup of IfcRelVoidsElement; opening placement is relative to the wall, so the wall chain is composed too",
+            "implicit": "placement composition; opening size is a profile dimension and a depth"
+          },
+          "f_joins": {
+            "representable": false,
+            "relations_found": 0,
+            "inverse_lookups": 1,
+            "note": "export writes no IfcRelConnectsPathElements: corners are not stated, an LLM must compute endpoints of every wall (question d, once per wall) and match coincident ends",
+            "walls_to_resolve": 4
+          }
+        }
+      },
+      "locality": {
+        "ifc": {
+          "walls": 4,
+          "mean_entities_per_wall": 69.5,
+          "mean_own_lines": 68.5,
+          "mean_shared_lines": 1,
+          "mean_span_lines": 1039,
+          "mean_blocks": 4,
+          "max_span_lines": 1086,
+          "mean_own_bytes": 4418.5,
+          "total_lines": 1155
+        },
+        "oebf": {
+          "elements": 4,
+          "mean_own_files": 2.8,
+          "mean_shared_files": 3,
+          "mean_junction_files": 2.5,
+          "mean_own_lines": 46.8,
+          "mean_own_bytes": 1288,
+          "note": "own files: element, path, hosted openings and objects; shared: profile, material library, model.json; a file is a contiguous block, so scatter is by file not by line"
+        }
+      },
+      "coordinates": {
+        "ifc": {
+          "cartesian_points": 146,
+          "in_placements_relative_to_parent": 1,
+          "in_placements_relative_to_world_only": 30,
+          "in_solid_position_or_profile_local_frames": 115,
+          "share_needing_transform": 0.7945,
+          "length_unit": "declared once in IfcSiUnit (line 2), metres, not repeated at any value",
+          "local_placements": 31,
+          "local_placements_with_parent": 1,
+          "example_wall_chain_length": 1
+        },
+        "oebf": {
+          "absolute_path_points": 18,
+          "path_xyz_values": 54,
+          "paths_need_transform": 0,
+          "hosted_items_with_path_position_1d": 3,
+          "numbers_by_folder": {
+            "manifest.json": {
+              "numbers": 0,
+              "unit_suffixed_keys": 0,
+              "xyz_values": 0
+            },
+            "openings": {
+              "numbers": 4,
+              "unit_suffixed_keys": 3,
+              "xyz_values": 0
+            },
+            "slabs": {
+              "numbers": 2,
+              "unit_suffixed_keys": 2,
+              "xyz_values": 0
+            },
+            "objects": {
+              "numbers": 7,
+              "unit_suffixed_keys": 3,
+              "xyz_values": 0
+            },
+            "ifc": {
+              "numbers": 0,
+              "unit_suffixed_keys": 0,
+              "xyz_values": 0
+            },
+            "profiles": {
+              "numbers": 43,
+              "unit_suffixed_keys": 8,
+              "xyz_values": 22
+            },
+            "paths": {
+              "numbers": 54,
+              "unit_suffixed_keys": 0,
+              "xyz_values": 54
+            },
+            "symbols": {
+              "numbers": 22,
+              "unit_suffixed_keys": 10,
+              "xyz_values": 12
+            },
+            "arrays": {
+              "numbers": 7,
+              "unit_suffixed_keys": 1,
+              "xyz_values": 3
+            },
+            "elements": {
+              "numbers": 16,
+              "unit_suffixed_keys": 0,
+              "xyz_values": 0
+            },
+            "grids": {
+              "numbers": 6,
+              "unit_suffixed_keys": 6,
+              "xyz_values": 0
+            },
+            "details": {
+              "numbers": 70,
+              "unit_suffixed_keys": 31,
+              "xyz_values": 22
+            },
+            "junctions": {
+              "numbers": 77,
+              "unit_suffixed_keys": 5,
+              "xyz_values": 48
+            },
+            "groups": {
+              "numbers": 0,
+              "unit_suffixed_keys": 0,
+              "xyz_values": 0
+            }
+          },
+          "unit_statement": "coordinates are metres (guide, Coordinates section); many keys also carry a _m suffix",
+          "numbers_total": 308,
+          "numbers_with_unit_suffix": 69
+        }
+      },
+      "diff": {
+        "profile_in_place_all_walls_sharing_it": {
+          "oebf_edit": {
+            "summary": " 1 file changed, 1 insertion(+)",
+            "insertions": 1,
+            "deletions": 0,
+            "diff_bytes": 607
+          },
+          "ifc_no_change_reexport_raw": {
+            "summary": " 1 file changed, 145 insertions(+), 145 deletions(-)",
+            "insertions": 145,
+            "deletions": 145,
+            "diff_bytes": 30771
+          },
+          "ifc_no_change_reexport_total_lines": 1164,
+          "ifc_no_change_differing_lines": 145,
+          "ifc_noise_classes": {
+            "guid_only": 141,
+            "header_timestamp": 1,
+            "other": 3
+          },
+          "ifc_edit_vs_base1_raw": {
+            "summary": " 1 file changed, 154 insertions(+), 154 deletions(-)",
+            "insertions": 154,
+            "deletions": 154,
+            "diff_bytes": 41270
+          },
+          "ifc_edit_after_normalising_guids_and_header": {
+            "changed_lines": 18,
+            "sample": [
+              "-#31=IFCCARTESIANPOINT((0.,1.35));",
+              "+#31=IFCCARTESIANPOINT((0.,1.45));",
+              "-#33=IFCRECTANGLEPROFILEDEF(.AREA.,$,#32,0.29,2.7);",
+              "+#33=IFCRECTANGLEPROFILEDEF(.AREA.,$,#32,0.29,2.9);",
+              "-#74=IFCCARTESIANPOINT((0.,1.35));",
+              "+#74=IFCCARTESIANPOINT((0.,1.45));"
+            ]
+          },
+          "ifc_stable_ids": true
+        },
+        "one_wall_new_profile": {
+          "oebf_edit": {
+            "summary": " 3 files changed, 62 insertions(+), 1 deletion(-)",
+            "insertions": 62,
+            "deletions": 1,
+            "diff_bytes": 3547
+          },
+          "ifc_no_change_reexport_raw": {
+            "summary": " 1 file changed, 145 insertions(+), 145 deletions(-)",
+            "insertions": 145,
+            "deletions": 145,
+            "diff_bytes": 30703
+          },
+          "ifc_no_change_reexport_total_lines": 1164,
+          "ifc_no_change_differing_lines": 145,
+          "ifc_noise_classes": {
+            "guid_only": 141,
+            "header_timestamp": 1,
+            "other": 3
+          },
+          "ifc_edit_vs_base1_raw": {
+            "summary": " 1 file changed, 148 insertions(+), 148 deletions(-)",
+            "insertions": 148,
+            "deletions": 148,
+            "diff_bytes": 46933
+          },
+          "ifc_edit_after_normalising_guids_and_header": {
+            "changed_lines": 8,
+            "sample": [
+              "-#31=IFCCARTESIANPOINT((0.,1.35));",
+              "+#31=IFCCARTESIANPOINT((0.,1.45));",
+              "-#33=IFCRECTANGLEPROFILEDEF(.AREA.,$,#32,0.29,2.7);",
+              "+#33=IFCRECTANGLEPROFILEDEF(.AREA.,$,#32,0.29,2.9);",
+              "-#1306=IFCPROPERTYSINGLEVALUE('Elements',$,IFCTEXT('{\"element-wall-south-gf\": {\"$schema\": \"oebf://schema/0.1/element\", \"id\": \"element-wall-south-gf\", \"type\": \"E",
+              "+#1306=IFCPROPERTYSINGLEVALUE('Elements',$,IFCTEXT('{\"element-wall-south-gf\": {\"$schema\": \"oebf://schema/0.1/element\", \"id\": \"element-wall-south-gf\", \"type\": \"E"
+            ]
+          },
+          "ifc_stable_ids": true
+        }
+      }
+    },
+    "nmb-two-storey": {
+      "wall": "element-wall-south-ff",
+      "sizes": {
+        "oebf_json_bytes": 328398,
+        "oebf_json_files": 193,
+        "ifc_bytes": 398452,
+        "ifc_entities": 2908,
+        "ifc_fixture_bytes": 90590
+      },
+      "self_description": {
+        "ifc": {
+          "tokens": {
+            "ref": 5891,
+            "punct": 23058,
+            "kw": 3884,
+            "guid": 486,
+            "placeholder_null": 4950,
+            "string_text": 2896,
+            "id_definition": 2908,
+            "placeholder_derived": 3,
+            "enum": 157,
+            "num": 1759
+          },
+          "chars": {
+            "ref": 19558,
+            "punct": 23058,
+            "kw": 61819,
+            "guid": 11664,
+            "placeholder_null": 4950,
+            "string_text": 257398,
+            "id_definition": 16496,
+            "placeholder_derived": 3,
+            "enum": 1085,
+            "num": 5055
+          },
+          "attribute_values": 11341,
+          "null_placeholders": 4950
+        },
+        "oebf": {
+          "tokens": {
+            "punctuation": 24262,
+            "named_key": 8939,
+            "id_reference_or_schema": 1588,
+            "other_string": 728,
+            "human_text": 529,
+            "word_or_enum_value": 1269,
+            "number": 4023,
+            "literal": 147
+          },
+          "chars": {
+            "punctuation": 24262,
+            "named_key": 69035,
+            "id_reference_or_schema": 37184,
+            "other_string": 6760,
+            "human_text": 28143,
+            "word_or_enum_value": 10629,
+            "number": 17700,
+            "literal": 632
+          },
+          "named_keys": 8939,
+          "json_files": 193
+        },
+        "ifc_fixture": {
+          "tokens": {
+            "ref": 3391,
+            "punct": 11808,
+            "kw": 1696,
+            "guid": 174,
+            "placeholder_null": 2294,
+            "string_text": 950,
+            "id_definition": 1658,
+            "placeholder_derived": 3,
+            "enum": 157,
+            "num": 1673
+          },
+          "chars": {
+            "ref": 11028,
+            "punct": 11808,
+            "kw": 27689,
+            "guid": 4176,
+            "placeholder_null": 2294,
+            "string_text": 19890,
+            "id_definition": 9126,
+            "placeholder_derived": 3,
+            "enum": 1085,
+            "num": 4875
+          },
+          "attribute_values": 5873,
+          "null_placeholders": 2294
+        },
+        "summary": {
+          "ifc_chars_human": [
+            0.7959,
+            401086
+          ],
+          "ifc_tokens_human": [
+            0.1474,
+            45992
+          ],
+          "oebf_chars_human": [
+            0.5547,
+            194345
+          ],
+          "oebf_tokens_human": [
+            0.2588,
+            41485
+          ]
+        }
+      },
+      "questions": {
+        "oebf": {
+          "a_height": {
+            "files": [
+              "elements/element-wall-south-ff.json",
+              "profiles/profile-nmb-ew-01-ff.json"
+            ],
+            "hops": 2,
+            "inverse_lookups": 0,
+            "bytes": 2797,
+            "value_found_as": "profile.height_limit_m = 3.252",
+            "implicit": "default 2.7 m when height_limit_m is absent; a sloping top on the element overrides"
+          },
+          "b_thickness_layers": {
+            "files": [
+              "elements/element-wall-south-ff.json",
+              "profiles/profile-nmb-ew-01-ff.json",
+              "materials/library.json"
+            ],
+            "hops": 3,
+            "inverse_lookups": 0,
+            "bytes": 45332,
+            "layers": 10,
+            "bytes_without_library": 2797,
+            "note": "assembly lists thickness, function and material_id per layer; material names need the library",
+            "implicit": "total thickness is a sum unless profile.width is given"
+          },
+          "c_storey": {
+            "files": [
+              "elements/element-wall-south-ff.json"
+            ],
+            "hops": 1,
+            "inverse_lookups": 0,
+            "bytes": 637,
+            "storey": "storey-ff",
+            "note": "parent_group_id names the storey; elevation needs model.json (+7658 bytes)",
+            "bytes_with_elevation": 8295
+          },
+          "d_endpoints": {
+            "files": [
+              "elements/element-wall-south-ff.json",
+              "paths/path-wall-south-ff.json"
+            ],
+            "hops": 2,
+            "inverse_lookups": 0,
+            "bytes": 1045,
+            "matrix_compositions": 0,
+            "points_read": 2,
+            "start": [
+              9.0,
+              0,
+              3.0
+            ],
+            "end": [
+              0,
+              0,
+              3.0
+            ],
+            "note": "path points are absolute in metres",
+            "implicit": "element.start_offset/end_offset trim the path ends; junction trims move the visible end"
+          },
+          "e_openings": {
+            "files": [
+              "openings/opening-door-balcony-south-ff-2.json",
+              "openings/opening-door-balcony-south-ff-1.json"
+            ],
+            "hops": 3,
+            "inverse_lookups": 1,
+            "scanned_files": 8,
+            "scan_bytes": 3129,
+            "bytes": 1797,
+            "openings": 2,
+            "note": "opening files give host, width, height, sill and path_position directly",
+            "implicit": "path_position is the opening centre in metres along the host path from its start; world position = path start + position * unit direction"
+          },
+          "f_joins": {
+            "files": [
+              "junctions/junction-se-corner-ff.json",
+              "junctions/junction-slab-edge-south-ff.json",
+              "junctions/junction-roof-rwp-south.json",
+              "junctions/junction-balcony-door-plan-ff.json",
+              "junctions/junction-balcony-connection-section-3-ff.json",
+              "junctions/junction-balcony-connection-plan-2-ff.json",
+              "junctions/junction-balcony-door-section-ff.json",
+              "junctions/junction-sw-corner-ff.json"
+            ],
+            "hops": 8,
+            "inverse_lookups": 1,
+            "scanned_files": 41,
+            "scan_bytes": 22937,
+            "bytes": 4444,
+            "junctions": 8,
+            "partners": [
+              "element-parapet-south",
+              "element-wall-clt-2-ff",
+              "element-wall-clt-3-ff",
+              "element-wall-east-ff",
+              "element-wall-south-gf",
+              "element-wall-west-ff"
+            ],
+            "note": "a junction lists its elements and rule; corner type and priority are stated"
+          }
+        },
+        "ifc": {
+          "a_height": {
+            "entities": 11,
+            "depth": 6,
+            "inverse_lookups": 0,
+            "bytes": 558,
+            "note": "wall > ProductDefinitionShape > ShapeRepresentation > ExtrudedAreaSolid > profile; which profile dimension or extrusion is vertical depends on the solid's Position axes",
+            "implicit": "orientation of extrusion axes"
+          },
+          "b_thickness_layers": {
+            "entities": 23,
+            "depth": 5,
+            "inverse_lookups": 1,
+            "bytes": 1618,
+            "note": "inverse lookup of IfcRelAssociatesMaterial, then usage > layer set > layers > materials",
+            "implicit": "layer thicknesses summed for total thickness; offset and direction sense in the usage"
+          },
+          "c_storey": {
+            "entities": 2,
+            "depth": 2,
+            "inverse_lookups": 1,
+            "bytes": 266,
+            "note": "inverse lookup of IfcRelContainedInSpatialStructure; the relation line lists every element on the storey",
+            "implicit": "none once found"
+          },
+          "d_endpoints": {
+            "entities": 14,
+            "depth": 4,
+            "inverse_lookups": 0,
+            "bytes": 527,
+            "local_placement_chain_length": 1,
+            "matrix_compositions": 2,
+            "points_and_directions_read": 8,
+            "wall_placement_origin_world": [
+              9.0,
+              0.0,
+              3.0
+            ],
+            "note": "IfcLocalPlacement chain composed to world, then the solid Position, ExtrudedDirection and Depth give the far end",
+            "implicit": "4x4 composition; direction vectors; extrusion depth as length",
+            "oebf_path_start_for_comparison": [
+              9.0,
+              0,
+              3.0
+            ]
+          },
+          "e_openings": {
+            "entities": 37,
+            "depth": 7,
+            "inverse_lookups": 1,
+            "bytes": 1740,
+            "openings": 2,
+            "note": "inverse lookup of IfcRelVoidsElement; opening placement is relative to the wall, so the wall chain is composed too",
+            "implicit": "placement composition; opening size is a profile dimension and a depth"
+          },
+          "f_joins": {
+            "representable": false,
+            "relations_found": 0,
+            "inverse_lookups": 1,
+            "note": "export writes no IfcRelConnectsPathElements: corners are not stated, an LLM must compute endpoints of every wall (question d, once per wall) and match coincident ends",
+            "walls_to_resolve": 28
+          }
+        }
+      },
+      "locality": {
+        "ifc": {
+          "walls": 28,
+          "mean_entities_per_wall": 80,
+          "mean_own_lines": 79,
+          "mean_shared_lines": 1,
+          "mean_span_lines": 1515.1,
+          "mean_blocks": 4.8,
+          "max_span_lines": 2813,
+          "mean_own_bytes": 5376.1,
+          "total_lines": 2908
+        },
+        "oebf": {
+          "elements": 36,
+          "mean_own_files": 2.2,
+          "mean_shared_files": 3,
+          "mean_junction_files": 2.3,
+          "mean_own_lines": 47.9,
+          "mean_own_bytes": 1044.9,
+          "note": "own files: element, path, hosted openings and objects; shared: profile, material library, model.json; a file is a contiguous block, so scatter is by file not by line"
+        }
+      },
+      "coordinates": {
+        "ifc": {
+          "cartesian_points": 206,
+          "in_placements_relative_to_parent": 8,
+          "in_placements_relative_to_world_only": 48,
+          "in_solid_position_or_profile_local_frames": 150,
+          "share_needing_transform": 0.767,
+          "length_unit": "declared once in IfcSiUnit (line 2), metres, not repeated at any value",
+          "local_placements": 56,
+          "local_placements_with_parent": 8,
+          "example_wall_chain_length": 1
+        },
+        "oebf": {
+          "absolute_path_points": 88,
+          "path_xyz_values": 264,
+          "paths_need_transform": 0,
+          "hosted_items_with_path_position_1d": 8,
+          "numbers_by_folder": {
+            "manifest.json": {
+              "numbers": 0,
+              "unit_suffixed_keys": 0,
+              "xyz_values": 0
+            },
+            "openings": {
+              "numbers": 32,
+              "unit_suffixed_keys": 24,
+              "xyz_values": 0
+            },
+            "slabs": {
+              "numbers": 24,
+              "unit_suffixed_keys": 24,
+              "xyz_values": 0
+            },
+            "profiles": {
+              "numbers": 376,
+              "unit_suffixed_keys": 18,
+              "xyz_values": 44
+            },
+            "paths": {
+              "numbers": 264,
+              "unit_suffixed_keys": 0,
+              "xyz_values": 264
+            },
+            "elements": {
+              "numbers": 76,
+              "unit_suffixed_keys": 4,
+              "xyz_values": 0
+            },
+            "grids": {
+              "numbers": 21,
+              "unit_suffixed_keys": 21,
+              "xyz_values": 0
+            },
+            "details": {
+              "numbers": 3046,
+              "unit_suffixed_keys": 229,
+              "xyz_values": 2786
+            },
+            "junctions": {
+              "numbers": 41,
+              "unit_suffixed_keys": 41,
+              "xyz_values": 0
+            }
+          },
+          "unit_statement": "coordinates are metres (guide, Coordinates section); many keys also carry a _m suffix",
+          "numbers_total": 3880,
+          "numbers_with_unit_suffix": 361
+        }
+      },
+      "diff": {
+        "profile_in_place": {
+          "oebf_edit": {
+            "summary": " 1 file changed, 1 insertion(+), 1 deletion(-)",
+            "insertions": 1,
+            "deletions": 1,
+            "diff_bytes": 557
+          },
+          "ifc_no_change_reexport_raw": {
+            "summary": " 1 file changed, 487 insertions(+), 487 deletions(-)",
+            "insertions": 487,
+            "deletions": 487,
+            "diff_bytes": 100699
+          },
+          "ifc_no_change_reexport_total_lines": 2917,
+          "ifc_no_change_differing_lines": 487,
+          "ifc_noise_classes": {
+            "guid_only": 483,
+            "header_timestamp": 1,
+            "other": 3
+          },
+          "ifc_edit_vs_base1_raw": {
+            "summary": " 1 file changed, 496 insertions(+), 496 deletions(-)",
+            "insertions": 496,
+            "deletions": 496,
+            "diff_bytes": 199027
+          },
+          "ifc_edit_after_normalising_guids_and_header": {
+            "changed_lines": 18,
+            "sample": [
+              "-#33=IFCCARTESIANPOINT((0.,1.425));",
+              "+#33=IFCCARTESIANPOINT((0.,1.525));",
+              "-#35=IFCRECTANGLEPROFILEDEF(.AREA.,$,#34,0.582,2.85);",
+              "+#35=IFCRECTANGLEPROFILEDEF(.AREA.,$,#34,0.582,3.05);",
+              "-#88=IFCCARTESIANPOINT((0.,1.425));",
+              "+#88=IFCCARTESIANPOINT((0.,1.525));"
+            ]
+          },
+          "ifc_stable_ids": true
+        }
+      }
+    }
+  },
+  "llm_evidence": {
+    "source": "docs/research/llm-edit-benchmark.md sections 1, 2, 9",
+    "needles_verified": {
+      "| Haiku 5.5, correct first time | 28/30 | 27/30 | 23/30 |": true,
+      "| Haiku 5.5, output tokens per task (mean) | 2,687 | 1,951 | 3,734 |": true,
+      "| Haiku 5.5, valid first time | 30/30 | 30/30 | 27/30 |": true,
+      "| Haiku 5.5, correct first time | 28/30 | 28/30 |": true,
+      "| Haiku 5.5, output tokens per task (mean) | 1,768 | 3,498 |": true,
+      "On this building the OEBF prompt is about 35% **larger**": true
+    },
+    "terraced": {
+      "opus_correct": "30/30 all formats",
+      "haiku_correct_first_time": {
+        "oebf_whole": 28,
+        "oebf_patch": 27,
+        "ifc": 23,
+        "of": 30
+      },
+      "haiku_after_repair": {
+        "oebf_whole": 28,
+        "oebf_patch": 27,
+        "ifc": 26
+      },
+      "haiku_valid_first_time": {
+        "oebf": 30,
+        "ifc": 27
+      },
+      "haiku_output_tokens": {
+        "oebf_patch": 1951,
+        "ifc": 3734
+      },
+      "haiku_time_s": {
+        "oebf_patch": 9.0,
+        "ifc": 17.8
+      },
+      "prompt_size": "OEBF about 15% smaller",
+      "hardest_task": "T8 (move east wall, door stays): Haiku 1/3 whole, 0/3 patch, 0/3 IFC"
+    },
+    "nmb": {
+      "opus_correct": "30/30 both",
+      "haiku_correct_first_time": {
+        "oebf": 28,
+        "ifc": 28,
+        "of": 30
+      },
+      "haiku_output_tokens": {
+        "oebf": 1768,
+        "ifc": 3498
+      },
+      "haiku_time_s": {
+        "oebf": 8.9,
+        "ifc": 16.4
+      },
+      "prompt_size": "OEBF about 35% larger (162,000 against 91,000 characters)"
+    }
+  }
+}

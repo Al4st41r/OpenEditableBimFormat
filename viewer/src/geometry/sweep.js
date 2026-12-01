@@ -405,23 +405,32 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
 
   const bond = rep.alongRun ? _cornerBonds(points, seg, shape, ctx) : null;
   if (bond) {
-    // Units laid from each corner, one run per segment. A unit that ends at a corner ends on the square frame of its own
-    // segment, which may be past the vertex (a unit running through) or short of it, so the mitre frames are not used there.
+    // Units laid from each corner, one run between corners: a straight-through vertex (a ridge point added for a sloping
+    // top, #222) does not break the run. A unit that ends at a corner ends on the square frame of its own segment, which
+    // may be past the vertex (a unit running through) or short of it, so the mitre frames are not used there. A unit that
+    // crosses a straight-through vertex is swept through a frame there, so the clamp to the top can fold at it.
     const squareAt = (s, j) => {
       const a = points[j], d = s - dist[j];
       return { ...seg[j], origin: { x: a.x + seg[j].tangent.x * d, y: a.y + seg[j].tangent.y * d, z: a.z + seg[j].tangent.z * d } };
     };
+    const runs = [];                                                  // [first vertex, last vertex] of each run
+    let from = 0;
+    for (let k = 1; k < n - 1; k++) if (!bond.straight[k]) { runs.push([from, k]); from = k; }
+    runs.push([from, n - 1]);
     rows.forEach((dy, r) => {
       const pts = shape.points.map(p => ({ x: p.x, y: p.y + dy }));
-      for (let j = 0; j < n - 1; j++) {
-        const sv = bond.next[j], ev = bond.prev[j + 1];
-        const lo = dist[j] + (sv ? sv(r) : 0), hi = dist[j + 1] - (ev ? ev(r) : 0);
+      for (const [i0, i1] of runs) {
+        const sv = bond.next[i0], ev = bond.prev[i1];
+        const lo = dist[i0] + (sv ? sv(r) : 0), hi = dist[i1] - (ev ? ev(r) : 0);
         for (const [a, b] of bondedSpans(rep, lo, hi, !!sv, !!ev)) {
           // an end that is the free end of the path keeps its cap setting and angled-end frame (as in the plain case)
-          const freeStart = j === 0 && !sv && a <= EPS, freeEnd = j === n - 2 && !ev && b >= L - EPS;
-          const f0 = freeStart ? frames[0] : squareAt(a, j);
-          const f1 = freeEnd ? frames[n - 1] : squareAt(b, j);
-          _appendSweep(out, [f0, f1], pts, { start: !freeStart || caps.start, end: !freeEnd || caps.end }, tris);
+          const freeStart = i0 === 0 && !sv && a <= EPS, freeEnd = i1 === n - 1 && !ev && b >= L - EPS;
+          let j = i0;                                                 // the segment the unit starts on
+          while (j < i1 - 1 && dist[j + 1] <= a + EPS) j++;
+          const fs = [freeStart ? frames[0] : squareAt(a, j)];
+          for (; j < i1 - 1 && dist[j + 1] < b - EPS; j++) fs.push(squareAt(dist[j + 1], j + 1));
+          fs.push(freeEnd ? frames[n - 1] : squareAt(b, j));
+          _appendSweep(out, fs, pts, { start: !freeStart || caps.start, end: !freeEnd || caps.end }, tris);
         }
       }
     });
@@ -453,8 +462,10 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
  * Where the units of a coursed layer end at each corner, if the layer is to be bonded there (#191, courseBond.js): at
  * every vertex of the path (each a right-angled corner on a horizontal path), at the closing vertex of a closed path
  * (#199) and at a path end that meets a corner
- * junction (options.bonds). Returns null to keep the old drawing: units split on the mitre frame at a vertex and only
- * clipped by the trim plane at a junction. That is the case when any vertex is not a plain right-angled corner (an
+ * junction (options.bonds). A vertex where the path runs straight on (a ridge point added for a sloping top, #222) is no
+ * corner: `straight[k]` marks it, and the units run through it. Returns null to keep the old drawing: units split on the
+ * mitre frame at a vertex and only clipped by the trim plane at a junction. That is the case when any other vertex is
+ * not a plain right-angled corner (an
  * angle, a curve tessellated into many small angles, a slope) or when no corner is bonded at all. A junction end is left
  * to be clipped when the other wall's layer has different course heights (or is not coursed), the walls are not at
  * right angles, or the end is angled; junctionBonds only offers corners (two walls ending at one point), not a T.
@@ -462,7 +473,7 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
  * `prev[k](r)` and `next[k](r)` give, for the arm that ends at vertex k (the segment before it) and the arm that starts
  * there (the segment after it), the distance from the vertex at which the units of course r end (negative: past the vertex).
  *
- * @returns {{prev: Array, next: Array, junctionEnds: string[]}|null}
+ * @returns {{prev: Array, next: Array, straight: boolean[], junctionEnds: string[]}|null}
  */
 function _cornerBonds(points, seg, shape, ctx) {
   const n = points.length;
@@ -471,6 +482,7 @@ function _cornerBonds(points, seg, shape, ctx) {
   const range = lateralRange(shape);
   const joint = rep.pitchRun - rep.depth;
   const prev = new Array(n).fill(null), next = new Array(n).fill(null);
+  const straight = new Array(n).fill(false);
   const plan = (v) => ({ x: v.x, y: v.y });
 
   // corners along the path: the segment before arrives at the vertex, the one after leaves it; the first runs through on
@@ -478,6 +490,7 @@ function _cornerBonds(points, seg, shape, ctx) {
   for (let k = 1; k < n - 1; k++) {
     const a = { dir: { x: -seg[k - 1].tangent.x, y: -seg[k - 1].tangent.y }, binormal: plan(seg[k - 1].binormal) };
     const b = { dir: plan(seg[k].tangent), binormal: plan(seg[k].binormal) };
+    if (_straightThrough(seg[k - 1].tangent, seg[k].tangent)) { straight[k] = true; continue; }
     if (!isRightAngle(a.dir, b.dir)) return null;
     const ownA = { dir: a.dir, range, joint }, ownB = { dir: b.dir, range, joint };
     const partnerA = { binormal: b.binormal, range }, partnerB = { binormal: a.binormal, range };
@@ -517,7 +530,12 @@ function _cornerBonds(points, seg, shape, ctx) {
   }
 
   if (!next.some(Boolean) && !prev.some(Boolean)) return null;
-  return { prev, next, junctionEnds };
+  return { prev, next, straight, junctionEnds };
+}
+
+/** True when two segment directions run the same way in plan: the vertex between them is no corner (#222). */
+function _straightThrough(t0, t1) {
+  return t0.x * t1.x + t0.y * t1.y > 0 && Math.abs(t0.x * t1.y - t0.y * t1.x) < 1e-6;
 }
 
 /** Adjust the frames for the sweep mode. perpendicular leaves them alone. */

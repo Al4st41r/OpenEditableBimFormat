@@ -20,7 +20,7 @@ const SWEEP_MODES = ['perpendicular', 'fixed', 'twisted'];
 const CAPS = ['flat', 'angled', 'open', 'junction'];
 
 /** Fields of a swept element. The twist rate is only shown for twisted sweeps. */
-export function elementFieldSpecs(element) {
+export function elementFieldSpecs(element, pathData) {
   const specs = [
     { key: 'ifc_type',    label: 'IFC type',    kind: 'ifc' },
     { key: 'description', label: 'Description', kind: 'text' },
@@ -37,13 +37,50 @@ export function elementFieldSpecs(element) {
   );
   // a sloping top (#187): the start/end form is edited here; a plane given by point and normal, or a list, in the JSON
   const top = element?.top;
-  if (!top || isStartEndTop(top)) {
-    specs.push(
-      { key: TOP_START, label: 'Top at start', kind: 'length', optional: true, hint: 'Height of the top above the path start; empty: level at the profile height' },
-      { key: TOP_END,   label: 'Top at end',   kind: 'length', optional: true, hint: 'Height of the top above the path end; empty: level at the profile height' },
-    );
+  const straight = pathData === undefined || isStraightPath(pathData);
+  if (straight) {
+    if (!top || isStartEndTop(top)) {
+      specs.push(
+        { key: TOP_START, label: 'Top at start', kind: 'length', optional: true, hint: 'Height of the top above the path start; empty: level at the profile height' },
+        { key: TOP_END,   label: 'Top at end',   kind: 'length', optional: true, hint: 'Height of the top above the path end; empty: level at the profile height' },
+      );
+    }
+  } else {
+    // one plane through the first and last points is rarely what a bent wall needs (#222)
+    const has = isStartEndTop(top);
+    specs.push({ key: 'top_bent_note', kind: 'note', text: (has
+      ? 'Warning: this wall follows a bent path, but its top is one plane through the path start and end. Check the result. '
+      : 'This path is bent, so the start/end top heights are not offered. ')
+      + 'Set a sloping top in the JSON as a plane by point and normal, or as a list of planes.' });
+    if (has) {
+      specs.push(
+        { key: TOP_START, label: 'Top at start', kind: 'length', optional: true, readOnly: true, hint: 'Read only on a bent path' },
+        { key: TOP_END,   label: 'Top at end',   kind: 'length', optional: true, readOnly: true, hint: 'Read only on a bent path' },
+      );
+    }
   }
   return specs;
+}
+
+/**
+ * True when a path is one straight leg in plan: only line segments, and every
+ * point collinear (extra collinear points allowed). Arcs, splines and closed
+ * paths are not straight.
+ */
+export function isStraightPath(pathData, tol = 1e-6) {
+  const segs = pathData?.segments;
+  if (!Array.isArray(segs) || !segs.length || pathData.closed) return false;
+  const pts = [];
+  for (const s of segs) {
+    if (s.type !== undefined && s.type !== 'line') return false;
+    if (!s.start || !s.end) return false;
+    pts.push(s.start, s.end);
+  }
+  const a = pts[0];
+  const b = pts.find(p => Math.hypot(p.x - a.x, p.y - a.y) > tol);
+  if (!b) return true;
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  return pts.every(p => Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / len <= tol);
 }
 
 /** The editor's names for the two heights of an element's start/end top (#187); they are not keys of the entity. */

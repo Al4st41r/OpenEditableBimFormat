@@ -28,6 +28,7 @@ import { AXO_VIEWS } from '../detail-axo/detailAxo.js';
 import { buildLibrary } from './library.js';
 import { createSharedSelection } from './sharedSelection.js';
 import { createLiveModel } from './liveModel.js';
+import { junctionForDetail, memberTops } from '../detail/memberTops.js';
 import { createWindowHistory } from './windowHistory.js';
 import { createWorkspaceState, selectItem, setMode, togglePane, parseWorkspaceUrl, workspaceSearch, recordVisit, backTarget, popHistory, pruneHistory } from './workspaceState.js';
 import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse, createUsageStepper } from '../store/windowLinks.js';
@@ -55,6 +56,8 @@ let profileEditor = null;
 let lastBundle = null;
 let original = { id: null, doc: null };   // the detail as it is in the bundle's files (compare, Download edit)
 let showOriginal = false;
+/** What Show in model is showing: { kind, id, stepper (a detail's junctions), count (a profile's elements), offer }. */
+let nav = null;
 let filter = '';
 
 // ── 3D pane ──────────────────────────────────────────────────────────────────
@@ -165,14 +168,19 @@ function updateLive() {
   if (kind === 'profile') { updateProfileLive(); return; }
   const b = editor.bundle();
   const doc = ws.kind === 'detail' ? shownDoc() : null;   // no item: nothing to show
-  const r = live.update(doc, b?.ctx.profiles ?? {});
+  // The walls' tops (#222): drawn against the junction Show in model is on, or the only junction that uses the detail
+  const chosen = nav?.kind === 'detail' && nav.id === doc?.id ? nav.stepper.current()?.id ?? null : null;
+  const junction = doc && b ? junctionForDetail(doc.id, b.ctx.junctions, chosen) : null;
+  const atJunction = junction ? memberTops(doc, junction, b.ctx) : null;
+  const r = live.update(doc, b?.ctx.profiles ?? {}, atJunction?.tops ?? null);
   if (r.error) editor.status(`The 3D view could not follow the last edit: ${r.error}`, true);
   if (r.changed) {
     if (r.model) viewer.setModel(r.model, (id) => b.ctx.materials[id]?.colour_hex, r.sameDetail, b.ctx.materials);
     $('empty-3d').hidden = !!r.model?.prisms.length;
     $('empty-3d').textContent = r.model ? 'This detail has no solids to draw in 3D.' : 'The 3D view of the detail you pick appears here.';
     $('caption').hidden = !r.model;
-    if (r.model) $('caption').textContent = `${r.model.plane} detail · ${r.model.prisms.length} solids · Z up${showOriginal ? ' · original' : ''}`;
+    if (r.model) $('caption').textContent = `${r.model.plane} detail · ${r.model.prisms.length} solids · Z up${atJunction?.tops.size ? ` · wall tops at ${atJunction.junctionId}` : ''}${showOriginal ? ' · original' : ''}`;
+    for (const w of atJunction?.warnings ?? []) editor.status(w, true);
     shared.fromEditor(r.model, editor.state()?.selection);
   }
   paint3dSelection();
@@ -428,8 +436,6 @@ function linkSession(s) {
 }
 window.addEventListener('pagehide', () => links?.close());
 
-/** What Show in model is showing: { kind, id, stepper (a detail's junctions), count (a profile's elements), offer }. */
-let nav = null;
 function showInModel() {
   if (!links || !ws.kind || !ws.id) return;
   nav = ws.kind === 'profile'
@@ -438,6 +444,7 @@ function showInModel() {
   nav.offer = !links.presence.has(ROLES.MODEL);
   if (!nav.offer) sendToModel();
   renderNav();
+  scheduleLive(true);
 }
 $('show-model-btn').addEventListener('click', () => showInModel());
 
@@ -487,18 +494,20 @@ function renderNav() {
 $('model-nav').addEventListener('click', (e) => {
   const what = e.target.closest('button[data-nav]')?.dataset.nav;
   if (!what || !nav) return;
-  if (what === 'close') { nav = null; renderNav(); return; }
+  if (what === 'close') { nav = null; renderNav(); scheduleLive(true); return; }
   if (what === 'open') { sendToModel({ open: true }); renderNav(); return; }
   if (what === 'prev') nav.stepper.previous();
   if (what === 'next') nav.stepper.next();
   sendToModel();
   renderNav();
+  scheduleLive(true);   // the walls' tops follow the junction on show (#222)
 });
 $('model-nav').addEventListener('change', (e) => {
   if (e.target.dataset.nav !== 'pick' || !nav?.stepper) return;
   nav.stepper.go(Number(e.target.value));
   sendToModel();
   renderNav();
+  scheduleLive(true);
 });
 
 // ── one undo history for the window, and one Save (#233) ─────────────────────

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { topPlanes, topZ, insertTopBreaks, clampMeshToTop } from './wallTop.js';
+import { topPlanes, topZ, insertTopBreaks, clampMeshToTop, maxTopAbovePath, topToJson } from './wallTop.js';
 import { sweepProfile, sweepOptionsFromElement } from './sweep.js';
 
 const wall = [{ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }];
@@ -111,5 +111,57 @@ describe('sweepProfile with a top (#187)', () => {
   test('clampMeshToTop leaves a mesh under the top as it is', () => {
     const [m] = sweepProfile(wall, [band(-0.1, 0.1, 2.7)]);
     expect(clampMeshToTop(m, topPlanes({ type: 'plane', height_at_start_m: 3, height_at_end_m: 3 }, wall))).toBe(m);
+  });
+});
+
+describe('bounded planes (#222)', () => {
+  // a plane at 2 m over the first 4 m of a 10 m wall: a polygon that takes in the wall's whole thickness there
+  const box = [{ x: -1, y: -1 }, { x: 4, y: -1 }, { x: 4, y: 1 }, { x: -1, y: 1 }];
+  const bounded = { type: 'plane', height_at_start_m: 2, height_at_end_m: 2, boundary: box };
+
+  test('topPlanes carries the boundary; topZ applies the plane only inside it', () => {
+    const planes = topPlanes(bounded, wall);
+    expect(planes[0].boundary).toEqual([[-1, -1], [4, -1], [4, 1], [-1, 1]]);
+    expect(topZ(planes, 2, 0)).toBeCloseTo(2);
+    expect(topZ(planes, 6, 0)).toBe(Infinity);   // not cut
+  });
+
+  test('a boundary of fewer than three points is ignored, and the plane applies everywhere', () => {
+    const [p] = topPlanes({ ...bounded, boundary: box.slice(0, 2) }, wall);
+    expect(p.boundary).toBeUndefined();
+    expect(topZ([p], 6, 0)).toBeCloseTo(2);
+  });
+
+  test('the lowest of the planes that apply wins', () => {
+    const planes = topPlanes([{ type: 'plane', height_at_start_m: 3, height_at_end_m: 3 }, bounded], wall);
+    expect(topZ(planes, 2, 0)).toBeCloseTo(2);
+    expect(topZ(planes, 6, 0)).toBeCloseTo(3);
+  });
+
+  test('insertTopBreaks adds a pair of points 1 mm either side of the boundary edge', () => {
+    const pts = insertTopBreaks(wall, topPlanes(bounded, wall));
+    expect(pts.map(q => q.x)).toEqual([0, expect.closeTo(3.999, 9), expect.closeTo(4.001, 9), 10]);
+  });
+
+  test('maxTopAbovePath counts only unbounded planes, so a bounded plane cuts down but never raises', () => {
+    expect(maxTopAbovePath(topPlanes(bounded, wall), wall, 0.2)).toBe(-Infinity);
+    const planes = topPlanes([{ type: 'plane', height_at_start_m: 3, height_at_end_m: 5 }, { ...bounded, height_at_end_m: 9 }], wall);
+    expect(maxTopAbovePath(planes, wall, 0.2)).toBeCloseTo(5);
+  });
+
+  test('the swept wall is cut to 2 m inside the boundary and keeps its profile height outside it', () => {
+    const [mesh] = sweepProfile(wall, [band(-0.1, 0.1, 3)], { top: bounded });
+    for (const [x, z] of xz(mesh)) {
+      if (z < 1e-9) continue;
+      if (x < 3.999 + 1e-6) expect(z).toBeCloseTo(2);
+      else if (x > 4.001 - 1e-6) expect(z).toBeCloseTo(3);
+    }
+    expect(Math.max(...zs(mesh))).toBeCloseTo(3);
+  });
+
+  test('topToJson keeps the boundary', () => {
+    const [p] = topPlanes(bounded, wall);
+    const got = topToJson([p], [0, 0, 0], [10, 0, 0], true);
+    expect(got).toEqual({ type: 'plane', height_at_start_m: 2, height_at_end_m: 2, boundary: box });
   });
 });

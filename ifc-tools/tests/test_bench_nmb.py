@@ -1,7 +1,6 @@
 """The NMB suite of the LLM edit benchmark (#128): its fixtures, reference edits and checks. No model is called."""
 
 import json
-import re
 
 import ifcopenshell
 import pytest
@@ -113,6 +112,9 @@ def test_an_ifc_move_succeeds():
     op = next(o for o in f.by_type("IfcOpeningElement") if o.Name.startswith("Entrance door"))
     pt = op.ObjectPlacement.RelativePlacement.Location
     assert len(f.get_inverse(pt)) == 1
-    line = re.sub(r"\(\(1\.5,", "((2.1,", _line(pt.id()))
+    # 0.6 m east along the wall; the opening is placed in the wall's frame, which starts at the wall's start offset
+    x = pt.Coordinates[0]
+    line = _line(pt.id()).replace(f"(({x:g},", f"(({x + 0.6:g},", 1)
+    assert line != _line(pt.id())
     r = score("ifc", "T1", {"add": [], "replace": [line], "delete": [], "answer": ""})
     assert r["success"], r

@@ -22,6 +22,11 @@
  *            detail's datum (a plan detail's datum is the storey elevation, where its walls stand, and a member has
  *            no elevation of its own): a top-face floor hangs below the walls, a bottom-face slab rises from the datum.
  *
+ * A wall's sloping top (#222). With ctx.memberTops (memberTops in detail/memberTops.js: the elements of one junction
+ * that uses the detail), a member that stands for an element with a `top` is drawn to that top instead of its
+ * profile's height_limit_m: in a plan it rises to the top's height at the junction (never beyond extrusion_m), and in
+ * a section its shapes are cut below the top's line across the wall. Without it, members are drawn as before.
+ *
  * `skipped` is kept for callers and is always empty now.
  */
 
@@ -30,6 +35,7 @@ import { referenceLinesOf, clipOf, resolveMember } from '../detail-editor/refere
 import { buildMemberShapes, isStackedSlab } from '../detail-editor/memberShapes.js';
 import { signedArea } from '../detail/regionGeometry.js';
 import { checkRepeat, expandUnit } from '../detail/regionRepeat.js';
+import { clipBelowLine } from '../detail/memberTops.js';
 
 const ccw = (pts) => (signedArea(pts) < 0 ? [...pts].reverse() : pts);
 
@@ -46,7 +52,8 @@ function boundsOf(polys) {
 
 /**
  * @param {object} detail - Detail entity
- * @param {{ profiles: Map<string, object>|Object<string, object> }} ctx
+ * @param {{ profiles: Map<string, object>|Object<string, object>,
+ *   memberTops?: Map<string, { heightM?: number, lines?: Array<{c0, c1}> }> }} ctx
  * @returns {{ plane: 'plan'|'section', extrusion: number, prisms: Array<object>, skipped: string[],
  *             warnings: string[], bounds: object|null }}
  *   prism: { id, kind: 'region'|'member', role, materialId, points, w0, w1, profileId?, layer?, function?, regionIndex?, unit?,
@@ -85,6 +92,7 @@ export function buildAxoModel(detail, ctx = {}) {
     let placed = resolveMember(detail, member);
     let heightM = profile.height_limit_m;
     let top = extrusion;
+    const elementTop = stacked ? null : ctx.memberTops?.get(member.role) ?? null;
     if (plane === 'section' && !stacked) {
       // Draw the wall a little beyond the regions, centred on the datum, rather than from y = 0 up.
       const lo = rb ? rb.minV - 0.15 : -1.0;
@@ -92,7 +100,8 @@ export function buildAxoModel(detail, ctx = {}) {
       heightM = hi - lo;
       placed = { ...placed, placement: { ...placed.placement, offset_y_m: (placed.placement?.offset_y_m ?? 0) + lo } };
     } else if (plane === 'plan') {
-      top = Math.min(extrusion, profile.height_limit_m ?? extrusion);
+      top = Math.min(extrusion, Number.isFinite(elementTop?.heightM) ? elementTop.heightM : profile.height_limit_m ?? extrusion);
+      if (!(top > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
     }
 
     // A column is a square prism as long as it is wide, not a strip as long as the detail.
@@ -100,7 +109,10 @@ export function buildAxoModel(detail, ctx = {}) {
     const [m0, m1] = plane === 'plan' ? [0, top] : [-length / 2, length / 2];
     const built = buildMemberShapes(placed, profile, { plane, length, heightM, courses: true, wallTop: plane === 'plan' ? top : 0 });
     warnings.push(...built.warnings);
+    const lines = plane === 'section' ? elementTop?.lines ?? [] : [];
     for (const s of built.shapes) {
+      if (lines.length) s.points = lines.reduce((pts, l) => (pts.length ? clipBelowLine(pts, l) : pts), s.points);
+      if (s.points.length < 3) continue;   // wholly above the wall's top
       prisms.push({ kind: 'member', role: member.role, profileId: member.profile_id, layer: s.layer, function: s.function, materialId: s.materialId, points: ccw(s.points), w0: s.w0 ?? m0, w1: s.w1 ?? m1, ...(s.course !== undefined ? { course: s.course } : {}) });
     }
   }

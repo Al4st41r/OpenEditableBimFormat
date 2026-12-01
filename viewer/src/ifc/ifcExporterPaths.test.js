@@ -100,7 +100,7 @@ describe('exporting a wall along its whole path', () => {
   it('sweeps a sloping straight wall along its slope and reads the rise back', async () => {
     const { text, path } = await roundTrip(bundle([{ type: 'line', start: p(0, 0, 0.5), end: p(4, 3, 1.5) }]));
     // the section stays upright: the extrusion runs along the plan direction and rises with the slope
-    expect(text).toMatch(/IFCDIRECTION\(\(0\.,0\.196116,0\.980581\)\)/);
+    expect(text).toMatch(/IFCDIRECTION\(\(0\.,0\.196116\d*,0\.98058\d*\)\)/);
     expect(corners(path)[0]).toEqual([0, 0, 0.5]);
     const end = corners(path)[1];
     expect(end.map(v => Math.round(v * 1e3) / 1e3)).toEqual([4, 3, 1.5]);
@@ -201,7 +201,6 @@ describe('angled ends and sloping multi-piece walls (#198)', () => {
   });
 });
 
-// the browser writes directions to 6 decimals, so a plane comes back to within a few micrometres
 describe('sloping wall tops (#187)', () => {
   const withTop = (top, segments = [{ type: 'line', start: p(0, 0), end: p(10, 0) }]) => {
     const a = bundle(segments);
@@ -236,6 +235,66 @@ describe('sloping wall tops (#187)', () => {
     // the point may be anywhere on the plane: check it lies on the original one
     const q = element.top.point;
     expect(n.y * q.y + n.z * (q.z - 3)).toBeCloseTo(0, 4);
+  });
+});
+
+describe('sloping wall tops: precision and bounded clips (#222)', () => {
+  const withTop = (top, segments = [{ type: 'line', start: p(0, 0), end: p(10, 0) }]) => {
+    const a = bundle(segments);
+    const el = JSON.parse(a.store.get('elements/w1.json'));
+    a.store.set('elements/w1.json', JSON.stringify({ ...el, top }));
+    return a;
+  };
+
+  it('writes a sloping plane precisely enough to come back to 1e-9', async () => {
+    const { element } = await roundTrip(withTop({ type: 'plane', height_at_start_m: 2.4, height_at_end_m: 5.1 }));
+    expect(Math.abs(element.top.height_at_start_m - 2.4)).toBeLessThan(1e-9);
+    expect(Math.abs(element.top.height_at_end_m - 5.1)).toBeLessThan(1e-9);
+  });
+
+  it('keeps a plane across an L-shaped wall to 1e-9 (point and normal)', async () => {
+    const n = { x: 0.1, y: -Math.sin(0.3), z: Math.cos(0.3) };
+    const k = Math.hypot(n.x, n.y, n.z);
+    const { element } = await roundTrip(withTop({ type: 'plane', point: p(0, 0, 3), normal: n },
+      [{ type: 'line', start: p(0, 0), end: p(4, 0) }, { type: 'line', start: p(4, 0), end: p(4, 3) }]));
+    // the importer rounds to 6 decimals: compare the plane's height at a few points, which r6 keeps to 1e-6
+    const t = element.top, z = (x, y) => t.point.z - (t.normal.x * (x - t.point.x) + t.normal.y * (y - t.point.y)) / t.normal.z;
+    const z0 = (x, y) => 3 - (n.x / k * x + n.y / k * y) / (n.z / k);
+    for (const [x, y] of [[0, 0], [4, 0], [4, 3]]) expect(Math.abs(z(x, y) - z0(x, y))).toBeLessThan(1e-5);
+  });
+
+  it('writes a plane with a boundary as a bounded half-space and reads it back with its boundary', async () => {
+    const box = [{ x: -1, y: -1 }, { x: 4, y: -1 }, { x: 4, y: 1 }, { x: -1, y: 1 }];
+    const { text, element, profile } = await roundTrip(withTop([
+      { type: 'plane', height_at_start_m: 2, height_at_end_m: 2, boundary: box },
+      { type: 'plane', point: p(4, 0, 2.2), normal: { x: -0.3, y: 0, z: 1 }, boundary: [{ x: 4, y: -1 }, { x: 10, y: -1 }, { x: 7, y: 1 }] },
+    ]));
+    expect(text.match(/IFCPOLYGONALBOUNDEDHALFSPACE/g)).toHaveLength(2);
+    expect(text).not.toMatch(/IFCHALFSPACESOLID/);
+    expect(profile.height_limit_m).toBeCloseTo(2.5);   // only bounded planes: the body keeps its profile height
+    const level = element.top.find(t => t.boundary.length === 4), sloping = element.top.find(t => t.boundary.length === 3);
+    expect(level.height_at_start_m).toBeCloseTo(2, 9);
+    expect(level.height_at_end_m).toBeCloseTo(2, 9);
+    expect(level.boundary).toEqual(box);
+    expect(sloping.boundary).toEqual([{ x: 4, y: -1 }, { x: 10, y: -1 }, { x: 7, y: 1 }]);
+    expect(sloping.height_at_start_m).toBeCloseTo(1, 9);   // 2.2 m at x = 4, rising 0.3 m per metre along x
+    expect(sloping.height_at_end_m).toBeCloseTo(4, 9);
+  });
+
+  it('still leaves out a bounded clip whose prism is not upright', async () => {
+    const text = await exportBundleToIfc(withTop({ type: 'plane', height_at_start_m: 2, height_at_end_m: 3,
+      boundary: [{ x: -1, y: -1 }, { x: 4, y: -1 }, { x: 4, y: 1 }] }));
+    // tip the boundary prism over: its Position's Z axis runs along X
+    const pos = text.match(/IFCPOLYGONALBOUNDEDHALFSPACE\(#\d+,\.F\.,#(\d+),/)[1];
+    const tipped = text
+      .replace(new RegExp(`^#${pos}=IFCAXIS2PLACEMENT3D\\((#\\d+),\\$,\\$\\);`, 'm'), `#${pos}=IFCAXIS2PLACEMENT3D($1,#999001,#999002);`)
+      .replace(/^ENDSEC;\s*END-ISO/m, '#999001=IFCDIRECTION((1.,0.,0.));\n#999002=IFCDIRECTION((0.,1.,0.));\nENDSEC;\nEND-ISO');
+    expect(tipped).toMatch(/#999001,#999002/);
+    const back = memoryAdapter();
+    const { elementIds, warnings } = await importIfcText(tipped, back);
+    const element = JSON.parse(back.store.get(`elements/${elementIds[0]}.json`));
+    expect(element.top).toBeUndefined();
+    expect(warnings.join('\n')).toMatch(/a sloping clip bounded to part of the wall was left out/);
   });
 });
 

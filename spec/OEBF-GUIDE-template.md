@@ -225,6 +225,15 @@ How the optional sweep fields behave:
   each point, so two planes that cross over the wall make a ridge there. When `top` is
   present it sets the wall's height and may rise above the profile's `height_limit_m`. To
   lower the eaves of a mono-pitch wall to 2.2 m, change `height_at_start_m` to 2.2.
+  On a bent path (an L, or several legs) the start/end form is still a single plane through
+  the path's first and last points: it does not follow each leg. For an L-shaped wall give a
+  point and normal (one plane over both legs) or a list of planes.
+  Any plane may carry `boundary`, a plan polygon of at least three `{"x": ..., "y": ...}`
+  points in model coordinates; the plane then applies only inside it (a clip over part of
+  the wall). The top at a point is the lowest of the planes that apply there, and where no
+  plane applies the wall is not cut. A bounded plane only cuts the wall down: it does not
+  raise it above the profile height. At each place the path crosses the edge of a boundary,
+  the top steps almost vertically.
 
 
 **Step 3.** Register in `model.json`:
@@ -882,7 +891,9 @@ several legs, or a curve, which gives an arc), converted from the file's length 
 A body that is a mapped item is read through its mapping; a boolean result is read from its
 first operand, a vertical clipping plane across an end trims the path there (an end cut at
 an angle gets `cap_*: "angled"`), a level clip across the top sets the wall's height, a
-sloping clip across the top becomes the element's `top` (one plane per clip), and a box cut
+sloping clip across the top becomes the element's `top` (one plane per clip; a clip bounded
+by a polygon whose prism runs straight up and down keeps that polygon as the plane's
+`boundary`), and a box cut
 out of the wall becomes an `Opening`. Any
 other body (a BREP or a face set) is stood in for by its plan bounding box, with a warning.
 A beam or column swept from a section that is not a rectangle (I, T, L, U, C, circle,
@@ -901,8 +912,8 @@ An `IfcOpeningElement` that voids an imported wall becomes an `Opening` (positio
 sill read from its box), and the `IfcDoor` or `IfcWindow` that fills it becomes an `Object` with a box
 `Symbol` of its size. A door or window in no opening hangs on the wall it stands in, as an
 `Object` with `base_height_m` and no `opening_id`; one that stands in no imported wall is
-skipped with a warning. A clip bounded to part of the wall, a sloping clip that removes the
-bottom, and shapes the import cannot read, are left out with a warning. Geometry edited in another tool is not read back when the OEBF record is present; the
+skipped with a warning. A clip bounded by a prism that is not upright, a sloping clip that
+removes the bottom, and shapes the import cannot read, are left out with a warning. Geometry edited in another tool is not read back when the OEBF record is present; the
 import says when an element was moved there.
 
 ### Mapping to IFC classes and property sets (`ifc/mapping.json`)

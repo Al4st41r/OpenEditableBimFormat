@@ -46,4 +46,18 @@ describe('createLiveModel', () => {
     const r = live.update({ id: 'd', plane: 'section', members: [], geometry: { extrusion_m: 0.5, regions: [{ material_id: 'm', vertices: [{ x: 0, y: 0 }, { x: 0.1, y: 0 }, { x: 0.1, y: 0.1 }] }] } }, {});
     expect(r.model.prisms).toHaveLength(1);
   });
+
+  it('rebuilds when the walls\' tops change, and passes them to the build (#222)', () => {
+    const build = vi.fn((d, ctx) => ({ id: d.id, tops: ctx.memberTops ?? null }));
+    const live = createLiveModel({ build });
+    const doc = { id: 'd', members: [] };
+    expect(live.update(doc, {}).model.tops).toBeNull();
+    expect(live.update(doc, {}, new Map()).changed).toBe(false);   // no tops: as before
+    const tops = new Map([['wall', { heightM: 2 }]]);
+    const r = live.update(doc, {}, tops);
+    expect(r).toMatchObject({ changed: true, sameDetail: true });
+    expect(r.model.tops).toBe(tops);
+    expect(live.update(doc, {}, new Map([['wall', { heightM: 2 }]])).changed).toBe(false);
+    expect(live.update(doc, {}, new Map([['wall', { heightM: 2.5 }]])).changed).toBe(true);
+  });
 });

@@ -108,6 +108,17 @@ describe('computeQuantities', () => {
     expect(r.rows[0].volumeM3).toBeCloseTo(1.2, 6);
   });
 
+  it('counts a bounded top only inside its boundary, the profile height elsewhere (#222)', () => {
+    const r = computeQuantities({
+      materials: MATERIALS,
+      elements: [{ id: 'e', path_id: 'p', profile_id: 'pr', top: { type: 'plane', height_at_start_m: 2, height_at_end_m: 2,
+        boundary: [{ x: -1, y: -1 }, { x: 2, y: -1 }, { x: 2, y: 1 }, { x: -1, y: 1 }] } }],
+      paths: [straight('p', 4)],
+      profiles: [profile('pr', [band('mat-conc', 0.1)], { height_limit_m: 3 })],
+    });
+    expect(r.rows[0].areaM2).toBeCloseTo(2 * 2 + 2 * 3, 2);   // the 2 mm step at the boundary edge counts half
+  });
+
   it('skips a coursed layer under a sloping top rather than guess it', () => {
     const coursed = profile('pc', [{ type: 'region', material_id: 'mat-brick', vertices: [{ x: 0, y: 0 }, { x: 0.1, y: 0 }, { x: 0.1, y: 0.065 }, { x: 0, y: 0.065 }], depth_m: 0.215, repeat_x_m: 0.225, repeat_y_m: 0.075 }]);
     const r = computeQuantities({ materials: MATERIALS, elements: [{ id: 'e', path_id: 'p', profile_id: 'pc', top: { type: 'plane', height_at_start_m: 2, height_at_end_m: 3 } }], paths: [straight('p', 2)], profiles: [coursed] });

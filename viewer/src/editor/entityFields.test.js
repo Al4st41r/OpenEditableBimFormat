@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import {
   elementFieldSpecs, slabFieldSpecs, withMaterialOptions, storeyFieldSpecs, parseFieldValue, applyFieldValue,
-  pathSummary, setPathNodeAxis, storeyHeights, IFC_ELEMENT_TYPES, fieldValue, TOP_START, TOP_END,
+  pathSummary, setPathNodeAxis, isStraightPath, storeyHeights, IFC_ELEMENT_TYPES, fieldValue, TOP_START, TOP_END,
 } from './entityFields.js';
 
 const element = {
@@ -170,5 +170,31 @@ describe('sloping top fields (#187)', () => {
     expect(applyFieldValue(element, TOP_START, 3).top).toEqual({ type: 'plane', height_at_start_m: 3, height_at_end_m: 3 });
     expect(applyFieldValue(sloped, TOP_END, 6).top).toEqual({ type: 'plane', height_at_start_m: 2.4, height_at_end_m: 6 });
     expect(applyFieldValue(sloped, TOP_END, 6)).not.toHaveProperty(TOP_END);
+  });
+});
+
+describe('sloping top on a bent path (#222)', () => {
+  const L = (a, b) => ({ type: 'line', start: { x: a[0], y: a[1], z: 0 }, end: { x: b[0], y: b[1], z: 0 } });
+  const straight = { segments: [L([0, 0], [2, 1]), L([2, 1], [6, 3])] };
+  const bent = { segments: [L([0, 0], [4, 0]), L([4, 0], [4, 3])] };
+  const sloped = { ...element, top: { type: 'plane', height_at_start_m: 2.4, height_at_end_m: 5.1 } };
+  test('isStraightPath accepts collinear legs and rejects bends, arcs and closed paths', () => {
+    expect(isStraightPath(straight)).toBe(true);
+    expect(isStraightPath({ segments: [L([0, 0], [1, 0])] })).toBe(true);
+    expect(isStraightPath(bent)).toBe(false);
+    expect(isStraightPath({ segments: [{ type: 'arc', start: { x: 0, y: 0 }, end: { x: 1, y: 0 } }] })).toBe(false);
+    expect(isStraightPath({ closed: true, segments: straight.segments })).toBe(false);
+    expect(isStraightPath(undefined)).toBe(false);
+  });
+  test('a straight path offers the fields; a bent one gives a note instead', () => {
+    expect(elementFieldSpecs(element, straight).map(s => s.key)).toContain(TOP_START);
+    const keys = elementFieldSpecs(element, bent).map(s => s.key);
+    expect(keys).not.toContain(TOP_START);
+    expect(keys).toContain('top_bent_note');
+  });
+  test('an existing start/end top on a bent path stays visible, read only, with a warning', () => {
+    const specs = elementFieldSpecs(sloped, bent);
+    expect(specs.find(s => s.key === TOP_START).readOnly).toBe(true);
+    expect(specs.find(s => s.kind === 'note').text).toMatch(/Warning/);
   });
 });

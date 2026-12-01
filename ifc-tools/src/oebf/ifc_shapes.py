@@ -773,6 +773,23 @@ def _bound(halfspace, m, scale, angle_unit):
     return inside
 
 
+def _bound_plan(halfspace, m, scale, angle_unit):
+    """The boundary of a polygonal-bounded half-space as a plan polygon [(x, y), ...] in world metres, when its
+    Position's Z axis is vertical (the boundary prism runs straight up and down); None otherwise, or when the boundary
+    cannot be read (#222)."""
+    if not halfspace.is_a("IfcPolygonalBoundedHalfSpace"):
+        return None
+    place = m @ _axis2_matrix(halfspace.Position, scale)
+    z = place[:3, 2] / max(np.linalg.norm(place[:3, 2]), 1e-12)
+    if abs(z[2]) < 1 - 1e-6:
+        return None
+    segs = curve_segments(halfspace.PolygonalBoundary, scale, angle_unit)
+    poly = _polygon(segs) if segs else []
+    if len(poly) < 3:
+        return None
+    return [tuple(float(v) for v in (place @ np.array([p[0], p[1], 0.0, 1.0]))[:2]) for p in poly]
+
+
 def _base(segments):
     return min(min(s["start"][2], s["end"][2]) for s in segments)
 
@@ -802,7 +819,9 @@ def clip_path(entity, segments, height=None, thickness=None):
     one that misses the wall altogether is ignored.
 
     A sloping half-space that removes what is above, unbounded, is a sloping top (#187): it goes in `tops` as
-    (point, normal), in world coordinates, the normal pointing up.
+    (point, normal), in world coordinates, the normal pointing up. One bounded by a polygon whose prism runs straight
+    up and down (a sloping one, or a level one over part of the wall) goes in as (point, normal, boundary), the
+    boundary a plan polygon in world coordinates (#222).
 
     Returns (segments, angles, boxes, notes, height, tops): angles maps "start"/"end" to the angle of that end in degrees
     (see `end_angle`), boxes are the world points of solids cut out of the wall (openings made by a boolean), notes
@@ -845,17 +864,19 @@ def clip_path(entity, segments, height=None, thickness=None):
             point, inward = plane   # inward: towards the material that is removed
             inside = _bound(operand, m, scale, angle_unit)
             bounded = " bounded to part of the wall" if inside else ""
-            if abs(inward[2]) > 0.99:
+            if abs(inward[2]) > 1 - 1e-9:   # level; a gentle slope is a sloping top (#222)
                 if height is None:
                     notes.append("a clip across the top or bottom was left out (the wall's height is not known)")
                     continue
                 base = _base(segments)
                 if inside is not None:
                     hits = inside(_footprint_corners(segments, thickness, float(point[2])))
-                    if not any(hits):
-                        continue
                     if not all(hits):
-                        notes.append(f"a clip across the top or bottom{bounded} was left out")
+                        plan = _bound_plan(operand, m, scale, angle_unit) if inward[2] > 0 else None
+                        if plan:   # a level top over part of the wall: a plane with a boundary (#222)
+                            tops.append((np.asarray(point, dtype=float), np.array([0.0, 0.0, 1.0]), plan))
+                        elif any(hits):
+                            notes.append(f"a clip across the top or bottom{bounded} was left out")
                         continue
                 level = float(point[2])
                 if inward[2] > 0:   # removes what is above: the top comes down
@@ -874,8 +895,11 @@ def clip_path(entity, segments, height=None, thickness=None):
                                     s[key] = (s[key][0], s[key][1], s[key][2] + level - base)
                 continue
             if abs(inward[2]) > 0.01:
+                plan = _bound_plan(operand, m, scale, angle_unit) if inside is not None and inward[2] > 0 else None
                 if inward[2] > 0 and inside is None:   # removes what is above: a sloping top (#187)
                     tops.append((np.asarray(point, dtype=float), np.asarray(inward, dtype=float) / np.linalg.norm(inward)))
+                elif plan:   # the same over part of the wall, inside an upright boundary prism (#222)
+                    tops.append((np.asarray(point, dtype=float), np.asarray(inward, dtype=float) / np.linalg.norm(inward), plan))
                 else:
                     notes.append(f"a sloping clip{bounded} was left out")
                 continue

@@ -1153,6 +1153,22 @@ function boundTest(reader, half, m) {
   });
 }
 
+/**
+ * The boundary of a polygonal-bounded half-space as a plan polygon [[x, y], ...] in world metres, when its Position's
+ * Z axis is vertical (the boundary prism runs straight up and down); null otherwise, or when it cannot be read (#222,
+ * as ifc_shapes._bound_plan).
+ */
+function boundPlan(reader, half, m) {
+  if (half.type !== 'IFCPOLYGONALBOUNDEDHALFSPACE') return null;
+  const place = matMul(m, axis2Matrix(reader, half.attrs[2]));
+  const z = unit([place[0][2], place[1][2], place[2][2]]);
+  if (Math.abs(z[2]) < 1 - 1e-6) return null;
+  const segs = curveSegments(reader, reader.get(half.attrs[3]));
+  const poly = segs ? polygonOf(segs) : [];
+  if (poly.length < 3) return null;
+  return poly.map(([x, y]) => apply(place, [x, y, 0]).slice(0, 2));
+}
+
 /** Plan corners of the wall at height z: each line's ends either side of the centreline by half the thickness. */
 function footprintCorners(segments, thickness, z) {
   const half = (thickness ?? 0) / 2;
@@ -1190,14 +1206,16 @@ export function endAngle(outward, removed) {
  * or raising the base. A polygonal-bounded half-space counts only where its boundary takes in the whole of the
  * wall's end (or, for a level cut, its whole plan), and one that misses the wall is ignored. A solid cut out of the
  * wall gives its world points in `boxes` (an opening made by a boolean); an unbounded sloping cut removing the top
- * is a sloping top, in `tops` (#187). Returns {segments, angles, height, boxes, notes, tops}.
+ * is a sloping top, in `tops` (#187); one bounded by a polygon whose prism runs straight up and down (sloping, or
+ * level over part of the wall) is one too, with its plan `boundary` (#222). Returns {segments, angles, height, boxes,
+ * notes, tops}.
  */
 export function clipPath(reader, items, segments, height, thickness = null) {
   segments = segments.map(s => ({ ...s, start: [...s.start], end: [...s.end], ...(s.mid ? { mid: [...s.mid] } : {}) }));
   const angles = {};
   const notes = [];
   const boxes = [];
-  const tops = [];   // sloping tops (#187): {point, n} in world coordinates, n up
+  const tops = [];   // sloping tops (#187): {point, n, boundary?} in world coordinates, n up
   // the body's own cuts: not those of an Axis curve that comes first
   const solidItems = items.filter(i => !/CURVE$|^IFCPOLYLINE$/.test(i.item.type));
   const body = solidItems[0] ?? items[0];
@@ -1236,13 +1254,18 @@ export function clipPath(reader, items, segments, height, thickness = null) {
     if (isTrue(operand.attrs[1])) removed = mul(removed, -1);
     const inside = boundTest(reader, operand, m);
     const bounded = inside ? ' bounded to part of the wall' : '';
-    if (Math.abs(removed[2]) > 0.99) {
+    if (Math.abs(removed[2]) > 1 - 1e-9) {   // level; a gentle slope is a sloping top (#222)
       if (height == null) { notes.push("a clip across the top or bottom was left out (the wall's height is not known)"); continue; }
       const base = Math.min(...segments.flatMap(s => [s.start[2], s.end[2]]));
       if (inside) {
         const hits = inside(footprintCorners(segments, thickness, point[2]));
-        if (!hits.some(Boolean)) continue;
-        if (!hits.every(Boolean)) { notes.push(`a clip across the top or bottom${bounded} was left out`); continue; }
+        if (!hits.every(Boolean)) {
+          // a level top over part of the wall: a plane with a boundary (#222)
+          const plan = removed[2] > 0 ? boundPlan(reader, operand, m) : null;
+          if (plan) tops.push({ point, n: [0, 0, 1], boundary: plan });
+          else if (hits.some(Boolean)) notes.push(`a clip across the top or bottom${bounded} was left out`);
+          continue;
+        }
       }
       const level = point[2];
       if (removed[2] > 0) {
@@ -1259,7 +1282,9 @@ export function clipPath(reader, items, segments, height, thickness = null) {
     }
     if (Math.abs(removed[2]) > 0.01) {
       // removes what is above, unbounded: a sloping top (#187), as ifc_shapes.clip_path
+      const plan = inside && removed[2] > 0 ? boundPlan(reader, operand, m) : null;
       if (removed[2] > 0 && !inside) tops.push({ point, n: removed });
+      else if (plan) tops.push({ point, n: removed, boundary: plan });   // over part of the wall, an upright prism (#222)
       else notes.push(`a sloping clip${bounded} was left out`);
       continue;
     }

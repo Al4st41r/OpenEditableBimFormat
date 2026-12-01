@@ -241,3 +241,99 @@ describe('the outer corner of a butt or mitre is filled for layers that are not 
     expect(junctionBonds([north, east], [{ ...mitre, trim_planes: [{ element_id: north.id }] }]).get(north.id).end.extend).toBe(false);
   });
 });
+
+describe('a straight-through vertex does not stop the corners bonding (#222)', () => {
+  const shapes = buildProfileShape({ ...brick, height_limit_m: 0.31 });
+  const bbox = (m) => {
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < m.vertices.length; i += 3) for (let c = 0; c < 3; c++) {
+      b[c] = Math.min(b[c], m.vertices[i + c]); b[c + 3] = Math.max(b[c + 3], m.vertices[i + c]);
+    }
+    return b;
+  };
+  /** Units: the pieces of the mesh, as sets of triangles joined by vertices at one place (a unit split at a vertex is one). */
+  const units = (m) => {
+    const key = (i) => [0, 1, 2].map(c => Math.round(m.vertices[3 * i + c] * 1e5)).join(',');
+    const parent = new Map();
+    const find = (k) => { while (parent.get(k) !== k) k = parent.get(k); return k; };
+    for (const i of m.indices) if (!parent.has(key(i))) parent.set(key(i), key(i));
+    for (let t = 0; t < m.indices.length; t += 3) {
+      const a = find(key(m.indices[t]));
+      parent.set(find(key(m.indices[t + 1])), a); parent.set(find(key(m.indices[t + 2])), find(a));
+    }
+    return new Set([...parent.keys()].map(find)).size;
+  };
+  /** Units of one course whose plan box overlaps the square S. */
+  const coverOf = (m, S, z0, z1) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, found = 0;
+    const parent = Array.from({ length: m.vertices.length / 3 }, (_, i) => i);
+    const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    for (let t = 0; t < m.indices.length; t += 3) {
+      const a = find(m.indices[t]);
+      parent[find(m.indices[t + 1])] = a; parent[find(m.indices[t + 2])] = a;
+    }
+    const groups = new Map();
+    for (const i of new Set(m.indices)) {
+      const g = find(i), v = [m.vertices[3 * i], m.vertices[3 * i + 1], m.vertices[3 * i + 2]];
+      const b = groups.get(g) ?? { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity };
+      b.x0 = Math.min(b.x0, v[0]); b.x1 = Math.max(b.x1, v[0]); b.y0 = Math.min(b.y0, v[1]); b.y1 = Math.max(b.y1, v[1]); b.z0 = Math.min(b.z0, v[2]);
+      groups.set(g, b);
+    }
+    return [...groups.values()].filter(b => b.z0 > z0 - 1e-6 && b.z0 < z1 && overlapArea(b, S) > 1e-9);
+  };
+
+  test('an L with an extra point on one leg is laid as the L without it', () => {
+    const plain = sweepProfile([P(0, 0), P(1.2, 0), P(1.2, 1.2)], shapes)[0];
+    const extra = sweepProfile([P(0, 0), P(0.5, 0), P(1.2, 0), P(1.2, 0.7), P(1.2, 1.2)], shapes)[0];
+    expect(units(extra)).toBe(units(plain));
+    bbox(extra).forEach((v, i) => expect(v).toBeCloseTo(bbox(plain)[i], 6));
+    // still bonded: the first course's through unit reaches the outer face of the second leg
+    expect(bbox(extra)[3]).toBeCloseTo(1.302, 6);
+  });
+
+  test('a closed ring with an extra point on one side is laid as the ring without it', () => {
+    const ring = [P(0, 0), P(2, 0), P(2, 1.5), P(0, 1.5), P(0, 0)];
+    const plain = sweepProfile(ring, shapes)[0];
+    const extra = sweepProfile([P(0, 0), P(1.03, 0), P(2, 0), P(2, 1.5), P(0, 1.5), P(0, 0)], shapes)[0];
+    expect(units(extra)).toBe(units(plain));
+    bbox(extra).forEach((v, i) => expect(v).toBeCloseTo(bbox(plain)[i], 6));
+  });
+
+  test('a path with no right-angled corner is still drawn unbonded', () => {
+    const s = buildProfileShape({ ...brick, height_limit_m: 0.07 });
+    const m = sweepProfile([P(0, 0), P(0.5, 0), P(1.0, 0), P(1.4, 0.4)], s)[0];
+    const without = sweepProfile([P(0, 0), P(1.0, 0), P(1.4, 0.4)], s)[0];
+    expect(m.bondedEnds).toBeUndefined();
+    expect(m.vertices.length).toBeGreaterThan(without.vertices.length);   // as before #222: units split on the mitre frame at the vertices
+    expect(units(m)).toBe(units(without));
+  });
+
+  test('a gabled ring (top as two planes) keeps its corners bonded and folds at the ridge', () => {
+    // a 4 x 3 ring with a ridge across it at x = 2, eaves at 0.15 m and the ridge at 0.25 m (inside the top course)
+    const ring = [P(0, 0), P(4, 0), P(4, 3), P(0, 3), P(0, 0)];
+    const top = [
+      { type: 'plane', point: { x: 0, y: 0, z: 0.15 }, normal: { x: -0.05, y: 0, z: 1 } },
+      { type: 'plane', point: { x: 4, y: 0, z: 0.15 }, normal: { x: 0.05, y: 0, z: 1 } },
+    ];
+    const tall = buildProfileShape({ ...brick, height_limit_m: 0.31 });
+    const flat = sweepProfile(ring, tall)[0];
+    const gable = sweepProfile(ring, tall, { top })[0];
+    // the ridge adds a point on the two long sides; the corners are bonded as on the flat ring: each corner square is
+    // covered on the first course, by one unit running through
+    const S = { x0: -0.102, x1: 0, y0: -0.102, y1: 0 };
+    for (const m of [flat, gable]) {
+      const cover = coverOf(m, S, 0, 0.05);
+      expect(cover.length).toBe(1);
+      expect(cover[0].x1 - cover[0].x0).toBeLessThan(cover[0].y1 - cover[0].y0);   // the last side (along -y) runs through
+    }
+    // no unit sits across a corner on the mitre: a bonded corner unit reaches the outer face of the other side
+    const b = bbox(gable);
+    expect(b[0]).toBeCloseTo(-0.102, 6);
+    expect(b[1]).toBeCloseTo(-0.102, 6);
+    // the top folds at the ridge: the highest vertex is at the ridge (x = 2), and is no higher than it
+    let zMax = -Infinity, xAt = NaN;
+    for (let i = 0; i < gable.vertices.length; i += 3) if (gable.vertices[i + 2] > zMax) { zMax = gable.vertices[i + 2]; xAt = gable.vertices[i]; }
+    expect(zMax).toBeCloseTo(0.25, 6);
+    expect(xAt).toBeCloseTo(2, 6);
+  });
+});
