@@ -9,6 +9,7 @@ Three things are read back, each only when the IFC holds it:
 Each returns None (or empty) when the IFC does not hold the data, so the importer can fall back to its placeholders.
 """
 
+import math
 import re
 
 import numpy as np
@@ -120,39 +121,106 @@ def _rect_of(profile, scale):
     return (xs[0] + xs[1]) / 2, (ys[0] + ys[1]) / 2, xs[1] - xs[0], ys[1] - ys[0]
 
 
+def _solid_axis(item, world, scale):
+    """The axis line of one extruded solid: {start, end, thickness, height, upright?} for a rectangle footprint
+    extruded upwards (its centreline along the rectangle's long side, X) or for any section swept along (start and
+    end from the extrusion; thickness and height from the section when it is a rectangle). None for anything else."""
+    if not item.is_a("IfcExtrudedAreaSolid"):
+        return None
+    solid = world @ _axis2_matrix(item.Position, scale)
+    depth = float(item.Depth) * scale
+    direction = solid[:3, :3] @ np.array([float(v) for v in item.ExtrudedDirection.DirectionRatios])
+    profile = item.SweptArea
+    rect = _rect_of(profile, scale)   # (centre x, centre y, x size, y size) in the profile's plane, metres
+    at = solid @ _axis2_matrix(getattr(profile, "Position", None), scale)
+    if abs(direction[2]) / max(np.linalg.norm(direction), 1e-12) >= VERTICAL:
+        if rect is None:
+            return None
+        cx, cy, xdim, ydim = rect
+        a, b = at @ np.array([cx - xdim / 2, cy, 0, 1]), at @ np.array([cx + xdim / 2, cy, 0, 1])
+        return {"start": tuple(float(v) for v in a[:3]), "end": tuple(float(v) for v in b[:3]),
+                "thickness": ydim, "height": depth, "upright": True}
+    a = solid @ np.array([0, 0, 0, 1])
+    end = a[:3] + direction * depth
+    return {"start": tuple(float(v) for v in a[:3]), "end": tuple(float(v) for v in end),
+            "thickness": rect[2] if rect is not None else None,
+            "height": rect[3] if rect is not None else None}
+
+
+CHAIN_REACH = 3   # how far (in thicknesses) a joint may lie from the solids it joins for them to be one chained wall
+_TOL = 1e-3
+
+
+def _chain(lines):
+    """The path through the axis lines of several solids, consecutive in item order (#202), as ifcShapes.chainAxes:
+    each joint where consecutive lines cross in plan (its height along the first of the two), or the midpoint of the
+    two ends when they are near parallel. A line may run either way (an upright rectangle's X side has no sense). The
+    first start and the last end are the solids' own. None unless every joint lies near the solids it joins, the
+    thicknesses agree and every segment runs the way of its solid. Segments are (start, end) tuples."""
+    t0 = lines[0]["thickness"]
+    if t0 is None or t0 <= 0 or any(l["thickness"] is None or abs(l["thickness"] - t0) > max(_TOL, t0 * 0.01) for l in lines):
+        return None
+    reach = CHAIN_REACH * t0 + _TOL
+    plan = lambda p, q: math.hypot(p[0] - q[0], p[1] - q[1])
+    flip = lambda l: {**l, "start": l["end"], "end": l["start"]}
+    near = lambda p, l: min(plan(p, l["start"]), plan(p, l["end"]))
+    ls = [flip(lines[0]) if near(lines[0]["start"], lines[1]) < near(lines[0]["end"], lines[1]) else lines[0]]
+    for l in lines[1:]:
+        ls.append(flip(l) if plan(l["end"], ls[-1]["end"]) < plan(l["start"], ls[-1]["end"]) else l)
+    pts = [np.array(ls[0]["start"], dtype=float)]
+    for a, b in zip(ls, ls[1:]):
+        sa, ea, sb, eb = (np.array(a["start"], dtype=float), np.array(a["end"], dtype=float),
+                          np.array(b["start"], dtype=float), np.array(b["end"], dtype=float))
+        da, db = ea - sa, eb - sb
+        la, lb = math.hypot(da[0], da[1]), math.hypot(db[0], db[1])
+        if la < 1e-9 or lb < 1e-9:
+            return None
+        den = da[0] * db[1] - da[1] * db[0]
+        if abs(den) / (la * lb) < 1e-6:
+            joint = (ea + sb) / 2
+        else:
+            w = sb - sa
+            joint = sa + da * ((w[0] * db[1] - w[1] * db[0]) / den)
+        if plan(joint, ea) > reach or plan(joint, sb) > reach:
+            return None
+        pts.append(joint)
+    pts.append(np.array(ls[-1]["end"], dtype=float))
+    out = []
+    for l, p, q in zip(ls, pts, pts[1:]):
+        d = np.array(l["end"], dtype=float) - np.array(l["start"], dtype=float)
+        if plan(p, q) < 1e-6 or (q[0] - p[0]) * d[0] + (q[1] - p[1]) * d[1] <= 0:
+            return None
+        out.append((tuple(float(v) for v in p), tuple(float(v) for v in q)))
+    return out
+
+
 def wall_axis(entity):
     """{start, end, thickness, height} in world metres for a wall swept from a rectangle, else None.
 
     A footprint (rectangle) extruded upwards gives the centreline along the rectangle's long side (X), the thickness
     from its other side and the height from the depth. A section extruded along the wall (the way OEBF exports) gives
     the start and end from the extrusion, and the thickness from the section's width. `upright` marks the first kind,
-    whose centreline is the middle of the wall rather than its reference line."""
+    whose centreline is the middle of the wall rather than its reference line.
+
+    start and end are those of the first such solid. When the body has several of the same kind that chain into one
+    path (the legs of an L, or the runs of an OEBF sloping wall with no Axis, #202), `segments` is that path as
+    (start, end) pairs."""
+    lines = []
     try:
         scale = unit_scale(entity)
         for item, world, _ in body_items(entity):
-            if not item.is_a("IfcExtrudedAreaSolid"):
-                continue
-            solid = world @ _axis2_matrix(item.Position, scale)
-            depth = float(item.Depth) * scale
-            direction = solid[:3, :3] @ np.array([float(v) for v in item.ExtrudedDirection.DirectionRatios])
-            profile = item.SweptArea
-            rect = _rect_of(profile, scale)   # (centre x, centre y, x size, y size) in the profile's plane, metres
-            at = solid @ _axis2_matrix(getattr(profile, "Position", None), scale)
-            if abs(direction[2]) / max(np.linalg.norm(direction), 1e-12) >= VERTICAL:
-                if rect is None:
-                    continue
-                cx, cy, xdim, ydim = rect
-                a, b = at @ np.array([cx - xdim / 2, cy, 0, 1]), at @ np.array([cx + xdim / 2, cy, 0, 1])
-                return {"start": tuple(float(v) for v in a[:3]), "end": tuple(float(v) for v in b[:3]),
-                        "thickness": ydim, "height": depth, "upright": True}
-            a = solid @ np.array([0, 0, 0, 1])
-            end = a[:3] + direction * depth
-            return {"start": tuple(float(v) for v in a[:3]), "end": tuple(float(v) for v in end),
-                    "thickness": rect[2] if rect is not None else None,
-                    "height": rect[3] if rect is not None else None}
+            line = _solid_axis(item, world, scale)
+            if line is not None and (not lines or bool(line.get("upright")) == bool(lines[0].get("upright"))):
+                lines.append(line)
     except Exception:
-        pass
-    return None
+        pass   # an item that cannot be read ends the chain; those before it still count
+    if not lines:
+        return None
+    out = dict(lines[0])
+    segments = _chain(lines) if len(lines) > 1 else None
+    if segments:
+        out["segments"] = segments
+    return out
 
 
 _FUNCTIONS = (

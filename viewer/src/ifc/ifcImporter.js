@@ -319,7 +319,7 @@ function _elementShape(reader, product, warnings, label) {
   const footprint = axis ? null : footprintAxis(reader, items);
   let thickness = (axis ?? footprint)?.thickness ?? null;
   let height = (axis ?? footprint)?.height ?? null;
-  let segments = drawn ?? (axis ? [{ type: 'line', start: axis.start, end: axis.end }] : null) ?? footprint?.segments ?? null;
+  let segments = drawn ?? (axis ? (axis.segments ?? [{ type: 'line', start: axis.start, end: axis.end }]) : null) ?? footprint?.segments ?? null;
   // a path read from the middle of the body is the wall's centreline, so its build-up is centred on it
   let centred = !drawn && (!!axis?.upright || (!axis && segments != null));
   const solids = items.filter(i => i.item.type === 'IFCEXTRUDEDAREASOLID');

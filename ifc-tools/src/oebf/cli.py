@@ -21,10 +21,12 @@ def ifc_import(ifc_file, output):
 @cli.command()
 @click.argument("oebf_dir", type=click.Path(exists=True))
 @click.option("--output", "-o", required=True, help="Output IFC file path")
-def ifc_export(oebf_dir, output):
+@click.option("--parts-per-piece", is_flag=True,
+              help="Write a wall of several pieces as an IfcWall with one IfcBuildingElementPart per piece")
+def ifc_export(oebf_dir, output, parts_per_piece):
     """Export an OEBF bundle to IFC."""
     from .ifc_exporter import export_ifc
-    export_ifc(Path(oebf_dir), Path(output))
+    export_ifc(Path(oebf_dir), Path(output), parts_per_piece=parts_per_piece)
     click.echo(f"Exported {oebf_dir} → {output}")
 
 

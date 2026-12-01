@@ -32,6 +32,8 @@ uv run oebf ifc-export my-model.oebf --output model-out.ifc
 
 Converts an OEBF bundle directory back to IFC. The output opens in Revit, FreeCAD, BIMvision, or any IFC-compatible viewer.
 
+A wall on a path of several pieces (legs, curves, or the runs of a sloping wall) is written as one `IfcWall` with a body of several items. Add `--parts-per-piece` to write it as an `IfcWall` that holds the path (its Axis) and the layer set, with one `IfcBuildingElementPart` per piece aggregated under it. The model editor's IFC menu has the same choice: Export IFC (parts per piece).
+
 ### Validate a bundle
 
 ```bash

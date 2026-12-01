@@ -765,25 +765,87 @@ export function sectionProfile(reader, product, items) {
 }
 
 /**
+ * The axis line of one extruded solid: {start, end, thickness, height, upright?} for a rectangle footprint extruded
+ * upwards (its centreline along the rectangle's X side) or for any section swept along (start and end from the
+ * extrusion; thickness and height from the section when it is a rectangle). null for anything else.
+ */
+function solidAxis(reader, item, m) {
+  if (item.type !== 'IFCEXTRUDEDAREASOLID') return null;
+  const { solid, d, depth } = solidFrame(reader, item, m);
+  const profile = reader.get(item.attrs[0]);
+  const r = rectOf(reader, profile);
+  const at = matMul(solid, axis2Matrix(reader, positionOf(profile)));
+  if (Math.abs(d[2]) >= VERTICAL) {
+    if (!r) return null;
+    return { start: apply(at, [r.cx - r.x / 2, r.cy, 0]), end: apply(at, [r.cx + r.x / 2, r.cy, 0]), thickness: r.y, height: depth, upright: true };
+  }
+  const a = apply(solid, [0, 0, 0]);
+  return { start: a, end: add(a, mul(d, depth)), thickness: r ? r.x : null, height: r ? r.y : null };
+}
+
+/** How far (in thicknesses) a joint may lie from the solids it joins for them to be read as one chained wall. */
+const CHAIN_REACH = 3;
+
+/**
+ * The path through the axis lines of several solids, consecutive in item order (#202), as ifc_reconstruct._chain:
+ * each joint where consecutive lines cross in plan (its height along the first of the two), or the midpoint of the
+ * two ends when they are near parallel. A line may run either way (an upright rectangle's X side has no sense).
+ * The first start and the last end are the solids' own. null unless every joint lies near the solids it joins,
+ * the thicknesses agree and every segment runs the way of its solid.
+ */
+function chainAxes(lines) {
+  const t0 = lines[0].thickness;
+  if (t0 == null || t0 <= 0 || lines.some(l => l.thickness == null || Math.abs(l.thickness - t0) > Math.max(TOL, t0 * 0.01))) return null;
+  const reach = CHAIN_REACH * t0 + TOL;
+  const flip = (l) => ({ ...l, start: l.end, end: l.start });
+  const near = (p, l) => Math.min(dist2(p, l.start), dist2(p, l.end));
+  const ls = [near(lines[0].start, lines[1]) < near(lines[0].end, lines[1]) ? flip(lines[0]) : lines[0]];
+  for (const l of lines.slice(1)) ls.push(dist2(l.end, ls.at(-1).end) < dist2(l.start, ls.at(-1).end) ? flip(l) : l);
+  const pts = [ls[0].start];
+  for (let i = 0; i + 1 < ls.length; i++) {
+    const [a, b] = [ls[i], ls[i + 1]];
+    const da = sub(a.end, a.start), db = sub(b.end, b.start);
+    const la = Math.hypot(da[0], da[1]), lb = Math.hypot(db[0], db[1]);
+    if (la < 1e-9 || lb < 1e-9) return null;
+    const den = da[0] * db[1] - da[1] * db[0];
+    let joint;
+    if (Math.abs(den) / (la * lb) < 1e-6) joint = mul(add(a.end, b.start), 0.5);
+    else {
+      const w = sub(b.start, a.start);
+      joint = add(a.start, mul(da, (w[0] * db[1] - w[1] * db[0]) / den));
+    }
+    if (dist2(joint, a.end) > reach || dist2(joint, b.start) > reach) return null;
+    pts.push(joint);
+  }
+  pts.push(ls.at(-1).end);
+  const segments = [];
+  for (let i = 0; i < ls.length; i++) {
+    const [p, q] = [pts[i], pts[i + 1]];
+    const d = sub(ls[i].end, ls[i].start);
+    if (dist2(p, q) < 1e-6 || (q[0] - p[0]) * d[0] + (q[1] - p[1]) * d[1] <= 0) return null;
+    segments.push(line(p, q));
+  }
+  return segments;
+}
+
+/**
  * {start, end, thickness, height} of a wall swept from a rectangle: extruded up from a footprint (the centreline
  * along the rectangle's X side; `upright` is set, as that line is the wall's middle, not its reference line), or swept
- * along from a section (an OEBF export). null otherwise.
+ * along from a section (an OEBF export). null otherwise. start and end are those of the first such solid; when the
+ * body has several of the same kind that chain into one path (the legs of an L, or the runs of an OEBF sloping wall
+ * with no Axis, #202), `segments` is that path.
  */
 export function wallAxis(reader, items) {
+  const lines = [];
   for (const { item, m } of items) {
-    if (item.type !== 'IFCEXTRUDEDAREASOLID') continue;
-    const { solid, d, depth } = solidFrame(reader, item, m);
-    const profile = reader.get(item.attrs[0]);
-    const r = rectOf(reader, profile);
-    const at = matMul(solid, axis2Matrix(reader, positionOf(profile)));
-    if (Math.abs(d[2]) >= VERTICAL) {
-      if (!r) continue;
-      return { start: apply(at, [r.cx - r.x / 2, r.cy, 0]), end: apply(at, [r.cx + r.x / 2, r.cy, 0]), thickness: r.y, height: depth, upright: true };
-    }
-    const a = apply(solid, [0, 0, 0]);
-    return { start: a, end: add(a, mul(d, depth)), thickness: r ? r.x : null, height: r ? r.y : null };
+    const l = solidAxis(reader, item, m);
+    if (l && (!lines.length || !!l.upright === !!lines[0].upright)) lines.push(l);
   }
-  return null;
+  if (!lines.length) return null;
+  const out = { ...lines[0] };
+  const segments = lines.length > 1 ? chainAxes(lines) : null;
+  if (segments) out.segments = segments;
+  return out;
 }
 
 /**
@@ -1142,15 +1204,18 @@ export function clipPath(reader, items, segments, height, thickness = null) {
   let cuts = body?.cuts ?? [];
   if (solidItems.length > 1 && segments.length) {
     // a wall of one solid per piece (#198): each piece is mitred at its joints, which are not the wall's ends; only the
-    // cuts on the path's own start (the first piece's) and end (the last piece's) are the wall's
+    // cuts on the path's own start (the first piece's) and end (the last piece's) are the wall's: a plane through that
+    // end (an Axis stopping at the cut), or one that removes it (a path read from the solids, which run on past an
+    // angled end, #202). A mitre at a joint keeps the end.
     const at = (list, point) => list.filter(({ operand, m }) => {
       if (operand?.type !== 'IFCHALFSPACESOLID') return false;
       const surface = reader.get(operand.attrs[0]);
       if (surface?.type !== 'IFCPLANE') return false;
       const place = matMul(m, axis2Matrix(reader, surface.attrs[0]));
-      const n = unit([place[0][2], place[1][2], place[2][2]]);
+      let n = unit([place[0][2], place[1][2], place[2][2]]);
+      if (isTrue(operand.attrs[1])) n = mul(n, -1);   // towards the material removed
       const o = [place[0][3], place[1][3], place[2][3]];
-      return Math.abs(n[0] * (point[0] - o[0]) + n[1] * (point[1] - o[1]) + n[2] * (point[2] - o[2])) < 1e-6;
+      return n[0] * (point[0] - o[0]) + n[1] * (point[1] - o[1]) + n[2] * (point[2] - o[2]) > -1e-6;
     });
     const a = segments[0].start, b = segments.at(-1).end;
     cuts = Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9 ? [] : [...at(solidItems[0].cuts ?? [], a), ...at(solidItems.at(-1).cuts ?? [], b)];

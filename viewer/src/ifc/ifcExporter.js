@@ -3,6 +3,7 @@
  *
  * Usage:
  *   const ifcText = await exportBundleToIfc(adapter);
+ *   const ifcText = await exportBundleToIfc(adapter, { partsPerPiece: true });   // a wall of several pieces as parts
  *   // trigger download of ifcText as a .ifc file
  */
 
@@ -16,9 +17,13 @@ const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
  * Export the current bundle to IFC4 STEP format.
  *
  * @param {object} adapter  — FsaAdapter or MemoryAdapter
+ * @param {object} [options]
+ * @param {boolean} [options.partsPerPiece] — write a wall of several pieces (legs, curves, the runs of a sloping wall)
+ *   as an IfcWall holding its Axis and layer set, with one IfcBuildingElementPart per piece aggregated under it,
+ *   rather than one IfcWall with a multi-item body (#202)
  * @returns {Promise<string>} IFC STEP file content
  */
-export async function exportBundleToIfc(adapter) {
+export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {}) {
   const manifest = await adapter.readJson('manifest.json');
 
   let model = { elements: [], slabs: [] };
@@ -52,7 +57,7 @@ export async function exportBundleToIfc(adapter) {
       let   profile = null;
       try { profile = await adapter.readJson(`profiles/${elem.profile_id}.json`); } catch { /* no profile */ }
 
-      const id = gen.wall(elem, path, profile, matById, ctxId);
+      const id = gen.wall(elem, path, profile, matById, ctxId, { partsPerPiece });
       if (id) contained.push(id);
     } catch (e) {
       console.warn(`IFC export: skipping element ${elemId}: ${e.message}`);
@@ -83,6 +88,7 @@ class IfcGen {
   constructor() {
     this._lines  = [];
     this._nextId = 1;
+    this._types  = new Map();   // id -> entity type, for a part's representation type
   }
 
   _id()          { return this._nextId++; }
@@ -90,6 +96,7 @@ class IfcGen {
   _refs(ids)     { return `(${ids.map(i => '#' + i).join(',')})` || '()'; }
 
   _emit(id, type, ...attrs) {
+    this._types.set(id, type);
     this._lines.push(`#${id}=${type}(${attrs.join(',')});`);
     return id;
   }
@@ -235,14 +242,20 @@ class IfcGen {
    * `ends` is a list of {point: [x, y], out: [x, y], angle}: the path's end point and its outward direction in plan in
    * the element's frame, and the angle in degrees; the cut face's outward normal is the outward direction turned
    * anticlockwise by the angle. The half-space (AgreementFlag FALSE) is on the side the normal points to and is removed.
+   * An end with a `bound` (a closed plan outline, segments as planCurve takes) is cut only inside that outline, by an
+   * IFCPOLYGONALBOUNDEDHALFSPACE: on a wall of several pieces the cut stays on the end piece and cannot reach the next
+   * leg (#202).
    */
   clipEnds(body, ends) {
-    for (const { point, out, angle = 0 } of ends) {
+    for (const { point, out, angle = 0, bound = null } of ends) {
       const a = angle * Math.PI / 180;
       const normal = [out[0] * Math.cos(a) - out[1] * Math.sin(a), out[0] * Math.sin(a) + out[1] * Math.cos(a), 0];
       const plane = this._emit(this._id(), 'IFCPLANE',
         this._ref(this.axis2place3d(this.pt3(point[0], point[1], 0), this.dir3(...normal), this.dir3(0, 0, 1))));
-      const half = this._emit(this._id(), 'IFCHALFSPACESOLID', this._ref(plane), '.F.');
+      const half = bound
+        ? this._emit(this._id(), 'IFCPOLYGONALBOUNDEDHALFSPACE', this._ref(plane), '.F.',
+          this._ref(this.axis2place3d(this.pt3(0, 0, 0))), this._ref(this.planCurve(bound, true)))
+        : this._emit(this._id(), 'IFCHALFSPACESOLID', this._ref(plane), '.F.');
       body = this._emit(this._id(), 'IFCBOOLEANCLIPPINGRESULT', '.DIFFERENCE.', this._ref(body), this._ref(half));
     }
     return body;
@@ -269,7 +282,7 @@ class IfcGen {
     return body;
   }
 
-  wall(elem, pathData, profile, matById, ctxId) {
+  wall(elem, pathData, profile, matById, ctxId, { partsPerPiece = false } = {}) {
     const pieces = planPieces(pathData);
     if (!pieces.length) {
       console.warn(`IFC export: skipping ${elem.description || elem.id}: its path has no length in plan`);
@@ -296,7 +309,7 @@ class IfcGen {
       bodies = [bodies];
       clipped = Object.keys(angles).length > 0;
     } else {
-      ({ lp, bodies, axisRep, clipped } = this._footprintBody(elem, pathData, pieces, totalWidth, wallHeight, originX, angles));
+      ({ lp, bodies, axisRep, clipped } = this._footprintBody(elem, pathData, pieces, totalWidth, wallHeight, originX, angles, partsPerPiece));
     }
     if (tops.length) {
       // every body's placement is in plan at the path's first point, X along its first tangent
@@ -305,18 +318,33 @@ class IfcGen {
       clipped = true;
     }
 
-    // Shape representations: the body, and for a wall that is not one straight line its path as the Axis
-    const shapeReps = [this._emit(this._id(), 'IFCSHAPEREPRESENTATION',
+    // Shape representations: the body, and for a wall that is not one straight line its path as the Axis. With
+    // parts per piece the bodies go to the parts and the wall keeps only its Axis.
+    const asParts = partsPerPiece && bodies.length > 1;
+    const shapeReps = asParts ? [] : [this._emit(this._id(), 'IFCSHAPEREPRESENTATION',
       this._ref(ctxId), "'Body'", clipped ? "'Clipping'" : "'SweptSolid'", this._refs(bodies))];
     if (axisRep) shapeReps.push(axisRep);
-    const prodShape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE',
-      '$', '$', this._refs(shapeReps));
+    const prodShape = shapeReps.length ? this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE',
+      '$', '$', this._refs(shapeReps)) : null;
 
     // Wall entity
+    const name     = elem.description || 'Wall';
     const stepType = (elem.ifc_type || 'IfcWall').toUpperCase();
     const wallId   = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${_esc(elem.description || 'Wall')}'`, '$', '$',
-      this._ref(lp), this._ref(prodShape), '$', '$.NOTDEFINED.$');
+      `'${_guid()}'`, '$', `'${_esc(name)}'`, '$', '$',
+      this._ref(lp), prodShape ? this._ref(prodShape) : '$', '$', '$.NOTDEFINED.$');
+
+    // Parts: each body in the wall's own frame (a placement relative to the wall's), aggregated by the wall (#202)
+    const partIds = !asParts ? [] : bodies.map((body, i) => {
+      const plp = this._emit(this._id(), 'IFCLOCALPLACEMENT', this._ref(lp), this._ref(this.axis2place3d(this.pt3(0, 0, 0))));
+      const kind = this._types.get(body) === 'IFCEXTRUDEDAREASOLID' ? "'SweptSolid'" : "'Clipping'";
+      const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(
+        this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", kind, `(${this._ref(body)})`))})`);
+      return this._emit(this._id(), 'IFCBUILDINGELEMENTPART',
+        `'${_guid()}'`, '$', `'${_esc(`${name} piece ${i + 1}`)}'`, '$', '$',
+        this._ref(plp), this._ref(shape), '$', '.NOTDEFINED.');
+    });
+    if (partIds.length) this.aggregate(wallId, partIds);
 
     // Material layer set
     if (profile?.assembly?.length) {
@@ -337,6 +365,10 @@ class IfcGen {
       this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL',
         `'${_guid()}'`, '$', '$', '$',
         `(${this._ref(wallId)})`, this._ref(usage));
+      // a part runs its own way, so it takes the layer set itself rather than the wall's usage
+      if (partIds.length) {
+        this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${_guid()}'`, '$', '$', '$', this._refs(partIds), this._ref(layerSet));
+      }
     }
 
     return wallId;
@@ -389,9 +421,10 @@ class IfcGen {
    * representation holding the path itself. A closed path (a loop) is an outline with a hole. The element is placed at
    * the path's start with its X along the first piece. Angled ends are cut by half-spaces as on a straight wall; a
    * curved end is cut on its end tangent, its faces run on along that tangent to reach the cut. A path that is not
-   * level goes to _slopingBody (#198). Returns {lp, bodies, axisRep, clipped}.
+   * level goes to _slopingBody (#198). With `perPiece` each piece is extruded on its own, the band between its two
+   * mitres (a curved end's run-on piece with its piece), for parts per piece (#202). Returns {lp, bodies, axisRep, clipped}.
    */
-  _footprintBody(elem, pathData, pieces, totalWidth, wallHeight, originX, angles = {}) {
+  _footprintBody(elem, pathData, pieces, totalWidth, wallHeight, originX, angles = {}, perPiece = false) {
     angles = { ...angles };
     pieces = [...pieces];
     const meets = dist2(pieces[0].start, pieces.at(-1).end) < 1e-9;
@@ -413,42 +446,71 @@ class IfcGen {
 
     // an angled end: a line's end runs on along itself; a curved end gets a straight piece along its end tangent
     const reach = Math.max(Math.abs(originX), Math.abs(totalWidth - originX));
-    const chain = [...local], extend = {};
+    const chain = [...local], extend = {}, runOnPieces = {};
     for (const [end, a] of Object.entries(angles)) {
       const e = reach * Math.abs(Math.tan(a * Math.PI / 180));
       const piece = end === 'start' ? local[0] : local.at(-1);
       if (piece.type === 'line') { extend[end] = e; continue; }
       const t = tangent(piece, end);
       const q = piece[end];
+      runOnPieces[end] = 1;
       if (end === 'start') chain.unshift({ type: 'line', start: [q[0] - t[0] * e, q[1] - t[1] * e], end: q });
       else chain.push({ type: 'line', start: q, end: [q[0] + t[0] * e, q[1] + t[1] * e] });
     }
     // profile x runs to the right of the path, so the left face is originX to the left and the right face the rest
     const leftFace = offsetChain(chain, originX, closed, extend);
     const rightFace = offsetChain(chain, originX - totalWidth, closed, extend);
-    let profile;
-    if (closed) {
-      // the larger ring is the outline, the other the hole
-      const [outer, inner] = Math.abs(ringArea(leftFace)) >= Math.abs(ringArea(rightFace)) ? [leftFace, rightFace] : [rightFace, leftFace];
-      profile = this._emit(this._id(), 'IFCARBITRARYPROFILEDEFWITHVOIDS', '.AREA.', '$',
-        this._ref(this.planCurve(outer, true)), this._refs([this.planCurve(inner, true)]));
-    } else {
-      const back = reverseChain(rightFace);
-      const outline = [...leftFace, { type: 'line', start: leftFace.at(-1).end, end: back[0].start }, ...back,
-        { type: 'line', start: back.at(-1).end, end: leftFace[0].start }];
-      profile = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', '$', this._ref(this.planCurve(outline, true)));
-    }
-    const solidPlace = this.axis2place3d(this.pt3(0, 0, 0));
-    let body = this._emit(this._id(), 'IFCEXTRUDEDAREASOLID',
-      this._ref(profile), this._ref(solidPlace), this._ref(this.dir3(0, 0, 1)), `${_f(wallHeight)}`);
-    body = this.clipEnds(body, Object.entries(angles).map(([end, angle]) => {
+    const extrude = (prof) => this._emit(this._id(), 'IFCEXTRUDEDAREASOLID',
+      this._ref(prof), this._ref(this.axis2place3d(this.pt3(0, 0, 0))), this._ref(this.dir3(0, 0, 1)), `${_f(wallHeight)}`);
+    const band = (from = 0, to = chain.length) => this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', '$',
+      this._ref(this.planCurve(bandOutline(leftFace.slice(from, to), rightFace.slice(from, to)), true)));
+    const cutAt = (end, bound = null) => {
       const piece = end === 'start' ? local[0] : local.at(-1);
       const t = tangent(piece, end);
-      return { point: piece[end], out: end === 'start' ? [-t[0], -t[1]] : t, angle };
-    }));
+      return { point: piece[end], out: end === 'start' ? [-t[0], -t[1]] : t, angle: angles[end], bound };
+    };
+    let bodies;
+    if (perPiece && local.length > 1) {
+      // [from, to) in the chain for each piece: a curved end's run-on piece goes with the piece it runs on from
+      const shift = runOnPieces.start ?? 0;
+      const ranges = local.map((_, i) => [i + shift, i + 1 + shift]);
+      ranges[0][0] = 0;
+      ranges.at(-1)[1] = chain.length;
+      bodies = ranges.map(([from, to], i) => {
+        const ends = Object.keys(angles).filter(end => (end === 'start' ? i === 0 : i === local.length - 1));
+        return this.clipEnds(extrude(band(from, to)), ends.map(end => cutAt(end)));
+      });
+    } else {
+      let profile;
+      if (closed) {
+        // the larger ring is the outline, the other the hole
+        const [outer, inner] = Math.abs(ringArea(leftFace)) >= Math.abs(ringArea(rightFace)) ? [leftFace, rightFace] : [rightFace, leftFace];
+        profile = this._emit(this._id(), 'IFCARBITRARYPROFILEDEFWITHVOIDS', '.AREA.', '$',
+          this._ref(this.planCurve(outer, true)), this._refs([this.planCurve(inner, true)]));
+      } else {
+        profile = band();
+      }
+      // on a wall of several pieces an angled end's cut is bounded to the end piece (its run-on piece too, for a
+      // curved end): the band a little wider than the wall between the free end and the mitre at the piece's other
+      // end (#202)
+      const bounds = {};
+      if (local.length > 1) {
+        const margin = 0.05;
+        const wide = { ...extend };
+        for (const end of Object.keys(angles)) wide[end] = (extend[end] ?? 0) + margin;
+        const bigLeft = offsetChain(chain, reach + margin, closed, wide);
+        const bigRight = offsetChain(chain, -(reach + margin), closed, wide);
+        for (const end of Object.keys(angles)) {
+          const n = 1 + (runOnPieces[end] ?? 0);
+          const at = end === 'start' ? [0, n] : [chain.length - n, chain.length];
+          bounds[end] = bandOutline(bigLeft.slice(...at), bigRight.slice(...at));
+        }
+      }
+      bodies = [this.clipEnds(extrude(profile), Object.keys(angles).map(end => cutAt(end, bounds[end])))];
+    }
     const axisRep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION',
       this._ref(this.axisContext()), "'Axis'", "'Curve2D'", `(${this._ref(this.planCurve(local, closed))})`);
-    return { lp, bodies: [body], axisRep, clipped: Object.keys(angles).length > 0 };
+    return { lp, bodies, axisRep, clipped: Object.keys(angles).length > 0 };
   }
 
   /**
@@ -597,6 +659,13 @@ class IfcGen {
 }
 
 // ── Utility functions ──────────────────────────────────────────────────────
+
+/** The closed outline of a band between a left face and a right face (segment chains running the same way). */
+function bandOutline(leftFace, rightFace) {
+  const back = reverseChain(rightFace);
+  return [...leftFace, { type: 'line', start: leftFace.at(-1).end, end: back[0].start }, ...back,
+    { type: 'line', start: back.at(-1).end, end: leftFace[0].start }];
+}
 
 const IFC_GUID_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
 

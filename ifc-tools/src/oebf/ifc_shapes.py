@@ -820,12 +820,14 @@ def clip_path(entity, segments, height=None, thickness=None):
     cuts = body[0][2] if body else []
     if len(body) > 1 and segments:
         # a wall of one solid per piece (#198): each piece is mitred at its joints, which are not the wall's ends; only
-        # the cuts on the path's own start (the first piece's) and end (the last piece's) are the wall's
+        # the cuts on the path's own start (the first piece's) and end (the last piece's) are the wall's: a plane
+        # through that end (an Axis stopping at the cut), or one that removes it (a path read from the solids, which
+        # run on past an angled end, #202). A mitre at a joint keeps the end.
         def at(cut_list, point):
             kept = []
             for cut in cut_list:
                 plane = _plane(cut[1], cut[2], scale) if cut[1].is_a("IfcHalfSpaceSolid") else None
-                if plane is not None and abs(float(np.dot(np.array(point, dtype=float) - plane[0], plane[1]))) < 1e-6:
+                if plane is not None and float(np.dot(np.array(point, dtype=float) - plane[0], plane[1])) > -1e-6:
                     kept.append(cut)
             return kept
         a, b = segments[0]["start"], segments[-1]["end"]

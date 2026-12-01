@@ -4,6 +4,7 @@ from pathlib import Path
 
 import ifcopenshell
 import ifcopenshell.api
+import ifcopenshell.guid
 import ifcopenshell.api.root
 import ifcopenshell.api.unit
 import ifcopenshell.api.context
@@ -25,7 +26,10 @@ from . import wall_top
 WALL_HEIGHT = 2.7
 
 
-def export_ifc(oebf_dir: Path, ifc_path: Path) -> None:
+def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False) -> None:
+    """Export a bundle to IFC4. `parts_per_piece` writes a wall of several pieces (legs, curves, the runs of a sloping
+    wall) as an IfcWall holding its Axis and layer set, with one IfcBuildingElementPart per piece aggregated under it,
+    rather than one IfcWall with a multi-item body (#202)."""
     manifest = json.loads((oebf_dir / "manifest.json").read_text())
     model_data = json.loads((oebf_dir / "model.json").read_text())
     materials_lib = json.loads((oebf_dir / "materials" / "library.json").read_text())
@@ -65,7 +69,8 @@ def export_ifc(oebf_dir: Path, ifc_path: Path) -> None:
 
     exported = {}   # OEBF id -> IFC entity, for the property sets that refer back to elements
     for element_id in model_data.get("elements", []):
-        entity = _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context)
+        entity = _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context,
+                                 parts_per_piece)
         if entity is not None:
             exported[element_id] = entity
 
@@ -82,7 +87,8 @@ def export_ifc(oebf_dir: Path, ifc_path: Path) -> None:
     ifc.write(str(ifc_path))
 
 
-def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context=None):
+def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context=None,
+                    parts_per_piece=False):
     try:
         elem = json.loads((oebf_dir / "elements" / f"{element_id}.json").read_text())
         path_data = json.loads((oebf_dir / "paths" / f"{elem['path_id']}.json").read_text())
@@ -127,10 +133,12 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
                                   _end_angles(elem))
         else:
             _assign_footprint_body(ifc, entity, body_context, axis_context or body_context, element_id, path_data,
-                                   pieces, total_width, origin_x, height, _end_angles(elem))
+                                   pieces, total_width, origin_x, height, _end_angles(elem), parts_per_piece)
         if tops:
             _clip_top(ifc, entity, tops)
         _assign_material_layers(ifc, entity, profile_data["assembly"], mat_by_id, mapping, origin_x)
+        if parts_per_piece:
+            _split_into_parts(ifc, entity, body_context)
     _assign_property_set(ifc, entity, elem.get("properties", {}), mapping)
 
     ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[entity])
@@ -315,8 +323,11 @@ def _assign_body_geometry(ifc, entity, context,
 def _clip_ends(ifc, body, ends):
     """The body cut at each angled end by a vertical half-space (IfcBooleanClippingResult). `ends` maps "start"/"end"
     to (the path's end point and its outward direction, both in plan in the element's frame, and the angle in
-    degrees): the cut face's outward normal is the outward direction turned anticlockwise by the angle."""
-    for end, (point, out, angle) in ends.items():
+    degrees, and optionally a closed plan outline): the cut face's outward normal is the outward direction turned
+    anticlockwise by the angle. An end with an outline is cut only inside it, by an IfcPolygonalBoundedHalfSpace: on a
+    wall of several pieces the cut stays on the end piece and cannot reach the next leg (#202)."""
+    for end, (point, out, angle, *rest) in ends.items():
+        bound = rest[0] if rest else None
         a = math.radians(angle)
         normal = [out[0] * math.cos(a) - out[1] * math.sin(a), out[0] * math.sin(a) + out[1] * math.cos(a), 0.0]
         plane = ifc.create_entity("IfcPlane", Position=ifc.create_entity(
@@ -325,9 +336,23 @@ def _clip_ends(ifc, body, ends):
             Axis=ifc.create_entity("IfcDirection", DirectionRatios=normal),
             RefDirection=ifc.create_entity("IfcDirection", DirectionRatios=[0.0, 0.0, 1.0])))
         # AgreementFlag FALSE: the half-space is on the side the normal points to, beyond the end, and is removed
-        half = ifc.create_entity("IfcHalfSpaceSolid", BaseSurface=plane, AgreementFlag=False)
+        if bound:
+            half = ifc.create_entity(
+                "IfcPolygonalBoundedHalfSpace", BaseSurface=plane, AgreementFlag=False,
+                Position=ifc.create_entity("IfcAxis2Placement3D", Location=ifc.create_entity(
+                    "IfcCartesianPoint", Coordinates=[0.0, 0.0, 0.0])),
+                PolygonalBoundary=_curve(ifc, bound, closed=True))
+        else:
+            half = ifc.create_entity("IfcHalfSpaceSolid", BaseSurface=plane, AgreementFlag=False)
         body = ifc.create_entity("IfcBooleanClippingResult", Operator="DIFFERENCE", FirstOperand=body, SecondOperand=half)
     return body
+
+
+def _band_outline(left, right):
+    """The closed outline of a band between a left face and a right face (segment chains running the same way)."""
+    back = [{**seg, "start": seg["end"], "end": seg["start"]} for seg in reversed(right)]
+    return (left + [{"type": "line", "start": left[-1]["end"], "end": back[0]["start"]}] + back
+            + [{"type": "line", "start": back[-1]["end"], "end": left[0]["start"]}])
 
 
 # ── walls on a path that is not one straight line (#180) ─────────────────────
@@ -443,14 +468,15 @@ def _ring_area(segments):
 
 
 def _assign_footprint_body(ifc, entity, context, axis_context, element_id, path_data, pieces, total_width, origin_x,
-                           height, angles=None):
+                           height, angles=None, per_piece=False):
     """A wall on a path of several segments, or a curve: its plan outline (the path's two faces, mitred at each
     corner, an arc's faces as concentric arcs) extruded up by the wall's height, as other tools write walls, plus an
     Axis representation holding the path itself, the wall's reference line. The element is placed at the path's start
     with its X along the first segment. Angled ends are cut by half-spaces as on a straight wall; a curved end is
     cut on its end tangent, its faces run on along that tangent to reach the cut (#190). A closed path (a loop) is
     an outline with a hole: the outer face and the inner one, mitred at every corner, and has no ends to angle. A path
-    that is not level is not an outline: see _assign_sloping_body (#198)."""
+    that is not level is not an outline: see _assign_sloping_body (#198). With `per_piece` each piece is extruded on
+    its own, the band between its two mitres (a curved end's run-on piece with its piece), for parts per piece (#202)."""
     angles = dict(angles or {})
     pieces = list(pieces)
     meets = math.dist(pieces[0]["start"][:2], pieces[-1]["end"][:2]) < 1e-9
@@ -474,7 +500,7 @@ def _assign_footprint_body(ifc, entity, context, axis_context, element_id, path_
     reach = max(abs(origin_x), abs(total_width - origin_x))
     run = {end: reach * abs(math.tan(math.radians(a))) for end, a in angles.items()}
     # a line's end runs on along itself; a curved end gets a straight piece along its end tangent for the faces to follow
-    chain, extend = list(local), {}
+    chain, extend, run_on_pieces = list(local), {}, {}
     for end, e in run.items():
         piece = local[0] if end == "start" else local[-1]
         if piece["type"] == "line":
@@ -482,6 +508,7 @@ def _assign_footprint_body(ifc, entity, context, axis_context, element_id, path_
             continue
         t = _tangent(piece, end)
         p = piece[end]
+        run_on_pieces[end] = 1
         if end == "start":
             chain.insert(0, {"type": "line", "start": (p[0] - t[0] * e, p[1] - t[1] * e, 0.0), "end": p})
         else:
@@ -489,31 +516,54 @@ def _assign_footprint_body(ifc, entity, context, axis_context, element_id, path_
     # profile x runs to the right of the path, so the left face is origin_x to the left and the right face the rest
     left = _offset_chain(chain, origin_x, extend, closed)
     right = _offset_chain(chain, origin_x - total_width, extend, closed)
-    if closed:
-        # the larger ring is the outline, the other the hole
-        rings = sorted((left, right), key=lambda r: -abs(_ring_area(r)))
-        profile = ifc.create_entity("IfcArbitraryProfileDefWithVoids", ProfileType="AREA",
-                                    OuterCurve=_curve(ifc, rings[0], closed=True),
-                                    InnerCurves=[_curve(ifc, rings[1], closed=True)])
-    else:
-        back = [{**seg, "start": seg["end"], "end": seg["start"]} for seg in reversed(right)]
-        outline = (left + [{"type": "line", "start": left[-1]["end"], "end": back[0]["start"]}] + back
-                   + [{"type": "line", "start": back[-1]["end"], "end": left[0]["start"]}])
-        profile = ifc.create_entity("IfcArbitraryClosedProfileDef", ProfileType="AREA", OuterCurve=_curve(ifc, outline, closed=True))
-    solid = ifc.create_entity(
-        "IfcExtrudedAreaSolid", SweptArea=profile,
+    extrude = lambda prof: ifc.create_entity(
+        "IfcExtrudedAreaSolid", SweptArea=prof,
         Position=ifc.create_entity("IfcAxis2Placement3D", Location=ifc.create_entity("IfcCartesianPoint", Coordinates=[0.0, 0.0, 0.0])),
         ExtrudedDirection=ifc.create_entity("IfcDirection", DirectionRatios=[0.0, 0.0, 1.0]), Depth=height)
-    ends = {}
-    for end, angle in angles.items():
+    band = lambda at=slice(None): ifc.create_entity(
+        "IfcArbitraryClosedProfileDef", ProfileType="AREA", OuterCurve=_curve(ifc, _band_outline(left[at], right[at]), closed=True))
+
+    def cut_at(end, bound=None):
         piece = local[0] if end == "start" else local[-1]
         t = _tangent(piece, end)
-        ends[end] = (piece[end][:2], (-t[0], -t[1]) if end == "start" else t, angle)
-    body = _clip_ends(ifc, solid, ends)
+        return piece[end][:2], (-t[0], -t[1]) if end == "start" else t, angles[end], bound
+
+    if per_piece and len(local) > 1:
+        # [from, to) in the chain for each piece: a curved end's run-on piece goes with the piece it runs on from
+        shift = run_on_pieces.get("start", 0)
+        ranges = [[i + shift, i + 1 + shift] for i in range(len(local))]
+        ranges[0][0], ranges[-1][1] = 0, len(chain)
+        bodies = []
+        for i, (a, b) in enumerate(ranges):
+            ends = {end: cut_at(end) for end in angles if (i == 0 if end == "start" else i == len(local) - 1)}
+            bodies.append(_clip_ends(ifc, extrude(band(slice(a, b))), ends))
+    else:
+        if closed:
+            # the larger ring is the outline, the other the hole
+            rings = sorted((left, right), key=lambda r: -abs(_ring_area(r)))
+            profile = ifc.create_entity("IfcArbitraryProfileDefWithVoids", ProfileType="AREA",
+                                        OuterCurve=_curve(ifc, rings[0], closed=True),
+                                        InnerCurves=[_curve(ifc, rings[1], closed=True)])
+        else:
+            profile = band()
+        # on a wall of several pieces an angled end's cut is bounded to the end piece (its run-on piece too, for a
+        # curved end): the band a little wider than the wall between the free end and the mitre at the piece's other
+        # end (#202)
+        bounds = {}
+        if len(local) > 1:
+            margin = 0.05
+            wide = {**extend, **{end: extend.get(end, 0.0) + margin for end in angles}}
+            big_left = _offset_chain(chain, reach + margin, wide, closed)
+            big_right = _offset_chain(chain, -(reach + margin), wide, closed)
+            for end in angles:
+                n = 1 + run_on_pieces.get(end, 0)
+                at = slice(0, n) if end == "start" else slice(len(chain) - n, len(chain))
+                bounds[end] = _band_outline(big_left[at], big_right[at])
+        bodies = [_clip_ends(ifc, extrude(profile), {end: cut_at(end, bounds.get(end)) for end in angles})]
     axis_curve = _curve(ifc, [{**pc, **{k: pc[k][:2] for k in ("start", "mid", "end") if k in pc}} for pc in local], closed=closed)
     reps = [
         ifc.create_entity("IfcShapeRepresentation", ContextOfItems=context, RepresentationIdentifier="Body",
-                          RepresentationType="Clipping" if angles else "SweptSolid", Items=[body]),
+                          RepresentationType="Clipping" if angles else "SweptSolid", Items=bodies),
         ifc.create_entity("IfcShapeRepresentation", ContextOfItems=axis_context, RepresentationIdentifier="Axis",
                           RepresentationType="Curve2D", Items=[axis_curve]),
     ]
@@ -631,6 +681,42 @@ def _assign_sloping_body(ifc, entity, context, axis_context, pieces, closed, ang
                           RepresentationType="Curve3D", Items=[_curve(ifc, local, closed=closed, dims=3)]),
     ]
     entity.Representation = ifc.create_entity("IfcProductDefinitionShape", Representations=reps)
+
+
+def _split_into_parts(ifc, entity, context):
+    """A wall whose Body has several items as an IfcWall with one IfcBuildingElementPart per item (#202): each part
+    placed in the wall's own frame and holding one item, aggregated by the wall, which keeps its Axis. A part runs its
+    own way, so it takes the wall's layer set itself rather than the wall's layer set usage. A wall of one item is
+    left as it is."""
+    reps = entity.Representation.Representations if entity.Representation else []
+    body = next((r for r in reps if r.RepresentationIdentifier == "Body"), None)
+    if body is None or len(body.Items) < 2:
+        return
+    parts = []
+    for i, item in enumerate(body.Items):
+        part = ifc.create_entity("IfcBuildingElementPart", GlobalId=ifcopenshell.guid.new(),
+                                 Name=f"{entity.Name or 'Wall'} piece {i + 1}", PredefinedType="NOTDEFINED")
+        part.ObjectPlacement = ifc.create_entity(
+            "IfcLocalPlacement", PlacementRelTo=entity.ObjectPlacement,
+            RelativePlacement=ifc.create_entity("IfcAxis2Placement3D", Location=ifc.create_entity(
+                "IfcCartesianPoint", Coordinates=[0.0, 0.0, 0.0])))
+        kind = "SweptSolid" if item.is_a("IfcSweptAreaSolid") else body.RepresentationType
+        part.Representation = ifc.create_entity("IfcProductDefinitionShape", Representations=[ifc.create_entity(
+            "IfcShapeRepresentation", ContextOfItems=context, RepresentationIdentifier="Body",
+            RepresentationType=kind, Items=[item])])
+        parts.append(part)
+    others = [r for r in reps if r is not body]
+    entity.Representation.Representations = others
+    ifc.remove(body)
+    if not others:
+        shape = entity.Representation
+        entity.Representation = None
+        ifc.remove(shape)
+    ifcopenshell.api.aggregate.assign_object(ifc, relating_object=entity, products=parts)
+    material = ifcopenshell.util.element.get_material(entity, should_skip_usage=True)
+    if material is not None:
+        ifc.create_entity("IfcRelAssociatesMaterial", GlobalId=ifcopenshell.guid.new(), RelatedObjects=parts,
+                          RelatingMaterial=material)
 
 
 # IfcMaterialLayer.Category for each OEBF layer function. IFC4 recommends LoadBearing, Insulation and Finish;

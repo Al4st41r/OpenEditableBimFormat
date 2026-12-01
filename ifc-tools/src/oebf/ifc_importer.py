@@ -381,8 +381,9 @@ def _warn_if_moved(entity, element_id, out_dir, kind):
         a, b = segs[0]["start"], segs[-1]["end"]
     except (FileNotFoundError, KeyError, IndexError, json.JSONDecodeError):
         return
-    if kind == "element" and max(abs(axis["start"][0] - a["x"]), abs(axis["start"][1] - a["y"]),
-                                 abs(axis["end"][0] - b["x"]), abs(axis["end"][1] - b["y"])) > 0.001:
+    start, end = (axis["segments"][0][0], axis["segments"][-1][1]) if axis.get("segments") else (axis["start"], axis["end"])
+    if kind == "element" and max(abs(start[0] - a["x"]), abs(start[1] - a["y"]),
+                                 abs(end[0] - b["x"]), abs(end[1] - b["y"])) > 0.001:
         print(f"  Warning: {element_id} was moved or reshaped in the other tool; its position in the OEBF record was kept")
 
 def _pt(p) -> dict:
@@ -411,7 +412,8 @@ def _element_shape(entity):
     footprint = None if axis else shapes.footprint_axis(entity)
     thickness = (axis or footprint or {}).get("thickness")
     height = (axis or footprint or {}).get("height")
-    segments = drawn or ([_line(axis["start"], axis["end"])] if axis else None) or (footprint or {}).get("segments")
+    segments = drawn or ([_line(a, b) for a, b in axis.get("segments") or [(axis["start"], axis["end"])]] if axis else None) \
+        or (footprint or {}).get("segments")
     # A path read from the middle of the body (not an Axis representation, nor the run of a section swept along the
     # wall) is the wall's centreline, so its build-up is centred on it whatever the layer set's offset says.
     centred = not drawn and (bool(axis and axis.get("upright")) or (not axis and segments is not None))

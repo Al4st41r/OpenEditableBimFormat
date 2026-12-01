@@ -883,6 +883,85 @@
           ]
         }
       ]
+    },
+    "wall-legs-no-axis.ifc": {
+      "description": "An L-shaped wall made by another tool: two rectangle footprints 0.2 m thick extruded 2.7 m up, one per leg, from (0, 0) to (5, 0) and from (5, 0.1) to (5, 4) (a butt joint), with no Axis. Both legs are read, meeting where their centrelines cross, not the first rectangle only.",
+      "elements": [
+        {
+          "ifc_type": "IfcWall",
+          "segments": [
+            [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                5,
+                0,
+                0
+              ]
+            ],
+            [
+              [
+                5,
+                0,
+                0
+              ],
+              [
+                5,
+                4,
+                0
+              ]
+            ]
+          ],
+          "either_direction": true,
+          "width": 0.2,
+          "height_limit_m": 2.7,
+          "materials": [
+            "mat-concrete"
+          ]
+        }
+      ]
+    },
+    "wall-sloping-l-no-axis.ifc": {
+      "description": "wall-sloping-l with no Axis: two sloping legs, from (0, 0, 0) to (4, 0, 0.5) and on to (4, 3, 1), one sheared solid per leg run on past the corner and cut at the mitre plane. The path is read from the solids: two segments meeting at the corner, the run-on past it left out.",
+      "elements": [
+        {
+          "ifc_type": "IfcWall",
+          "segments": [
+            [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                4,
+                0,
+                0.5
+              ]
+            ],
+            [
+              [
+                4,
+                0,
+                0.5
+              ],
+              [
+                4,
+                3,
+                1.0
+              ]
+            ]
+          ],
+          "width": 0.3,
+          "height_limit_m": 2.5,
+          "materials": [
+            "mat-brick"
+          ]
+        }
+      ]
     }
   }
 }

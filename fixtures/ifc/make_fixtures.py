@@ -577,6 +577,46 @@ def wall_advanced_brep():
     }]
 
 
+# ── added for #202 ───────────────────────────────────────────────────────────
+
+def wall_legs_no_axis():
+    """An L-shaped wall made by another tool: two rectangle footprints 0.2 m thick extruded 2.7 m up, one per leg, from
+    (0, 0) to (5, 0) and from (5, 0.1) to (5, 4) (a butt joint), with no Axis. Both legs are read, meeting where their
+    centrelines cross, not the first rectangle only."""
+    ifc, body, _, storey = _file()
+    leg1 = _extrusion(ifc, _rect(ifc, 5.0, 0.2, (2.5, 0)), 2.7)
+    leg2 = _extrusion(ifc, _rect(ifc, 3.9, 0.2, (1.95, 0)), 2.7, _place(ifc, (5, 0.1, 0), axis=(0, 0, 1), ref=(0, 1, 0)))
+    wall = _product(ifc, storey, body, "IfcWall", [leg1, leg2], "Two-leg wall")
+    _material(ifc, wall, "Concrete")
+    return ifc, [{
+        "ifc_type": "IfcWall", "segments": [[[0, 0, 0], [5, 0, 0]], [[5, 0, 0], [5, 4, 0]]], "either_direction": True,
+        "width": 0.2, "height_limit_m": 2.7, "materials": ["mat-concrete"],
+    }]
+
+
+def wall_sloping_l_no_axis():
+    """wall-sloping-l with no Axis: two sloping legs, from (0, 0, 0) to (4, 0, 0.5) and on to (4, 3, 1), one sheared
+    solid per leg run on past the corner and cut at the mitre plane. The path is read from the solids: two segments
+    meeting at the corner, the run-on past it left out."""
+    ifc, body, _, storey = _file()
+    run = 0.15
+    s2 = math.sqrt(0.5)
+    k1 = math.sqrt(1 + 0.125 ** 2)
+    k2 = math.sqrt(1 + (1 / 6) ** 2)
+    leg1 = _extrusion(ifc, _rect(ifc, 0.3, 2.5, (0, 1.25)), (4 + run) * k1, _place(ifc, (0, 0, 0), axis=(1, 0, 0), ref=(0, 1, 0)),
+                      direction=(0, 0.125 / k1, 1 / k1))
+    leg2 = _extrusion(ifc, _rect(ifc, 0.3, 2.5, (0, 1.25)), (3 + run) * k2, _place(ifc, (4, -run, 0.5 - run / 6), axis=(0, 1, 0), ref=(-1, 0, 0)),
+                      direction=(0, (1 / 6) / k2, 1 / k2))
+    cut1 = ifc.create_entity("IfcBooleanClippingResult", Operator="DIFFERENCE", FirstOperand=leg1, SecondOperand=_half_space(ifc, (4, 0, 0), (s2, s2, 0)))
+    cut2 = ifc.create_entity("IfcBooleanClippingResult", Operator="DIFFERENCE", FirstOperand=leg2, SecondOperand=_half_space(ifc, (4, 0, 0), (-s2, -s2, 0)))
+    wall = _product(ifc, storey, body, "IfcWall", [cut1, cut2], "Sloping L wall", rep_type="Clipping")
+    _material(ifc, wall, "Brick")
+    return ifc, [{
+        "ifc_type": "IfcWall", "segments": [[[0, 0, 0], [4, 0, 0.5]], [[4, 0, 0.5], [4, 3, 1.0]]], "width": 0.3, "height_limit_m": 2.5,
+        "materials": ["mat-brick"],
+    }]
+
+
 FIXTURES = {
     "beam-swept-disk.ifc": beam_swept_disk,
     "wall-advanced-brep.ifc": wall_advanced_brep,
@@ -602,6 +642,8 @@ FIXTURES = {
     "wall-brep.ifc": wall_brep,
     "slab-outline.ifc": slab_outline,
     "wall-opening.ifc": wall_opening,
+    "wall-legs-no-axis.ifc": wall_legs_no_axis,
+    "wall-sloping-l-no-axis.ifc": wall_sloping_l_no_axis,
 }
 
 

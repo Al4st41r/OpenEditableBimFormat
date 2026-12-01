@@ -380,11 +380,12 @@ function _showIfcMenu() {
     _ifcInput.click();
   }));
 
-  menu.appendChild(_menuItem('Export IFC', async () => {
+  // parts per piece: a wall of several pieces as an IfcWall with one IfcBuildingElementPart per piece (#202)
+  const exportIfc = async (partsPerPiece) => {
     if (!adapter) { statusBar.textContent = 'Open a bundle first.'; return; }
     statusBar.textContent = 'Exporting IFC…';
     try {
-      const ifcText = await exportBundleToIfc(adapter);
+      const ifcText = await exportBundleToIfc(adapter, { partsPerPiece });
       let manifest = { project_name: 'model' };
       try { manifest = await adapter.readJson('manifest.json'); } catch { /* ok */ }
       const filename = (manifest.project_name || 'model').replace(/[^a-z0-9_-]/gi, '_') + '.ifc';
@@ -397,7 +398,9 @@ function _showIfcMenu() {
     } catch (e) {
       _reportError(`IFC export error: ${e.message}`);
     }
-  }));
+  };
+  menu.appendChild(_menuItem('Export IFC', () => exportIfc(false)));
+  menu.appendChild(_menuItem('Export IFC (parts per piece)', () => exportIfc(true)));
 
   document.body.appendChild(menu);
 

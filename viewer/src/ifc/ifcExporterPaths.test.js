@@ -109,7 +109,6 @@ describe('exporting a wall along its whole path', () => {
   it('leaves a level straight wall extruded straight along its length', async () => {
     const text = await exportBundleToIfc(bundle([{ type: 'line', start: p(1, 2), end: p(1, 6) }]));
     expect(text).toMatch(/IFCEXTRUDEDAREASOLID\(#\d+,#\d+,#\d+,4\.\)/);
-    expect(text).not.toMatch(/'Axis'/);
   });
 });
 
@@ -158,6 +157,40 @@ describe('angled ends and sloping multi-piece walls (#198)', () => {
     expect(path.segments.map(s => [s.start.z, s.end.z])).toEqual([[0.5, 1], [1, 2]]);
   });
 
+  // another tool may drop the Axis: the path is then read from the mitred solids, one per leg (#202)
+  const withoutAxis = (text) => {
+    const axes = [...text.matchAll(/^(#\d+)=IFCSHAPEREPRESENTATION\([^,]*,'Axis'/gm)].map(m => m[1]);
+    expect(axes.length).toBeGreaterThan(0);
+    return text.replace(/^(#\d+=IFCPRODUCTDEFINITIONSHAPE\(.*)$/gm, (row) =>
+      row.replace(/\(([^()]*)\)\);$/, (_, refs) => `(${refs.split(',').filter(r => !axes.includes(r)).join(',')}));`));
+  };
+  const near = (q, want) => Math.hypot(q.x - want[0], q.y - want[1], q.z - want[2]) < 1e-3;
+
+  it('reads a sloping L with angled ends and no Axis as two segments meeting at the corner', async () => {
+    const text = withoutAxis(await exportBundleToIfc(angled(bundle(L([0.5, 1, 2])), ANGLED)));
+    const back = memoryAdapter();
+    const { elementIds } = await importIfcText(text, back);
+    const element = JSON.parse(back.store.get(`elements/${elementIds[0]}.json`));
+    const path = JSON.parse(back.store.get(`paths/${element.path_id}.json`));
+    expect(path.segments).toHaveLength(2);
+    const [a, b] = path.segments;
+    expect(near(a.start, [0, 0, 0.5])).toBe(true);
+    expect(near(a.end, [4, 0, 1])).toBe(true);
+    expect(near(b.start, [4, 0, 1])).toBe(true);
+    expect(near(b.end, [4, 3, 2])).toBe(true);
+    expect(element.cap_start_angle_deg).toBeCloseTo(20, 3);
+    expect(element.cap_end_angle_deg).toBeCloseTo(-30, 3);
+  });
+
+  it('reads a level L with square ends and no Axis from its outline, as before', async () => {
+    const text = withoutAxis(await exportBundleToIfc(bundle(L())));
+    const back = memoryAdapter();
+    const { elementIds } = await importIfcText(text, back);
+    const element = JSON.parse(back.store.get(`elements/${elementIds[0]}.json`));
+    const path = JSON.parse(back.store.get(`paths/${element.path_id}.json`));
+    expect(path.segments).toHaveLength(2);
+  });
+
   it('writes a sloping arc as chords with the arc and its heights kept in the Axis', async () => {
     const r = 3;
     const arc = { type: 'arc', start: p(r, 0, 0), mid: p(r * Math.SQRT1_2, r * Math.SQRT1_2, 0.5), end: p(0, r, 1) };
@@ -203,5 +236,56 @@ describe('sloping wall tops (#187)', () => {
     // the point may be anywhere on the plane: check it lies on the original one
     const q = element.top.point;
     expect(n.y * q.y + n.z * (q.z - 3)).toBeCloseTo(0, 4);
+  });
+});
+
+describe('angled ends on a wall of several pieces, and parts per piece (#202)', () => {
+  const L = [{ type: 'line', start: p(0, 0), end: p(0.3, 0) }, { type: 'line', start: p(0.3, 0), end: p(0.3, -3) }];
+  const angled = (adapter, caps) => {
+    const e = JSON.parse(adapter.store.get('elements/w1.json'));
+    adapter.store.set('elements/w1.json', JSON.stringify({ ...e, ...caps }));
+    return adapter;
+  };
+
+  it('bounds an angled cut on an L to the end piece, so it cannot reach the next leg', async () => {
+    const text = await exportBundleToIfc(angled(bundle(L), { cap_start: 'angled', cap_start_angle_deg: 35 }));
+    expect(text).toMatch(/IFCPOLYGONALBOUNDEDHALFSPACE/);
+    expect(text).not.toMatch(/IFCHALFSPACESOLID/);
+  });
+
+  it('keeps a plain half-space on one straight piece', async () => {
+    const text = await exportBundleToIfc(angled(bundle([L[0]]), { cap_start: 'angled', cap_start_angle_deg: 35 }));
+    expect(text).toMatch(/IFCHALFSPACESOLID/);
+    expect(text).not.toMatch(/IFCPOLYGONALBOUNDEDHALFSPACE/);
+  });
+
+  it('writes one part per piece under the wall when asked, and none by default', async () => {
+    expect(await exportBundleToIfc(bundle(L))).not.toMatch(/IFCBUILDINGELEMENTPART/);
+    const text = await exportBundleToIfc(bundle(L), { partsPerPiece: true });
+    const parts = text.match(/^#(\d+)=IFCBUILDINGELEMENTPART\(/gm) ?? [];
+    expect(parts).toHaveLength(2);
+    const wallId = text.match(/^#(\d+)=IFCWALL\(/m)[1];
+    const partIds = parts.map(l => l.match(/#(\d+)/)[1]);
+    expect(text).toMatch(new RegExp(`IFCRELAGGREGATES\\([^;]*#${wallId},\\(#${partIds[0]},#${partIds[1]}\\)\\)`));
+    // the wall keeps only its Axis; the parts take the layer set itself
+    expect(text.match(/'Body'/g)).toHaveLength(2);
+    expect(text).toMatch(new RegExp(`IFCRELASSOCIATESMATERIAL\\([^;]*\\(#${partIds[0]},#${partIds[1]}\\),#\\d+\\)`));
+  });
+
+  it('splits a sloping wall into one part per run, and leaves one straight piece whole', async () => {
+    const sloping = [{ type: 'line', start: p(0, 0, 0), end: p(4, 0, 0.5) }, { type: 'line', start: p(4, 0, 0.5), end: p(4, 3, 1) }];
+    expect((await exportBundleToIfc(bundle(sloping), { partsPerPiece: true })).match(/IFCBUILDINGELEMENTPART\(/g)).toHaveLength(2);
+    expect(await exportBundleToIfc(bundle([L[0]]), { partsPerPiece: true })).not.toMatch(/IFCBUILDINGELEMENTPART/);
+  });
+
+  it('reads a wall written as parts back as one wall on its whole path', async () => {
+    const adapter = bundle([{ type: 'line', start: p(0, 0, 0), end: p(4, 0, 0.5) }, { type: 'line', start: p(4, 0, 0.5), end: p(4, 3, 1) }]);
+    const text = await exportBundleToIfc(adapter, { partsPerPiece: true });
+    const back = memoryAdapter();
+    const { elementIds } = await importIfcText(text, back);
+    expect(elementIds).toHaveLength(1);
+    const element = JSON.parse(back.store.get(`elements/${elementIds[0]}.json`));
+    const path = JSON.parse(back.store.get(`paths/${element.path_id}.json`));
+    expect(corners(path)).toEqual([[0, 0, 0], [4, 0, 0.5], [4, 0, 0.5], [4, 3, 1]]);
   });
 });

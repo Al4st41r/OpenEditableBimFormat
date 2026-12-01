@@ -199,6 +199,34 @@ def test_a_sloping_l_wall_with_angled_ends_is_cut_on_both(tmp_path):
     assert vol == pytest.approx(vol_level, rel=1e-6)
 
 
+def test_a_sloping_l_wall_with_angled_ends_and_no_axis_comes_back_with_both_legs(tmp_path):
+    """Another tool may drop the Axis (#202): the path is read from the mitred solids, one per leg, which meet at the
+    corner, and the run-on past each angled end is cut back as before."""
+    import json
+
+    from oebf.ifc_importer import import_ifc
+    from test_ifc_import_export_169 import _without_record
+
+    caps = {"cap_start": "angled", "cap_start_angle_deg": 20.0, "cap_end": "angled", "cap_end_angle_deg": -30.0}
+    exported = tmp_path / "out.ifc"
+    export_ifc(_in(tmp_path, "a", _legs((0.5, 1.0, 2.0)), caps=caps), exported)
+    model = _without_record(exported)
+    (wall,) = model.by_type("IfcWall")
+    reps = wall.Representation.Representations
+    assert any(r.RepresentationIdentifier == "Axis" for r in reps)
+    wall.Representation.Representations = [r for r in reps if r.RepresentationIdentifier != "Axis"]
+    model.write(str(exported))
+    back = tmp_path / "back.oebf"
+    import_ifc(exported, back)
+    element = json.loads(next((back / "elements").glob("*.json")).read_text())
+    path = json.loads((back / "paths" / f"{element['path_id']}.json").read_text())
+    assert [s["type"] for s in path["segments"]] == ["line", "line"]
+    assert _ends(path) == pytest.approx([0, 0, 0.5, 4, 0, 1.0, 4, 3, 2.0], abs=1e-3)
+    assert path["segments"][0]["end"] == path["segments"][1]["start"]
+    assert (element["cap_start_angle_deg"], element["cap_end_angle_deg"]) == pytest.approx((20.0, -30.0), abs=1e-3)
+    assert validate_bundle(back) == []
+
+
 def test_a_sloping_closed_loop_has_no_gaps(tmp_path):
     segs = [{**s, "start": {**s["start"], "z": s["start"]["x"] * 0.1}, "end": {**s["end"], "z": s["end"]["x"] * 0.1}} for s in _square()]
     bundle = _in(tmp_path, "a", segs)
