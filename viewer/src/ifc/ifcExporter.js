@@ -41,13 +41,25 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
   const projectId = gen.project(manifest.project_name || 'OEBF Project', unitsId, ctxId);
   const siteId    = gen.site('Site');
   const buildId   = gen.building('Building');
-  const storeyId  = gen.storey('Ground Floor', 0.0);
+  // One storey per bundle storey, lowest first, with its elevation; a bundle with none gets one "Ground Floor"
+  // (as the Python exporter, ifc_exporter._levels / _assign_storeys)
+  const levels = (await bundleLevels(adapter, model)).sort((a, b) => a.elevation - b.elevation);
+  const storeyIds = new Map();   // OEBF storey id -> IFC storey id
+  for (const lv of levels.length ? levels : [{ id: null, elevation: 0.0, name: 'Ground Floor' }]) {
+    storeyIds.set(lv.id, gen.storey(lv.name, lv.elevation));
+  }
+  const defaultStorey = storeyIds.values().next().value;
+  const members = storeyMembers(model);
+  // Each product goes to its parent_group_id when that is a storey, else the Storey whose children list it in the
+  // hierarchy, else the lowest storey
+  const storeyOf = (entity, id) =>
+    storeyIds.get(entity.parent_group_id) ?? storeyIds.get(members.get(id)) ?? defaultStorey;
 
   gen.aggregate(projectId, [siteId]);
   gen.aggregate(siteId,    [buildId]);
-  gen.aggregate(buildId,   [storeyId]);
+  gen.aggregate(buildId,   [...storeyIds.values()]);
 
-  const contained = [];
+  const contained = new Map([...storeyIds.values()].map(s => [s, []]));
 
   // ── Elements ───────────────────────────────────────────────────────────────
   for (const elemId of (model.elements ?? [])) {
@@ -58,7 +70,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
       try { profile = await adapter.readJson(`profiles/${elem.profile_id}.json`); } catch { /* no profile */ }
 
       const id = gen.wall(elem, path, profile, matById, ctxId, { partsPerPiece });
-      if (id) contained.push(id);
+      if (id) contained.get(storeyOf(elem, elemId)).push(id);
     } catch (e) {
       console.warn(`IFC export: skipping element ${elemId}: ${e.message}`);
     }
@@ -71,15 +83,60 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
       const path = await adapter.readJson(`paths/${slab.boundary_path_id}.json`);
 
       const id = gen.slab(slab, path, matById, ctxId);
-      if (id) contained.push(id);
+      if (id) contained.get(storeyOf(slab, slabId)).push(id);
     } catch (e) {
       console.warn(`IFC export: skipping slab ${slabId}: ${e.message}`);
     }
   }
 
-  if (contained.length > 0) gen.contain(storeyId, contained);
+  for (const [storeyId, ids] of contained) gen.contain(storeyId, ids);
 
   return gen.toString(manifest.project_name || 'model');
+}
+
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * The bundle's storeys as [{ id, elevation, name }]: the hierarchy's Storey nodes with an elevation, then the storey
+ * groups listed in model.storeys (editor bundles) with z_m or elevation_m. Unsorted.
+ */
+export async function bundleLevels(adapter, model) {
+  const out = [];
+  const seen = new Set();
+  const walk = node => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'Storey' && isNum(node.elevation) && !seen.has(node.id)) {
+      seen.add(node.id);
+      out.push({ id: node.id, elevation: node.elevation, name: node.description || node.id });
+    }
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(model.hierarchy);
+  for (const storeyId of model.storeys ?? []) {
+    let g = null;
+    try { g = await adapter.readJson(`groups/${storeyId}.json`); } catch { continue; }
+    const height = g && (isNum(g.z_m) ? g.z_m : g.elevation_m);
+    if (g && g.ifc_type === 'IfcBuildingStorey' && isNum(height) && !seen.has(g.id)) {
+      seen.add(g.id);
+      out.push({ id: g.id, elevation: height, name: g.name || g.id });
+    }
+  }
+  return out;
+}
+
+/** Map of entity id -> storey id, from the children of each Storey in the hierarchy (the first Storey wins). */
+export function storeyMembers(model) {
+  const out = new Map();
+  const walk = (node, storeyId = null) => {
+    if (node && typeof node === 'object') {
+      const sid = node.type === 'Storey' ? node.id : storeyId;
+      for (const child of node.children ?? []) walk(child, sid);
+    } else if (typeof node === 'string' && storeyId && !out.has(node)) {
+      out.set(node, storeyId);
+    }
+  };
+  walk(model.hierarchy);
+  return out;
 }
 
 // ── IFC entity generator ───────────────────────────────────────────────────

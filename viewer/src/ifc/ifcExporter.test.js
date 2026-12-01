@@ -279,3 +279,67 @@ describe('exportBundleToIfc — material layer set', () => {
     expect(result).toContain('IFCMATERIALLAYERSETUSAGE(');
   });
 });
+
+// ── Storeys (one per bundle storey, as the Python exporter) ─────────────────────
+
+describe('exportBundleToIfc — storeys', () => {
+  const wall = (id, extra = {}) => ({
+    id, type: 'Element', description: id, ifc_type: 'IfcWall', path_id: 'path-1', profile_id: null,
+    sweep_mode: 'perpendicular', cap_start: 'flat', cap_end: 'flat', start_offset: 0, end_offset: 0,
+    parent_group_id: '', properties: {}, ...extra,
+  });
+  const path = { id: 'path-1', type: 'Path', closed: false,
+    segments: [{ type: 'line', start: { x: 0, y: 0, z: 0 }, end: { x: 4, y: 0, z: 0 } }] };
+
+  function multiStorey() {
+    return makeAdapter({
+      'manifest.json': baseManifest(),
+      'model.json': {
+        hierarchy: { type: 'Project', id: 'p', children: [{ type: 'Building', id: 'b', children: [
+          { type: 'Storey', id: 'storey-ff', description: 'First Floor', elevation: 3.0, children: ['w-ff'] },
+          { type: 'Storey', id: 'storey-gf', description: 'Ground Floor', elevation: 0.0, children: ['w-gf'] },
+        ] }] },
+        storeys: ['storey-roof'],
+        elements: ['w-gf', 'w-ff', 'w-roof', 'w-loose'],
+        slabs: [],
+      },
+      'groups/storey-roof.json': { id: 'storey-roof', name: 'Roof', ifc_type: 'IfcBuildingStorey', z_m: 6.0 },
+      'elements/w-gf.json': wall('w-gf'),
+      'elements/w-ff.json': wall('w-ff'),
+      'elements/w-roof.json': wall('w-roof', { parent_group_id: 'storey-roof' }),
+      'elements/w-loose.json': wall('w-loose'),
+      'paths/path-1.json': path,
+    });
+  }
+
+  // { storey line id: { name, elevation } } and { storey name: [wall names] }
+  function parse(ifc) {
+    const lines = Object.fromEntries(ifc.split('\n').map(l => l.match(/^#(\d+)=(\w+)\((.*)\);$/)).filter(Boolean)
+      .map(([, id, type, args]) => [id, { type, args }]));
+    const storeys = Object.entries(lines).filter(([, l]) => l.type === 'IFCBUILDINGSTOREY')
+      .map(([id, l]) => { const a = l.args.split(','); return { id, name: a[2].slice(1, -1), elevation: Number(a[a.length - 1]) }; });
+    const byStorey = {};
+    for (const l of Object.values(lines).filter(l => l.type === 'IFCRELCONTAINEDINSPATIALSTRUCTURE')) {
+      const [, products, storey] = l.args.match(/\(([^)]*)\),#(\d+)$/);
+      const name = storeys.find(s => s.id === storey).name;
+      byStorey[name] = products.split(',').map(r => lines[r.slice(1)].args.split(',')[2].slice(1, -1)).sort();
+    }
+    return { storeys, byStorey };
+  }
+
+  it('writes one storey per bundle storey, lowest first, with its elevation', async () => {
+    const { storeys } = parse(await exportBundleToIfc(multiStorey()));
+    expect(storeys.map(s => [s.name, s.elevation])).toEqual([['Ground Floor', 0], ['First Floor', 3], ['Roof', 6]]);
+  });
+
+  it('contains each product in its parent_group_id storey, else its hierarchy storey, else the lowest', async () => {
+    const { byStorey } = parse(await exportBundleToIfc(multiStorey()));
+    expect(byStorey).toEqual({ 'Ground Floor': ['w-gf', 'w-loose'], 'First Floor': ['w-ff'], 'Roof': ['w-roof'] });
+  });
+
+  it('a bundle with no storeys keeps one Ground Floor at 0', async () => {
+    const { storeys, byStorey } = parse(await exportBundleToIfc(adapterWithWall()));
+    expect(storeys.map(s => [s.name, s.elevation])).toEqual([['Ground Floor', 0]]);
+    expect(byStorey).toEqual({ 'Ground Floor': ['Outer Wall'] });
+  });
+});
