@@ -650,7 +650,7 @@ document.getElementById('tool-guide').addEventListener('click', () => {
 document.getElementById('tool-grid').addEventListener('click', () => {
   if (!adapter) return;
   _setActiveTool(null, document.getElementById('tool-grid'));
-  gridManager.addAxisNumeric();
+  journal.track(gridManager.addAxisNumeric());   // as the tree's add button: one undo step (#230)
 });
 
 document.getElementById('tool-select').addEventListener('click', () => {

@@ -69,6 +69,34 @@ test('undo and redo of an add put back the entity and its model.json entry toget
   await expect.poll(async () => (await index(page)).grids.length).toBe(gridsBefore.length + 1);
   await undo(page);
   expect((await index(page)).grids).toEqual(gridsBefore);
+
+  // an axis from the toolbar's Grid button: the grid file, as the tree's add button
+  const gridFiles = () => page.evaluate(async () => {
+    const m = await window.__editor.adapter().readJson('model.json');
+    return Promise.all((m.grids ?? []).map((g) => window.__editor.adapter().readJson(`grids/${g}.json`).then((e) => e.axes?.length ?? 0)));
+  });
+  const axesBefore = await gridFiles();
+  await answer({ label: 'Z9', direction: 'y', offset: '4500' });
+  await page.locator('#tool-grid').click();
+  await expect.poll(gridFiles).not.toEqual(axesBefore);
+  await undo(page);
+  expect(await gridFiles()).toEqual(axesBefore);
+
+  // a height guide: its path file and its model.json entry
+  const pathsBefore = (await index(page)).paths;
+  await answer({ name: 'Review level', z: '2400' });
+  await page.locator('#add-height-guide-btn').click();
+  await expect.poll(async () => (await index(page)).paths.length).toBe(pathsBefore.length + 1);
+  const guideId = (await index(page)).paths.find((id) => !pathsBefore.includes(id));
+  await undo(page);
+  expect((await index(page)).paths).toEqual(pathsBefore);
+  const guideFile = (id) => page.evaluate(async (i) => {
+    try { await window.__editor.adapter().readJson(`paths/${i}.json`); return true; } catch { return false; }
+  }, id);
+  expect(await guideFile(guideId)).toBe(false);
+  await redo(page);
+  expect((await index(page)).paths).toContain(guideId);
+  expect(await guideFile(guideId)).toBe(true);
 });
 
 test('Save in the model editor on a served example writes nothing and says so (#229)', async ({ page, context }) => {
