@@ -226,3 +226,22 @@ describe('readQuantityInputs', () => {
     expect(ids.has('mat-timber-treated')).toBe(true);           // the fence posts (an array)
   });
 });
+
+describe('computeQuantities: a slab with a stacked profile (#221)', () => {
+  it('counts each band over the outline and each region piece by section area times length', () => {
+    const path = { id: 'p', segments: [[0, 0], [2, 0], [2, 1], [0, 1]].map(([x, y], i, a) => {
+      const [x2, y2] = a[(i + 1) % 4];
+      return { type: 'line', start: { x, y, z: 0 }, end: { x: x2, y: y2, z: 0 } };
+    }), closed: true };
+    const profile = { id: 'pr', profile_type: 'slab', alignment: 'top-face', width: 1, assembly: [
+      { layer: 1, material_id: 'mat-a', thickness: 0.1 },
+      { type: 'region', layer: 2, material_id: 'mat-b', vertices: [{ x: 0.4, y: 0 }, { x: 0.6, y: 0 }, { x: 0.6, y: 0.1 }, { x: 0.4, y: 0.1 }] },
+    ] };
+    const slab = { id: 's', thickness_m: 0.1, material_id: 'mat-a', profile_id: 'pr', boundary_path_id: 'p', elevation_m: 0 };
+    const q = computeQuantities({ materials: [{ id: 'mat-a' }, { id: 'mat-b' }], slabs: [slab], paths: [path], profiles: [profile] });
+    const vol = (id) => q.rows.find((r) => r.materialId === id)?.volumeM3;
+    expect(vol('mat-a')).toBeCloseTo(2 * 1 * 0.1);
+    // two strips (x 0 and 1), each 0.2 x 0.1 section by 1 m
+    expect(vol('mat-b')).toBeCloseTo(2 * 0.02 * 1);
+  });
+});

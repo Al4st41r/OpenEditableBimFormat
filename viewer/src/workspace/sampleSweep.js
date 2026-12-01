@@ -5,10 +5,10 @@
  *   wall, or a slab with its layers across x   buildProfileShape + sweepProfile, as loadBundle sweeps an element: the
  *       bands rise to the profile's height limit (2.7 m without one), and a region that repeats is laid in courses
  *       along the sample (brick courses, studs) by the sweep's own coursing.
- *   slab aligned to a face (stacked, #195)     laid flat: the bands stacked from the origin face (buildMemberShapes in
- *       section, as the detail drawings stack them), across the plan width, swept along the sample. Region layers are
- *       drawn in the same frame (x from the left edge, y into the slab), each as one piece: how a region repeats on a
- *       real slab is still open (#221).
+ *   slab aligned to a face (stacked, #195)     laid flat: the section the detail drawings draw (buildMemberShapes in
+ *       section), its bands stacked from the origin face across the plan width and its regions in the same frame (x
+ *       from the left edge, y into the slab), swept along the sample. As on a real slab (#221, geometry/slabProfile.js)
+ *       each region is one continuous piece along the span: region repeat fields are not applied on a slab.
  *
  * The path runs along world +x from the origin, so profile x lies along world -y (the sweep's binormal) and profile y
  * is world z. The model has the shape AxoViewer.setModel takes: one solid per layer, `mesh` in world space, and lines
@@ -42,13 +42,9 @@ export function sampleSection(profile) {
   if (!Array.isArray(assembly)) throw new Error(`Profile "${profile?.id}" has no assembly`);
   if (isStackedSlab(profile)) {
     const built = buildMemberShapes({ role: 'sample', placement: {} }, profile, { plane: 'section' });
-    const shapes = built.shapes.map((s) => ({ index: s.layer, kind: 'band', points: s.points, materialId: s.materialId, function: s.function }));
-    const originX = profile.origin?.x ?? (profile.width ?? 1) / 2;
-    const down = profile.alignment === 'top-face' ? -1 : 1;
-    assembly.forEach((layer, index) => {
-      if (layer.type !== 'region' || !Array.isArray(layer.vertices) || layer.vertices.length < 3) return;
-      shapes.push({ index, kind: 'region', points: layer.vertices.map((v) => ({ x: v.x - originX, y: down * v.y })), materialId: layer.material_id, function: layer.function });
-    });
+    const shapes = built.shapes.map((s) => ({
+      index: s.layer, kind: assembly[s.layer].type === 'region' ? 'region' : 'band', points: s.points, materialId: s.materialId, function: s.function,
+    }));
     return { stacked: true, shapes };
   }
   const indexOf = new Map(assembly.map((l, i) => [layerKey(l, i), i]));

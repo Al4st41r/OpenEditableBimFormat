@@ -307,6 +307,15 @@ export async function validateBundle(reader) {
   for (const [sid, s] of Object.entries(entities.slabs)) {
     if (!has(paths, s.boundary_path_id)) add('path-missing', `slabs/${sid}.json`, `boundary path "${py(s.boundary_path_id)}" does not exist`);
     if (matMissing(s.material_id)) add('material-missing', `slabs/${sid}.json`, `material "${py(s.material_id)}" is not in the materials library`);
+    if (s.profile_id !== undefined) {
+      const sp = profiles[s.profile_id];
+      if (!has(profiles, s.profile_id)) add('profile-missing', `slabs/${sid}.json`, `profile "${py(s.profile_id)}" does not exist`);
+      else if (sp?.profile_type !== 'slab' || !['top-face', 'bottom-face'].includes(sp?.alignment)) add('slab-profile-invalid', `slabs/${sid}.json`, `profile "${py(s.profile_id)}" is not a slab profile aligned to a face (top-face or bottom-face)`);
+      else {
+        const total = (sp.assembly ?? []).filter((l) => l?.type !== 'region').reduce((n, l) => n + (l?.thickness ?? 0), 0);
+        if (Math.abs(total - (s.thickness_m ?? 0)) > 0.001) add('slab-thickness-mismatch', `slabs/${sid}.json`, `thickness_m ${s.thickness_m} differs from the band total ${Math.round(total * 1e6) / 1e6} of profile "${py(s.profile_id)}"`);
+      }
+    }
   }
   for (const [aid, a] of Object.entries(entities.arrays)) {
     if (!has(paths, a.path_id)) add('path-missing', `arrays/${aid}.json`, `path "${py(a.path_id)}" does not exist`);

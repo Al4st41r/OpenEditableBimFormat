@@ -497,3 +497,52 @@ def test_a_region_priority_is_checked_by_the_schema(bundle):
     assert validate_bundle(bundle) == []
     edit(path, lambda d: d["geometry"]["regions"][0].update(priority=1.5))
     assert "schema" in codes(bundle)
+
+
+# ── slabs laid up from a profile (#221) ──────────────────────────────────────
+
+def _slab_with_profile(bundle, **profile_edit):
+    """Add a face-aligned slab profile (bands total 0.15 m) and point slab-gf at it."""
+    prof = {
+        "$schema": "oebf://schema/0.1/profile", "id": "profile-slab-stack", "type": "Profile",
+        "width": 0.6, "height": 0.15, "origin": {"x": 0.0, "y": 0.0}, "alignment": "top-face", "profile_type": "slab",
+        "assembly": [
+            {"layer": 1, "name": "Deck", "material_id": "mat-dense-aggregate", "thickness": 0.05, "function": "finish"},
+            {"layer": 2, "name": "Fill", "material_id": "mat-dense-aggregate", "thickness": 0.1, "function": "structure"},
+        ],
+    }
+    prof.update(profile_edit)
+    save(bundle / "profiles" / "profile-slab-stack.json", prof)
+    model = load(bundle / "model.json")
+    if "profile-slab-stack" not in model.get("profiles", []):
+        model.setdefault("profiles", []).append("profile-slab-stack")
+        save(bundle / "model.json", model)
+    edit(bundle / "slabs" / "slab-gf.json", lambda d: d.update(profile_id="profile-slab-stack", profile_x_axis={"x": 0, "y": 1}))
+
+
+def test_slab_profile_good(bundle):
+    _slab_with_profile(bundle)
+    assert "slab-profile-invalid" not in codes(bundle)
+    assert "slab-thickness-mismatch" not in codes(bundle)
+    assert "profile-missing" not in codes(bundle)
+
+
+def test_slab_profile_missing(bundle):
+    edit(bundle / "slabs" / "slab-gf.json", lambda d: d.update(profile_id="profile-nope"))
+    assert "profile-missing" in codes(bundle)
+
+
+def test_slab_profile_not_aligned_to_a_face(bundle):
+    _slab_with_profile(bundle, alignment="centre")
+    assert "slab-profile-invalid" in codes(bundle)
+
+
+def test_slab_profile_not_a_slab_profile(bundle):
+    _slab_with_profile(bundle, profile_type="wall")
+    assert "slab-profile-invalid" in codes(bundle)
+
+
+def test_slab_thickness_differs_from_band_total(bundle):
+    _slab_with_profile(bundle)
+    edit(bundle / "slabs" / "slab-gf.json", lambda d: d.update(thickness_m=0.2))
+    assert "slab-thickness-mismatch" in codes(bundle)

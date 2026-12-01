@@ -6,6 +6,7 @@ import {
 } from './sampleSweep.js';
 import { buildProfileShape } from '../loader/loadProfile.js';
 import { sweepProfile } from '../geometry/sweep.js';
+import { buildMemberShapes } from '../detail-editor/memberShapes.js';
 
 const example = (bundle, id) => JSON.parse(readFileSync(new URL(`../../../example/${bundle}/profiles/${id}.json`, import.meta.url), 'utf8'));
 const cavity = () => example('terraced-house.oebf', 'profile-cavity-250');
@@ -105,6 +106,19 @@ describe('a slab profile', () => {
     expect(joist.kind).toBe('region');
     expect(joist.layer).toBe(p.assembly.length - 1);
     expect(range(joist.mesh, 'z')).toEqual([expect.closeTo(0.02, 6), expect.closeTo(0.2, 6)]);
+  });
+
+  it('sweeps a slab region as one continuous piece, as the detail section draws it (repeat fields not applied, #221)', () => {
+    const p = floor();
+    p.assembly = [...p.assembly, { layer: p.assembly.length + 1, name: 'Joist', type: 'region', material_id: 'm', function: 'structure',
+      depth_m: 0.05, repeat_x_m: 0.4, vertices: [{ x: 0.1, y: 0 }, { x: 0.15, y: 0 }, { x: 0.15, y: 0.2 }, { x: 0.1, y: 0.2 }] }];
+    const { shapes } = sampleSection(p);
+    const joists = shapes.filter((s) => s.kind === 'region');
+    expect(joists).toHaveLength(1);
+    expect(joists[0].index).toBe(p.assembly.length - 1);
+    const section = buildMemberShapes({ role: 'sample', placement: {} }, p, { plane: 'section' }).shapes.at(-1);
+    expect(joists[0].points).toEqual(section.points);
+    expect(Math.min(...joists[0].points.map((v) => v.y))).toBeCloseTo(-0.2, 9);
   });
 
   it('with its layers across x is swept as the model editor sweeps it, like a wall', () => {

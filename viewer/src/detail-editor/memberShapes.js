@@ -61,25 +61,70 @@ export function isStackedSlab(profile) {
   return profile?.profile_type === 'slab' && (profile.alignment === 'top-face' || profile.alignment === 'bottom-face');
 }
 
-function stackedSlabShapes(member, profile, { plane, x0, x1, origin, originX }) {
+/**
+ * A stacked slab member (isStackedSlab) is one strip of the profile's width: on a real slab that width is one typical
+ * strip repeating across the plan, and each region is one continuous piece along the span; region repeat fields are
+ * not applied on a slab (#221; see geometry/slabProfile.js).
+ *
+ *   section  each band across the width, stacked from the origin face (down from a top face, up from a bottom face);
+ *            each region from its vertices: x from the left edge of the width, y from the origin face into the slab.
+ *   plan     from above only what reaches the top surface shows: the top band (the first on a top-face profile, the
+ *            last on a bottom-face one) as a footprint, and on top of it the footprint of each region that touches the
+ *            top surface.
+ *
+ * With opts.courses (the 3D view of a plan detail) every band and region is given as a footprint with its own w range
+ * (w0, w1): the origin face lies at w = 0, the detail's datum, and the layers stack away from it in the same direction
+ * as in section (a top-face slab hangs below the datum, where the walls of the plan stand; a bottom-face one rises).
+ */
+function stackedSlabShapes(member, profile, { plane, x0, x1, origin, originX, courses = false }) {
   const placement = member.placement ?? {};
   const width = profile.width > 0 ? profile.width : 1;
   const down = profile.alignment === 'top-face' ? -1 : 1;
-  const shapes = [];
+  const key = (layer, i) => layer.layer ?? i + 1;
+  const place = (local) => ccw(local.map((p) => placePoint(placement, p)));
+  const footprint = (lo, hi) => [{ x: x0, y: lo }, { x: x1, y: lo }, { x: x1, y: hi }, { x: x0, y: hi }];
+  // the w range of a depth range [d0, d1] measured from the origin face into the slab
+  const wRange = (d0, d1) => (down < 0 ? { w0: -d1 + 0, w1: -d0 + 0 } : { w0: d0, w1: d1 });   // + 0 turns -0 into 0
+
+  const bands = [];
   let cursor = 0;
   profile.assembly.forEach((layer, i) => {
     if (layer.type === 'region') return;
     const t = layer.thickness ?? 0;
     if (!(t > 0)) return;
-    const a = down * cursor, b = down * (cursor + t);
+    bands.push({ layer, i, d0: cursor, d1: cursor + t });
     cursor += t;
-    // Section: the layer is a strip across the width. Plan: from above only the top layer shows, as a footprint.
-    if (plane === 'plan' && i > 0) return;
-    const local = plane === 'section'
-      ? [{ x: -originX, y: a }, { x: width - originX, y: a }, { x: width - originX, y: b }, { x: -originX, y: b }]
-      : [{ x: x0, y: -originX }, { x: x1, y: -originX }, { x: x1, y: width - originX }, { x: x0, y: width - originX }];
-    shapes.push({ points: ccw(local.map((p) => placePoint(placement, p))), materialId: layer.material_id, function: layer.function, layer: i });
   });
+  const total = cursor;
+  const regions = profile.assembly.flatMap((layer, i) => {
+    if (layer.type !== 'region' || !Array.isArray(layer.vertices) || layer.vertices.length < 3) return [];
+    const vx = layer.vertices.map((v) => v.x), vy = layer.vertices.map((v) => v.y);
+    return [{ layer, i, xMin: Math.min(...vx), xMax: Math.max(...vx), d0: Math.min(...vy), d1: Math.max(...vy) }];
+  });
+
+  const shapes = [];
+  const push = (points, { layer, i }, extra = {}) => shapes.push({ points, materialId: layer.material_id, function: layer.function, layer: i, key: key(layer, i), startPoint: null, ...extra });
+  if (plane === 'section') {
+    for (const b of bands) {
+      const a = down * b.d0, c = down * b.d1;
+      push(place([{ x: -originX, y: a }, { x: width - originX, y: a }, { x: width - originX, y: c }, { x: -originX, y: c }]), b);
+    }
+    for (const r of regions) push(place(r.layer.vertices.map((v) => ({ x: v.x - originX, y: down * v.y }))), r);
+  } else {
+    // In the 3D view a layer below the top surface is marked as a lower course (course 1), so the review's plan
+    // drawing with no cut height leaves it out as this 2D plan does (drawRole in detail-review/detailSvg.js).
+    const z = (item, shown) => (courses ? { ...wRange(item.d0, item.d1), ...(shown ? {} : { course: 1 }) } : {});
+    const top = down < 0 ? bands[0] : bands.at(-1);
+    for (const b of bands) {
+      if (!courses && b !== top) continue;
+      push(place(footprint(-originX, width - originX)), b, z(b, b === top));
+    }
+    const reachesTop = (r) => (down < 0 ? r.d0 <= 1e-6 : r.d1 >= total - 1e-6);
+    for (const r of regions) {
+      if (!(r.xMax > r.xMin) || (!courses && !reachesTop(r))) continue;
+      push(place(footprint(r.xMin - originX, r.xMax - originX)), r, z(r, reachesTop(r)));
+    }
+  }
   return { shapes, origin, bounds: boundsOf(shapes), warnings: [] };
 }
 
@@ -256,7 +301,7 @@ export function buildMemberShapes(member, profile, opts = {}) {
   const mode = opts.extent ?? member.extent ?? 'centred';
   const [x0, x1] = mode === 'forward' ? [0, length] : mode === 'backward' ? [-length, 0] : [-length / 2, length / 2];
 
-  if (isStackedSlab(profile)) return stackedSlabShapes(member, profile, { plane, x0, x1, origin, originX });
+  if (isStackedSlab(profile)) return stackedSlabShapes(member, profile, { plane, x0, x1, origin, originX, courses: !!opts.courses });
 
   const shapes = [];
   const warnings = [];

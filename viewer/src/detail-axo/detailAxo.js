@@ -13,8 +13,16 @@
  *   section  the polygon lies in the vertical plane (u across, v up), and w runs along the member,
  *            centred on the location, from -extrusion_m / 2 to +extrusion_m / 2.
  *
- * Members are drawn from their profile layers (buildMemberShapes). A slab or roof profile that stacks its layers
- * top to bottom is skipped and listed in `skipped`: the detail's regions already carry the floor or roof build-up.
+ * Members are drawn from their profile layers (buildMemberShapes). A slab or roof profile that stacks its layers from
+ * a face (isStackedSlab, #221) is one strip of the profile's width:
+ *
+ *   section  its bands and regions as drawn in 2D, run along w like any other member. It is not re-based as a wall is:
+ *            it sits where the 2D drawing puts it.
+ *   plan     each band and region as its footprint, raised over its own depth. The origin face lies at w = 0, the
+ *            detail's datum (a plan detail's datum is the storey elevation, where its walls stand, and a member has
+ *            no elevation of its own): a top-face floor hangs below the walls, a bottom-face slab rises from the datum.
+ *
+ * `skipped` is kept for callers and is always empty now.
  */
 
 import { evaluateCoordinate } from '../detail-editor/detailDocument.js';
@@ -73,21 +81,17 @@ export function buildAxoModel(detail, ctx = {}) {
   for (const member of detail.members ?? []) {
     const profile = profileOf(member.profile_id);
     if (!profile) { warnings.push(`Profile "${member.profile_id}" for member "${member.role}" was not found`); continue; }
-    if (isStackedSlab(profile)) {
-      skipped.push(member.role);
-      continue;
-    }
-
+    const stacked = isStackedSlab(profile);
     let placed = resolveMember(detail, member);
     let heightM = profile.height_limit_m;
     let top = extrusion;
-    if (plane === 'section') {
+    if (plane === 'section' && !stacked) {
       // Draw the wall a little beyond the regions, centred on the datum, rather than from y = 0 up.
       const lo = rb ? rb.minV - 0.15 : -1.0;
       const hi = rb ? rb.maxV + 0.15 : 1.0;
       heightM = hi - lo;
       placed = { ...placed, placement: { ...placed.placement, offset_y_m: (placed.placement?.offset_y_m ?? 0) + lo } };
-    } else {
+    } else if (plane === 'plan') {
       top = Math.min(extrusion, profile.height_limit_m ?? extrusion);
     }
 

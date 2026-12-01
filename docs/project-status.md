@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-01
 **Branch:** main
-**Tests:** 2828 JS (Vitest, 184 test files) + 683 Python (668 ifc-tools, 15 live-server) + 99 Playwright e2e
+**Tests:** 2859 JS (Vitest, 186 test files) + 709 Python (694 ifc-tools, 15 live-server) + 99 Playwright e2e
+
+**Slabs laid up from a face-aligned profile (2026-12-01, #221, #195 phase 2).** A Slab may name `profile_id`, a slab profile aligned to a face, and `profile_x_axis`, the plan direction of profile x (world +x when absent). Each band fills the outline between its depths from the origin face (the top for `top-face`, the underside for `bottom-face`). Profile x = 0 is the outline's least projection on the axis; the profile's `width` is one typical strip, repeated across the plan at that pitch, and each region is extruded along the span (the axis turned 90 degrees anticlockwise) between the outline crossings of its middle line, cut square. Region repeat fields are not applied on a slab. Shared geometry: `viewer/src/geometry/slabProfile.js` (3D loaders, quantities, browser IFC export) and its port `ifc-tools/src/oebf/slab_profile.py`. Both IFC exporters write one solid per band and region piece, with a layer set usage (bands only) or a constituent set tied to the solids by shape aspects; the OEBF round trip keeps the slab's profile. The detail drawings draw stacked regions in section, and in plan where they reach the top surface; the detail axonometric no longer skips stacked slab members (the origin face at the detail datum in plan). `oebf validate` and the AI palette check `profile_id`, the profile's alignment, and `thickness_m` against the band total.
 
 **Browser IFC export: one storey per bundle storey (2026-12-01, #218).** `viewer/src/ifc/ifcExporter.js` wrote one `Ground Floor` at 0.0 and put every product in it. It now writes one `IfcBuildingStorey` per bundle storey, lowest first, with its elevation (the hierarchy's Storey nodes, then the storey groups an editor bundle lists in `model.storeys`; `bundleLevels`), and contains each wall and slab in its `parent_group_id` storey, else the Storey whose children list it in the hierarchy, else the lowest (`storeyMembers`), as `ifc_exporter._levels` and `_assign_storeys` do. A bundle with no storeys still gets one Ground Floor. NMB now exports with three storeys. `test_browser_export_198.py` checks the storeys and each product's storey against the Python exporter on both examples; `ifcExporter.test.js` covers the three placement rules.
 
@@ -147,7 +149,6 @@ GitHub milestones are the plan: `gh issue list --state open --milestone "<title>
 |---|---|---|
 | #127 | Membranes and tapes: round 2 delivered (workspace 3D, live trial copy); awaiting the user's edits and answers (decision needed) | v0.5 |
 | #168 | CI/SfB codes on the NMB materials need a check against a real CI/SfB table (decision needed) | v0.5 |
-| #221 | Slab profiles aligned to a face: region layers in 3D and the detail drawings (#195 phase 2) | v0.5 |
 | #222 | Sloping wall tops: follow-ups after #187 (detail views, coursed gables, bounded clips) | v0.5 |
 | #218, #220 | IFC export: one storey per bundle storey in the browser; start and end offsets in the Python exporter | v0.5 / - |
 | #201 | Coursed walls: tooth T junctions; decide whether an example uses coursed walls (decision needed) | v0.5 |

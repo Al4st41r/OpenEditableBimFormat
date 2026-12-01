@@ -33,19 +33,41 @@ describe('buildAxoModel', () => {
     const m = buildAxoModel(section, { profiles });
     expect(m.plane).toBe('section');
     const kinds = m.prisms.map((p) => p.kind);
-    expect(kinds.filter((k) => k === 'member')).toHaveLength(2);   // two wall layers
+    expect(kinds.filter((k) => k === 'member')).toHaveLength(3);   // two wall layers and the floor's one
     expect(kinds.filter((k) => k === 'region')).toHaveLength(1);
     for (const p of m.prisms) { expect(p.w0).toBe(-0.5); expect(p.w1).toBe(0.5); }
   });
 
-  test('slab members are skipped and listed', () => {
-    const m = buildAxoModel(section, { profiles });
-    expect(m.skipped).toEqual(['floor']);
+  test('a stacked slab member is drawn in section where the 2D drawing puts it, not re-based like a wall', () => {
+    const joisted = { ...slabProfile, assembly: [...slabProfile.assembly,
+      { layer: 2, name: 'joist', type: 'region', material_id: 'mat-j', function: 'structure', vertices: [{ x: 0.4, y: 0 }, { x: 0.5, y: 0 }, { x: 0.5, y: 0.2 }, { x: 0.4, y: 0.2 }] }] };
+    const m = buildAxoModel(section, { profiles: new Map([...profiles, [slabProfile.id, joisted]]) });
+    expect(m.skipped).toEqual([]);
+    const floor = m.prisms.filter((p) => p.role === 'floor');
+    expect(floor.map((p) => p.materialId)).toEqual(['mat-c', 'mat-j']);
+    const v = (p) => p.points.map((pt) => pt.y), u = (p) => p.points.map((pt) => pt.x);
+    expect([Math.min(...v(floor[0])), Math.max(...v(floor[0]))]).toEqual([expect.closeTo(-0.14, 9), expect.closeTo(0, 9)]);
+    expect([Math.min(...u(floor[0])), Math.max(...u(floor[0]))]).toEqual([expect.closeTo(-0.2, 9), expect.closeTo(0.8, 9)]);
+    expect([Math.min(...v(floor[1])), Math.max(...v(floor[1]))]).toEqual([expect.closeTo(-0.2, 9), expect.closeTo(0, 9)]);
+    expect([Math.min(...u(floor[1])), Math.max(...u(floor[1]))]).toEqual([expect.closeTo(0.2, 9), expect.closeTo(0.3, 9)]);
+    for (const p of floor) { expect(p.w0).toBe(-0.5); expect(p.w1).toBe(0.5); }
+  });
+
+  test('a stacked slab member in plan hangs below the datum from its top face, each layer over its own depth', () => {
+    const plan = { ...section, id: 'detail-p', plane: 'plan', geometry: { extrusion_m: 2.0, regions: [] } };
+    const two = { ...slabProfile, assembly: [{ layer: 1, name: 'screed', material_id: 'mat-s', thickness: 0.05, function: 'finish' }, ...slabProfile.assembly] };
+    const m = buildAxoModel(plan, { profiles: new Map([...profiles, [slabProfile.id, two]]) });
+    expect(m.skipped).toEqual([]);
+    const floor = m.prisms.filter((p) => p.role === 'floor');
+    expect(floor.map((p) => [p.materialId, p.w0, p.w1])).toEqual([['mat-s', expect.closeTo(-0.05, 9), 0], ['mat-c', expect.closeTo(-0.19, 9), expect.closeTo(-0.05, 9)]]);
+    expect(floor[1].course).toBe(1);                       // below the top: left out of a plan drawing with no cut height
+    const wall = m.prisms.filter((p) => p.role === 'wall');
+    expect(wall.every((p) => p.w0 === 0)).toBe(true);      // the walls stand on the slab's top face
   });
 
   test('section walls are drawn a little beyond the regions, centred on the datum', () => {
     const m = buildAxoModel(section, { profiles });
-    const wall = m.prisms.filter((p) => p.kind === 'member');
+    const wall = m.prisms.filter((p) => p.role === 'wall');
     const v = wall.flatMap((p) => p.points.map((pt) => pt.y));
     expect(Math.min(...v)).toBeCloseTo(-0.35, 9);
     expect(Math.max(...v)).toBeCloseTo(0.15, 9);
@@ -112,7 +134,7 @@ describe('helpers', () => {
 
   test('materialsUsed counts prisms per material', () => {
     const m = buildAxoModel(section, { profiles });
-    expect([...materialsUsed(m)].sort()).toEqual([['mat-a', 1], ['mat-b', 1], ['mat-c', 1]]);
+    expect([...materialsUsed(m)].sort()).toEqual([['mat-a', 1], ['mat-b', 1], ['mat-c', 2]]);   // the region and the floor's CLT
   });
 
   test('usagesOf lists the junctions that reference a detail', () => {

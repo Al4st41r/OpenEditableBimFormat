@@ -18,6 +18,7 @@ import { parsePath } from '../loader/loadPath.js';
 import { buildProfileShape } from '../loader/loadProfile.js';
 import { symbolParts } from '../loader/symbolParts.js';
 import { offsetPolyline } from '../geometry/sweep.js';
+import { usesStackedProfile, stackedSlabLayers, slabRegionPieces } from '../geometry/slabProfile.js';
 import { courseRows } from '../geometry/courseBond.js';
 import { topPlanes, topZ, insertTopBreaks } from '../geometry/wallTop.js';
 import { computePathLength } from '../path/pathSampler.js';
@@ -229,6 +230,20 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       if (!(isNum(slab.thickness_m) && slab.thickness_m > 0)) { skip(id, 'no thickness_m'); continue; }
       const area = polygonArea(pts);
       if (!(area > EPS)) { skip(id, 'boundary encloses no area'); continue; }
+      const slabProfile = slab.profile_id ? lookup(profiles, slab.profile_id) : null;
+      if (slab.profile_id && !usesStackedProfile(slab, slabProfile)) notes.push(`${id}: profile ${slab.profile_id} is missing or not aligned to a face; counted as a plain slab`);
+      if (usesStackedProfile(slab, slabProfile)) {
+        // laid up from the profile: each band over the whole outline, each region piece as section area times length
+        const layers = stackedSlabLayers(slab, slabProfile);
+        for (const b of layers.bands) add(b.materialId ?? slab.material_id, area * (b.d1 - b.d0), area);
+        const { pieces, warnings } = slabRegionPieces(slab, pts, slabProfile);
+        for (const w of warnings) notes.push(w);
+        for (const piece of pieces) {
+          const len = Math.hypot(piece.end.x - piece.start.x, piece.end.y - piece.start.y);
+          add(piece.materialId ?? slab.material_id, polygonArea(piece.section) * len);
+        }
+        continue;
+      }
       add(slab.material_id, area * slab.thickness_m, area);
     } catch (err) {
       skip(id, err.message);
@@ -345,7 +360,7 @@ export async function readQuantityInputs(adapter) {
     return map;
   };
   const paths = await byId([...elements.map((e) => e.path_id), ...slabs.map((s) => s.boundary_path_id), ...arrays.map((a) => a.path_id)], 'paths');
-  const profiles = await byId(elements.map((e) => e.profile_id), 'profiles');
+  const profiles = await byId([...elements.map((e) => e.profile_id), ...slabs.map((sl) => sl.profile_id)], 'profiles');
   const symbols = await byId([...arrays.map((a) => a.source_id), ...objects.map((o) => o.symbol_id)], 'symbols');
   return { materials: library.materials ?? [], elements, slabs, arrays, objects, paths, profiles, symbols, skipped };
 }

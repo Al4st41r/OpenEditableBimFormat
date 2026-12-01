@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { loadBundle } from './loadBundle.js';
 
 // ─── Mock File System Access API ────────────────────────────────────────────
@@ -210,6 +210,39 @@ describe('loadBundle — slabs', () => {
     const slabMesh = meshes.find(m => m.elementId === 'slab-test');
     expect(slabMesh.vertices).toBeInstanceOf(Float32Array);
     expect(slabMesh.indices).toBeInstanceOf(Uint32Array);
+  });
+
+  describe('with a stacked slab profile (#221)', () => {
+    const SLAB_PROFILE = {
+      id: 'profile-slab-stack', type: 'Profile', width: 1, origin: { x: 0, y: 0 },
+      alignment: 'top-face', profile_type: 'slab',
+      assembly: [
+        { layer: 1, name: 'Deck', material_id: 'mat-brick', thickness: 0.05, function: 'finish' },
+        { layer: 2, name: 'Fill', material_id: 'mat-brick', thickness: 0.1, function: 'structure' },
+        { type: 'region', layer: 3, name: 'Joist', material_id: 'mat-brick', function: 'structure',
+          vertices: [{ x: 0.2, y: 0.05 }, { x: 0.3, y: 0.05 }, { x: 0.3, y: 0.15 }, { x: 0.2, y: 0.15 }] },
+      ],
+    };
+    const files = (slab, profile = SLAB_PROFILE) => {
+      const base = slabBundleFiles();
+      return { ...base, 'slabs/slab-test.json': slab, 'profiles/profile-slab-stack.json': profile };
+    };
+
+    test('gives one mesh per band and one per region strip', async () => {
+      const { meshes } = await loadBundle(mockDirHandle(files({ ...SLAB, profile_id: 'profile-slab-stack' })));
+      const slabMeshes = meshes.filter(m => m.elementId === 'slab-test');
+      // 2 bands + 5 strips across the 5 m plan
+      expect(slabMeshes).toHaveLength(7);
+      expect(slabMeshes.every(m => m.colour === '#c8602a')).toBe(true);
+    });
+
+    test('a profile that is not aligned to a face falls back to the plain slab', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { meshes } = await loadBundle(mockDirHandle(files({ ...SLAB, profile_id: 'profile-slab-stack' }, { ...SLAB_PROFILE, alignment: 'centre' })));
+      expect(meshes.filter(m => m.elementId === 'slab-test')).toHaveLength(1);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
   });
 
   test('missing slab file is skipped without throwing', async () => {

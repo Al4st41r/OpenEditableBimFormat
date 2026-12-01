@@ -21,6 +21,7 @@ from .ifc_shapes import _circle_through, arc_points, section_frame
 import ifcopenshell.api.pset
 import ifcopenshell.util.placement
 from . import wall_top
+from . import slab_profile
 
 # Default wall height when the profile has no explicit height field
 WALL_HEIGHT = 2.7
@@ -905,6 +906,17 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
     ]
     ifcopenshell.api.geometry.edit_object_placement(ifc, product=entity, matrix=matrix)
 
+    # a slab laid up from a face-aligned slab profile (#221): a solid per band and per region piece
+    slab_prof = _read_json(oebf_dir / "profiles" / f"{slab['profile_id']}.json") if slab.get("profile_id") else None
+    if slab_profile.uses_stacked_profile(slab, slab_prof) and slab_profile.assign_stacked_slab_body(
+            ifc, entity, body_context, slab, path_data, slab_prof, mat_by_id,
+            lambda mid: ifc_mapping.material_name(mapping, mid, mat_by_id.get(mid, {}).get("name")),
+            lambda layer: "Membrane" if _is_membrane(layer.get("function"), mat_by_id.get(layer.get("material_id")))
+            else LAYER_CATEGORY.get(layer.get("function"))):
+        _assign_property_set(ifc, entity, slab.get("properties", {}), mapping)
+        ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[entity])
+        return entity
+
     ifc_pts = [ifc.create_entity("IfcCartesianPoint", Coordinates=(float(p[0]), float(p[1]))) for p in pts_2d]
     ifc_pts.append(ifc_pts[0])  # close the polyline
     polyline = ifc.create_entity("IfcPolyline", Points=ifc_pts)
@@ -1160,6 +1172,7 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
             path_id = element.get("path_id")
         elif slab:
             slabs[entity_id] = slab
+            profile_ids.add(slab.get("profile_id"))   # a slab laid up from a profile (#221)
             path_id = slab.get("boundary_path_id")
         else:
             continue

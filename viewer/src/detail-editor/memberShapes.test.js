@@ -248,6 +248,67 @@ describe('stacked slab profiles', () => {
     expect(Math.max(...ys(shapes[0])) - Math.min(...ys(shapes[0]))).toBeCloseTo(1.0, 9);
   });
 
+  // A joist region from the top face down 0.1 m, and a batten region 0.05..0.1 m below the top face (not reaching it)
+  const withRegions = {
+    ...slab,
+    assembly: [
+      ...slab.assembly,
+      { layer: 3, name: 'joist', type: 'region', material_id: 'mat-j', function: 'structure',
+        vertices: [{ x: 0.2, y: 0 }, { x: 0.3, y: 0 }, { x: 0.3, y: 0.1 }, { x: 0.2, y: 0.1 }], repeat_x_m: 0.4, depth_m: 0.05 },
+      { layer: 4, name: 'batten', type: 'region', material_id: 'mat-k', function: 'structure',
+        vertices: [{ x: 0.6, y: 0.05 }, { x: 0.65, y: 0.05 }, { x: 0.65, y: 0.1 }, { x: 0.6, y: 0.1 }] },
+    ],
+  };
+
+  test('section: a region is drawn from its vertices, y down from a top face, x from the left edge', () => {
+    const { shapes } = buildMemberShapes(member, withRegions, { plane: 'section' });
+    expect(shapes.map((s) => s.layer)).toEqual([0, 1, 2, 3]);       // bands first, then regions on top
+    const joist = shapes[2];
+    expect(joist).toMatchObject({ materialId: 'mat-j', function: 'structure', layer: 2, key: 3 });
+    expect(signedArea(joist.points)).toBeGreaterThan(0);
+    expect(range(xs(joist))).toEqual([expect.closeTo(-0.3, 9), expect.closeTo(-0.2, 9)]);
+    expect(range(ys(joist))).toEqual([expect.closeTo(-0.1, 9), expect.closeTo(0, 9)]);
+    // one piece: the repeat fields are not applied on a slab
+    expect(shapes.filter((s) => s.layer === 2)).toHaveLength(1);
+  });
+
+  test('section: on a bottom-face profile a region runs up from the bottom face, and the placement moves it', () => {
+    const moved = { ...member, placement: { offset_x_m: 1, offset_y_m: 2, rotation_deg: 0 } };
+    const { shapes } = buildMemberShapes(moved, { ...withRegions, alignment: 'bottom-face' }, { plane: 'section' });
+    const batten = shapes.find((s) => s.materialId === 'mat-k');
+    expect(range(xs(batten))).toEqual([expect.closeTo(1.1, 9), expect.closeTo(1.15, 9)]);
+    expect(range(ys(batten))).toEqual([expect.closeTo(2.05, 9), expect.closeTo(2.1, 9)]);
+  });
+
+  test('plan: a region shows as its footprint only when it reaches the top surface', () => {
+    const { shapes } = buildMemberShapes(member, withRegions, { plane: 'plan', length: 0.6 });
+    expect(shapes.map((s) => s.materialId)).toEqual(['mat-a', 'mat-j']);   // the batten lies below the top
+    const joist = shapes[1];
+    expect(range(xs(joist))).toEqual([expect.closeTo(-0.3, 9), expect.closeTo(0.3, 9)]);
+    expect(range(ys(joist))).toEqual([expect.closeTo(-0.3, 9), expect.closeTo(-0.2, 9)]);
+    expect(joist.w0).toBeUndefined();
+  });
+
+  test('plan: on a bottom-face profile the top is the last band, and a region shows when it reaches it', () => {
+    const p = { ...withRegions, alignment: 'bottom-face' };
+    p.assembly = p.assembly.map((l) => (l.material_id === 'mat-k' ? { ...l, vertices: l.vertices.map((v) => ({ x: v.x, y: v.y === 0.1 ? 0.16 : v.y })) } : l));
+    const { shapes } = buildMemberShapes(member, p, { plane: 'plan', length: 0.6 });
+    expect(shapes.map((s) => s.materialId)).toEqual(['mat-b', 'mat-k']);   // the joist starts at the bottom face
+  });
+
+  test('plan for the 3D view: every layer as a footprint over its own depth, the hidden ones as a lower course', () => {
+    const { shapes } = buildMemberShapes(member, withRegions, { plane: 'plan', length: 0.6, courses: true });
+    const by = Object.fromEntries(shapes.map((s) => [s.materialId, s]));
+    expect(by['mat-a']).toMatchObject({ w0: expect.closeTo(-0.02, 9), w1: 0 });
+    expect(by['mat-a'].course).toBeUndefined();
+    expect(by['mat-b']).toMatchObject({ w0: expect.closeTo(-0.16, 9), w1: expect.closeTo(-0.02, 9), course: 1 });
+    expect(by['mat-j']).toMatchObject({ w0: expect.closeTo(-0.1, 9), w1: 0 });
+    expect(by['mat-j'].course).toBeUndefined();
+    expect(by['mat-k']).toMatchObject({ w0: expect.closeTo(-0.1, 9), w1: expect.closeTo(-0.05, 9), course: 1 });
+    const up = buildMemberShapes(member, { ...withRegions, alignment: 'bottom-face' }, { plane: 'plan', length: 0.6, courses: true }).shapes;
+    expect(up.find((s) => s.materialId === 'mat-b')).toMatchObject({ w0: expect.closeTo(0.02, 9), w1: expect.closeTo(0.16, 9) });
+  });
+
   test('a wall-style profile is unchanged', () => {
     const wall = { id: 'w', width: 0.2, origin: { x: 0.1, y: 0 }, assembly: [{ layer: 1, material_id: 'm', thickness: 0.2, function: 'structure' }] };
     const { shapes } = buildMemberShapes(member, wall, { plane: 'section', heightM: 2 });

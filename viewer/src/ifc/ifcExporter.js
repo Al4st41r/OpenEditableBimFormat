@@ -9,8 +9,11 @@
 
 import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, runOn, chordPieces } from './ifcWallPlan.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath } from '../geometry/wallTop.js';
+import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
 
 const WALL_HEIGHT = 2.7; // default wall height (metres)
+// IfcMaterialLayer / IfcMaterialConstituent Category for each OEBF layer function (as ifc_exporter.LAYER_CATEGORY)
+const LAYER_CATEGORY = { structure: 'LoadBearing', insulation: 'Insulation', finish: 'Finish', membrane: 'Membrane', service: 'Service' };
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /**
@@ -81,8 +84,13 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
     try {
       const slab = await adapter.readJson(`slabs/${slabId}.json`);
       const path = await adapter.readJson(`paths/${slab.boundary_path_id}.json`);
+      // a slab laid up from a face-aligned slab profile (#221)
+      let profile = null;
+      if (slab.profile_id) {
+        try { profile = await adapter.readJson(`profiles/${slab.profile_id}.json`); } catch { /* no profile */ }
+      }
 
-      const id = gen.slab(slab, path, matById, ctxId);
+      const id = gen.slab(slab, path, matById, ctxId, profile);
       if (id) contained.get(storeyOf(slab, slabId)).push(id);
     } catch (e) {
       console.warn(`IFC export: skipping slab ${slabId}: ${e.message}`);
@@ -643,7 +651,7 @@ class IfcGen {
     return { lp, bodies, axisRep, clipped: true };
   }
 
-  slab(slabData, pathData, matById, ctxId) {
+  slab(slabData, pathData, matById, ctxId, profile = null) {
     const elevation = slabData.elevation_m ?? 0;
     const thickness = slabData.thickness_m ?? 0.2;
 
@@ -656,6 +664,11 @@ class IfcGen {
     const originPt = this.pt3(0, 0, elevation);
     const place3d  = this.axis2place3d(originPt);
     const lp       = this.localPlace(place3d);
+
+    if (usesStackedProfile(slabData, profile)) {
+      const id = this._stackedSlab(slabData, pathData, profile, matById, ctxId, lp);
+      if (id) return id;
+    }
 
     // Boundary polyline (closed)
     const ptIds = pts.map(p => this.pt2(p.x, p.y));
@@ -693,6 +706,101 @@ class IfcGen {
         `(${this._ref(slabId)})`, this._ref(matId));
     }
 
+    return slabId;
+  }
+
+  /**
+   * A slab laid up from a stacked slab profile (#221, as slab_profile.assign_stacked_slab_body), placed by `lp` at
+   * (0, 0, elevation_m): one IFCEXTRUDEDAREASOLID per band (the outline extruded down from the band's upper face by
+   * its thickness) and one per region piece (the region's section as an IFCARBITRARYCLOSEDPROFILEDEF, its x along the
+   * profile axis and y up, extruded along the span from the piece's start to its end). Materials: a profile of bands
+   * only takes an IFCMATERIALLAYERSETUSAGE across the slab (AXIS3, stacking from the origin face); one with regions an
+   * IFCMATERIALCONSTITUENTSET, one constituent per layer, each tied to its solids by an IFCSHAPEASPECT of the same name.
+   * Returns the slab's id, or null (writing nothing) when the profile gives no solid.
+   */
+  _stackedSlab(slabData, pathData, profile, matById, ctxId, lp) {
+    const elevation = slabData.elevation_m ?? 0;
+    const polygon = slabPolygon(pathData);
+    const layers = stackedSlabLayers(slabData, profile);
+    const { axis, span, pieces, warnings } = slabRegionPieces(slabData, polygon, profile);
+    for (const w of warnings) console.warn(`IFC export: ${w}`);
+    if (polygon.length < 3 || !(layers.bands.length || pieces.length)) return null;
+
+    const byLayer = new Map();   // assembly index -> [solid ids]
+    const add = (layer, id) => { if (!byLayer.has(layer)) byLayer.set(layer, []); byLayer.get(layer).push(id); };
+    const ring = polygon.map(p => this.pt2(p.x, p.y));
+    const outline = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', '$',
+      this._ref(this._emit(this._id(), 'IFCPOLYLINE', this._refs([...ring, ring[0]]))));
+    const down = this.dir3(0, 0, -1);
+    for (const b of layers.bands) {
+      const za = depthToZ(layers, b.d0), zb = depthToZ(layers, b.d1);
+      add(b.layer, this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(outline),
+        this._ref(this.axis2place3d(this.pt3(0, 0, Math.max(za, zb) - elevation))), this._ref(down), `${_f(Math.abs(zb - za))}`));
+    }
+    // a piece's frame: local X along the axis, local Z against the span, so local Y (Z x X) is up and the section
+    // stands as drawn; extruding along local -Z runs it along the span
+    const againstSpan = this.dir3(-span.x, -span.y, 0);
+    const alongAxis = this.dir3(axis.x, axis.y, 0);
+    const sections = new Map();
+    for (const pc of pieces) {
+      if (!sections.has(pc.layer)) {
+        const ids = pc.section.map(v => this.pt2(v.x, v.y));
+        const name = profile.assembly[pc.layer]?.name;
+        sections.set(pc.layer, this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', name ? `'${_esc(name)}'` : '$',
+          this._ref(this._emit(this._id(), 'IFCPOLYLINE', this._refs([...ids, ids[0]])))));
+      }
+      const place = this.axis2place3d(this.pt3(pc.start.x, pc.start.y, pc.start.z - elevation), againstSpan, alongAxis);
+      const length = Math.hypot(pc.end.x - pc.start.x, pc.end.y - pc.start.y);
+      add(pc.layer, this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(sections.get(pc.layer)), this._ref(place),
+        this._ref(down), `${_f(length)}`));
+    }
+
+    const order = [...byLayer.keys()].sort((a, b) => a - b);
+    const shapeRep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'",
+      this._refs(order.flatMap(i => byLayer.get(i))));
+    const prodShape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(shapeRep)})`);
+    const stepType = (slabData.ifc_type || 'IfcSlab').toUpperCase();
+    const slabId = this._emit(this._id(), stepType,
+      `'${_guid()}'`, '$', `'${_esc(slabData.description || 'Slab')}'`, '$', '$',
+      this._ref(lp), this._ref(prodShape), '$', '$.FLOOR.$');
+
+    const mats = new Map();
+    const material = (mid) => {
+      if (!mats.has(mid)) mats.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${_esc(matById[mid]?.name || mid || 'Material')}'`, '$', '$'));
+      return mats.get(mid);
+    };
+    const category = (layer) => {
+      const c = layer.function === 'membrane' || matById[layer.material_id]?.category === 'membrane'
+        ? 'Membrane' : LAYER_CATEGORY[layer.function];
+      return c ? `'${c}'` : '$';
+    };
+    const setName = `'${_esc(profile.name || profile.id || 'Slab')}'`;
+    let relating;
+    if (!pieces.length) {
+      const layerIds = layers.bands.map(b => {
+        const layer = profile.assembly[b.layer];
+        return this._emit(this._id(), 'IFCMATERIALLAYER', this._ref(material(b.materialId)), `${_f(b.d1 - b.d0)}`, '$',
+          layer.name ? `'${_esc(layer.name)}'` : '$', '$', category(layer), '$');
+      });
+      const layerSet = this._emit(this._id(), 'IFCMATERIALLAYERSET', this._refs(layerIds), setName, '$');
+      relating = this._emit(this._id(), 'IFCMATERIALLAYERSETUSAGE', this._ref(layerSet), '.AXIS3.',
+        layers.down < 0 ? '.NEGATIVE.' : '.POSITIVE.', `${_f(layers.originZ - elevation)}`, '$');
+    } else {
+      const used = new Set();
+      const constituents = order.map(i => {
+        const layer = profile.assembly[i];
+        let name = layer.name || `Layer ${i + 1}`;
+        for (let n = 2, base = name; used.has(name); n++) name = `${base} (${n})`;
+        used.add(name);
+        const part = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'",
+          this._refs(byLayer.get(i)));
+        this._emit(this._id(), 'IFCSHAPEASPECT', `(${this._ref(part)})`, `'${_esc(name)}'`, '$', '.T.', this._ref(prodShape));
+        return this._emit(this._id(), 'IFCMATERIALCONSTITUENT', `'${_esc(name)}'`, '$', this._ref(material(layer.material_id)),
+          '$', category(layer));
+      });
+      relating = this._emit(this._id(), 'IFCMATERIALCONSTITUENTSET', setName, '$', this._refs(constituents));
+    }
+    this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${_guid()}'`, '$', '$', '$', `(${this._ref(slabId)})`, this._ref(relating));
     return slabId;
   }
 

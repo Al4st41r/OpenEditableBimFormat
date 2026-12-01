@@ -22,6 +22,7 @@ import { buildProfileShape }   from './loadProfile.js';
 import { sweepProfile, sweepOptionsFromElement } from '../geometry/sweep.js';
 import { junctionBonds }      from '../geometry/junctionBonds.js';
 import { buildSlabMeshData }   from './loadSlab.js';
+import { usesStackedProfile, buildStackedSlabMeshes } from '../geometry/slabProfile.js';
 import { buildOpeningOutline } from './loadOpening.js';
 import { loadObjectPlacement } from './loadObject.js';
 import { loadDetails, detailContext } from '../detail/loadDetails.js';
@@ -103,11 +104,31 @@ export async function loadBundle(dirHandle, { readJson = null } = {}) {
       const slab     = await read(`slabs/${slabId}.json`);
       const pathData = await read(`paths/${slab.boundary_path_id}.json`);
       const mat      = matMap[slab.material_id];
+      let profile = null;
+      if (slab.profile_id) {
+        try { profile = await read(`profiles/${slab.profile_id}.json`); } catch { profile = null; }
+        if (!usesStackedProfile(slab, profile)) {
+          console.warn(`[OEBF] Slab ${slabId}: profile ${slab.profile_id} is missing or not a slab profile aligned to a face; drawn as a plain slab`);
+          profile = null;
+        }
+      }
+      if (profile) {
+        for (const entry of buildStackedSlabMeshes(slab, pathData, profile)) {
+          const m = matMap[entry.materialId];
+          meshes.push({
+            ...entry,
+            colour: m?.colour_hex ?? '#888888',
+            opacity: m?.opacity,
+            membrane: isMembrane({ function: entry.function, material: m }),
+          });
+        }
+        continue;
+      }
       meshes.push({
         ...buildSlabMeshData(slab, pathData),
-        colour:      mat?.colour_hex ?? '#888888',
-        opacity:     mat?.opacity,
-        membrane:    isMembrane({ function: slab.function, material: mat }),
+        colour: mat?.colour_hex ?? '#888888',
+        opacity: mat?.opacity,
+        membrane: isMembrane({ function: slab.function, material: mat }),
         description: slab.description ?? '',
       });
     } catch (err) {

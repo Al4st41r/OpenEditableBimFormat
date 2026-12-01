@@ -209,8 +209,8 @@ Claude reads the live copy for the next round. To compare it with the repository
 
 ## Found in round 2 (not specific to membranes)
 
-- A slab profile aligned to a face is left out of a detail's 3D (`isStackedSlab`, the known gap #221). The ground
-  slab in the base section and the roof in the roof section show in 2D only.
+- A slab profile aligned to a face was left out of a detail's 3D (`isStackedSlab`). It is drawn as of #221: the ground
+  slab in the base section and the roof in the roof section now show in 3D too.
 - In a section detail's 3D, the wall is re-based to frame the regions. Region layers of the profile (the DPCs)
   move with it, and so they sit 150 mm below where the 2D drawing puts them (#243).
 - A served bundle finds its profiles only through details and elements, so a profile that nothing uses does not

@@ -229,6 +229,18 @@ def validate_bundle(bundle_dir) -> list:
             add("path-missing", f"slabs/{sid}.json", f'boundary path "{s.get("boundary_path_id")}" does not exist')
         if materials and s.get("material_id") not in materials:
             add("material-missing", f"slabs/{sid}.json", f'material "{s.get("material_id")}" is not in the materials library')
+        if s.get("profile_id") is not None:
+            sp = profiles.get(s["profile_id"])
+            if sp is None:
+                add("profile-missing", f"slabs/{sid}.json", f'profile "{s["profile_id"]}" does not exist')
+            elif sp.get("profile_type") != "slab" or sp.get("alignment") not in ("top-face", "bottom-face"):
+                add("slab-profile-invalid", f"slabs/{sid}.json",
+                    f'profile "{s["profile_id"]}" is not a slab profile aligned to a face (top-face or bottom-face)')
+            else:
+                total = sum(l.get("thickness", 0) or 0 for l in sp.get("assembly", []) if l.get("type") != "region")
+                if abs(total - (s.get("thickness_m") or 0)) > 0.001:
+                    add("slab-thickness-mismatch", f"slabs/{sid}.json",
+                        f'thickness_m {s.get("thickness_m")} differs from the band total {round(total, 6)} of profile "{s["profile_id"]}"')
     for aid, a in entities["arrays"].items():
         if a.get("path_id") not in paths:
             add("path-missing", f"arrays/{aid}.json", f'path "{a.get("path_id")}" does not exist')

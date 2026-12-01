@@ -44,6 +44,7 @@ function editedBundle(edit) {
   return memoryReader(map);
 }
 
+const readFileSync0 = (rel) => fs.readFileSync(path.join(BUNDLE, rel), 'utf8');
 const readMap = (map, p) => JSON.parse(map.get(p));
 const setJson = (map, p, data) => map.set(p, JSON.stringify(data, null, 2));
 
@@ -103,6 +104,27 @@ describe('validateBundle', () => {
       code: 'profile-missing', path: 'elements/element-wall-south-gf.json',
       message: 'profile "profile-nope" does not exist',
     });
+  });
+
+  test('a slab profile_id is cross-checked (#221)', async () => {
+    const withSlab = (edit) => editedBundle(map => {
+      const sl = readMap(map, 'slabs/slab-gf.json');
+      edit(sl, map);
+      setJson(map, 'slabs/slab-gf.json', sl);
+    });
+    let problems = await validateBundle(withSlab(sl => { sl.profile_id = 'profile-nope'; }));
+    expect(problems).toContainEqual({ code: 'profile-missing', path: 'slabs/slab-gf.json', message: 'profile "profile-nope" does not exist' });
+    // a wall profile is not a slab profile aligned to a face
+    problems = await validateBundle(withSlab(sl => { sl.profile_id = 'profile-cavity-250'; }));
+    expect(problems.map(p => p.code)).toContain('slab-profile-invalid');
+    // a slab profile aligned to a face whose bands total 0.15 m
+    const slabProfile = { ...JSON.parse(readFileSync0('profiles/profile-cavity-250.json')), profile_type: 'slab', alignment: 'top-face',
+      assembly: [{ layer: 1, material_id: 'mat-dense-aggregate', thickness: 0.15, function: 'structure' }] };
+    problems = await validateBundle(withSlab((sl, map) => { sl.profile_id = 'profile-cavity-250'; setJson(map, 'profiles/profile-cavity-250.json', slabProfile); }));
+    expect(problems.map(p => p.code)).not.toContain('slab-profile-invalid');
+    expect(problems.map(p => p.code)).not.toContain('slab-thickness-mismatch');
+    problems = await validateBundle(withSlab((sl, map) => { sl.profile_id = 'profile-cavity-250'; sl.thickness_m = 0.3; setJson(map, 'profiles/profile-cavity-250.json', slabProfile); }));
+    expect(problems.map(p => p.code)).toContain('slab-thickness-mismatch');
   });
 
   test('a path with no segments gives a schema problem', async () => {
