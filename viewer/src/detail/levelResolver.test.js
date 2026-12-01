@@ -1,4 +1,6 @@
 import { describe, test, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   resolveLevelZ, listLevels, withStoreyGroups, loadStoreyGroups, hierarchyStoreyGroups, mergeStoreyGroups, storeyGroupPaths, syncHierarchyStoreys,
 } from './levelResolver.js';
@@ -181,5 +183,12 @@ describe('storeyGroupPaths (#234)', () => {
   test('without a hierarchy every storey id is read', () => {
     expect(storeyGroupPaths({ storeys: ['a', 'b'] })).toEqual(['groups/a.json', 'groups/b.json']);
     expect(storeyGroupPaths(undefined)).toEqual([]);
+  });
+  // The editor writes model.storeys from the hierarchy storeys once a served example is edited; the hierarchy
+  // describes those storeys, so none of their ids may become a group file request.
+  test.each(['nmb-two-storey', 'terraced-house', 'membrane-trial'])('the %s example asks for no group file', (name) => {
+    const model = JSON.parse(fs.readFileSync(path.resolve(__dirname, `../../../example/${name}.oebf/model.json`), 'utf8'));
+    expect(storeyGroupPaths(model)).toEqual([]);
+    expect(storeyGroupPaths({ ...model, storeys: hierarchyStoreyGroups(model).map((g) => g.id) })).toEqual([]);
   });
 });

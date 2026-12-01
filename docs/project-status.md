@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-01
 **Branch:** main
-**Tests:** 2758 JS (Vitest, 178 test files) + 656 Python (641 ifc-tools, 15 live-server) + 97 Playwright e2e
+**Tests:** 2761 JS (Vitest, 178 test files) + 656 Python (641 ifc-tools, 15 live-server) + 97 Playwright e2e
 
 **One undo per workspace window (2026-11-30, #233).** The workspace had two undo stacks, the detail editor's and the profile editor's, with a pair of Undo buttons each. It now has one history per window (`viewer/src/workspace/windowHistory.js`): each editor keeps its own undo, and the window's history records which editor and item each step was made in and hands Undo and Redo to that editor, opening the item first when another is on show. So Ctrl+Z undoes the last edit made in the window, to a detail or a profile, and never an edit from another window. The toolbar has one Save (labelled for both kinds), one Undo, one Redo and one unsaved marker; Save checks and writes the detail, then the profile, and each writes every window's changes. Both editors take a `hostHistory` hook (and report `onStep` and `onHistoryReset`); on their own pages nothing changes. A profile edit that moves a detail's layer settings (`remapDocLayers`) is no longer a step of the detail's undo: it is applied to the detail's whole history (`pageState.rewrite`). Each editor still holds the history of one item, so opening another detail (or another profile) discards the undo steps of the one before.
 
