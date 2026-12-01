@@ -112,14 +112,6 @@ def _storeys(f):
     return [(s.Name, round(s.Elevation, 6)) for s in f.by_type("IfcBuildingStorey")]
 
 
-def _clean(name):
-    """The browser exporter writes raw UTF-8 into the STEP text, which IfcOpenShell reads as Latin-1 (mojibake)."""
-    try:
-        return name.encode("latin-1").decode("utf-8")
-    except (UnicodeEncodeError, UnicodeDecodeError):
-        return name
-
-
 def _placed(f, keep=lambda p: True):
     """{product name: Counter of the storey names holding products of that name}; no container counts as None."""
     out = defaultdict(Counter)
@@ -127,7 +119,7 @@ def _placed(f, keep=lambda p: True):
         if p.is_a("IfcOpeningElement") or p.is_a("IfcBuildingElementPart") or not keep(p):
             continue
         c = E.get_container(p)
-        out[_clean(p.Name)][_clean(c.Name) if c else None] += 1
+        out[p.Name][c.Name if c else None] += 1
     return out
 
 
@@ -150,4 +142,5 @@ def test_browser_containment_matches_the_python_exporter(both_exports):
         assert len(common) > 10
         assert len({s for n in common for s in js_p[n]}) == 3
     else:
-        assert common
+        # every name has an em dash: the browser exporter must STEP-encode it (#247) for the names to match at all
+        assert len(common) == len(js_p) == 5

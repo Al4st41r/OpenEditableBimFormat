@@ -94,7 +94,7 @@ function _parseValue(token) {
   token = token.trim();
   if (token === '$' || token === '' || token === '*') return null;
   if (token.startsWith('#')) return { type: 'ref', id: parseInt(token.slice(1)) };
-  if (token.startsWith("'")) return token.slice(1, -1).replace(/''/g, "'");
+  if (token.startsWith("'")) return decodeStepString(token.slice(1, -1));
   if (token.startsWith('.')) return { type: 'enum', value: token.slice(1, -1) };
   if (token.startsWith('(')) {
     const inner = token.slice(1, -1);
@@ -113,4 +113,21 @@ function _parseValue(token) {
   const num = parseFloat(token);
   if (!isNaN(num) && token.trim() !== '') return num;
   return token;
+}
+
+/**
+ * A STEP string's contents decoded (ISO 10303-21): '' and \\ to one character, \X\hh (ISO 8859-1), \X2\…\X0\ (UTF-16
+ * code units), \X4\…\X0\ (code points) and \S\c (c + 128); \Px\ code-page switches are dropped (#247).
+ */
+export function decodeStepString(s) {
+  return s.replace(/''|\\\\|\\X2\\((?:[0-9A-Fa-f]{4})*)\\X0\\|\\X4\\((?:[0-9A-Fa-f]{8})*)\\X0\\|\\X\\([0-9A-Fa-f]{2})|\\S\\(.)|\\P[A-I]\\/g,
+    (m, x2, x4, x, sc) => {
+      if (m === "''") return "'";
+      if (m === '\\\\') return '\\';
+      if (x2 !== undefined) return String.fromCharCode(...(x2.match(/.{4}/g) ?? []).map(h => parseInt(h, 16)));
+      if (x4 !== undefined) return String.fromCodePoint(...(x4.match(/.{8}/g) ?? []).map(h => parseInt(h, 16)));
+      if (x !== undefined) return String.fromCharCode(parseInt(x, 16));
+      if (sc !== undefined) return String.fromCharCode(sc.charCodeAt(0) + 128);
+      return '';
+    });
 }

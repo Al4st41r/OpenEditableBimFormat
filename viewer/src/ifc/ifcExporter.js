@@ -215,7 +215,7 @@ class IfcGen {
 
   project(name, unitsId, ctxId) {
     return this._emit(this._id(), 'IFCPROJECT',
-      `'${_guid()}'`, '$', `'${_esc(name)}'`, '$', '$', '$', '$',
+      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$', '$', '$',
       `(${this._ref(ctxId)})`, this._ref(unitsId));
   }
 
@@ -224,7 +224,7 @@ class IfcGen {
     const pl    = this.axis2place3d(loc);
     const lp    = this.localPlace(pl);
     return this._emit(this._id(), 'IFCSITE',
-      `'${_guid()}'`, '$', `'${_esc(name)}'`, '$', '$',
+      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), '$', '$', '.ELEMENT.', '$', '$', '$', '$');
   }
 
@@ -233,7 +233,7 @@ class IfcGen {
     const pl  = this.axis2place3d(loc);
     const lp  = this.localPlace(pl);
     return this._emit(this._id(), 'IFCBUILDING',
-      `'${_guid()}'`, '$', `'${_esc(name)}'`, '$', '$',
+      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), '$', '$', '.ELEMENT.', '$', '$', '$');
   }
 
@@ -242,7 +242,7 @@ class IfcGen {
     const pl  = this.axis2place3d(loc);
     const lp  = this.localPlace(pl);
     return this._emit(this._id(), 'IFCBUILDINGSTOREY',
-      `'${_guid()}'`, '$', `'${_esc(name)}'`, '$', '$',
+      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), '$', '$', '.ELEMENT.', `${_f(elev)}`);
   }
 
@@ -405,7 +405,7 @@ class IfcGen {
     const name     = elem.description || 'Wall';
     const stepType = (elem.ifc_type || 'IfcWall').toUpperCase();
     const wallId   = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${_esc(name)}'`, '$', '$',
+      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), prodShape ? this._ref(prodShape) : '$', '$', '$.NOTDEFINED.$');
 
     // Parts: each body in the wall's own frame (a placement relative to the wall's), aggregated by the wall (#202)
@@ -415,7 +415,7 @@ class IfcGen {
       const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(
         this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", kind, `(${this._ref(body)})`))})`);
       return this._emit(this._id(), 'IFCBUILDINGELEMENTPART',
-        `'${_guid()}'`, '$', `'${_esc(`${name} piece ${i + 1}`)}'`, '$', '$',
+        `'${_guid()}'`, '$', `'${encodeStepString(`${name} piece ${i + 1}`)}'`, '$', '$',
         this._ref(plp), this._ref(shape), '$', '.NOTDEFINED.');
     });
     if (partIds.length) this.aggregate(wallId, partIds);
@@ -425,13 +425,13 @@ class IfcGen {
       const layerIds = profile.assembly.map(layer => {
         const matInfo = matById[layer.material_id] ?? {};
         const matId   = this._emit(this._id(), 'IFCMATERIAL',
-          `'${_esc(matInfo.name || layer.material_id)}'`, '$', '$');
+          `'${encodeStepString(matInfo.name || layer.material_id)}'`, '$', '$');
         return this._emit(this._id(), 'IFCMATERIALLAYER',
           this._ref(matId), `${_f(layer.thickness)}`, '$',
-          `'${_esc(layer.name)}'`, '$', '$', '$');
+          `'${encodeStepString(layer.name)}'`, '$', '$', '$');
       });
       const layerSet = this._emit(this._id(), 'IFCMATERIALLAYERSET',
-        this._refs(layerIds), `'${_esc(elem.description || 'Wall')}'`, '$');
+        this._refs(layerIds), `'${encodeStepString(elem.description || 'Wall')}'`, '$');
       // OEBF layers run from the left of the path to its right, the first one's left face originX from the path;
       // the wall's local Y points left, so the set's base sits originX along +Y and the layers stack towards -Y (#180).
       const usage = this._emit(this._id(), 'IFCMATERIALLAYERSETUSAGE',
@@ -702,14 +702,14 @@ class IfcGen {
     // Slab entity
     const stepType = (slabData.ifc_type || 'IfcSlab').toUpperCase();
     const slabId   = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${_esc(slabData.description || 'Slab')}'`, '$', '$',
+      `'${_guid()}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
       this._ref(lp), this._ref(prodShape), '$', '$.FLOOR.$');
 
     // Material
     const matInfo = matById[slabData.material_id] ?? {};
     if (matInfo.name) {
       const matId = this._emit(this._id(), 'IFCMATERIAL',
-        `'${_esc(matInfo.name)}'`, '$', '$');
+        `'${encodeStepString(matInfo.name)}'`, '$', '$');
       this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL',
         `'${_guid()}'`, '$', '$', '$',
         `(${this._ref(slabId)})`, this._ref(matId));
@@ -755,7 +755,7 @@ class IfcGen {
       if (!sections.has(pc.layer)) {
         const ids = pc.section.map(v => this.pt2(v.x, v.y));
         const name = profile.assembly[pc.layer]?.name;
-        sections.set(pc.layer, this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', name ? `'${_esc(name)}'` : '$',
+        sections.set(pc.layer, this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', name ? `'${encodeStepString(name)}'` : '$',
           this._ref(this._emit(this._id(), 'IFCPOLYLINE', this._refs([...ids, ids[0]])))));
       }
       const place = this.axis2place3d(this.pt3(pc.start.x, pc.start.y, pc.start.z - elevation), againstSpan, alongAxis);
@@ -770,12 +770,12 @@ class IfcGen {
     const prodShape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(shapeRep)})`);
     const stepType = (slabData.ifc_type || 'IfcSlab').toUpperCase();
     const slabId = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${_esc(slabData.description || 'Slab')}'`, '$', '$',
+      `'${_guid()}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
       this._ref(lp), this._ref(prodShape), '$', '$.FLOOR.$');
 
     const mats = new Map();
     const material = (mid) => {
-      if (!mats.has(mid)) mats.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${_esc(matById[mid]?.name || mid || 'Material')}'`, '$', '$'));
+      if (!mats.has(mid)) mats.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${encodeStepString(matById[mid]?.name || mid || 'Material')}'`, '$', '$'));
       return mats.get(mid);
     };
     const category = (layer) => {
@@ -783,13 +783,13 @@ class IfcGen {
         ? 'Membrane' : LAYER_CATEGORY[layer.function];
       return c ? `'${c}'` : '$';
     };
-    const setName = `'${_esc(profile.name || profile.id || 'Slab')}'`;
+    const setName = `'${encodeStepString(profile.name || profile.id || 'Slab')}'`;
     let relating;
     if (!pieces.length) {
       const layerIds = layers.bands.map(b => {
         const layer = profile.assembly[b.layer];
         return this._emit(this._id(), 'IFCMATERIALLAYER', this._ref(material(b.materialId)), `${_f(b.d1 - b.d0)}`, '$',
-          layer.name ? `'${_esc(layer.name)}'` : '$', '$', category(layer), '$');
+          layer.name ? `'${encodeStepString(layer.name)}'` : '$', '$', category(layer), '$');
       });
       const layerSet = this._emit(this._id(), 'IFCMATERIALLAYERSET', this._refs(layerIds), setName, '$');
       relating = this._emit(this._id(), 'IFCMATERIALLAYERSETUSAGE', this._ref(layerSet), '.AXIS3.',
@@ -803,8 +803,8 @@ class IfcGen {
         used.add(name);
         const part = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'",
           this._refs(byLayer.get(i)));
-        this._emit(this._id(), 'IFCSHAPEASPECT', `(${this._ref(part)})`, `'${_esc(name)}'`, '$', '.T.', this._ref(prodShape));
-        return this._emit(this._id(), 'IFCMATERIALCONSTITUENT', `'${_esc(name)}'`, '$', this._ref(material(layer.material_id)),
+        this._emit(this._id(), 'IFCSHAPEASPECT', `(${this._ref(part)})`, `'${encodeStepString(name)}'`, '$', '.T.', this._ref(prodShape));
+        return this._emit(this._id(), 'IFCMATERIALCONSTITUENT', `'${encodeStepString(name)}'`, '$', this._ref(material(layer.material_id)),
           '$', category(layer));
       });
       relating = this._emit(this._id(), 'IFCMATERIALCONSTITUENTSET', setName, '$', this._refs(constituents));
@@ -821,7 +821,7 @@ class IfcGen {
       'ISO-10303-21;',
       'HEADER;',
       `FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');`,
-      `FILE_NAME('${_esc(projectName)}.ifc','${now}',(''),(''),'OEBF Model editor','OEBF v0.3','');`,
+      `FILE_NAME('${encodeStepString(projectName)}.ifc','${now}',(''),(''),'OEBF Model editor','OEBF v0.3','');`,
       `FILE_SCHEMA(('IFC4'));`,
       'ENDSEC;',
       'DATA;',
@@ -869,4 +869,15 @@ function _f(n) {
   return s.includes('.') ? s : `${s}.`;
 }
 
-function _esc(s) { return String(s ?? '').replace(/'/g, "''"); }
+/**
+ * A STEP string's contents (ISO 10303-21): a quote doubled, a backslash doubled, and every character outside printable
+ * ASCII written as \X2\hhhh\X0\ (UTF-16 code units, so a character beyond the BMP becomes its surrogate pair, which
+ * IfcOpenShell and other readers accept), not raw UTF-8, which readers take as ISO 8859-1 (#247).
+ */
+export function encodeStepString(s) {
+  return String(s ?? '')
+    .replace(/'/g, "''")
+    .replace(/\\/g, '\\\\')
+    .replace(/[^\x20-\x7e]+/g, run =>
+      `\\X2\\${Array.from({ length: run.length }, (_, i) => run.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join('')}\\X0\\`);
+}

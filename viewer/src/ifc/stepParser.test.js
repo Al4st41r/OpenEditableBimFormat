@@ -5,7 +5,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { parseStep } from './stepParser.js';
+import { parseStep, decodeStepString } from './stepParser.js';
+import { encodeStepString } from './ifcExporter.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -135,5 +136,30 @@ describe('parseStep — edge cases', () => {
     const pt = map.get(5);
     const coords = pt.attrs[0];
     expect(coords[0]).toBe(0.0);
+  });
+});
+
+describe('STEP strings: non-ASCII and escapes (#247)', () => {
+  it('encodes characters outside printable ASCII as \\X2\\ and doubles quotes and backslashes', () => {
+    expect(encodeStepString('South wall — GF')).toBe('South wall \\X2\\2014\\X0\\ GF');
+    expect(encodeStepString("it's a\\b")).toBe("it''s a\\\\b");
+    expect(encodeStepString('Café 🧱')).toBe('Caf\\X2\\00E9\\X0\\ \\X2\\D83EDDF1\\X0\\');
+  });
+
+  it('decodes \\X2\\, \\X4\\, \\X\\, \\S\\ and doubled quotes and backslashes', () => {
+    expect(decodeStepString('a \\X2\\2014\\X0\\ b')).toBe('a — b');
+    expect(decodeStepString('\\X4\\0001F9F1\\X0\\')).toBe('🧱');
+    expect(decodeStepString('Caf\\X\\E9 \\S\\i')).toBe('Café é');
+    expect(decodeStepString("it''s a\\\\b")).toBe("it's a\\b");
+  });
+
+  it('round-trips a name through the exporter encoding and the parser', () => {
+    const name = "Ground floor — 150 mm, O'Brien's \\ café 🧱";
+    const map = parseStep(wrap(`#1=IFCWALL('g',$,'${encodeStepString(name)}',$,$,$,$,$,$);`));
+    expect(map.get(1).attrs[2]).toBe(name);
+  });
+
+  it('exports names as pure ASCII', () => {
+    expect(encodeStepString('— é ü')).toMatch(/^[\x20-\x7e]*$/);
   });
 });
