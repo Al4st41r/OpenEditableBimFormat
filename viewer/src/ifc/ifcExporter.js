@@ -585,7 +585,7 @@ class IfcGen {
       'ISO-10303-21;',
       'HEADER;',
       `FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');`,
-      `FILE_NAME('${_esc(projectName)}.ifc','${now}',(''),(''),'OEBF Editor','OEBF v0.3','');`,
+      `FILE_NAME('${_esc(projectName)}.ifc','${now}',(''),(''),'OEBF Model editor','OEBF v0.3','');`,
       `FILE_SCHEMA(('IFC4'));`,
       'ENDSEC;',
       'DATA;',

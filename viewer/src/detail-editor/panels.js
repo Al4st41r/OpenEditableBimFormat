@@ -772,7 +772,7 @@ function newParameterForm(a) {
 function conditionEditor(pm, a) {
   const doc = pm.condition;
   return [
-    h('div', { class: 'note' }, 'Advisory only: describes where the detail is meant to be used, so the editor can suggest junctions.'),
+    h('div', { class: 'note' }, 'Advisory only: describes where the detail is meant to be used, so the model editor can suggest junctions.'),
     h('div', { class: 'row' },
       h('label', {}, 'Rule'),
       select(['(none)', ...RULES], doc?.rule ?? '(none)', (v) => a.setConditionRule(v === '(none)' ? null : v))),

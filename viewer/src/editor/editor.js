@@ -1,5 +1,5 @@
 /**
- * editor.js — OEBF Editor orchestrator
+ * editor.js — Model editor orchestrator
  *
  * Wires UI, scene, bundle loading, and tool dispatch.
  * Each feature (storeys, grids, drawing) is handled by its own module.
