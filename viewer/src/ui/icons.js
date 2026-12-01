@@ -19,7 +19,7 @@ import {
   PanelLeft, PanelRight, BookOpen, Columns2, Feather, Shapes, Crop, Frame, ImageDown, PencilRuler, History,
   Download, Copy, PencilLine, SeparatorHorizontal, SeparatorVertical, File, Package, Upload, ArrowLeftRight, PenTool,
   Minus, Circle, MoveHorizontal, MessageSquareText, Cuboid, PenLine, Grid2x2, FolderDown, Scissors, ArrowRightToLine,
-  House, ScanEye, ArrowLeft, Building2, Calculator, RefreshCw,
+  House, ScanEye, ArrowLeft, Building2, Calculator, RefreshCw, Sparkles,
 } from 'lucide';
 
 /** Our own drawings in Lucide's form (24 grid, stroke only), for commands Lucide has no icon for. */
@@ -67,6 +67,7 @@ export const ICONS = {
   fit: Scan,
   measure: RulerDimensionLine,
   help: CircleQuestionMark,
+  ai: Sparkles,
   library: Library,
   rect: Square,
   polygon: Pentagon,

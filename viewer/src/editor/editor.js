@@ -88,6 +88,7 @@ import { showBusy, setBusy, hideBusy, showError } from '../ui/notice.js';
 import { renderIcons } from '../ui/icons.js';
 import * as THREE from 'three';
 
+
 // ── DOM refs ─────────────────────────────────────────────────────────────────
 const canvas      = document.getElementById('canvas');
 const statusBar   = document.getElementById('status-bar');
@@ -1571,6 +1572,7 @@ function _showElementMenu(e, id) {
     select:      () => _selectElement(id),
     editPath:    () => { _selectElement(id); document.getElementById('tool-path-edit').click(); },
     editProfile: () => _openDetailInProfileEditor(reg.profileId),
+    editWithAi:  () => _openAiPalette(id),
     copyId:      async () => {
       try { await navigator.clipboard.writeText(id); statusBar.textContent = `Copied ${id}`; }
       catch { statusBar.textContent = `Could not copy; the id is ${id}`; }
@@ -2204,6 +2206,7 @@ undoBtn.addEventListener('click', () => _undoRedo('undo'));
 redoBtn.addEventListener('click', () => _undoRedo('redo'));
 
 function _syncJournalUi() {
+  document.getElementById('ai-btn').disabled = !adapter;
   undoBtn.disabled = !adapter || !journal.canUndo();
   redoBtn.disabled = !adapter || !journal.canRedo();
   const u = adapter && journal.undoLabel(), r = adapter && journal.redoLabel();
@@ -2247,7 +2250,82 @@ const SHORTCUT_ACTIONS = {
   view3d: () => view3dBtn.click(),
   plan: () => viewPlanBtn.click(),
   help: () => _showHelp(),
+  ai: () => _openAiPalette(_selectedElementId),
 };
+
+// ── AI command palette (Ctrl+K): an agent loop over the open bundle, staged until confirmed ──
+// The palette, the Claude SDK and the validators load on first use, so the editor opens as fast as before.
+let _aiPalette = null;
+function _loadAiPalette() {
+  _aiPalette ??= Promise.all([
+    import('./commandPalette.js'), import('./aiContext.js'), import('./aiTools.js'), import('./aiValidate.js'),
+    import('./aiCommands.js'), import('../../../spec/OEBF-GUIDE-template.md?raw'),
+  ]).then(([{ createCommandPalette }, { buildContext }, { createStagingStore, createToolExecutor },
+    { validateEntity, validateBundle, newProblems }, { applyCommands }, { default: guideTemplate }]) => createCommandPalette({
+    dialog: document.getElementById('ai-palette'),
+    canOpen: () => !!adapter,
+    prepare: async ({ focusPaths }) => {
+      // the agent reads the bundle through a staging store and writes only to it; every write is checked against the
+      // schemas and the cross-references, and may not add a problem the bundle did not already have
+      const base = adapter;
+      const store = createStagingStore(base);
+      const baseline = validateBundle(base).catch(() => []);
+      const executor = createToolExecutor({ store, validateEntity, validateBundle, applyCommands, newProblems, baseline });
+      const { system, tokens } = await buildContext(base, { guideFallback: guideTemplate, focusPaths });
+      return { system, tokens, store, execute: executor.execute };
+    },
+    commit: (changes) => _commitAiChanges(changes),
+  }));
+  _aiPalette.catch(() => { _aiPalette = null; });
+  return _aiPalette;
+}
+document.getElementById('ai-btn').addEventListener('click', () => _openAiPalette(_selectedElementId));
+
+/** The files that give the AI an element in context: the entity, its path and its profile. */
+function _aiFocusPaths(id) {
+  const reg = id ? _elementRegistry.get(id) : null;
+  if (!reg) return [];
+  const paths = [`${reg.kind === 'slab' ? 'slabs' : 'elements'}/${id}.json`];
+  if (reg.pathData?.id) paths.push(`paths/${reg.pathData.id}.json`);
+  if (reg.profileId) paths.push(`profiles/${reg.profileId}.json`);
+  return paths;
+}
+
+function _openAiPalette(id) {
+  if (!adapter) return;
+  const paths = _aiFocusPaths(id);
+  _loadAiPalette()
+    .then((palette) => palette.open({ paths, label: paths.length ? id : '' }))
+    .catch((e) => _reportError(`The AI palette could not be loaded: ${e.message}`));
+}
+
+/**
+ * Write the changes the user confirmed in the palette: every file in one undo step, then reload the scene. model.json
+ * is among the files the agent may write, so the automatic model.json sync is held until the reload has read it.
+ */
+async function _commitAiChanges(changes) {
+  if (!adapter) throw new Error('No bundle is open.');
+  const wasHeld = _modelSyncHeld;
+  _modelSyncHeld = true;
+  try {
+    await _modelQueue;
+    await journal.idle();
+    journal.begin();
+    await journal.track((async () => {
+      for (const c of changes) {
+        if (c.after === null) await adapter.deleteFile(c.path);
+        else if (c.path.endsWith('.json')) await adapter.writeJson(c.path, JSON.parse(c.after));
+        else await adapter.writeRaw(c.path, c.after);
+      }
+    })());
+    journal.begin();   // the next edit is a step of its own
+    await _reloadKeepingView();
+    statusBar.textContent = `AI edit written: ${changes.length} file${changes.length === 1 ? '' : 's'} (${changes.map((c) => c.path.replace(/^.*\//, '')).slice(0, 3).join(', ')}${changes.length > 3 ? ', …' : ''}). Ctrl+Z undoes all of it.`;
+  } finally {
+    _modelSyncHeld = wasHeld;
+    _syncJournalUi();
+  }
+}
 
 function _showHelp() {
   const dlg = document.getElementById('help-dialog');

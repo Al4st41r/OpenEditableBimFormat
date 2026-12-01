@@ -58,6 +58,39 @@
     }
     #status-bar { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfcfcf; }
     #status-mode { flex-shrink: 0; color: #aaa; font-size: 12px; white-space: nowrap; }
+    /* AI command palette (Ctrl+K) */
+    #ai-palette { margin: 8vh auto auto; background: #222; color: #ddd; border: 1px solid #555; border-radius: 6px; padding: 14px 16px; width: min(760px, 94vw); max-height: 84vh; overflow-y: auto; font-size: 12px; }
+    #ai-palette::backdrop { background: rgba(0,0,0,0.45); }
+    #ai-palette .ai-head, #ai-palette .ai-actions, #ai-palette .ai-prompt { display: flex; gap: 8px; align-items: center; }
+    #ai-palette .ai-spacer { flex: 1; }
+    #ai-palette h3 { font-size: 14px; margin: 0; }
+    #ai-palette .hidden { display: none !important; }
+    #ai-palette .ai-settings { margin: 8px 0; padding: 8px; border: 1px solid #444; border-radius: 4px; display: grid; gap: 6px; }
+    #ai-palette .ai-settings label { display: flex; gap: 8px; align-items: center; }
+    #ai-palette input, #ai-palette select, #ai-palette textarea { background: #333; color: #ddd; border: 1px solid #555; border-radius: 3px; padding: 4px 6px; font: inherit; }
+    #ai-palette .ai-settings input { flex: 1; }
+    #ai-palette .ai-prompt { margin: 8px 0; align-items: stretch; }
+    #ai-palette textarea { flex: 1; resize: vertical; min-height: 38px; }
+    #ai-palette button { padding: 5px 12px; cursor: pointer; background: #333; color: #ddd; border: 1px solid #555; border-radius: 3px; }
+    #ai-palette button:disabled { opacity: 0.45; cursor: default; }
+    #ai-palette button.ai-primary { background: #2f4a6e; border-color: #6e8ec8; color: #fff; }
+    #ai-palette button.ai-link { background: none; border: none; color: #9ab; text-decoration: underline; padding: 2px; }
+    #ai-palette .ai-focus { color: #bbb; margin-top: 4px; }
+    #ai-palette .ai-log { max-height: 28vh; overflow-y: auto; font-family: ui-monospace, monospace; line-height: 1.45; }
+    #ai-palette .ai-log:empty { display: none; }
+    #ai-palette .ai-user { color: #fff; margin-top: 6px; }
+    #ai-palette .ai-user::before { content: '> '; color: #6e8ec8; }
+    #ai-palette .ai-tool, #ai-palette .ai-status { color: #8a8a8a; }
+    #ai-palette .ai-text { color: #ddd; white-space: pre-wrap; font-family: Barlow, sans-serif; margin: 4px 0; }
+    #ai-palette .ai-error { color: #e08a7a; }
+    #ai-palette .ai-diffs details { margin: 6px 0; border: 1px solid #444; border-radius: 4px; }
+    #ai-palette .ai-diffs summary { padding: 4px 8px; cursor: pointer; }
+    #ai-palette pre.ai-diff { margin: 0; padding: 6px 8px; max-height: 32vh; overflow: auto; background: #1a1a1a; font-size: 11px; }
+    #ai-palette .add { color: #8fcf8f; } #ai-palette .del { color: #e08a7a; } #ai-palette .hunk { color: #6ec8c8; } #ai-palette .ctx { color: #999; }
+    #ai-palette pre .add { background: rgba(80,160,80,0.12); display: block; } #ai-palette pre .del { background: rgba(200,90,80,0.12); display: block; }
+    #ai-palette pre span { display: block; white-space: pre; }
+    #ai-palette .ai-actions { margin-top: 10px; }
+    #ai-palette .ai-note { color: #8a8a8a; font-size: 11px; margin: 4px 0 0; }
     #help-dialog { margin: auto; background: #222; color: #ddd; border: 1px solid #555; border-radius: 6px; padding: 16px 20px; max-width: 560px; max-height: 84vh; overflow-y: auto; font-size: 12px; }
     #help-dialog::backdrop { background: rgba(0,0,0,0.5); }
     #help-dialog h3 { font-size: 14px; margin-bottom: 8px; }
@@ -360,7 +393,8 @@
       <option value="mm" selected>mm</option>
       <option value="m">m</option>
     </select>
-    <button id="help-btn" title="Shortcuts and mouse controls (?)" aria-label="Help" style="margin-left:auto;"><i data-icon="help"></i></button>
+    <button id="ai-btn" disabled title="Edit with AI (Ctrl+K)" aria-label="Edit with AI" style="margin-left:auto;"><i data-icon="ai"></i></button>
+    <button id="help-btn" title="Shortcuts and mouse controls (?)" aria-label="Help"><i data-icon="help"></i></button>
   </div>
 
   <div id="main">
@@ -450,6 +484,7 @@
     <span id="status-mode"></span>
   </div>
   <dialog id="help-dialog"></dialog>
+  <dialog id="ai-palette" aria-label="Edit with AI"></dialog>
   <script type="module" src="/src/editor/editor.js"></script>
   <script>
     const propsPanel  = document.getElementById('props-panel');

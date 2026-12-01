@@ -1,6 +1,6 @@
 {
   "name": "oebf-viewer",
-  "version": "0.2.186",
+  "version": "0.2.187",
   "description": "Three.js viewer for OEBF building models",
   "type": "module",
   "scripts": {
@@ -12,7 +12,9 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
     "@hpcc-js/wasm-zstd": "1.17.0",
+    "ajv": "^8.20.0",
     "fflate": "^0.8.3",
     "fzstd": "^0.1.1",
     "lucide": "1.72.0",

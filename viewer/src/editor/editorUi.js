@@ -21,6 +21,7 @@ export function elementLabel(id, kind, description) {
 /** Groups of [keys, what it does] for the help dialog. */
 export const SHORTCUTS = [
   ['File', [['Ctrl+S', 'Save (writes every unsaved change from both windows)'], ['Ctrl+Z', 'Undo (only the edits made in this window)'], ['Ctrl+Shift+Z or Ctrl+Y', 'Redo']]],
+  ['AI', [['Ctrl+K', 'Edit with AI: type an instruction; Claude reads the bundle and stages edits for you to confirm (your own API key)'], ['Right-click an element', 'Edit with AI, with that element in the context'], ['Esc', 'Cancel the running instruction, then close']]],
   ['Tools', [['V', 'Select'], ['E', 'Edit the path of the selected element'], ['W', 'Draw a wall'], ['F', 'Draw a floor'], ['S', 'Snapping on or off'], ['Alt (hold)', 'Suspend snapping'], ['Quantities (toolbar)', 'Volume, mass and A1-A3 carbon by material, read-only; Refresh recomputes with unsaved edits']]],
   ['Drawing', [['Click', 'Place a point'], ['Double-click or Enter', 'Finish'], ['Esc', 'Cancel'], ['Type x1000y2000', 'Place a point by coordinates']]],
   ['View', [['3', '3D view'], ['2', 'Plan view'], ['Drag', 'Orbit (3D) or pan (plan)'], ['Right-drag', 'Pan'], ['Wheel', 'Zoom'], ['?', 'This help']]],
@@ -35,12 +36,13 @@ const PLAIN = { v: 'select', e: 'edit', w: 'wall', f: 'floor', s: 'snap', 3: 'vi
  * @param {{ key: string, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean, altKey?: boolean }} e
  * @param {{ typing?: boolean, drawing?: boolean }} [state] - typing: focus is in a field; drawing: a drawing tool is
  *   active and reads typed coordinates, so plain keys are left to it
- * @returns {'save'|'undo'|'redo'|'select'|'edit'|'wall'|'floor'|'snap'|'view3d'|'plan'|'help'|null}
+ * @returns {'save'|'ai'|'undo'|'redo'|'select'|'edit'|'wall'|'floor'|'snap'|'view3d'|'plan'|'help'|null}
  */
 export function shortcutFor(e, { typing = false, drawing = false } = {}) {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (e.ctrlKey || e.metaKey) {
     if (key === 's') return 'save';
+    if (key === 'k' && !e.shiftKey && !e.altKey) return 'ai';   // the AI command palette, from anywhere
     if (typing) return null;                       // Ctrl+Z in a field undoes the typing, as everywhere
     if (key === 'z') return e.shiftKey ? 'redo' : 'undo';
     if (key === 'y') return 'redo';
@@ -84,12 +86,13 @@ export function profileOptions(ids, current) {
  * editor wires the actions.
  *
  * @param {{ kind: 'element'|'slab'|string, hasProfile: boolean, hasPath: boolean }} reg
- * @returns {{ label: string, action: 'select'|'editPath'|'editProfile'|'copyId' }[]}
+ * @returns {{ label: string, action: 'select'|'editPath'|'editProfile'|'editWithAi'|'copyId' }[]}
  */
 export function elementMenuItems({ kind, hasProfile, hasPath }) {
   const items = [{ label: 'Select', action: 'select' }];
   if (hasPath) items.push({ label: kind === 'slab' ? 'Edit boundary' : 'Edit path', action: 'editPath' });
   if (hasProfile && kind !== 'slab') items.push({ label: 'Edit profile', action: 'editProfile' });
+  items.push({ label: 'Edit with AI…', action: 'editWithAi' });
   items.push({ label: 'Copy id', action: 'copyId' });
   return items;
 }

@@ -2,7 +2,7 @@
 
 **Issue:** #67
 **Date:** 2026-03-16
-**Status:** Draft
+**Status:** Implemented (2026-12-01, #217). See the note at the end for where the build differs from this plan.
 
 ---
 
@@ -34,7 +34,7 @@ The recommended approach is a **command palette** triggered by a keyboard shortc
 
 | Component | Library / Service | Notes |
 |---|---|---|
-| LLM API | Anthropic Claude API (`claude-sonnet-4-6`) | Structured tool use; function calling for write operations |
+| LLM API | Anthropic Claude API (`claude-opus-5-5` by default; Sonnet 5.5 and Haiku 5.5 selectable) | Structured tool use; function calling for write operations |
 | Anthropic SDK | `@anthropic-ai/sdk` (npm) | Streams tokens; supports tool use |
 | Context builder | New module: `src/editor/aiContext.js` | Assembles OEBF-GUIDE.md + selected entities into system prompt |
 | Tool definitions | New module: `src/editor/aiTools.js` | Defines `read_entity`, `write_entity`, `list_entities` as Claude tools |
@@ -146,3 +146,14 @@ Before Phase 1 begins, `OEBF-GUIDE.md` should be finalised and tested against th
 | 2 | `commandPalette.js`, `Ctrl+K` shortcut, diff preview | Phase 1 |
 | 3 | Scene tree right-click, focused entity context | Phase 2 |
 | 4 | Schema validation on write, undo stack | Phase 3 |
+
+---
+
+## 7. As built (2026-12-01, #217)
+
+- **Modules:** `viewer/src/editor/aiContext.js`, `aiTools.js`, `aiValidate.js` (JS port of `oebf validate`), `aiCommands.js` (JS port of `oebf apply`), `aiAgent.js` (the loop), `aiDiff.js`, `commandPalette.js`; wired in `editor.js`, loaded on first use.
+- **Tools:** `list_entities`, `read_entity`, `write_entity`, `delete_entity` and `apply`. A separate delete tool keeps `write_entity` to whole JSON entities.
+- **Staging instead of revert:** writes never reach the bundle during the loop. They go to a staging store that reads through to the bundle, so the model sees its own edits. Confirm writes every staged file as one undo-journal step; Reject drops the staging store. There is nothing to revert on reject.
+- **Validation:** each write is checked against its schema, then the whole staged bundle is validated and compared with the problems the bundle already had; only new problems block a write. `apply` is checked the same way after all its commands have run.
+- **Limits:** 30 tool calls per instruction (10 was too few for an edit that reads several files first). There is no wall-clock timeout; Escape cancels. One palette session keeps its conversation, so a follow-up instruction builds on the staged edits.
+- **Requests:** adaptive thinking, `effort: medium`, a cache breakpoint on the system prompt, eager input streaming on the tools (inputs are validated by the executor), and the server-side refusal fallback (`fallbacks: "default"`) on Opus 5.5 and Sonnet 5.5.

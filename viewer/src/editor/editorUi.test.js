@@ -30,6 +30,12 @@ describe('shortcutFor', () => {
     expect(shortcutFor(k('z', { ctrlKey: true }), { typing: true })).toBeNull();
     expect(shortcutFor(k('s', { ctrlKey: true }), { typing: true })).toBe('save');
   });
+  it('opens the AI command palette with Ctrl+K or Cmd+K, even while typing or drawing', () => {
+    expect(shortcutFor(k('k', { ctrlKey: true }))).toBe('ai');
+    expect(shortcutFor(k('k', { metaKey: true }), { typing: true })).toBe('ai');
+    expect(shortcutFor(k('k', { ctrlKey: true }), { drawing: true })).toBe('ai');
+    expect(shortcutFor(k('k'))).toBeNull();
+  });
   it('leaves plain keys to a drawing tool, which reads typed coordinates, but still undoes and shows help', () => {
     expect(shortcutFor(k('f'), { drawing: true })).toBeNull();
     expect(shortcutFor(k('2'), { drawing: true })).toBeNull();
@@ -70,11 +76,11 @@ describe('profile picker (#151)', () => {
 describe('elementMenuItems (#165)', () => {
   it('offers select, edit path, edit profile and copy id for a wall', () => {
     expect(elementMenuItems({ kind: 'element', hasProfile: true, hasPath: true }).map((i) => i.action))
-      .toEqual(['select', 'editPath', 'editProfile', 'copyId']);
+      .toEqual(['select', 'editPath', 'editProfile', 'editWithAi', 'copyId']);
   });
   it('offers no profile for a slab and calls its path a boundary', () => {
     const items = elementMenuItems({ kind: 'slab', hasProfile: false, hasPath: true });
-    expect(items.map((i) => i.action)).toEqual(['select', 'editPath', 'copyId']);
+    expect(items.map((i) => i.action)).toEqual(['select', 'editPath', 'editWithAi', 'copyId']);
     expect(items[1].label).toBe('Edit boundary');
   });
 });
