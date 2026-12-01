@@ -33,6 +33,7 @@ import { openLibraryPanel } from '../materials/libraryPanel.js';
 import { libraryMaterialToBundle } from '../loader/loadProfile.js';
 import { blankDetailBundle } from './blankBundle.js';
 import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange, saveTarget, SAVED_IN_WINDOWS } from '../store/session.js';
+import { createJoinTimer, afterNextFrame } from '../store/joinTiming.js';
 import { buildBuildingReference } from './buildingReference.js';
 import { DETAIL_FIELDS, applyJunctionFields, validateJunctionFields } from './junctionFields.js';
 import { assignDetail, unassignDetail, setOverride, setMirrored, setLocation, suggestLocation, validateLocation } from './junctionAssign.js';
@@ -1111,15 +1112,19 @@ export function startDetailEditor(hooks = {}) {
 
   // ── ?session=<id>: the bundle another window has open (the model editor, the review page), shared live (#223) ──
   async function joinFromUrl(id, detailId) {
+    const timer = createJoinTimer({ label: 'workspace join' });
+    timer.mark('page');
     try {
       status('Joining the bundle open in another window…');
-      const s = await joinSession(id, { onRetry: (n, of) => status(joinRetryText(n, of)) });
+      const s = await joinSession(id, { onRetry: (n, of) => status(joinRetryText(n, of)), timer });
       status(`Loading ${s.name ?? 'the bundle'}…`);
       await openOnSession(s, s.kind, detailId);
+      timer.mark('loaded');
       // a served example: Publish names it
       const served = s.kind === 'http' ? /([^/]+\.oebf)\/?$/.exec(s.store.base.base ?? '')?.[1] : null;
       if (served) bundle.urlName = served;
-    } catch (err) { status(`Could not load the bundle: ${err.message}`, true); }
+      afterNextFrame().then(() => timer.finish('drawn'));
+    } catch (err) { timer.finish('failed', err.message); status(`Could not load the bundle: ${err.message}`, true); }
   }
 
   // ── demo mode (also used for headless checks) ────────────────────────────────

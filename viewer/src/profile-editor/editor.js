@@ -14,6 +14,7 @@
 import { HttpAdapter, BUNDLE_NAME } from '../detail-editor/httpAdapter.js';
 import { FsaAdapter, readJsonOr, isNotFound } from '../editor/storageAdapter.js';
 import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange, SAVED_IN_WINDOWS } from '../store/session.js';
+import { createJoinTimer, afterNextFrame } from '../store/joinTiming.js';
 import { loadDetailContext } from '../detail-editor/detailStore.js';
 import { initCanvas, renderCanvas, setOriginSnap, setView, fitBox, contentSize, visibleBox } from './profileCanvas.js';
 import { snapTargets, snapToTargets } from './profileSnap.js';
@@ -939,13 +940,17 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
 
   /** ?session=<id>: the bundle another window has open (#223), shared live with it. */
   async function _joinFromUrl(id, profileId) {
+    const timer = createJoinTimer({ label: 'profile editor join' });
+    timer.mark('page');
     try {
       _setStatus('Joining the bundle open in another window…');
-      _useSession(await joinSession(id, { onRetry: (n, of) => _setStatus(joinRetryText(n, of)) }));
+      _useSession(await joinSession(id, { onRetry: (n, of) => _setStatus(joinRetryText(n, of)), timer }));
       _setStatus('Loading the bundle…');
       await _loadBundle(profileId);
+      timer.mark('loaded');
       _setStatus(profileId && ![...profileSelect.options].some((o) => o.value === profileId) ? `Profile "${profileId}" is not in this bundle` : '');
-    } catch (err) { _setError(`Could not open the bundle: ${err.message}`); }
+      afterNextFrame().then(() => timer.finish('drawn'));
+    } catch (err) { timer.finish('failed', err.message); _setError(`Could not open the bundle: ${err.message}`); }
   }
 
   function _download(name, text, type) {

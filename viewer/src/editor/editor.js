@@ -29,6 +29,7 @@ import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
 import { refreshDetail, groupsForDetail } from './detailIntegration.js';
 import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange, saveTarget, saveNote, SAVED_IN_WINDOWS } from '../store/session.js';
+import { createJoinTimer, afterNextFrame } from '../store/joinTiming.js';
 import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse } from '../store/windowLinks.js';
 import { buildArrayGroup }    from '../array/arrayRenderer.js';
 import { buildSymbolGeometries, symbolMaterials } from '../loader/loadSymbol.js';
@@ -2659,11 +2660,14 @@ for (const starter of STARTERS) {
 
 // ── ?session=<id>: a bundle another window has open (#223); this window joins its live sync ─────────
 async function _joinFromUrl(id) {
+  const timer = createJoinTimer({ label: 'model editor join' });
+  timer.mark('page');
   try {
     statusBar.textContent = 'Joining the bundle open in another window…';
-    _useSession(await joinSession(id, { onRetry: (n, of) => { statusBar.textContent = joinRetryText(n, of); } }));
+    _useSession(await joinSession(id, { onRetry: (n, of) => { statusBar.textContent = joinRetryText(n, of); }, timer }));
     statusBar.textContent = `Loading ${adapter.name ?? 'the bundle'}…`;
     await _loadAndRenderBundle(adapter);
+    timer.mark('loaded');
     _enableEditorTools();
     _setBundleOpen(adapter.name);
     saveBtn.disabled = false;
@@ -2671,7 +2675,8 @@ async function _joinFromUrl(id) {
     const q = new URLSearchParams(window.location.search);
     if (q.get('profile')) session.sync.send(MSG.MODEL_SHOWN, { kind: 'profile', id: q.get('profile'), count: _showProfileInModel(q.get('profile')) });
     else if (q.get('junction')) _focusJunction(q.get('junction'));
-  } catch (e) { _reportError(`The bundle did not open: ${e.message}`); }
+    afterNextFrame().then(() => timer.finish('drawn'));
+  } catch (e) { timer.finish('failed', e.message); _reportError(`The bundle did not open: ${e.message}`); }
 }
 
 // ── The private live copy (?live): a bundle on the server, behind a password, saved as it is edited ─────────

@@ -37,11 +37,13 @@ export const NO_PEER_MESSAGE = 'No other window has this bundle open any more, s
  * @param {number} [opts.lateMs] - a timer this late was held back by a long task (the wait is not counted)
  * @param {number} [opts.maxWaitMs] - give up after this long in any case
  * @param {(attempt: number, attempts: number) => void} [opts.onRetry] - called before asking again (eg for a status)
+ * @param {(stage: 'hello'|'snapshot', detail: string) => void} [opts.onStage] - each ask sent and the answer received,
+ *   for timing the join (joinTiming.js)
  * @param {{ now?: () => number, setTimer?: Function, clearTimer?: Function }} [opts.clock] - for tests
  * @returns {Promise<{ snapshot: object, base: object, from: string, early: object[], attempts: number }>}
  */
 export function requestSnapshot(channel, {
-  windowId, timeoutMs = 2000, attempts = 3, lateMs = 1000, maxWaitMs = 60_000, onRetry = null, clock = {},
+  windowId, timeoutMs = 2000, attempts = 3, lateMs = 1000, maxWaitMs = 60_000, onRetry = null, onStage = null, clock = {},
 }) {
   const now = clock.now ?? (() => Date.now());
   const setTimer = clock.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
@@ -60,6 +62,7 @@ export function requestSnapshot(channel, {
       if (m?.type === 'op') { early.push(m.op); return; }
       if (m?.type !== 'snapshot' || m.to !== windowId) return;
       finish();
+      onStage?.('snapshot', `from ${m.from}, attempt ${attempt}`);
       resolve({ snapshot: m.snapshot, base: m.base, from: m.from, early, attempts: attempt });
     };
     const ask = () => {
@@ -75,7 +78,7 @@ export function requestSnapshot(channel, {
         if (!late) { attempt++; wait *= 2; onRetry?.(attempt, attempts); }
         ask();
       }, wait);
-      try { channel.postMessage({ type: 'hello', from: windowId }); }
+      try { channel.postMessage({ type: 'hello', from: windowId }); onStage?.('hello', `attempt ${attempt}`); }
       catch (err) { finish(); reject(err); }
     };
     channel.addEventListener('message', onMessage);

@@ -187,21 +187,29 @@ export function hostSession(adapter, { id = newSessionId(), channelFor = default
  * Join a session another window has open.
  * The other windows are asked for the bundle again if none answers, and the join fails with a message after the last
  * attempt (requestSnapshot, #240). `onRetry(attempt, attempts)` is called before each new attempt, for a status.
+ * `timer` (joinTiming.js createJoinTimer) is given the stages: each ask, the answer, and the store built.
  *
  * @param {string} id
  * @param {{ channelFor?: (id: string) => object, windowRef?: Window, timeoutMs?: number, attempts?: number,
- *   onRetry?: (attempt: number, attempts: number) => void, clock?: object }} [opts]
+ *   onRetry?: (attempt: number, attempts: number) => void, clock?: object, timer?: object }} [opts]
  */
-export async function joinSession(id, { channelFor = defaultChannel, windowRef = globalThis.window, timeoutMs, attempts, onRetry, clock } = {}) {
+export async function joinSession(id, { channelFor = defaultChannel, windowRef = globalThis.window, timeoutMs, attempts, onRetry, clock, timer } = {}) {
   const windowId = newWindowId();
   const channel = channelFor(id);
+  const onStage = timer ? (stage, detail) => timer.mark(stage, detail) : null;
   let answer;
-  try { answer = await requestSnapshot(channel, { windowId, timeoutMs, attempts, onRetry, clock }); }
-  catch (err) { channel.close?.(); throw err; }
+  try { answer = await requestSnapshot(channel, { windowId, timeoutMs, attempts, onRetry, onStage, clock }); }
+  catch (err) { channel.close?.(); timer?.finish('failed', err.message); throw err; }
   const desc = answer.base;
-  if (desc.kind === 'fsa' && !desc.handle) desc.handle = await handleFromOpener(id, windowRef);
+  try {
+    if (desc.kind === 'fsa' && !desc.handle) {
+      desc.handle = await handleFromOpener(id, windowRef);
+      timer?.mark('handle');
+    }
+  } catch (err) { channel.close?.(); timer?.finish('failed', err.message); throw err; }
   const store = createBundleStore({ base: baseFromDescriptor(desc), windowId });
   store.loadSnapshot(answer.snapshot);
+  timer?.mark('joined', desc.kind);
   return makeSession({ id, store, channel, early: answer.early, windowRef });
 }
 
