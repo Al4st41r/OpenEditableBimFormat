@@ -237,6 +237,48 @@ def test_without_a_mapping_everything_stays_in_oebf_properties(tmp_path):
     assert "Pset_WallCommon" not in psets
 
 
+def test_a_slab_s_mapped_properties_go_in_pset_slabcommon(tmp_path):
+    """The mapping sends load_bearing to Pset_WallCommon; on an IfcSlab that is Pset_SlabCommon (#219)."""
+    ifc = _export(tmp_path)
+    slab = ifc.by_type("IfcSlab")[0]
+    psets = _psets(slab)
+    assert "Pset_WallCommon" not in psets
+    assert psets["Pset_SlabCommon"]["LoadBearing"] is True
+
+
+def test_a_membrane_s_mapped_properties_go_in_pset_coveringcommon(tmp_path):
+    """A membrane slab is an IfcCovering: FireRating goes in Pset_CoveringCommon, which has no LoadBearing,
+    so load_bearing stays in OEBF_Properties under its OEBF key (#219)."""
+    import json, shutil
+    bundle = tmp_path / "m.oebf"
+    shutil.copytree(MEMBRANE_TRIAL, bundle)
+    slab_path = next(p for p in sorted((bundle / "slabs").glob("*.json")) if json.loads(p.read_text()).get("function") == "membrane")
+    slab = json.loads(slab_path.read_text())
+    slab["properties"] = {"fire_rating": "E", "load_bearing": False}
+    slab_path.write_text(json.dumps(slab))
+    (bundle / "ifc").mkdir(exist_ok=True)
+    (bundle / "ifc" / "mapping.json").write_text((EXAMPLE_BUNDLE_FOR_MAPPING / "ifc" / "mapping.json").read_text())
+    out = tmp_path / "m.ifc"
+    export_ifc(bundle, out)
+    import ifcopenshell
+    covering = next(c for c in ifcopenshell.open(str(out)).by_type("IfcCovering")
+                    if _psets(c)["OEBF_Element"]["OebfId"] == slab["id"])
+    psets = _psets(covering)
+    assert "Pset_WallCommon" not in psets
+    assert psets["Pset_CoveringCommon"]["FireRating"] == "E"
+    assert "LoadBearing" not in psets["Pset_CoveringCommon"]
+    assert psets["OEBF_Properties"]["load_bearing"] is False
+
+
+def test_a_wallstandardcase_keeps_pset_wallcommon(tmp_path):
+    ifc = _export(tmp_path, mapping={
+        "classes": {"IfcWall": "IfcWallStandardCase"},
+        "property_sets": {"fire_rating": {"pset": "Pset_WallCommon", "name": "FireRating"}},
+    })
+    wall = next(w for w in ifc.by_type("IfcWallStandardCase") if "South external" in (w.Name or ""))
+    assert _psets(wall)["Pset_WallCommon"]["FireRating"] == "REI 60"
+
+
 def test_the_mapping_can_change_the_class_and_a_material_name(tmp_path):
     ifc = _export(tmp_path, mapping={
         "$schema": "oebf://schema/0.1/ifc-mapping", "type": "IfcMapping",

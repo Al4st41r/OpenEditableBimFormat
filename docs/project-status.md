@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-01
 **Branch:** main
-**Tests:** 2828 JS (Vitest, 184 test files) + 680 Python (665 ifc-tools, 15 live-server) + 99 Playwright e2e
+**Tests:** 2828 JS (Vitest, 184 test files) + 683 Python (668 ifc-tools, 15 live-server) + 99 Playwright e2e
 
 **Browser IFC export: one storey per bundle storey (2026-12-01, #218).** `viewer/src/ifc/ifcExporter.js` wrote one `Ground Floor` at 0.0 and put every product in it. It now writes one `IfcBuildingStorey` per bundle storey, lowest first, with its elevation (the hierarchy's Storey nodes, then the storey groups an editor bundle lists in `model.storeys`; `bundleLevels`), and contains each wall and slab in its `parent_group_id` storey, else the Storey whose children list it in the hierarchy, else the lowest (`storeyMembers`), as `ifc_exporter._levels` and `_assign_storeys` do. A bundle with no storeys still gets one Ground Floor. NMB now exports with three storeys. `test_browser_export_198.py` checks the storeys and each product's storey against the Python exporter on both examples; `ifcExporter.test.js` covers the three placement rules.
 
@@ -149,7 +149,7 @@ GitHub milestones are the plan: `gh issue list --state open --milestone "<title>
 | #168 | CI/SfB codes on the NMB materials need a check against a real CI/SfB table (decision needed) | v0.5 |
 | #221 | Slab profiles aligned to a face: region layers in 3D and the detail drawings (#195 phase 2) | v0.5 |
 | #222 | Sloping wall tops: follow-ups after #187 (detail views, coursed gables, bounded clips) | v0.5 |
-| #218, #219, #220 | IFC export: one storey per bundle storey in the browser; slab property sets; start and end offsets in the Python exporter | v0.5 / - |
+| #218, #220 | IFC export: one storey per bundle storey in the browser; start and end offsets in the Python exporter | v0.5 / - |
 | #201 | Coursed walls: tooth T junctions; decide whether an example uses coursed walls (decision needed) | v0.5 |
 | #202 | IFC export: parts per piece as an option; a foreign multi-piece wall with no Axis (the angled-end item could not be reproduced) | v0.5 |
 | #117 | Quantities and embodied carbon panel | v0.6 |

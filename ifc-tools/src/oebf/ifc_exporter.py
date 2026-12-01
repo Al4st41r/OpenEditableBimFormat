@@ -961,6 +961,8 @@ def _assign_property_set(ifc, entity, properties: dict, mapping=None):
     if not properties:
         return
     mapped, rest = ifc_mapping.split_properties(mapping or ifc_mapping.EMPTY, properties)
+    mapped, moved = _fit_common_psets(entity, mapped, _mapped_keys(mapping, properties))
+    rest = {**rest, **moved}
     for pset_name, props in mapped.items():
         pset = ifcopenshell.api.pset.add_pset(ifc, product=entity, name=pset_name)
         ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties={k: _ifc_value(v) for k, v in props.items()})
@@ -972,6 +974,65 @@ def _assign_property_set(ifc, entity, properties: dict, mapping=None):
 # ── OEBF extension property sets ──────────────────────────────────────────────
 # IFC has no junction or detail concept. OEBF carries them as property sets that
 # other IFC tools ignore and an OEBF import restores (see ifc_importer.py).
+
+_PSET_TEMPLATE = None
+
+
+def _pset_template():
+    global _PSET_TEMPLATE
+    if _PSET_TEMPLATE is None:
+        import ifcopenshell.util.pset
+        _PSET_TEMPLATE = ifcopenshell.util.pset.get_template("IFC4")
+    return _PSET_TEMPLATE
+
+
+def _common_pset_for(entity):
+    """The IFC4 Pset_<Class>Common for the entity's class, or its nearest supertype's
+    (IfcWallStandardCase -> Pset_WallCommon). None when there is none (IfcBuildingElementPart)."""
+    template = _pset_template()
+    decl = entity.wrapped_data.declaration()
+    while decl is not None:
+        pset = template.get_by_name(f"Pset_{decl.name()[3:]}Common")
+        if pset is not None:
+            return pset
+        decl = decl.supertype()
+    return None
+
+
+def _mapped_keys(mapping, properties: dict) -> dict:
+    """(pset, name) -> OEBF property key, for the properties the mapping sends to a property set."""
+    sets = (mapping or ifc_mapping.EMPTY)["property_sets"]
+    return {(sets[k]["pset"], sets[k]["name"]): k for k in (properties or {}) if k in sets}
+
+
+def _fit_common_psets(entity, mapped: dict, keys: dict):
+    """Move properties the mapping puts in another class's common set into the entity's own (#219).
+
+    The mapping is per property, not per class, so a fire_rating mapped to Pset_WallCommon lands on a slab too.
+    A standard Pset_<X>Common that does not apply to this entity's class is renamed to the class's own common set
+    (Pset_SlabCommon on an IfcSlab, Pset_CoveringCommon on an IfcCovering). A property that set does not define
+    (LoadBearing on a covering), or every one when the class has no common set, goes back to OEBF_Properties under
+    its OEBF key. Returns ({pset: {name: value}}, {key: value} for OEBF_Properties)."""
+    template = _pset_template()
+    out: dict[str, dict] = {}
+    moved = {}
+    for pset_name, props in mapped.items():
+        source = template.get_by_name(pset_name) if pset_name.startswith("Pset_") and pset_name.endswith("Common") else None
+        applies = source is not None and any(
+            entity.is_a(name.split("/")[0].strip()) for name in (source.ApplicableEntity or "").split(",") if name.strip()
+        )
+        if source is None or applies:
+            out.setdefault(pset_name, {}).update(props)
+            continue
+        target = _common_pset_for(entity)
+        allowed = {p.Name for p in target.HasPropertyTemplates} if target is not None else set()
+        for name, value in props.items():
+            if name in allowed:
+                out.setdefault(target.Name, {})[name] = value
+            else:
+                moved[keys.get((pset_name, name), name)] = value
+    return out, moved
+
 
 def _set_pset(ifc, entity, name, props: dict):
     pset = ifcopenshell.api.pset.add_pset(ifc, product=entity, name=name)
