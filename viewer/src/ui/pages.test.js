@@ -6,7 +6,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 const root = new URL('../../', import.meta.url);
 const read = (f) => readFileSync(new URL(f, root), 'utf8');
 const APPS = ['viewer.html', 'editor.html', 'workspace.html'];
-const REDIRECTS = ['profile-editor.html', 'detail-editor.html', 'detail-axo.html'];   // kept for one release (#227)
 
 test('every page in viewer/ is a Vite input, so none is a 404 once deployed', () => {
   const config = read('vite.config.js');
@@ -38,21 +37,11 @@ test('pages link public files without the base, so Vite adds /oebf/ once in dev 
   }
 });
 
-test('the old pages are redirects to the workspace and nothing else (#227)', () => {
-  for (const page of REDIRECTS) {
-    const html = read(page);
-    expect(html, page).toContain(`data-redirect="${page}"`);
-    expect(html, page).toContain('/src/workspace/redirectPage.js');
-    expect(html, page).not.toContain('detail-editor/editor.js');
-  }
-});
-
-test('the launch page has a card for the viewer, the model editor and the workspace, and none for the old pages, and a title of its own', () => {
+test('the launch page has a card for the viewer, the model editor and the workspace, and a title of its own', () => {
   const launch = read('launch.html');
   expect(launch.match(/<a href="[^"]+" class="card">/g)).toHaveLength(3);
   for (const app of APPS) expect(launch, app).toContain(`<a href="${app}" class="card">`);
   for (const title of ['Viewer', 'Model editor', 'Workspace']) expect(launch, title).toContain(`<span class="card-title">${title}</span>`);
-  for (const page of REDIRECTS) expect(launch, page).not.toContain(page);
   const title = (html) => html.match(/<title>([^<]+)<\/title>/)[1];
   expect(title(launch)).not.toBe(title(read('index.html')));
 });

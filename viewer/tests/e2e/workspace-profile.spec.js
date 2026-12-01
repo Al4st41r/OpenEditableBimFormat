@@ -321,7 +321,7 @@ test('a profile edit in the workspace reaches another window on the bundle befor
   await page.waitForFunction(() => window.__workspace?.profileEditor()?.current() === 'profile-cavity-250', null, { timeout: 30_000 });
   const id = await page.evaluate(() => window.__detailEditor.session().id);
   const other = await context.newPage();
-  await other.goto(`profile-editor.html?session=${id}&profile=profile-cavity-250`);
+  await other.goto(`workspace.html?session=${id}&profile=profile-cavity-250`);
   await expect(other.locator('#profile-select')).toHaveValue('profile-cavity-250', { timeout: 30_000 });
   await page.locator('#units-select').selectOption('mm');
   const thick = page.locator('#layer-list .layer-thick').first();

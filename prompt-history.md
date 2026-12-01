@@ -67,3 +67,8 @@
 
 ### Prompt 19
 > Workspace 5/5: launch page, redirects from the old pages, and docs. Step 5 of 5. Plan: `docs/plans/2026-11-29-workspace-and-navigation.md`. The launch page has three cards: Viewer (read-only, unchanged), Model editor and Workspace. `profile-editor.html`, `detail-editor.html` and `detail-axo.html` redirect to `workspace.html`, keeping `?bundle=` and `?detail=` (and a profile id), for one release. After that release they are removed. README, `docs/roadmap.md`, `docs/project-status.md` and the in-app help describe the two windows.
+
+## 2026-12-01
+
+### Prompt 20
+> Remove the redirect pages profile-editor.html, detail-editor.html and detail-axo.html after the next release. Follow-on to #227. The three pages redirect to workspace.html for one release (mapping in viewer/src/workspace/redirectParams.js). After the next release: delete the pages, their Vite inputs, redirectParams.js, redirectPage.js, tests/e2e/redirects.spec.js and the REDIRECTS test in viewer/src/ui/pages.test.js, and update README.md.

@@ -217,7 +217,7 @@ test('workspace review: an unsaved edit can be compared with the original and do
 // ── the shared bundle ────────────────────────────────────────────────────────
 test('workspace: joins a session another window has open (?session=), selects ?detail=, and follows its edits', async ({ page, context }) => {
   test.setTimeout(90_000);
-  await page.goto('detail-editor.html?demo=1');
+  await page.goto('workspace.html?demo=1');
   await page.waitForFunction(() => window.__detailEditor?.session());
   const id = await page.evaluate(() => window.__detailEditor.session().id);
   const ws = await context.newPage();

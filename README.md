@@ -73,9 +73,6 @@ viewer/                    # Three.js + Vite browser apps
   editor.html              # 3D authoring editor
   workspace.html           # profiles, details and their 3D; review is a mode of the same view
   launch.html              # applications page: viewer, model editor and workspace
-  profile-editor.html      # redirect to workspace.html (kept for one release)
-  detail-editor.html       # redirect to workspace.html (kept for one release)
-  detail-axo.html          # redirect to workspace.html?mode=review (kept for one release)
   src/                     # loaders, geometry, editor, detail, IFC and snapping modules
   tests/e2e/               # Playwright end-to-end tests
 ifc-tools/                 # Python CLI: oebf ifc-import, ifc-export, validate, apply, pack, unpack
