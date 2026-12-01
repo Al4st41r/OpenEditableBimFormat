@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-01
 **Branch:** main
-**Tests:** 2926 JS (Vitest, 190 test files) + 726 Python (711 ifc-tools, 15 live-server) + 99 Playwright e2e
+**Tests:** 2927 JS (Vitest, 190 test files) + 726 Python (711 ifc-tools, 15 live-server) + 99 Playwright e2e
 
 **Quantities: net of openings and junctions, mortar, self-refresh (2026-12-01, #235).** The Quantities panel now measures the meshes the 3D view draws instead of profile area times path length: each wall is swept by `sweep.js` with its corner bonds and layer ends (`junctionBonds.js`), so a corner is counted once and the outer corner square is filled, then trimmed by its junctions' trim planes (skipping an end a layer was bonded or cut at, as `junction-renderer.js` does), and each opening's box (`openingCut.js`) is taken out of every layer of its host. Coursed and region layers under a sloping top, and `fixed` and `twisted` sweeps, are counted as drawn. Volumes come from `viewer/src/quantities/meshVolume.js` (divergence theorem with the field (0, 0, z - c), so faces on vertical planes and on z = c add nothing and cut caps need not be built; a trim plane that is not vertical is cut with its cap first). A profile region layer drawn as units may name `joint_material_id` (schema, guide, `oebf validate`); its joints, a bed under every course, are counted as that material. A band's area is its net volume over its thickness, so openings come off it too. The panel recomputes about 400 ms after each change to the bundle store while it is open (`debouncedLatest.js`), showing "Updating…" meanwhile. Not deducted: the overlap at a CSG junction (noted in the panel), walls and slabs, and walls that cross without a junction. `frameAlong` moved to `path/pathSampler.js`.
 

@@ -25,7 +25,7 @@ export const SHORTCUTS = [
   ['Tools', [['V', 'Select'], ['E', 'Edit the path of the selected element'], ['W', 'Draw a wall'], ['F', 'Draw a floor'], ['S', 'Snapping on or off'], ['Alt (hold)', 'Suspend snapping'], ['Quantities (toolbar)', 'Volume, mass and A1-A3 carbon by material, read-only; Refresh recomputes with unsaved edits']]],
   ['Drawing', [['Click', 'Place a point'], ['Double-click or Enter', 'Finish'], ['Esc', 'Cancel'], ['Type x1000y2000', 'Place a point by coordinates']]],
   ['View', [['3', '3D view'], ['2', 'Plan view'], ['Drag', 'Orbit (3D) or pan (plan)'], ['Right-drag', 'Pan'], ['Wheel', 'Zoom'], ['?', 'This help']]],
-  ['Two windows', [['Model editor + Workspace', 'The model editor (editor.html) and the workspace (workspace.html) share one bundle state and show each other\'s edits live before Save'], ['Edit profile / Edit detail', 'Opens or brings forward the workspace on this bundle with that item selected']]],
+  ['Two windows', [['Model editor + Workspace', 'The model editor (editor.html) and the workspace (workspace.html) share one bundle state and show each other\'s edits live before Save'], ['Workspace (toolbar)', 'Opens the workspace on this bundle, or brings it forward on the item it shows. Also reached from Edit profile or Edit detail on a selected wall or junction, a detail in the Details tree, or + beside Details'], ['Edit profile / Edit detail', 'Opens or brings forward the workspace on this bundle with that item selected']]],
 ];
 
 const PLAIN = { v: 'select', e: 'edit', w: 'wall', f: 'floor', s: 'snap', 3: 'view3d', 2: 'plan', '?': 'help' };

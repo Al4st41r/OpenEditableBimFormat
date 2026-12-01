@@ -50,6 +50,10 @@ describe('shortcutFor', () => {
   it('every action the help lists is a real key', () => {
     expect(SHORTCUTS.flatMap(([, rows]) => rows).length).toBeGreaterThan(12);
   });
+  it('says how to open the workspace (#236)', () => {
+    const rows = Object.fromEntries(SHORTCUTS.find(([g]) => g === 'Two windows')[1]);
+    expect(rows['Workspace (toolbar)']).toMatch(/Edit profile.*Details tree/);
+  });
 });
 
 describe('profile picker (#151)', () => {

@@ -1311,6 +1311,7 @@ function _enableEditorTools() {
   document.getElementById('add-guide-btn').disabled = false;
   document.getElementById('add-height-guide-btn').disabled = false;
   document.getElementById('add-detail-btn').disabled = false;
+  document.getElementById('workspace-btn').disabled = false;
   document.getElementById('add-junction-btn').disabled = false;
   document.getElementById('add-subassembly-btn').disabled = false;
   document.getElementById('add-material-btn').disabled = false;
@@ -1409,7 +1410,7 @@ function _openWorkspace(kind, id, mode = 'edit', action = null) {
     message: () => session.sync.send(MSG.WORKSPACE_OPEN, { kind, id, mode, action }),
   });
   if (r === 'blocked') statusBar.textContent = 'Pop-up blocked — allow pop-ups for this site.';
-  else if (r === 'messaged') statusBar.textContent = `The workspace on this bundle shows ${id ?? 'the bundle'} (it is open in another window).`;
+  else if (r === 'messaged') statusBar.textContent = id ? `The workspace on this bundle shows ${id} (it is open in another window).` : 'The workspace on this bundle is open in another window.';
   return r;
 }
 
@@ -1465,6 +1466,8 @@ function _showProfileInModel(id) {
 }
 
 document.getElementById('add-detail-btn').addEventListener('click', () => _openWorkspace('detail', null, 'edit', 'new'));
+// The toolbar Workspace button (#236): open the workspace with nothing selected, or bring it forward on whatever it shows.
+document.getElementById('workspace-btn').addEventListener('click', () => _openWorkspace(null, null));
 
 document.getElementById('add-subassembly-btn').addEventListener('click', async () => {
   if (!adapter) return;
