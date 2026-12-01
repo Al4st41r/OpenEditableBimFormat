@@ -2149,7 +2149,7 @@ saveBtn.addEventListener('click', async () => {
     const clock = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
     statusBar.textContent = how === 'download' ? `Downloaded ${adapter.name}.oebfz ${clock}`
       : how === 'picker' ? `Saved ${adapter.name}.oebfz ${clock}`
-      : target === 'windows' ? `${SAVED_IN_WINDOWS} A served example is never written: to keep the changes, open a copy of it from the welcome screen (Examples) and make them there.`
+      : target === 'windows' ? `${SAVED_IN_WINDOWS} A served example is never written: to keep the changes, open it from the welcome screen (Examples), where Save writes a .oebfz or a folder.`
       : how === 'unsaved' ? 'Not saved: the changes stay unsaved.'
       : `Saved ${clock}`;
   } catch (e) {
@@ -2591,9 +2591,8 @@ window.__editor = {
 };
 
 // ── Starter models (#118): the welcome overlay lists them; ?demo opens the default, ?demo=<id> another ─────
-// Choosing one copies it to the user's machine and opens that copy, so the edits are theirs to keep:
-// in Chromium browsers into a new <id>.oebf folder in a folder they pick (saved as they edit); elsewhere
-// it downloads as <id>.oebfz and opens in memory (Save writes the updated .oebfz).
+// Choosing one opens it in memory at once, as the workspace's File menu does (#237). Save writes it as a .oebfz;
+// Save to folder (Chromium browsers) writes it into a new folder and carries on editing there.
 async function _fetchStarter(starter) {
   const resp = await fetch(import.meta.env.BASE_URL + starter.file);
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -2615,56 +2614,33 @@ async function _moveToFolder(memory, handle) {
   return files.size;
 }
 
-async function _openStarterInMemory(memory) {
-  _useAdapter(memory);
-  await _loadAndRenderBundle(adapter);
-  _enableEditorTools();
-  _setBundleOpen(adapter.name);
-  saveBtn.disabled = false;
-}
+/** What Save does with an example opened in memory. */
+const STARTER_SAVE_NOTE = window.showDirectoryPicker
+  ? 'Save writes it as a .oebfz file; Save to folder keeps working on it as files.'
+  : 'Save writes it as a .oebfz file.';
 
-/** ?demo: opened straight from the link, with no click to allow a folder picker, so it stays in memory. */
+/** Open an example in memory: from the welcome screen or a ?demo link. */
 async function _openStarter(starter) {
   try {
+    _dismissWelcome();
     statusBar.textContent = `Opening ${starter.title}…`;
-    await _openStarterInMemory(await _fetchStarter(starter));
-  } catch (e) { _reportError(`Error: ${e.message}`); }
-}
-
-/** The welcome overlay's example buttons: download a copy, then open it. */
-async function _downloadAndOpenStarter(starter) {
-  try {
-    if (window.showDirectoryPicker) {
-      let parent;
-      try { parent = await window.showDirectoryPicker({ mode: 'readwrite', id: 'oebf-starter', startIn: 'documents' }); }
-      catch (e) { if (e.name !== 'AbortError') throw e; return; }   // cancelled: stay on the welcome screen
-      statusBar.textContent = `Copying ${starter.title}…`;
-      const memory = await _fetchStarter(starter);
-      const handle = await newBundleFolder(parent, starter.id);
-      const count = await _moveToFolder(memory, handle);
-      statusBar.textContent = `Copied ${count} files to ${parent.name}/${handle.name} and opened it. Save writes your changes there.`;
-    } else {
-      statusBar.textContent = `Downloading ${starter.title}…`;
-      const memory = await _fetchStarter(starter);
-      const how = await memory.saveOebfz();
-      await _openStarterInMemory(memory);
-      statusBar.textContent = how === 'cancelled'
-        ? `Opened ${memory.name} in memory. Save writes it as a .oebfz file.`
-        : `${how === 'picker' ? 'Saved' : 'Downloaded'} ${memory.name}.oebfz and opened it. Save writes the updated .oebfz; open it again with Open.`;
-    }
+    _useAdapter(await _fetchStarter(starter));
+    await _loadAndRenderBundle(adapter);
+    _enableEditorTools();
+    _setBundleOpen(adapter.name);
+    saveBtn.disabled = false;
+    statusBar.textContent = `Opened the ${starter.title.toLowerCase()} example. ${STARTER_SAVE_NOTE}`;
   } catch (e) { _reportError(`The example did not open: ${e.message}`); }
 }
 
-document.getElementById('welcome-starters-note').textContent = window.showDirectoryPicker
-  ? 'Choose a folder: a copy of the example is made in it and opened, and Save writes your changes there.'
-  : 'The example downloads as a .oebfz file and opens. Save writes your updated copy as a .oebfz.';
+document.getElementById('welcome-starters-note').textContent = `The example opens at once. ${STARTER_SAVE_NOTE}`;
 for (const starter of STARTERS) {
   const btn = document.createElement('button');
   btn.className = 'welcome-starter';
   const title = document.createElement('strong'); title.textContent = starter.title;
   const about = document.createElement('span'); about.textContent = starter.description;
   btn.append(title, about);
-  btn.addEventListener('click', () => _downloadAndOpenStarter(starter));
+  btn.addEventListener('click', () => _openStarter(starter));
   document.getElementById('welcome-starters').appendChild(btn);
 }
 

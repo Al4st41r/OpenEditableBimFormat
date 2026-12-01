@@ -1,8 +1,8 @@
 /**
  * starters.js — The example bundles the editor offers as starting points (issue #118).
  *
- * Each is a packed .oebfz served beside the app (public/). The welcome screen copies the chosen one to the
- * user's machine and opens that copy (editor.js, _downloadAndOpenStarter); a ?demo link opens it in memory.
+ * Each is a packed .oebfz served beside the app (public/). The welcome screen and a ?demo link open it in memory
+ * at once (editor.js, _openStarter, #237); Save writes a .oebfz, Save to folder a folder.
  */
 
 export const STARTERS = [
