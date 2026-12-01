@@ -2,13 +2,13 @@
  * quantitiesPanel.js — The read-only quantities and embodied carbon panel of the 3D editor (#117).
  *
  * Floats over the 3D view (like the grid frame panel) with one row per material, a totals row, the basis of the
- * figures, and the materials and entities that could not be counted. Refresh asks the editor to recompute from the
- * bundle store, so unsaved edits are included. The formatting and CSV helpers are pure and exported for tests.
+ * figures, and the materials and entities that could not be counted. The editor recomputes from the bundle store
+ * shortly after each edit while the panel is open (#235), and Refresh does it at once, so unsaved edits are included. The formatting and CSV helpers are pure and exported for tests.
  */
 
 import { icon } from '../ui/icons.js';
 
-export const QTY_NOTE = 'A1-A3 (cradle to gate). Gross quantities: openings and junction overlaps not deducted.';
+export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings and junction overlaps deducted; mortar counted where a coursed layer has a joint material.';
 
 /**
  * A quantity for the table: grouped thousands, fewer decimals as the number grows, a dash for no value.
@@ -65,7 +65,7 @@ const el = (tag, cls, text) => {
  * @param {() => void} [opts.onClose]
  * @param {() => void} [opts.onRefresh] - recompute; the caller then calls update()
  * @param {string} [opts.name] - the bundle name, for the CSV file
- * @returns {{ element: HTMLElement, update: (result: object) => void, close: () => void }}
+ * @returns {{ element: HTMLElement, update: (result: object) => void, setBusy: (busy: boolean) => void, close: () => void }}
  */
 export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRefresh, name = 'bundle' }) {
   const root = el('section', 'qty-panel');
@@ -90,7 +90,10 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
   download.type = 'button';
   download.title = 'Download the table as CSV';
   download.append(icon('download'), el('span', 'lbl', 'CSV'));
-  footer.append(refresh, download);
+  const busyNote = el('span', 'qp-busy', 'Updating…');
+  busyNote.hidden = true;
+  busyNote.setAttribute('role', 'status');
+  footer.append(refresh, download, busyNote);
   root.append(header, body, footer);
 
   let current = result;
@@ -172,7 +175,10 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
   parent.append(root);
   return {
     element: root,
-    update(next) { current = next; render(); },
+    /** Show the new figures; this also clears the "Updating…" state. */
+    update(next) { current = next; render(); busyNote.hidden = true; },
+    /** Show or hide the "Updating…" note while a recompute is pending. */
+    setBusy(busy) { busyNote.hidden = !busy; },
     close,
   };
 }

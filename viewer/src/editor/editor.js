@@ -48,6 +48,7 @@ import { DEFAULT_FRAME_PARAMS, uniquePrefix, buildFrame } from './frameGenerator
 import { openFramePanel, describeCounts } from './framePanel.js';
 import { computeQuantities, readQuantityInputs } from '../quantities/quantities.js';
 import { openQuantitiesPanel } from '../quantities/quantitiesPanel.js';
+import { createDebouncedLatest } from '../quantities/debouncedLatest.js';
 import { FramePreview } from './framePreview.js';
 import { JunctionEditor } from './junctionEditor.js';
 import { DrawingTool } from './drawingTool.js';
@@ -228,7 +229,7 @@ function _useSession(s) {
   session = s;
   adapter = journalled(s.adapter, journal);
   _offRemote = onRemoteChange(s.store, (paths) => _onRemoteEdits(paths));
-  _offSessionUi = s.store.onChange(() => _syncJournalUi());
+  _offSessionUi = s.store.onChange(() => { _syncJournalUi(); _scheduleQtyRefresh(); });
   // a detail editor or the review page on this bundle asks to show a junction here
   _offFocus = s.sync.on(MSG.FOCUS_JUNCTION, ({ junctionId } = {}) => { if (junctionId) { window.focus(); _focusJunction(junctionId); } });
   // the workspace's Show in model on a profile (#226)
@@ -829,6 +830,7 @@ let _qtyPanel = null;
 const _qtyBtn = document.getElementById('tool-quantities');
 
 function _closeQtyPanel() {
+  _qtyAuto.cancel();
   _qtyPanel?.close();
   _qtyPanel = null;
   _qtyBtn.setAttribute('aria-pressed', 'false');
@@ -838,8 +840,20 @@ async function _computeQuantities() {
   return computeQuantities(await readQuantityInputs(adapter));
 }
 
+// Self-refresh (#235): every change to the shared bundle store (local edits, undo and redo, saves, remote windows)
+// schedules one debounced recompute while the panel is open; a stale result is dropped.
+const _qtyAuto = createDebouncedLatest({
+  delay: 400,
+  run: () => _computeQuantities(),
+  onResult: (result) => { _qtyPanel?.update(result); },
+  onBusy: (busy) => { _qtyPanel?.setBusy(busy); },
+  onError: (e) => { _qtyPanel?.setBusy(false); statusBar.textContent = `The quantities could not be updated: ${e.message}`; },
+});
+function _scheduleQtyRefresh() { if (adapter && _qtyPanel) _qtyAuto.schedule(); }
+
 async function _refreshQuantities() {
   if (!adapter || !_qtyPanel) return;
+  _qtyAuto.cancel();   // a pending automatic run is superseded
   try {
     _qtyPanel.update(await _computeQuantities());
     statusBar.textContent = 'Quantities recomputed';

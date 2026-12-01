@@ -131,6 +131,7 @@ export function buildProfileShape(profileData, wallHeight) {
         // Apply origin offset so region coordinates align with band layers.
         points: layer.vertices.map(v => ({ x: v.x - originX, y: v.y })),
         ...(repeat ? { repeat, rowTop: wallHeight } : {}),
+        ...(repeat && typeof layer.joint_material_id === 'string' ? { jointMaterialId: layer.joint_material_id } : {}),
       });
     } else {
       // Band layer: rectangular strip of given thickness.

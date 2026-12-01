@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { formatQty, massUnit, quantitiesCsv, QTY_NOTE } from './quantitiesPanel.js';
+
+vi.mock('../ui/icons.js', () => ({ icon: () => ({}) }));
 
 describe('formatQty', () => {
   it('gives fewer decimals as the number grows, with grouped thousands', () => {
@@ -51,6 +53,48 @@ describe('quantitiesCsv', () => {
     ]);
   });
   it('states the basis of the figures', () => {
-    expect(QTY_NOTE).toBe('A1-A3 (cradle to gate). Gross quantities: openings and junction overlaps not deducted.');
+    expect(QTY_NOTE).toMatch(/^A1-A3 \(cradle to gate\). .*openings and junction overlaps deducted/);
+  });
+});
+
+describe('openQuantitiesPanel busy state', () => {
+  const result = { rows: [], totals: { volumeM3: 0, massKg: 0, carbonKg: 0, biogenicKg: 0 }, missing: { density: [], carbon: [] }, skipped: [] };
+  // a minimal DOM stand-in: the tests run in the node environment
+  const fakeEl = (tag) => {
+    const e = {
+      tag, className: '', textContent: '', hidden: false, children: [], attrs: {},
+      append(...c) { this.children.push(...c); },
+      replaceChildren(...c) { this.children = c; },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      addEventListener() {}, remove() {}, contains: () => false,
+      get firstChild() { return this.children[0]; },
+      querySelector(sel) {
+        const cls = sel.slice(1);
+        for (const c of this.children) {
+          if (c?.className === cls) return c;
+          const f = c?.querySelector?.(sel);
+          if (f) return f;
+        }
+        return null;
+      },
+    };
+    return e;
+  };
+  it('shows Updating… on setBusy(true) and clears it on setBusy(false) or update()', async () => {
+    const saved = globalThis.document;
+    globalThis.document = { createElement: fakeEl, addEventListener() {}, removeEventListener() {} };
+    try {
+      const { openQuantitiesPanel } = await import('./quantitiesPanel.js');
+      const panel = openQuantitiesPanel({ parent: fakeEl('div'), result });
+      const note = panel.element.querySelector('.qp-busy');
+      expect(note.hidden).toBe(true);
+      panel.setBusy(true);
+      expect(note.hidden).toBe(false);
+      panel.setBusy(false);
+      expect(note.hidden).toBe(true);
+      panel.setBusy(true);
+      panel.update(result);
+      expect(note.hidden).toBe(true);
+    } finally { globalThis.document = saved; }
   });
 });

@@ -76,13 +76,13 @@ describe('computeQuantities', () => {
       profiles: new Map([['pr1', profile('pr1', [band('mat-conc', 0.2), band('mat-air', 0.05)], { height_limit_m: 3 })]]),
     });
     const conc = r.rows.find((x) => x.materialId === 'mat-conc');
-    expect(conc.volumeM3).toBeCloseTo(0.2 * 3 * 4, 9);
-    expect(conc.areaM2).toBeCloseTo(12, 9);
-    expect(conc.massKg).toBeCloseTo(2.4 * 2400, 6);
-    expect(conc.carbonKg).toBeCloseTo(2.4 * 300, 6);
+    expect(conc.volumeM3).toBeCloseTo(0.2 * 3 * 4, 6);    // measured on the Float32 mesh
+    expect(conc.areaM2).toBeCloseTo(12, 6);
+    expect(conc.massKg).toBeCloseTo(2.4 * 2400, 3);
+    expect(conc.carbonKg).toBeCloseTo(2.4 * 300, 3);
     const air = r.rows.find((x) => x.materialId === 'mat-air');
     expect(air).toMatchObject({ massKg: 0, carbonKg: 0 });
-    expect(r.totals.carbonKg).toBeCloseTo(720, 6);
+    expect(r.totals.carbonKg).toBeCloseTo(720, 3);
     expect(r.missing).toEqual({ density: [], carbon: [], library: [] });
     expect(r.rows[0].materialId).toBe('mat-conc');
   });
@@ -93,7 +93,7 @@ describe('computeQuantities', () => {
       depth_m: 0.215, repeat_x_m: 0.225, repeat_y_m: 0.075, offset_x_m: 0.1125 }], { width: 0.102, height_limit_m: 0.15 });
     const r = computeQuantities({ materials: MATERIALS, elements: [{ id: 'e', path_id: 'p', profile_id: 'pc' }], paths: [straight('p', 1)], profiles: [coursed] });
     // two rows (0.065 and 0.14 fit under 0.15), each with 0.96 m of units
-    expect(r.rows[0].volumeM3).toBeCloseTo(0.102 * 0.065 * 1.92, 9);
+    expect(r.rows[0].volumeM3).toBeCloseTo(0.102 * 0.065 * 1.92, 7);
     expect(r.rows[0].areaM2).toBeNull();
   });
 
@@ -119,11 +119,17 @@ describe('computeQuantities', () => {
     expect(r.rows[0].areaM2).toBeCloseTo(2 * 2 + 2 * 3, 2);   // the 2 mm step at the boundary edge counts half
   });
 
-  it('skips a coursed layer under a sloping top rather than guess it', () => {
-    const coursed = profile('pc', [{ type: 'region', material_id: 'mat-brick', vertices: [{ x: 0, y: 0 }, { x: 0.1, y: 0 }, { x: 0.1, y: 0.065 }, { x: 0, y: 0.065 }], depth_m: 0.215, repeat_x_m: 0.225, repeat_y_m: 0.075 }]);
-    const r = computeQuantities({ materials: MATERIALS, elements: [{ id: 'e', path_id: 'p', profile_id: 'pc', top: { type: 'plane', height_at_start_m: 2, height_at_end_m: 3 } }], paths: [straight('p', 2)], profiles: [coursed] });
-    expect(r.rows).toEqual([]);
-    expect(r.skipped[0].id).toBe('e layer 1');
+  it('counts a coursed layer under a sloping top as the 3D view cuts it (#235)', () => {
+    const coursed = (h) => profile('pc', [{ type: 'region', material_id: 'mat-brick', vertices: [{ x: 0, y: 0 }, { x: 0.1, y: 0 }, { x: 0.1, y: 0.065 }, { x: 0, y: 0.065 }], depth_m: 0.215, repeat_x_m: 0.225, repeat_y_m: 0.075 }], { width: 0.1, height_limit_m: h });
+    const run = (h, top) => computeQuantities({ materials: MATERIALS, elements: [{ id: 'e', path_id: 'p', profile_id: 'pc', ...(top ? { top } : {}) }], paths: [straight('p', 2)], profiles: [coursed(h)] });
+    // a profile as tall as the top's high end, cut down to the slope (a coursed-only profile is not raised to it, #253)
+    const r = run(3, { type: 'plane', height_at_start_m: 2, height_at_end_m: 3 });
+    expect(r.skipped).toEqual([]);
+    const v = r.rows[0].volumeM3;
+    // between the wall level at 2 m and level at 3 m, and close to the mean height of 2.5 m
+    expect(v).toBeGreaterThan(run(2).rows[0].volumeM3);
+    expect(v).toBeLessThan(run(3).rows[0].volumeM3);
+    expect(v / run(2.5).rows[0].volumeM3).toBeCloseTo(1, 1);
   });
 
   it('slabs: plan area x thickness, and the plan area', () => {
@@ -201,7 +207,7 @@ describe('readQuantityInputs', () => {
     expect(input.paths.get('p1')).toBeTruthy();
     expect(input.skipped).toEqual([{ id: 'e-missing', reason: 'elements/e-missing.json not found' }]);
     const r = computeQuantities(input);
-    expect(r.rows[0].volumeM3).toBeCloseTo(0.1 * 1 * 2 + 0.2, 9);
+    expect(r.rows[0].volumeM3).toBeCloseTo(0.1 * 1 * 2 + 0.2, 6);
     expect(r.skipped).toHaveLength(1);
   });
 
@@ -254,5 +260,86 @@ describe('computeQuantities: a slab with a stacked profile (#221)', () => {
     expect(vol('mat-a')).toBeCloseTo(2 * 1 * 0.1);
     // two strips (x 0 and 1), each 0.2 x 0.1 section by 1 m
     expect(vol('mat-b')).toBeCloseTo(2 * 0.02 * 1);
+  });
+});
+
+describe('computeQuantities: openings, junctions and joints (#235)', () => {
+  const wall = (extra = {}) => ({ id: 'w', path_id: 'p', profile_id: 'pr', ...extra });
+  const conc = (r) => r.rows.find((x) => x.materialId === 'mat-conc');
+
+  it('takes each opening out of every layer of its host, and its face area out of the bands', () => {
+    const r = computeQuantities({
+      materials: MATERIALS,
+      elements: [wall()],
+      openings: [{ id: 'o', host_element_id: 'w', path_id: 'p', path_position: 1, width_m: 1, height_m: 2, sill_height_m: 0.5 }],
+      paths: [straight('p', 4)],
+      profiles: [profile('pr', [band('mat-conc', 0.2), band('mat-brick', 0.1)], { height_limit_m: 3 })],
+    });
+    expect(conc(r).volumeM3).toBeCloseTo(0.2 * (12 - 2), 6);
+    expect(conc(r).areaM2).toBeCloseTo(10, 6);
+    expect(r.rows.find((x) => x.materialId === 'mat-brick').volumeM3).toBeCloseTo(0.1 * 10, 6);
+  });
+
+  it('clips an opening to the wall and leaves out one past the end of its path or on a wall not counted', () => {
+    const r = computeQuantities({
+      materials: MATERIALS,
+      elements: [wall()],
+      openings: [
+        { id: 'o-head', host_element_id: 'w', path_id: 'p', path_position: 0, width_m: 1, height_m: 5, sill_height_m: 2 },   // 1 m of it in the wall
+        { id: 'o-past', host_element_id: 'w', path_id: 'p', path_position: 4, width_m: 1, height_m: 1 },
+        { id: 'o-other', host_element_id: 'nope', path_id: 'p', path_position: 1, width_m: 1, height_m: 1 },
+      ],
+      paths: [straight('p', 4)],
+      profiles: [profile('pr', [band('mat-conc', 0.2)], { height_limit_m: 3 })],
+    });
+    expect(conc(r).volumeM3).toBeCloseTo(0.2 * (12 - 1), 6);
+    expect(r.skipped.map((s) => s.id).sort()).toEqual(['o-other', 'o-past']);
+  });
+
+  it('trims a wall by its junction trim planes', () => {
+    const j = { id: 'j', type: 'Junction', elements: ['w', 'x'], rule: 'butt', priority: ['x', 'w'],
+      trim_planes: [{ element_id: 'w', at_end: 'start', plane_normal: { x: 1, y: 0, z: 0 }, plane_origin: { x: 1, y: 0, z: 0 } }] };
+    const r = computeQuantities({ materials: MATERIALS, elements: [wall()], junctions: [j], paths: [straight('p', 4)], profiles: [profile('pr', [band('mat-conc', 0.2)], { height_limit_m: 3 })] });
+    expect(conc(r).volumeM3).toBeCloseTo(0.2 * 3 * 3, 6);
+  });
+
+  it('counts the corner of two walls once: the L in plan, whichever wall runs through', () => {
+    const paths = [straight('pa', 4), { id: 'pb', type: 'Path', segments: [line({ x: 0, y: 0 }, { x: 0, y: 3 })] }];
+    const pr = profile('pr', [band('mat-conc', 0.2)], { height_limit_m: 1, origin: { x: 0.1, y: 0 } });   // centred on the path
+    for (const rule of ['butt', 'mitre']) {
+      for (const first of ['a', 'b']) {
+        const j = { id: 'j', type: 'Junction', elements: ['a', 'b'], rule, priority: first === 'a' ? ['a', 'b'] : ['b', 'a'] };
+        const r = computeQuantities({ materials: MATERIALS, elements: [{ id: 'a', path_id: 'pa', profile_id: 'pr' }, { id: 'b', path_id: 'pb', profile_id: 'pr' }], junctions: [j], paths, profiles: [pr] });
+        // the L: 4.1 x 0.2 along a and 0.2 x 2.9 along b, 1 m high
+        expect(conc(r).volumeM3, `${rule} ${first}`).toBeCloseTo(4.1 * 0.2 + 0.2 * 2.9, 6);
+      }
+    }
+  });
+
+  it('notes a CSG junction, whose overlap is not deducted', () => {
+    const j = { id: 'j-csg', type: 'Junction', elements: ['w', 'x'], rule: 'butt', priority: ['w', 'x'], trim_method: 'csg', trim_planes: [] };
+    const r = computeQuantities({ materials: MATERIALS, elements: [wall()], junctions: [j], paths: [straight('p', 4)], profiles: [profile('pr', [band('mat-conc', 0.2)])] });
+    expect(r.notes.some((n) => n.startsWith('j-csg'))).toBe(true);
+  });
+
+  it('counts the mortar in the joints of a coursed layer with a joint material', () => {
+    const coursed = (joint) => profile('pc', [{ type: 'region', material_id: 'mat-brick', function: 'finish', ...(joint ? { joint_material_id: joint } : {}),
+      vertices: [{ x: 0, y: 0 }, { x: 0.102, y: 0 }, { x: 0.102, y: 0.065 }, { x: 0, y: 0.065 }],
+      depth_m: 0.215, repeat_x_m: 0.225, repeat_y_m: 0.075, offset_x_m: 0.1125 }], { width: 0.102, height_limit_m: 0.15 });
+    const run = (joint) => computeQuantities({ materials: MATERIALS, elements: [{ id: 'e', path_id: 'p', profile_id: 'pc' }], paths: [straight('p', 1)], profiles: [coursed(joint)] });
+    const r = run('mat-conc');
+    const units = 0.102 * 0.065 * 1.92;
+    expect(r.rows.find((x) => x.materialId === 'mat-brick').volumeM3).toBeCloseTo(units, 7);
+    // two courses, each 0.075 high (the bed under it included) along the whole metre, less the units
+    expect(conc(r).volumeM3).toBeCloseTo(2 * 0.102 * 0.075 * 1 - units, 7);
+    const bare = run(null);
+    expect(conc(bare)).toBeUndefined();
+    expect(bare.notes.some((n) => n.includes('joints between the units are not counted'))).toBe(true);
+  });
+
+  it('measures a fixed sweep as drawn, without an approximation note', () => {
+    const r = computeQuantities({ materials: MATERIALS, elements: [wall({ sweep_mode: 'fixed' })], paths: [straight('p', 4)], profiles: [profile('pr', [band('mat-conc', 0.2)], { height_limit_m: 3 })] });
+    expect(conc(r).volumeM3).toBeCloseTo(2.4, 6);
+    expect(r.notes).toEqual([]);
   });
 });

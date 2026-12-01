@@ -546,3 +546,22 @@ def test_slab_thickness_differs_from_band_total(bundle):
     _slab_with_profile(bundle)
     edit(bundle / "slabs" / "slab-gf.json", lambda d: d.update(thickness_m=0.2))
     assert "slab-thickness-mismatch" in codes(bundle)
+
+
+# ── joint material of a repeating profile region ─────────────────────────────
+
+def _brick_profile_joint(bundle, joint):
+    path = bundle / "profiles" / "profile-brick-leaf-coursed.json"
+    d = load(path)
+    next(l for l in d["assembly"] if l.get("type") == "region").update(joint_material_id=joint)
+    save(path, d)
+
+
+def test_joint_material_missing(bundle):
+    _brick_profile_joint(bundle, "mat-ghost")
+    assert "material-missing" in codes(bundle)
+
+
+def test_joint_material_in_library_passes(bundle):
+    _brick_profile_joint(bundle, "mat-brick-common")
+    assert validate_bundle(bundle) == []

@@ -219,6 +219,9 @@ def validate_bundle(bundle_dir) -> list:
             mid = layer.get("material_id")
             if mid and materials and mid not in materials:
                 add("material-missing", f"profiles/{pid}.json", f'layer material "{mid}" is not in the materials library')
+            jid = layer.get("joint_material_id")
+            if jid and materials and jid not in materials:
+                add("material-missing", f"profiles/{pid}.json", f'layer joint material "{jid}" is not in the materials library')
     for eid, e in elements.items():
         if e.get("path_id") not in paths:
             add("path-missing", f"elements/{eid}.json", f'path "{e.get("path_id")}" does not exist')

@@ -12,6 +12,9 @@
 
 import * as THREE from 'three';
 import { parsePath } from './loadPath.js';
+import { frameAlong } from '../path/pathSampler.js';
+
+export { frameAlong };
 import { symbolParts, partsExtent } from './symbolParts.js';
 import { instancedEdgesGeometry } from '../scene/instancedEdges.js';
 
@@ -46,26 +49,6 @@ export function objectPlacement(object, symbolDef, pathData, openingDef = null) 
     }
   }
   return { ...instances[0], width, depth: extent.y, height: extent.z, instances, inOpening: !!openingDef };
-}
-
-/** The point and wall direction at an arc length along a polyline; clamps to its ends. */
-export function frameAlong(points, distance) {
-  let remaining = Math.max(0, distance);
-  let angle = 0;
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i], b = points[i + 1];
-    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-    const len = Math.hypot(dx, dy, dz);
-    if (len < 1e-9) continue;
-    angle = Math.atan2(dy, dx);
-    if (remaining <= len) {
-      const t = remaining / len;
-      return { point: [a.x + dx * t, a.y + dy * t, a.z + dz * t], angle };
-    }
-    remaining -= len;
-  }
-  const last = points[points.length - 1];
-  return { point: [last.x, last.y, last.z], angle };
 }
 
 const DEFAULT_COLOUR = 0x8b6b4a;

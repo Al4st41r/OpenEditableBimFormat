@@ -1,15 +1,17 @@
 /**
- * quantities.js — Gross quantities and embodied carbon (A1-A3) of a bundle, by material (#117).
+ * quantities.js — Quantities and embodied carbon (A1-A3) of a bundle, by material (#117, #235).
  *
- * Pure: no DOM and no three.js. Volumes come from the same geometry the 3D view sweeps, worked out directly:
- *   - an element's layers: each profile shape's area times the path length (after start and end offsets). A layer
- *     drawn as units in courses (a region with depth_m and repeat_x_m, or repeat_y_m; sweep.js) counts only the units,
- *     laid out as sweep.js lays them (courseRows for the rows, the run spans of each row with its stagger). A band
- *     layer under a sloping top (element.top, wallTop.js) is integrated along the path at the layer's centre line.
- *   - a slab: its boundary's plan area times thickness_m.
+ * Pure: no DOM and no three.js. Volumes are measured on the geometry the 3D view draws:
+ *   - an element: its layers swept as sweep.js sweeps them (offsets, angled ends, fixed and twisted modes, units in
+ *     courses, a sloping top), joined at their corner junctions (junctionBonds.js: each layer to its own layer, coursed
+ *     layers bonded), then trimmed by the junctions' trim planes, as junction-renderer.js trims them, so a corner is
+ *     counted once. Each opening's box (openingCut.js) is taken out of its host's layers. Volumes come from the meshes
+ *     (meshVolume.js). A coursed layer with a joint_material_id counts the mortar in its joints as that material.
+ *   - a slab: its boundary's plan area times thickness_m, or its stacked profile's bands and regions.
  *   - an array: the instance count (arrayDistributor.js) times the volume of each part of its symbol.
  *   - an object: its symbol's parts times count_along x count_up.
- * Quantities are gross: openings are not cut out and junction overlaps are not deducted.
+ * Not deducted: the overlap of walls at a CSG junction, of a wall and a slab, and of walls that cross without a
+ * junction; openings in slabs.
  *
  * Carbon is A1-A3 (cradle to gate) in kgCO2e. Biogenic carbon is reported beside it, never netted off.
  */
@@ -17,10 +19,11 @@
 import { parsePath } from '../loader/loadPath.js';
 import { buildProfileShape } from '../loader/loadProfile.js';
 import { symbolParts } from '../loader/symbolParts.js';
-import { offsetPolyline } from '../geometry/sweep.js';
+import { offsetPolyline, sweepProfile, sweepOptionsFromElement } from '../geometry/sweep.js';
+import { junctionBonds } from '../geometry/junctionBonds.js';
+import { oebfTrimPlanesToPlanes } from '../junction-trimmer.js';
+import { meshVolume, openingBoxPlanes, openingVolume } from './meshVolume.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces } from '../geometry/slabProfile.js';
-import { courseRows } from '../geometry/courseBond.js';
-import { topPlanes, topZ, insertTopBreaks } from '../geometry/wallTop.js';
 import { computePathLength } from '../path/pathSampler.js';
 import { computeInstanceCount } from '../array/arrayDistributor.js';
 import { isAir } from '../materialFill.js';
@@ -28,6 +31,7 @@ import { readJsonOr } from '../editor/storageAdapter.js';
 
 const EPS = 1e-9;
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const lookupMap = (m) => (m instanceof Map ? m : new Map((Array.isArray(m) ? m : Object.values(m ?? {})).filter((x) => x?.id).map((x) => [x.id, x])));
 const lookup = (m, id) => (m instanceof Map ? m.get(id) : Array.isArray(m) ? m.find((x) => x?.id === id) : m?.[id]);
 
 /** A factor in the given unit as per m3: per kg times the density, per m3 as it is, anything else (per m2) null. */
@@ -87,50 +91,24 @@ export function unitRunLength(rep, L, shift = 0) {
   return total;
 }
 
-/** The plan binormal of a segment (tangent x Z), or null for a vertical segment. */
-function binormal(a, b) {
-  const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy);
-  return l > 1e-9 ? { x: dy / l, y: -dx / l } : null;
-}
-
 /**
- * The integral along the path of the height of a band from the path up to the sloping top, at profile x = `xMid`
- * across the wall (trapezoid rule on each leg, split at ridges and subdivided, so a top that dips below the path is
- * clipped at 0 closely).
+ * A coursed layer's units grown to fill their joints: each unit a whole pitch along the run (repeat_x_m) and, with
+ * rows, a whole pitch up (repeat_y_m), the bed joint under each course, the first included. The section is the unit's
+ * bounding rectangle. Swept in place of the units, its volume less theirs is the mortar in the joints.
  */
-function heightIntegral(points, planes, xMid, bandTop) {
-  const pts = insertTopBreaks(points, planes);
-  // bounded planes only cut down (#222): with no unbounded plane the band keeps its profile height where none applies
-  const cap = planes.some((p) => !p.boundary) ? Infinity : bandTop;
-  const SUB = 16;
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i];
-    const bn = binormal(a, b) ?? { x: 0, y: 0 };
-    const seg = Math.hypot(b.x - a.x, b.y - a.y, (b.z ?? 0) - (a.z ?? 0));
-    const h = (t) => {
-      const x = a.x + (b.x - a.x) * t + bn.x * xMid, y = a.y + (b.y - a.y) * t + bn.y * xMid;
-      const z = (a.z ?? 0) + ((b.z ?? 0) - (a.z ?? 0)) * t;
-      return Math.max(0, Math.min(topZ(planes, x, y) - z, cap));
-    };
-    for (let k = 0; k < SUB; k++) total += ((h(k / SUB) + h((k + 1) / SUB)) / 2) * (seg / SUB);
+export function jointCells(shape) {
+  const rep = shape.repeat;
+  const xs = shape.points.map((p) => p.x), ys = shape.points.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const bed = rep.up ? Math.max(0, rep.pitchUp - (y1 - y0)) : 0;
+  let points = [{ x: x0, y: y0 - bed }, { x: x1, y: y0 - bed }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  let signed = 0;
+  for (let i = 0; i < shape.points.length; i++) {
+    const p = shape.points[i], q = shape.points[(i + 1) % shape.points.length];
+    signed += p.x * q.y - q.x * p.y;
   }
-  return total;
-}
-
-/** The lowest height of the top above the path along its centre line (sampled), for regions under a sloping top. */
-function minTopAbovePath(points, planes) {
-  let m = Infinity;
-  const pts = insertTopBreaks(points, planes);
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i];
-    for (let k = 0; k <= 8; k++) {
-      const t = k / 8;
-      const z = (a.z ?? 0) + ((b.z ?? 0) - (a.z ?? 0)) * t;
-      m = Math.min(m, topZ(planes, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t) - z);
-    }
-  }
-  return m;
+  if (signed < 0) points = points.reverse();
+  return { ...shape, materialId: shape.jointMaterialId, points, repeat: { ...rep, depth: rep.alongRun ? Math.max(rep.depth, rep.pitchRun) : rep.depth } };
 }
 
 /** Volume of one symbol part, m3, or null for a shape that is not a box or a cylinder. */
@@ -147,13 +125,17 @@ export function partVolume(part) {
  * @param {object[]} [input.materials] - materials/library.json's `materials`
  * @param {object[]} [input.elements], [input.slabs], [input.arrays], [input.objects] - entity JSON
  * @param {object[]|Map<string,object>} [input.profiles], [input.paths], [input.symbols] - by id
+ * @param {object[]} [input.junctions] - junction entities: corners and trim planes
+ * @param {object[]} [input.openings] - opening entities, cut from their host elements
+ * @param {object[]} [input.details] - detail entities, for a corner whose layer ends come from its detail; the profiles
+ *   their members use are looked up in `profiles`
  * @param {Array<{id:string, reason:string}>} [input.skipped] - entities already left out (eg files not found)
  * @returns {{ rows: Array<{ materialId: string, name: string, volumeM3: number, areaM2: number|null, massKg: number|null,
  *   carbonKg: number|null, biogenicKg: number|null }>, totals: { volumeM3: number, massKg: number, carbonKg: number,
  *   biogenicKg: number }, missing: { density: string[], carbon: string[], library: string[] },
  *   skipped: Array<{ id: string, reason: string }>, notes: string[] }}
  */
-export function computeQuantities({ materials = [], elements = [], profiles = [], paths = [], slabs = [], arrays = [], objects = [], symbols = [], skipped: given = [] } = {}) {
+export function computeQuantities({ materials = [], elements = [], profiles = [], paths = [], slabs = [], arrays = [], objects = [], symbols = [], junctions = [], openings = [], details = [], skipped: given = [] } = {}) {
   const acc = new Map();        // materialId -> { volumeM3, areaM2 }
   const skipped = [...given];
   const notes = [];
@@ -171,6 +153,8 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
     return parsePath(p);
   };
 
+  // walls: swept as the 3D view sweeps them, joined at their junctions, then trimmed and cut by the openings
+  const items = [];
   for (const element of elements ?? []) {
     const id = element?.id;
     try {
@@ -179,40 +163,82 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       const profile = lookup(profiles, element.profile_id);
       if (!profile) { skip(id, `profile ${element.profile_id} not found`); continue; }
       if (parsed.points.length < 2) { skip(id, 'path has fewer than two points'); continue; }
-      const points = offsetPolyline(parsed.points, element.start_offset ?? 0, element.end_offset ?? 0);
-      const L = computePathLength(points);
+      const options = sweepOptionsFromElement(element);
+      const L = computePathLength(offsetPolyline(parsed.points, options.startOffset, options.endOffset));
       if (!(L > EPS)) { skip(id, 'path has no length'); continue; }
-      const shapes = buildProfileShape(profile);
-      const planes = topPlanes(element.top, parsed.points);
-      const perpendicular = (element.sweep_mode ?? 'perpendicular') === 'perpendicular';
-      const vertical = points.some((p, i) => i > 0 && !binormal(points[i - 1], p));
-      for (const shape of shapes) {
-        const area2d = polygonArea(shape.points);
-        const layer = `${id} layer ${shape.layer}`;
-        if (shape.repeat && perpendicular && !vertical) {
-          if (planes.length) { skip(layer, 'a layer of units under a sloping top is not counted'); continue; }
-          const rows = courseRows(shape);
-          let run = 0;
-          rows.forEach((_, r) => { run += unitRunLength(shape.repeat, L, r % 2 ? shape.repeat.stagger : 0); });
-          add(shape.materialId, area2d * run);
-        } else if (shape.width > 0) {
-          if (planes.length && !vertical) {
-            const xMid = (shape.points[0].x + shape.points[1].x) / 2;
-            const face = heightIntegral(points, planes, xMid, Math.max(...shape.points.map((p) => p.y)));
-            add(shape.materialId, shape.width * face, face);
-          } else {
-            const height = Math.max(...shape.points.map((p) => p.y)) - Math.min(...shape.points.map((p) => p.y));
-            add(shape.materialId, area2d * L, height * L);
-          }
-        } else {
-          if (planes.length && !vertical) {
-            const top = Math.max(...shape.points.map((p) => p.y));
-            if (top > minTopAbovePath(points, planes) + 1e-6) { skip(layer, 'a region cut by the sloping top is not counted'); continue; }
-          }
-          add(shape.materialId, area2d * L);
-        }
+      items.push({ id, element, points: parsed.points, shapes: buildProfileShape(profile), options, profile });
+    } catch (err) {
+      skip(id, err.message);
+    }
+  }
+
+  const trims = new Map();       // element id -> trim planes, each with the end it trims
+  for (const j of junctions ?? []) {
+    if (j?.trim_method === 'csg' && Array.isArray(j.elements) && j.elements.some((e) => items.some((i) => i.id === e))) {
+      notes.push(`${j.id}: a CSG junction; the overlap of its walls is not deducted`);
+    }
+    if (!Array.isArray(j?.trim_planes)) continue;
+    for (const elementId of new Set(j.trim_planes.map((tp) => tp?.element_id))) {
+      try {
+        const planes = oebfTrimPlanesToPlanes(j.trim_planes, elementId);
+        trims.set(elementId, [...(trims.get(elementId) ?? []), ...planes]);
+      } catch (err) {
+        notes.push(`${j.id}: trim planes not read (${err.message}); its overlap is not deducted`);
       }
-      if (!perpendicular) notes.push(`${id}: ${element.sweep_mode} sweep counted as profile area times path length`);
+    }
+  }
+
+  const boxes = new Map();       // host element id -> the boxes its openings cut
+  for (const opening of openings ?? []) {
+    const id = opening?.id;
+    try {
+      if (!items.some((i) => i.id === opening.host_element_id)) { skip(id, `host ${opening.host_element_id} is not a wall that is counted, so the opening is not deducted`); continue; }
+      const pathData = lookup(paths, opening.path_id);
+      if (!pathData) { skip(id, `path ${opening.path_id} not found, so the opening is not deducted`); continue; }
+      if (!(isNum(opening.width_m) && opening.width_m > 0 && isNum(opening.height_m) && opening.height_m > 0 && isNum(opening.path_position))) { skip(id, 'no width, height or position, so the opening is not deducted'); continue; }
+      const box = openingBoxPlanes(opening, pathData);
+      if (!box) { skip(id, 'starts past the end of its path, so it cuts nothing'); continue; }
+      boxes.set(opening.host_element_id, [...(boxes.get(opening.host_element_id) ?? []), box]);
+    } catch (err) {
+      skip(id, err.message);
+    }
+  }
+
+  let bonds = new Map();
+  try {
+    bonds = junctionBonds(items, junctions ?? [], { details: details ?? [], profiles: lookupMap(profiles) });
+  } catch (err) {
+    notes.push(`junctions not read for the corners (${err.message}); layers meet as if unjoined`);
+  }
+
+  for (const item of items) {
+    const { id, shapes } = item;
+    try {
+      const options = { ...item.options, bonds: bonds.get(id) };
+      const meshes = sweepProfile(item.points, shapes, options);
+      // a coursed layer with a joint material: the units swept again as cells a whole pitch each way, joints included
+      const jointed = shapes.some((s) => s.repeat && s.jointMaterialId);
+      const cells = jointed ? sweepProfile(item.points, shapes.map((s) => (s.repeat && s.jointMaterialId ? jointCells(s) : s)), options) : null;
+      const own = boxes.get(id) ?? [];
+      const measure = (mesh) => {
+        // the end a layer was bonded or cut at is left untrimmed there, as junction-renderer.js leaves it
+        const done = [...(mesh.bondedEnds ?? []), ...(mesh.cutEnds ?? [])];
+        const planes = (trims.get(id) ?? []).filter((p) => !done.includes(p.atEnd));
+        let volume = meshVolume(mesh, planes);
+        for (const box of own) volume -= openingVolume(mesh, planes, box);
+        return Math.max(0, volume);
+      };
+      meshes.forEach((mesh, i) => {
+        const shape = shapes[i];
+        const volume = measure(mesh);
+        add(shape.materialId, volume, shape.width > 0 ? volume / shape.width : null);
+        if (!shape.repeat) return;
+        if (cells && shape.jointMaterialId) add(shape.jointMaterialId, Math.max(0, measure(cells[i]) - volume));
+        else if (shape.repeat.alongRun || shape.repeat.up) notes.push(`${item.profile.id ?? item.element.profile_id} layer ${shape.layer}: the joints between the units are not counted (no joint_material_id)`);
+      });
+      if ((item.options.sweepMode ?? 'perpendicular') !== 'perpendicular' && shapes.some((s) => s.repeat)) {
+        notes.push(`${id}: a ${item.options.sweepMode} sweep draws its coursed layers whole, so they are counted whole`);
+      }
     } catch (err) {
       skip(id, err.message);
     }
@@ -316,12 +342,13 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
     rows.push(row);
   }
   rows.sort((a, b) => (b.carbonKg ?? -Infinity) - (a.carbonKg ?? -Infinity) || b.volumeM3 - a.volumeM3);
-  return { rows, totals, missing, skipped, notes };
+  return { rows, totals, missing, skipped, notes: [...new Set(notes)] };
 }
 
 /**
  * Read what computeQuantities needs through a storage adapter (or the editor's bundle store, so unsaved edits count):
- * model.json's elements, slabs, arrays and objects, the paths, profiles and symbols they name, and the material
+ * model.json's elements, slabs, arrays, objects, junctions, openings and details, the paths, profiles and symbols they
+ * name, and the material
  * library. A file that is not there is left out (the entity is listed as skipped); a file that cannot be read is too.
  * @param {{ readJson: (path: string) => Promise<object> }} adapter
  */
@@ -352,6 +379,10 @@ export async function readQuantityInputs(adapter) {
   const slabs = await list('slabs', 'slabs');
   const arrays = await list('arrays', 'arrays');
   const objects = await list('objects', 'objects');
+  const junctions = await list('junctions', 'junctions');
+  const openings = await list('openings', 'openings');
+  const details = (await Promise.all((Array.isArray(model.details) ? model.details : []).filter((id) => typeof id === 'string')
+    .map(async (id) => { const d = await read(`details/${id}.json`); return d ? { ...d, id: d.id ?? id } : null; }))).filter(Boolean);
 
   const byId = async (ids, dir) => {
     const map = new Map();
@@ -361,8 +392,9 @@ export async function readQuantityInputs(adapter) {
     }
     return map;
   };
-  const paths = await byId([...elements.map((e) => e.path_id), ...slabs.map((s) => s.boundary_path_id), ...arrays.map((a) => a.path_id)], 'paths');
-  const profiles = await byId([...elements.map((e) => e.profile_id), ...slabs.map((sl) => sl.profile_id)], 'profiles');
+  const paths = await byId([...elements.map((e) => e.path_id), ...slabs.map((s) => s.boundary_path_id), ...arrays.map((a) => a.path_id), ...openings.map((o) => o.path_id)], 'paths');
+  const memberProfiles = details.flatMap((d) => (Array.isArray(d.members) ? d.members : []).map((m) => m?.profile_id));
+  const profiles = await byId([...elements.map((e) => e.profile_id), ...slabs.map((sl) => sl.profile_id), ...memberProfiles], 'profiles');
   const symbols = await byId([...arrays.map((a) => a.source_id), ...objects.map((o) => o.symbol_id)], 'symbols');
-  return { materials: library.materials ?? [], elements, slabs, arrays, objects, paths, profiles, symbols, skipped };
+  return { materials: library.materials ?? [], elements, slabs, arrays, objects, junctions, openings, details, paths, profiles, symbols, skipped };
 }

@@ -520,3 +520,24 @@ describe('libraryProfileToBundle with the import mapping', () => {
     expect(libraryProfileToBundle(libProfile('cavity-wall')).assembly[0].material_id).toBe('clay-brick-general');
   });
 });
+
+describe('buildProfileShape — joint material of a repeating region', () => {
+  const region = (extra) => ({
+    id: 'p', type: 'Profile', width: 0.1, origin: { x: 0, y: 0 },
+    assembly: [{
+      layer: 1, name: 'Brick', material_id: 'mat-brick', function: 'finish', type: 'region',
+      vertices: [{ x: 0, y: 0 }, { x: 0.1, y: 0 }, { x: 0.1, y: 0.065 }, { x: 0, y: 0.065 }],
+      ...extra,
+    }],
+  });
+
+  test('carries joint_material_id as jointMaterialId when the layer repeats', () => {
+    const [s] = buildProfileShape(region({ depth_m: 0.215, repeat_x_m: 0.225, repeat_y_m: 0.075, joint_material_id: 'mat-mortar' }), 2);
+    expect(s.jointMaterialId).toBe('mat-mortar');
+  });
+
+  test('is left off a layer that does not repeat or has no joint material', () => {
+    expect('jointMaterialId' in buildProfileShape(region({ joint_material_id: 'mat-mortar' }), 2)[0]).toBe(false);
+    expect('jointMaterialId' in buildProfileShape(region({ repeat_y_m: 0.075 }), 2)[0]).toBe(false);
+  });
+});
