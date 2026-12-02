@@ -1,8 +1,10 @@
 # OEBF Project Status
 
-**Date:** 2026-12-01
+**Date:** 2026-12-02
 **Branch:** main
 **Tests:** 2927 JS (Vitest, 190 test files) + 726 Python (711 ifc-tools, 15 live-server) + 99 Playwright e2e
+
+**Workspace: Show in model strip above the panes (2026-12-02, #238).** The Show in model strip was absolutely positioned over the top of the editing area and covered the 3D pane's view selector. It is now a strip in the flow above the 2D and 3D panes (`#editing` is a column in `viewer/src/workspace/workspace.css`), so it covers no control; the panes shrink to fit it and resize through their observers. `workspace-jumps.spec.js` checks that it does not overlap any 3D toolbar control at 1400 px and at 390 px.
 
 **Model editor: examples open in memory (2026-12-01, #237).** The welcome screen's example buttons now open the example at once, in memory, as the workspace's File menu does, instead of asking for a folder to copy it into (Chromium) or downloading it first (other browsers). Save writes it as a `.oebfz`; Save to folder (Chromium) writes it into a new folder and carries on there. `?demo` links take the same path (`_openStarter` in `viewer/src/editor/editor.js`).
 

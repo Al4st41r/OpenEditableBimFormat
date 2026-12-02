@@ -69,6 +69,20 @@ test('model editor first: Edit profile and Edit detail reuse one workspace; Show
   await ws.locator('#show-model-btn').click();
   await expect.poll(() => ws.evaluate(() => window.__workspace.nav()?.junctions)).toEqual(usages);
   await expect(ws.locator('#model-nav select option')).toHaveCount(usages.length);
+  // the strip sits above the panes and covers no control in the 3D toolbar (#238), at desktop and phone width
+  const overlaps = () => ws.evaluate(() => {
+    const nav = document.getElementById('model-nav').getBoundingClientRect();
+    return [...document.querySelectorAll('#axo-bar > *')].filter((c) => c.offsetParent).some((c) => {
+      const r = c.getBoundingClientRect();
+      return r.left < nav.right && r.right > nav.left && r.top < nav.bottom && r.bottom > nav.top;
+    });
+  });
+  const size = ws.viewportSize();
+  for (const width of [1400, 390]) {
+    await ws.setViewportSize({ width, height: 800 });
+    await expect.poll(overlaps).toBe(false);
+  }
+  if (size) await ws.setViewportSize(size);
   const markers = await page.evaluate(() => Object.fromEntries(window.__editor.junctionMarkers().map((m) => [m.id, m])));
   const near = (t, id) => Math.hypot(t.x - markers[id].x, t.y - markers[id].y, t.z - markers[id].z) < 1e-6;
   await expect.poll(() => page.evaluate(() => window.__editor.cameraTarget()).then((t) => near(t, usages[0])), { timeout: 15_000 }).toBe(true);

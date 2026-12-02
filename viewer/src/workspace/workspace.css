@@ -35,9 +35,9 @@ body.kind-profile #library, body.no-detail #library { max-height: none; flex: 1 
 #side #left-panel { width: auto; border-right: 0; flex: 1 1 auto; min-height: 0; }
 body.kind-profile #side #left-panel, body.no-detail #side #left-panel { display: none; }
 
-/* editing area: one item, the 2D and 3D panes side by side */
-#editing { flex: 1; min-width: 0; display: flex; position: relative; }
-#panes { flex: 1; min-width: 0; display: flex; }
+/* editing area: one item, the Show in model strip above the 2D and 3D panes side by side */
+#editing { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+#panes { flex: 1; min-width: 0; min-height: 0; display: flex; }
 #canvas-wrap { flex: 1 1 50%; min-width: 120px; }
 #divider { flex: 0 0 5px; background: #333; cursor: col-resize; z-index: 2; }
 #divider:hover, #divider.drag { background: #4a8aaa; }
@@ -116,8 +116,9 @@ body.mode-review #right-panel, body:not(.mode-review) #info-panel, body.kind-pro
 /* Show in model (#226): what the model editor is showing, with next and previous for a detail's junctions */
 #back-btn { display: inline-flex; align-items: center; gap: 4px; }
 #back-btn[hidden] { display: none; }
-#model-nav { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
-  max-width: calc(100% - 24px); background: rgba(24,24,24,0.94); color: #ddd; border: 1px solid #4a8aaa; border-radius: 4px; padding: 5px 8px; font-size: 12px; }
+/* a strip in the flow above the panes (#238), so it covers no control in either pane */
+#model-nav { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
+  background: #181818; color: #ddd; border-bottom: 1px solid #4a8aaa; padding: 5px 8px; font-size: 12px; }
 #model-nav[hidden] { display: none; }
 #model-nav .what { min-width: 0; overflow-wrap: anywhere; }
 #model-nav code { color: #8cb4d8; }
