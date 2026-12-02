@@ -73,6 +73,26 @@ describe('buildAxoModel', () => {
     expect(Math.max(...v)).toBeCloseTo(0.15, 9);
   });
 
+  test('section: a wall profile region layer (a DPC) keeps its height above the member base; only the bands are cut (#243)', () => {
+    const withDpc = { ...wallProfile, assembly: [...wallProfile.assembly,
+      { layer: 3, name: 'dpc', type: 'region', material_id: 'mat-dpc', function: 'membrane', vertices: [{ x: 0, y: 0.15 }, { x: 0.1, y: 0.15 }, { x: 0.1, y: 0.16 }, { x: 0, y: 0.16 }] }] };
+    const raised = { ...section, members: [{ ...section.members[0], placement: { offset_x_m: 0, offset_y_m: -0.15, rotation_deg: 0 } }] };
+    const m = buildAxoModel(raised, { profiles: new Map([...profiles, [withDpc.id, withDpc]]) });
+    const v = (p) => p.points.map((pt) => pt.y);
+    const dpc = m.prisms.find((p) => p.materialId === 'mat-dpc');
+    expect([Math.min(...v(dpc)), Math.max(...v(dpc))]).toEqual([expect.closeTo(0, 9), expect.closeTo(0.01, 9)]);
+    const bands = m.prisms.filter((p) => p.role === 'wall' && p.materialId !== 'mat-dpc');
+    for (const b of bands) expect([Math.min(...v(b)), Math.max(...v(b))]).toEqual([expect.closeTo(-0.35, 9), expect.closeTo(0.15, 9)]);
+  });
+
+  test('section: an upside-down wall (rotation 180) still has its bands framing the regions', () => {
+    const flipped = { ...section, members: [{ ...section.members[0], placement: { offset_x_m: 0, offset_y_m: 1, rotation_deg: 180 } }] };
+    const m = buildAxoModel(flipped, { profiles });
+    const v = m.prisms.filter((p) => p.role === 'wall').flatMap((p) => p.points.map((pt) => pt.y));
+    expect(Math.min(...v)).toBeCloseTo(-0.35, 9);
+    expect(Math.max(...v)).toBeCloseTo(0.15, 9);
+  });
+
   test('plan: regions rise from the datum, members by height_limit_m but never past the extrusion', () => {
     const plan = { ...section, id: 'detail-p', plane: 'plan', members: [section.members[0]], geometry: { extrusion_m: 2.0, regions: [region('mat-c', 0, 1, 0, 1)] } };
     const m = buildAxoModel(plan, { profiles });

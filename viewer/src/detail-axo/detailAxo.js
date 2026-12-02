@@ -89,16 +89,21 @@ export function buildAxoModel(detail, ctx = {}) {
     const profile = profileOf(member.profile_id);
     if (!profile) { warnings.push(`Profile "${member.profile_id}" for member "${member.role}" was not found`); continue; }
     const stacked = isStackedSlab(profile);
-    let placed = resolveMember(detail, member);
+    const placed = resolveMember(detail, member);
     let heightM = profile.height_limit_m;
+    let runFromM;
     let top = extrusion;
     const elementTop = stacked ? null : ctx.memberTops?.get(member.role) ?? null;
     if (plane === 'section' && !stacked) {
-      // Draw the wall a little beyond the regions, centred on the datum, rather than from y = 0 up.
+      // Draw the wall's bands a little beyond the regions, centred on the datum, rather than from y = 0 up. The member
+      // keeps its own base, so its profile region layers (a DPC) stay where the 2D drawing puts them (issue #243).
       const lo = rb ? rb.minV - 0.15 : -1.0;
       const hi = rb ? rb.maxV + 0.15 : 1.0;
       heightM = hi - lo;
-      placed = { ...placed, placement: { ...placed.placement, offset_y_m: (placed.placement?.offset_y_m ?? 0) + lo } };
+      // The band window in the member's local y; a member turned upside down (rotation near 180) runs the other way.
+      const baseY = placed.placement?.offset_y_m ?? 0;
+      const flipped = Math.cos(((placed.placement?.rotation_deg ?? 0) * Math.PI) / 180) < 0;
+      runFromM = flipped ? baseY - hi : lo - baseY;
     } else if (plane === 'plan') {
       top = Math.min(extrusion, Number.isFinite(elementTop?.heightM) ? elementTop.heightM : profile.height_limit_m ?? extrusion);
       if (!(top > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
@@ -107,7 +112,7 @@ export function buildAxoModel(detail, ctx = {}) {
     // A column is a square prism as long as it is wide, not a strip as long as the detail.
     const length = member.kind === 'column' && profile.width > 0 ? profile.width : extrusion;
     const [m0, m1] = plane === 'plan' ? [0, top] : [-length / 2, length / 2];
-    const built = buildMemberShapes(placed, profile, { plane, length, heightM, courses: true, wallTop: plane === 'plan' ? top : 0 });
+    const built = buildMemberShapes(placed, profile, { plane, length, heightM, runFromM, courses: true, wallTop: plane === 'plan' ? top : 0 });
     warnings.push(...built.warnings);
     const lines = plane === 'section' ? elementTop?.lines ?? [] : [];
     for (const s of built.shapes) {

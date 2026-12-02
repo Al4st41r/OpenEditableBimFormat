@@ -281,8 +281,11 @@ export function startFromPoint(frame, point) {
 /**
  * @param {object} member - { role, kind, profile_id, placement }
  * @param {object|undefined} profile - bundle profile (assembly dialect)
- * @param {{ plane: 'plan'|'section', length?: number, extent?: 'centred'|'forward'|'backward', heightM?: number }} opts
+ * @param {{ plane: 'plan'|'section', length?: number, extent?: 'centred'|'forward'|'backward', heightM?: number,
+ *   runFromM?: number }} opts
  *   extent overrides member.extent for every member (used by the canvas for previews)
+ *   runFromM (section only): where the bands start up the member's local y, so they run from runFromM to
+ *   runFromM + heightM (default 0). Region layers keep their own heights above the member's base (issue #243).
  * @returns {{ shapes: Array<{ points, materialId, function, layer }>, origin: {x, y}, bounds: object|null, warnings: string[] }}
  */
 export function buildMemberShapes(member, profile, opts = {}) {
@@ -297,6 +300,7 @@ export function buildMemberShapes(member, profile, opts = {}) {
   if (!Array.isArray(profile.assembly)) return empty(`Profile "${member.profile_id}" has no assembly`);
 
   const height = opts.heightM ?? (profile.height > 0 ? profile.height : DEFAULT_HEIGHT_M);
+  const runFrom = plane === 'section' && Number.isFinite(opts.runFromM) ? opts.runFromM : 0;
   const originX = effectiveOriginX(member, profile);
   const mode = opts.extent ?? member.extent ?? 'centred';
   const [x0, x1] = mode === 'forward' ? [0, length] : mode === 'backward' ? [-length, 0] : [-length / 2, length / 2];
@@ -315,7 +319,7 @@ export function buildMemberShapes(member, profile, opts = {}) {
     const layer = profile.assembly[i];
     const ys = pts.map((p) => p.y);
     const ylo = Math.min(...ys), yhi = Math.max(...ys);
-    const top = plane === 'section' ? height : opts.courses && opts.wallTop > 0 ? opts.wallTop : null;
+    const top = plane === 'section' ? runFrom + height : opts.courses && opts.wallTop > 0 ? opts.wallTop : null;
     const rows = [];
     for (let r = 0; rows.length < MAX_UNITS; r++) {
       const dy = rep.rise + (rep.up ? r * rep.pitchUp : 0);
@@ -381,7 +385,7 @@ export function buildMemberShapes(member, profile, opts = {}) {
       // This layer's run: the member's, with the layer's own extension at its near (origin) end and far end. Negative
       // values shorten it, so layers can start and finish at different points.
       const near = info[i].ends.near_m ?? 0, far = info[i].ends.far_m ?? 0;
-      const [ex0, ex1] = plane === 'section' ? [-near, height + far] : mode === 'backward' ? [x0 - far, x1 + near] : [x0 - near, x1 + far];
+      const [ex0, ex1] = plane === 'section' ? [runFrom - near, runFrom + height + far] : mode === 'backward' ? [x0 - far, x1 + near] : [x0 - near, x1 + far];
       if (!(ex1 > ex0)) return;
       local = plane === 'section'
         ? [{ x: a, y: ex0 }, { x: b, y: ex0 }, { x: b, y: ex1 }, { x: a, y: ex1 }]
@@ -389,8 +393,8 @@ export function buildMemberShapes(member, profile, opts = {}) {
       startPoint = plane === 'section' ? placePoint(placement, { x: a, y: (ex0 + ex1) / 2 }) : placePoint(placement, { x: (ex0 + ex1) / 2, y: -a });
       // handles at each end of the layer: drag to extend or shorten it
       const sign = plane === 'plan' && mode === 'backward' ? -1 : 1;
-      const tNear = plane === 'plan' && mode === 'centred' ? x0 : 0;
-      const tFar = plane === 'section' ? height : mode === 'centred' ? x1 : length;
+      const tNear = plane === 'plan' && mode === 'centred' ? x0 : plane === 'section' ? runFrom : 0;
+      const tFar = plane === 'section' ? runFrom + height : mode === 'centred' ? x1 : length;
       const endAt = (along) => placePoint(placement, plane === 'section' ? { x: (a + b) / 2, y: along } : { x: along, y: -(a + b) / 2 });
       endHandles = [
         { which: 'near', point: endAt(plane === 'plan' && mode === 'backward' ? ex1 : ex0), run: { plane, placement, sign, base: tNear } },
