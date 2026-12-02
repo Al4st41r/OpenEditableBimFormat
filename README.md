@@ -170,4 +170,12 @@ See `docs/project-status.md` for detail and `docs/roadmap.md` for the plan. Open
 
 ## Licence
 
-MIT
+OEBF has two licences: one for the software and one for the file format.
+
+| Part | Licence | File |
+|---|---|---|
+| Software: `viewer/`, `ifc-tools/`, `live-server/`, `scripts/` | [Apache-2.0](LICENSE) | `LICENSE` |
+| Format: the JSON schemas (`spec/schema/`), `spec/OEBF-GUIDE-template.md`, `spec/commands.json` and the example bundles (`example/`) | [CC0 1.0](spec/schema/LICENSE) (public domain) | `spec/schema/LICENSE`, `example/LICENSE` |
+| Documentation and specification text (`docs/`, this README) | [CC BY 4.0](docs/LICENSE) | `docs/LICENSE` |
+
+The schemas and the guide are copied into every bundle. They are public domain, so a bundle made with OEBF is the author's own data, with no licence notice or attribution required. Anyone can write software that reads or writes OEBF, under any licence.

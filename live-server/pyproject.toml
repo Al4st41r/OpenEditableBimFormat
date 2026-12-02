@@ -2,6 +2,7 @@
 name = "oebf-live-server"
 version = "0.1.0"
 description = "A private, password-protected copy of an OEBF bundle that the browser editor reads and writes directly"
+license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = []
 
