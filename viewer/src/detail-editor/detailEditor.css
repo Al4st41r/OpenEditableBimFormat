@@ -152,6 +152,14 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 @media (max-width: 699px) {
   #header { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
   #header > * { flex-shrink: 0; }
+  /* A fade with an arrow at the edge that has more toolbar beyond it (classes set by ui/toolbarScroll.js, #241).
+     Sticky overlays, not a mask: a mask would also hide the menus that open below the row. */
+  #header::before, #header::after { content: ''; position: sticky; z-index: 5; align-self: stretch; flex: 0 0 28px; margin: -6px 0; pointer-events: none;
+    display: flex; align-items: center; color: #ccc; font-size: 18px; visibility: hidden; }
+  #header::before { left: -8px; margin-right: -28px; margin-left: -8px; padding-left: 4px; justify-content: flex-start; background: linear-gradient(to left, rgba(34,34,34,0), #222 70%); }
+  #header::after { right: -8px; margin-left: -28px; margin-right: -8px; padding-right: 4px; justify-content: flex-end; background: linear-gradient(to right, rgba(34,34,34,0), #222 70%); }
+  #header.scroll-more-left::before { visibility: visible; content: '\2039'; }
+  #header.scroll-more-right::after { visibility: visible; content: '\203A'; }
   #header > button .lbl, #header > details > summary .lbl { display: none; }
   #project-name { max-width: 90px; }
   .menu-body, #marks-menu-body, #snap-menu-body { position: fixed; top: 44px; left: 8px; max-width: calc(100vw - 16px); max-height: calc(100vh - 60px); overflow-y: auto; }

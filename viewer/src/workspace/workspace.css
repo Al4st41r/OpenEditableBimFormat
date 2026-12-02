@@ -64,6 +64,8 @@ body.no-2d #pane-3d, body.no-3d #canvas-wrap { flex: 1 1 100% !important; }
 
 /* the right-hand panel: properties while editing, the review's information in review mode */
 #info-panel { width: 320px; border-left: 1px solid #333; }
+/* nothing open: the properties panel would be an empty strip beside the panes (#241) */
+body.no-detail #right-panel { display: none; }
 body.mode-review #right-panel, body:not(.mode-review) #info-panel, body.kind-profile #right-panel, body.kind-profile #info-panel { display: none; }
 .legend-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 12px; }
 .legend-row .swatch { width: 12px; height: 12px; border: 1px solid #555; flex-shrink: 0; }
@@ -93,7 +95,8 @@ body.mode-review #right-panel, body:not(.mode-review) #info-panel, body.kind-pro
 #layer-list { flex: 1; overflow-y: auto; padding: 8px 12px; }
 #form-footer { padding: 8px 12px; border-top: 1px solid #333; display: flex; gap: 8px; }
 #form-footer button { display: flex; align-items: center; gap: 4px; padding: 5px 12px; width: auto; }
-#sample-length-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #555; margin-right: 4px; }
+/* the profile's sample length sits at the foot of the 3D pane, not in its toolbar, so the toolbar keeps to one row (#241) */
+#sample-length-label { position: absolute; right: 8px; bottom: 6px; z-index: 3; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #555; background: rgba(242,241,237,0.85); padding: 2px 4px; border-radius: 3px; }
 #sample-length { width: 64px; background: #fff; color: #222; border: 1px solid #bbb; border-radius: 3px; padding: 2px 4px; font-size: 11px; }
 
 /* Phones: the library and the panels are drawers over the panes, which stack one above the other. */

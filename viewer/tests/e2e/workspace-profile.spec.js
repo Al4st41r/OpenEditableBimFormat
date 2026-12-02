@@ -141,6 +141,45 @@ test('the sample length is adjustable in the 3D pane, in the display unit', asyn
   await expect(page.locator('#sample-length')).toHaveValue('2.4');
 });
 
+test('at 1400 px the 3D toolbar keeps to one row in profile mode, with the sample length below it (#241)', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await open(page, 'terraced-house.oebf', 'profile-cavity-250');
+  const rows = () => page.evaluate(() => new Set([...document.querySelectorAll('#axo-bar > *')].filter((c) => c.offsetParent).map((c) => Math.round(c.getBoundingClientRect().top / 8))).size);
+  expect(await rows()).toBe(1);
+  await expect(page.locator('#sample-length')).toBeVisible();
+  const [bar, len] = await Promise.all(['#axo-bar', '#sample-length-label'].map((s) => page.locator(s).boundingBox()));
+  expect(len.y).toBeGreaterThan(bar.y + bar.height);
+});
+
+test('with no bundle open the panes fill the width: no empty properties strip (#241)', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto('workspace.html');
+  await expect(page.locator('#empty')).toBeVisible();
+  await expect(page.locator('#right-panel')).toBeHidden();
+  const right = await page.evaluate(() => document.getElementById('editing').getBoundingClientRect().right);
+  expect(right).toBeGreaterThan(1400 - 2);
+});
+
+test('on a phone the toolbar shows that it scrolls, and both panel buttons are on screen at its left (#241)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('workspace.html?bundle=terraced-house.oebf');
+  await expect(page.locator('#header')).toHaveClass(/scroll-more-right/);
+  await expect(page.locator('#header')).not.toHaveClass(/scroll-more-left/);
+  for (const id of ['#library-btn', '#right-btn']) {
+    const box = await page.locator(id).boundingBox();
+    expect(box.x + box.width, id).toBeLessThan(390 - 28);
+  }
+  await expect(page.locator('.oebf-small-note')).toContainText('left of the toolbar');
+  await page.locator('#header').evaluate((h) => { h.scrollLeft = h.scrollWidth; });
+  await expect(page.locator('#header')).toHaveClass(/scroll-more-left/);
+  await expect(page.locator('#header')).not.toHaveClass(/scroll-more-right/);
+  // the menus open below the row and are not clipped by it
+  await page.locator('#header').evaluate((h) => { h.scrollLeft = 0; });
+  await page.locator('#file-summary').click();
+  await expect(page.locator('#open-btn')).toBeVisible();
+  expect(await page.evaluate(() => window.__errors)).toEqual([]);
+});
+
 test('a coursed brick leaf is swept in courses, keeps its left-face alignment and saves unchanged', async ({ page }) => {
   await open(page, 'terraced-house.oebf', 'profile-brick-leaf-coursed');
   await expect(page.locator('#profile-alignment-select')).toHaveValue('left-face');

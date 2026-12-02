@@ -20,6 +20,7 @@
   <div id="header">
     <a href="launch.html" class="home-link" title="All OEBF applications" aria-label="All OEBF applications"><i data-icon="home"></i></a>
     <button id="library-btn" class="active" title="Show or hide the library: every profile and detail in the bundle" aria-label="Library" aria-expanded="true"><i data-icon="panel-left"></i></button>
+    <button id="right-btn" class="phone-only" title="Show or hide the properties panel" aria-label="Properties" aria-expanded="false"><i data-icon="panel-right"></i></button>
     <button id="back-btn" hidden title="Back to the item opened before this one" aria-label="Back"><i data-icon="back"></i><span class="lbl">Back</span></button>
     <span id="project-name">No bundle open</span>
     <span class="sep"></span>
@@ -115,7 +116,6 @@
     <button id="pane2d-btn" class="active short" title="Show or hide the 2D drawing" aria-label="2D"><i data-icon="split"></i><span class="lbl">2D</span></button>
     <button id="view3d-btn" class="active short" title="Show or hide the 3D view: the detail, or the profile's sample sweep; it follows the unsaved edits" aria-label="3D"><i data-icon="model"></i><span class="lbl">3D</span></button>
     <button id="help-btn" title="Keyboard and mouse shortcuts (?)" aria-label="Help"><i data-icon="help"></i></button>
-    <button id="right-btn" class="phone-only" title="Show or hide the properties panel" aria-label="Properties" aria-expanded="false"><i data-icon="panel-right"></i></button>
   </div>
   <div id="main">
     <div id="side">
@@ -146,7 +146,6 @@
           <span class="pane-label">3D</span>
           <div id="axo-bar">
             <select id="view-select" title="Axonometric view" aria-label="View"></select>
-            <label id="sample-length-label" class="for-profile" title="Length of the straight sample the profile is swept along">Length <input id="sample-length" type="number" min="0" aria-label="Sample length"> <span id="sample-length-unit">mm</span></label>
             <button id="members-btn" class="active" title="Show the swept layers: a detail's members, a profile's bands" aria-label="Members"><i data-icon="layers"></i></button>
             <button id="regions-btn" class="active" title="Show the regions: a detail's own, a profile's region layers" aria-label="Regions"><i data-icon="regions"></i></button>
             <button id="guides-btn" class="active" title="Show the reference lines in 3D: grid, FFL, level, height limit" aria-label="Lines"><i data-icon="guide"></i></button>
@@ -155,6 +154,7 @@
             <button id="png-btn" title="Save the 3D view as a PNG" aria-label="PNG"><i data-icon="image"></i></button>
           </div>
           <canvas id="axo-canvas"></canvas>
+          <label id="sample-length-label" class="for-profile" title="Length of the straight sample the profile is swept along">Length <input id="sample-length" type="number" min="0" aria-label="Sample length"> <span id="sample-length-unit">mm</span></label>
           <div id="empty-3d">The 3D view of the detail you pick appears here.</div>
           <div id="caption" hidden></div>
         </div>

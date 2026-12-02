@@ -40,6 +40,7 @@ import { esc } from '../detail-review/reviewInfo.js';
 import { fitSelectToChoice } from '../ui/selectWidth.js';
 import { attachSplit } from '../ui/splitPane.js';
 import { isPhone } from '../ui/smallScreen.js';
+import { watchToolbarScroll } from '../ui/toolbarScroll.js';
 
 const $ = (id) => document.getElementById(id);
 const BASE = import.meta.env.BASE_URL;
@@ -351,6 +352,7 @@ $('library-btn').addEventListener('click', () => {
   refitPanes();
 });
 try { if (localStorage.getItem('oebf-workspace-library') === '0' && !isPhone()) $('library-btn').click(); } catch { /* optional */ }
+watchToolbarScroll($('header'));
 $('right-btn').addEventListener('click', () => {
   const open = document.body.classList.toggle('show-right');
   document.body.classList.remove('show-left');
@@ -645,7 +647,7 @@ editor = startDetailEditor({
   hostHistory: true,   // Save, Undo and Redo are the window's (#233)
   onStep: (id) => windowHistory.record('detail', id),
   onHistoryReset: () => windowHistory.forget('detail'),
-  smallScreen: { key: 'workspace', text: 'The workspace is made for a larger screen. Here you can open and look at a detail; the buttons at the ends of the toolbar show the library and the properties.' },
+  smallScreen: { key: 'workspace', text: 'The workspace is made for a larger screen. Here you can open and look at a detail; the two panel buttons at the left of the toolbar show the library and the properties, and the toolbar scrolls sideways for the rest.' },
 });
 
 profileEditor = startProfileEditor({
