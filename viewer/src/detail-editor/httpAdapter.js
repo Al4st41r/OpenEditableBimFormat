@@ -23,7 +23,9 @@ export class HttpAdapter extends MemoryAdapter {
   }
 
   /**
-   * Read model.json, the details and the elements, so the profile folder can be listed (a web server cannot list it).
+   * List the profile and symbol folders, which a web server cannot list. The index file the viewer's server and build
+   * write next to each served bundle (<name>.oebf.index.json, #244) lists every file, so a profile that nothing uses
+   * shows too. The details, elements and objects are read as well, for a server that has no index file.
    * @param {string} base
    * @param {string} name
    */
@@ -31,7 +33,8 @@ export class HttpAdapter extends MemoryAdapter {
     const a = new HttpAdapter(base, name);
     const model = await a.readJson('model.json');
     const read = (dir, id) => a.readJson(`${dir}/${id}.json`).catch(() => null);
-    const [details, elements, objects] = await Promise.all([
+    const [index, details, elements, objects] = await Promise.all([
+      HttpAdapter.readIndex(base),
       Promise.all((model.details ?? []).map((id) => read('details', id))),
       Promise.all((model.elements ?? []).map((id) => read('elements', id))),
       Promise.all((model.objects ?? []).map((id) => read('objects', id))),
@@ -39,10 +42,25 @@ export class HttpAdapter extends MemoryAdapter {
     const ids = new Set();
     for (const d of details) for (const m of d?.members ?? []) if (m.profile_id) ids.add(m.profile_id);
     for (const e of elements) if (e?.profile_id) ids.add(e.profile_id);
-    a._profileNames = [...ids].map((id) => `${id}.json`);
-    // symbols the objects use (a web server cannot list the folder)
-    a._symbolNames = [...new Set(objects.map((o) => o?.symbol_id).filter(Boolean))].map((id) => `${id}.json`);
+    const listed = (dir) => (Array.isArray(index?.dirs?.[dir]) ? index.dirs[dir].filter((f) => typeof f === 'string' && f.endsWith('.json')) : []);
+    a._profileNames = [...new Set([...listed('profiles'), ...[...ids].map((id) => `${id}.json`)])];
+    const symbols = objects.map((o) => o?.symbol_id).filter(Boolean).map((id) => `${id}.json`);
+    a._symbolNames = [...new Set([...listed('symbols'), ...symbols])];
     return a;
+  }
+
+  /**
+   * The index file next to a served bundle folder, or null when there is none (another server, or an HTML fallback).
+   * @param {string} base - URL of the bundle folder, ending in "/"
+   */
+  static async readIndex(base) {
+    try {
+      const res = await fetch(`${base.replace(/\/$/, '')}.index.json`);
+      if (!res.ok || /text\/html/.test(res.headers?.get?.('content-type') ?? '')) return null;
+      return JSON.parse(await res.text());
+    } catch {
+      return null;
+    }
   }
 
   async readJson(path) {

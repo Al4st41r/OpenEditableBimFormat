@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-02
 **Branch:** main
-**Tests:** 2940 JS (Vitest, 192 test files) + 726 Python (711 ifc-tools, 15 live-server) + 102 Playwright e2e
+**Tests:** 2945 JS (Vitest, 193 test files) + 726 Python (711 ifc-tools, 15 live-server) + 102 Playwright e2e
+
+**Served bundles: every profile and symbol listed (2026-12-02, #244).** A web server cannot list a folder, so `HttpAdapter.open` found profiles only through the details' members and the elements, and a profile nothing used (`profile-flat-roof` in the membrane trial) was missing from the workspace library on `?bundle=` and Open membrane trial. The viewer's Vite config now has a plugin (`viewer/build/bundleIndex.mjs`) that answers `<name>.oebf.index.json` next to each served bundle in development and writes one for each `public/*.oebf` folder into `dist/` at build time, listing the `.json` files in `profiles/` and `symbols/`. `HttpAdapter.open` reads it and adds what the members, elements and objects use, so a server with no index file still works as before. The index is generated, not checked in, so it cannot drift from the bundle; there is no schema change.
 
 **Workspace: Show in model strip above the panes (2026-12-02, #238).** The Show in model strip was absolutely positioned over the top of the editing area and covered the 3D pane's view selector. It is now a strip in the flow above the 2D and 3D panes (`#editing` is a column in `viewer/src/workspace/workspace.css`), so it covers no control; the panes shrink to fit it and resize through their observers. `workspace-jumps.spec.js` checks that it does not overlap any 3D toolbar control at 1400 px and at 390 px.
 

@@ -60,4 +60,22 @@ describe('HttpAdapter', () => {
     expect((await a.readJson('details/d1.json')).edited).toBe(true);
     expect(f).not.toHaveBeenCalled();
   });
+  test('open() lists every profile and symbol in the index file next to the bundle, used or not (#244)', async () => {
+    const f = stub();
+    const index = { dirs: { profiles: ['p-flat-roof.json', 'p-a.json', 'notes.txt'], symbols: ['s-unused.json'] } };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (url === 'http://x/b.oebf.index.json'
+      ? { ok: true, headers: new Map([['content-type', 'application/json']]), text: async () => JSON.stringify(index) }
+      : f(url))));
+    const a = await HttpAdapter.open('http://x/b.oebf/', 'b');
+    expect((await a.listDir('profiles')).sort()).toEqual(['p-a.json', 'p-b.json', 'p-flat-roof.json']);
+    expect(await a.listDir('symbols')).toEqual(['s-unused.json']);
+  });
+  test('open() falls back to the profiles in use when the index file is an HTML page or the fetch fails', async () => {
+    const f = stub();
+    const page = { ok: true, headers: new Map([['content-type', 'text/html']]), text: async () => '<!DOCTYPE html>' };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (url.endsWith('.index.json') ? page : f(url))));
+    expect((await (await HttpAdapter.open('http://x/b.oebf/', 'b')).listDir('profiles')).sort()).toEqual(['p-a.json', 'p-b.json']);
+    vi.stubGlobal('fetch', vi.fn(async (url) => { if (url.endsWith('.index.json')) throw new TypeError('offline'); return f(url); }));
+    expect((await (await HttpAdapter.open('http://x/b.oebf/', 'b')).listDir('profiles')).sort()).toEqual(['p-a.json', 'p-b.json']);
+  });
 });

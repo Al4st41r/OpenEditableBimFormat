@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { readFileSync } from 'fs';
+import { servedBundleIndex } from './build/bundleIndex.mjs';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
@@ -9,6 +10,8 @@ const __dirname2 = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
   base: '/oebf/',
+  // <name>.oebf.index.json next to each served bundle: the profile and symbol folders a web server cannot list (#244)
+  plugins: [servedBundleIndex(resolve(__dirname2, 'public'))],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
