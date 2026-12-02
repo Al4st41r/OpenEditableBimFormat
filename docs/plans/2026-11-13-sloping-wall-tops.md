@@ -105,6 +105,16 @@ only cuts the wall down. The sweep adds a pair of path points 1 mm either side o
 steps there almost vertically. Both importers read an `IfcPolygonalBoundedHalfSpace` whose prism is upright and that
 removes the top into such a plane; both exporters write it back that way.
 
+*Update (#253, 2026-12-02):* a bounded plane now sets the top inside its boundary, raising the wall as well as
+lowering it, like an unbounded plane; where no plane applies (outside every boundary, with no unbounded plane) the
+wall keeps its profile height. The sweep counts bounded planes in the height it raises the bands to and brings a vertex
+that no plane covers down to the profile height above the path. An IFC clip cannot take the complement of a polygon,
+so when bounded planes raise the body above the profile height and there is no unbounded plane, both exporters add
+level `IfcPolygonalBoundedHalfSpace` clips at the profile height over the runs of the wall outside every boundary (a
+strip either side of the path, ending on the boundary edge); the importers read them back as bounded level planes,
+which give the same wall. A profile of coursed regions only (a brick-only gable) is now raised too: its courses go up
+to the top, the top course cut to the slope.
+
 The importer would keep warning for anything A cannot hold (a bounded or curved clip) and the exporter would write
 the planes after the angled-end clips, so a wall's `IfcBooleanClippingResult` chain keeps its order.
 

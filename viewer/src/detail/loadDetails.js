@@ -83,11 +83,16 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
     }
   }
 
+  const elementCache = new Map(); // elementId -> Promise<element>
+  const elementFor = (elementId) => {
+    if (!elementCache.has(elementId)) elementCache.set(elementId, readJson(`elements/${elementId}.json`));
+    return elementCache.get(elementId);
+  };
   const pathCache = new Map(); // elementId -> Promise<points>
   const pointsFor = (elementId) => {
     if (!pathCache.has(elementId)) {
       pathCache.set(elementId, (async () => {
-        const element = await readJson(`elements/${elementId}.json`);
+        const element = await elementFor(elementId);
         const pathData = await readJson(`paths/${element.path_id}.json`);
         return parsePath(pathData).points;
       })());
@@ -109,7 +114,7 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
     try {
       const items = [];
       for (const id of junction.elements) {
-        const element = await readJson(`elements/${id}.json`);
+        const element = await elementFor(id);
         const profile = await profileFor(element.profile_id);
         items.push({ id, points: await pointsFor(id), shapes: buildProfileShape(profile), options: sweepOptionsFromElement(element) });
       }
@@ -133,9 +138,19 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
       const primaryId = junction.priority?.[0] ?? junction.elements[0];
       const elementPaths = new Map([[primaryId, await pointsFor(primaryId)]]);
 
+      // The other elements and their paths, so the regions can follow the walls' tops (#253). One that cannot be read
+      // is left out: the regions near it are then extruded as before.
+      const elements = new Map();
+      for (const id of junction.elements ?? []) {
+        try {
+          elements.set(id, await elementFor(id));
+          if (!elementPaths.has(id)) elementPaths.set(id, await pointsFor(id));
+        } catch { /* not matched to a top */ }
+      }
+
       const corner = await cornerFor(detail, junction);
 
-      const { geometry, warnings } = detailToGeometry(detail, junction, { model: levelModel, grids, elementPaths, slabs, corner });
+      const { geometry, warnings } = detailToGeometry(detail, junction, { model: levelModel, grids, elementPaths, elements, slabs, corner });
       if (geometry) junction.detailGeometry = geometry;
       if (warnings.length) junction.detailWarnings = warnings;
     } catch (err) {

@@ -15,12 +15,27 @@ import { MEMBRANE_INK, isMembranePrism, axoMaterialParams, AXO_HIGHLIGHT_OFFSET 
 
 const FALLBACK_COLOUR = '#999999';
 
-/** Extruded geometry for one prism, already in world space (matches toWorld). */
+/**
+ * Extruded geometry for one prism, already in world space (matches toWorld). A plan prism with a `topPlane` (a wall's
+ * sloping top, #253) has its top cap moved onto the plane, w = c0 + cx * x + cy * y, kept within w0..w1.
+ */
 export function prismGeometry(plane, prism) {
   const shape = new THREE.Shape(prism.points.map((p) => new THREE.Vector2(p.x, p.y)));
   const geometry = new THREE.ExtrudeGeometry(shape, { depth: prism.w1 - prism.w0, bevelEnabled: false });
   if (plane === 'plan') {
     geometry.translate(0, 0, prism.w0);
+    const t = prism.topPlane;
+    if (t) {
+      const pos = geometry.attributes.position;
+      const eps = 1e-5 * Math.max(1, Math.abs(prism.w1));   // positions are float32
+      for (let i = 0; i < pos.count; i++) {
+        if (Math.abs(pos.getZ(i) - prism.w1) > eps) continue;
+        const w = t.c0 + t.cx * pos.getX(i) + t.cy * pos.getY(i);
+        pos.setZ(i, Math.min(prism.w1, Math.max(prism.w0, w)));
+      }
+      pos.needsUpdate = true;
+      geometry.computeVertexNormals();
+    }
   } else {
     geometry.rotateX(Math.PI / 2);        // local y -> world z, local z -> world -y
     geometry.translate(0, -prism.w0, 0);

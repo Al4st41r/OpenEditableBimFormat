@@ -27,6 +27,18 @@ describe('axonometric as SVG (#215)', () => {
     expect(fills.at(-1)).toBe(Math.max(...fills));
   });
 
+  it('a plan prism with a sloping top (#253) draws its top on the plane, not level at w1', () => {
+    const sloped = { ...box, prisms: [{ ...box.prisms[0], w1: 3, topPlane: { c0: 3, cx: -2, cy: 0 } }] };   // 3 at x = 0, 1 at x = 1: faces the SE camera
+    const flat = buildAxoSvg(box, { view: 'iso-se', fit: { width: 100, height: 100 } });
+    const out = buildAxoSvg(sloped, { view: 'iso-se', fit: { width: 100, height: 100 } });
+    expect(out.faces).toBe(3);
+    expect(out.svg).not.toBe(flat.svg);
+    // seen from the front, the top is a sloping edge, not a level one
+    const sideOnly = buildAxoSvg(sloped, { view: 'front', fit: { width: 100, height: 100 } });
+    const flatSide = buildAxoSvg(box, { view: 'front', fit: { width: 100, height: 100 } });
+    expect(sideOnly.svg).not.toBe(flatSide.svg);
+  });
+
   it('outlines only the edges of the solids, not the cuts between pieces', () => {
     // a 1 x 2 x 3 box from the SE: three faces, nine edges; the top is cut into triangles, which must not be outlined
     const out = buildAxoSvg(box, { view: 'iso-se', fit: { width: 100, height: 100 } });

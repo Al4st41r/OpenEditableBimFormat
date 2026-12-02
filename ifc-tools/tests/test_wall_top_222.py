@@ -15,7 +15,8 @@ LINE = [{"type": "line", "start": _p(0, 0), "end": _p(10, 0)}]
 BOX = [{"x": -1, "y": -1}, {"x": 4, "y": -1}, {"x": 4, "y": 1}, {"x": -1, "y": 1}]
 LEVEL = {"type": "plane", "height_at_start_m": 2.0, "height_at_end_m": 2.0, "boundary": BOX}
 TRIANGLE = [{"x": 4, "y": -1}, {"x": 10, "y": -1}, {"x": 7, "y": 1}]
-SLOPING = {"type": "plane", "point": {"x": 4, "y": 0, "z": 2.2}, "normal": {"x": -0.3, "y": 0, "z": 1}, "boundary": TRIANGLE}
+# under the profile height (2.5 m) everywhere on the wall, so only cuts down (a bounded plane above it raises, #253)
+SLOPING = {"type": "plane", "point": {"x": 4, "y": 0, "z": 1.0}, "normal": {"x": -0.2, "y": 0, "z": 1}, "boundary": TRIANGLE}
 
 
 def test_a_bounded_plane_applies_only_inside_its_boundary():
@@ -28,9 +29,12 @@ def test_a_bounded_plane_applies_only_inside_its_boundary():
     assert wall_top.top_z(both, 6, 0) == pytest.approx(3)
 
 
-def test_max_above_leaves_out_bounded_planes():
+def test_max_above_counts_bounded_planes_where_they_apply():
+    """#253: a bounded plane counts where it applies; points no plane covers are passed over."""
     pts = [(0, 0, 0), (10, 0, 0)]
-    assert wall_top.max_above(wall_top.planes(LEVEL, pts[0], pts[1]), pts, 0.2) == -math.inf
+    assert wall_top.max_above(wall_top.planes(LEVEL, pts[0], pts[1]), pts, 0.2) == pytest.approx(2)
+    away = {**LEVEL, "boundary": [{"x": 20, "y": -1}, {"x": 30, "y": -1}, {"x": 30, "y": 1}]}
+    assert wall_top.max_above(wall_top.planes(away, pts[0], pts[1]), pts, 0.2) == -math.inf
     planes = wall_top.planes([{"type": "plane", "height_at_start_m": 3, "height_at_end_m": 5}, {**LEVEL, "height_at_end_m": 9}],
                              pts[0], pts[1])
     assert wall_top.max_above(planes, pts, 0.2) == pytest.approx(5, abs=1e-6)
@@ -65,8 +69,8 @@ def test_bounded_planes_come_back_with_their_boundaries(tmp_path, capsys):
     assert level["boundary"] == BOX
     assert (level["height_at_start_m"], level["height_at_end_m"]) == pytest.approx((2, 2), abs=1e-9)
     assert sloping["boundary"] == TRIANGLE
-    # 2.2 m at x = 4, rising 0.3 m per metre along x
-    assert (sloping["height_at_start_m"], sloping["height_at_end_m"]) == pytest.approx((1, 4), abs=1e-9)
+    # 1 m at x = 4, rising 0.2 m per metre along x
+    assert (sloping["height_at_start_m"], sloping["height_at_end_m"]) == pytest.approx((0.2, 2.2), abs=1e-9)
     assert validate_bundle(back) == []
 
 

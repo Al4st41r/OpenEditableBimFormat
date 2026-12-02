@@ -230,10 +230,11 @@ How the optional sweep fields behave:
   point and normal (one plane over both legs) or a list of planes.
   Any plane may carry `boundary`, a plan polygon of at least three `{"x": ..., "y": ...}`
   points in model coordinates; the plane then applies only inside it (a clip over part of
-  the wall). The top at a point is the lowest of the planes that apply there, and where no
-  plane applies the wall is not cut. A bounded plane only cuts the wall down: it does not
-  raise it above the profile height. At each place the path crosses the edge of a boundary,
-  the top steps almost vertically.
+  the wall). The top at a point is the lowest of the planes that apply there. A bounded
+  plane sets the top inside its boundary and may raise the wall there above the profile
+  height, as an unbounded plane does; where no plane applies the wall keeps its profile
+  height. At each place the path crosses the edge of a boundary, the top steps almost
+  vertically.
 
 
 **Step 3.** Register in `model.json`:

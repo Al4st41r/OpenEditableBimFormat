@@ -40,6 +40,7 @@ import { assignDetail, unassignDetail, setOverride, setMirrored, setLocation, su
 import { regionIndices, selectionOfRegions } from './pageState.js';
 import { createState, commit, rewrite, undo, redo, select, setPreview, setTool, markSaved, isDirty, canUndo, canRedo } from './pageState.js';
 import { buildCanvasModel, rulerTicks } from './canvasModel.js';
+import { junctionForDetail, memberTops } from '../detail/memberTops.js';
 import { createController, setControllerTool, handleEvent, startPick } from './canvasController.js';
 import { buildPanelModel } from './panelModel.js';
 import { remapDocLayers } from './layerRemap.js';
@@ -78,6 +79,9 @@ import { renderIcons } from '../ui/icons.js';
  *                    api.undo and api.redo
  *   onStep(id)       a step was added to this editor's undo, on detail `id` (an edit made here, not one from elsewhere)
  *   onHistoryReset() this editor's undo was discarded (another detail opened, a new one made, a bundle opened)
+ *   junctionId()     the junction the host shows the detail against (the workspace's Show in model stepper), or null;
+ *                    the canvas draws the walls' tops at it (#253). Without it, the junction picked in the building
+ *                    reference, else the only junction that uses the detail
  * @returns the API the host uses (see the end of this function)
  */
 export function startDetailEditor(hooks = {}) {
@@ -145,8 +149,24 @@ export function startDetailEditor(hooks = {}) {
   // Layers: view state only; hidden things are not drawn, picked or snapped to, locked ones are drawn but not picked.
   let layers = defaultLayers();
 
+  // The walls' tops at the junction the detail is shown against (#253), worked out again only when the detail, the
+  // junction or the bundle changes. A warning goes to the status line once, when it first appears.
+  let topsCache = { doc: null, ctx: null, chosen: undefined, tops: null, warned: '' };
+  function wallTopsFor(doc) {
+    if (!bundle || !doc) return null;
+    const chosen = hooks.junctionId?.() ?? refHighlight ?? null;
+    if (topsCache.doc === doc && topsCache.ctx === bundle.ctx && topsCache.chosen === chosen) return topsCache.tops;
+    const junction = junctionForDetail(doc.id, bundle.ctx.junctions, chosen);
+    let r;
+    try { r = memberTops(doc, junction, bundle.ctx); } catch (err) { r = { tops: new Map(), warnings: [`The tops of the walls are not shown: ${err.message}`] }; }
+    const warned = r.warnings.join('\n');
+    if (warned && warned !== topsCache.warned) status(r.warnings[0], true);
+    topsCache = { doc, ctx: bundle.ctx, chosen, tops: r.tops.size ? r.tops : null, warned };
+    return topsCache.tops;
+  }
+
   function canvasModelFor(doc, selection) {
-    return applyLayers(buildCanvasModel(doc, { profiles: bundle.ctx.profiles, materials: bundle.ctx.materials, values: st.preview, selection }), layers);
+    return applyLayers(buildCanvasModel(doc, { profiles: bundle.ctx.profiles, materials: bundle.ctx.materials, values: st.preview, selection, memberTops: wallTopsFor(doc) }), layers);
   }
 
   function visibleSnap() {
@@ -1296,7 +1316,7 @@ export function startDetailEditor(hooks = {}) {
     if (kind === 'import-dxf') { $('dxf-input').click(); return; }
     if (kind === 'import-svg') { $('svg-input').click(); return; }
     if (kind !== 'dxf') return;
-    const text = detailToDxf(st.doc, { profiles: bundle.ctx.profiles, materials: bundle.ctx.materials, values: st.preview ?? undefined });
+    const text = detailToDxf(st.doc, { profiles: bundle.ctx.profiles, materials: bundle.ctx.materials, values: st.preview ?? undefined, memberTops: wallTopsFor(st.doc) });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/dxf' }));
     a.download = `${st.doc.id}.dxf`;

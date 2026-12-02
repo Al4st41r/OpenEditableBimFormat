@@ -31,9 +31,13 @@ export const layerName = (s) => String(s).toUpperCase().replace(/[^A-Z0-9_-]+/g,
 const f = (n) => String(Math.round(n * MM * 1e4) / 1e4);
 const deg = (n) => String(Math.round(n * 1e6) / 1e6);
 
-/** @param {object} doc - Detail  @param {{ profiles?: object, materials?: object, values?: object }} [ctx] */
+/**
+ * @param {object} doc - Detail
+ * @param {{ profiles?: object, materials?: object, values?: object, memberTops?: Map }} [ctx]
+ *   memberTops: the walls' tops at a junction, as the canvas draws them (buildCanvasModel)
+ */
 export function detailToDxf(doc, ctx = {}) {
-  const model = buildCanvasModel(doc, { profiles: ctx.profiles ?? {}, materials: ctx.materials ?? {}, values: ctx.values });
+  const model = buildCanvasModel(doc, { profiles: ctx.profiles ?? {}, materials: ctx.materials ?? {}, values: ctx.values, memberTops: ctx.memberTops });
   const layers = new Set(['OEBF-MARKS']);
   const ANNOTATION_PEN = resolveLineweight('annotation', {});
   const SEEN_PEN = resolveLineweight('seen', {});

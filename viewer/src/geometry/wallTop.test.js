@@ -143,10 +143,13 @@ describe('bounded planes (#222)', () => {
     expect(pts.map(q => q.x)).toEqual([0, expect.closeTo(3.999, 9), expect.closeTo(4.001, 9), 10]);
   });
 
-  test('maxTopAbovePath counts only unbounded planes, so a bounded plane cuts down but never raises', () => {
-    expect(maxTopAbovePath(topPlanes(bounded, wall), wall, 0.2)).toBe(-Infinity);
+  test('maxTopAbovePath counts bounded planes where they apply (#253), passing over points no plane covers', () => {
+    expect(maxTopAbovePath(topPlanes(bounded, wall), wall, 0.2)).toBeCloseTo(2);
+    const outside = { ...bounded, boundary: [{ x: 20, y: -1 }, { x: 30, y: -1 }, { x: 30, y: 1 }] };
+    expect(maxTopAbovePath(topPlanes(outside, wall), wall, 0.2)).toBe(-Infinity);
+    // the bounded plane rises to 2 + 0.7 * 4 = 4.8 m at its boundary edge, under the unbounded one there
     const planes = topPlanes([{ type: 'plane', height_at_start_m: 3, height_at_end_m: 5 }, { ...bounded, height_at_end_m: 9 }], wall);
-    expect(maxTopAbovePath(planes, wall, 0.2)).toBeCloseTo(5);
+    expect(maxTopAbovePath(planes, insertTopBreaks(wall, planes), 0.2)).toBeCloseTo(5);
   });
 
   test('the swept wall is cut to 2 m inside the boundary and keeps its profile height outside it', () => {

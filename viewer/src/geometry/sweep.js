@@ -36,7 +36,7 @@
 import { polygonTriangles } from './polygonTriangles.js';
 import { repeatRunSpans } from '../detail-editor/memberShapes.js';
 import { courseRows, lateralRange, pairLayer, isRightAngle, cornerEnd, runsThrough, bondedSpans } from './courseBond.js';
-import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop } from './wallTop.js';
+import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeightAt } from './wallTop.js';
 
 /**
  * Sweep options, taken from an element's fields (see sweepOptionsFromElement).
@@ -152,8 +152,11 @@ export function sweepProfile(pathPoints, profileShapes, options = {}) {
   const planes = topPlanes(options.top, pathPoints);
   if (planes.length) {
     pathPoints = insertTopBreaks(pathPoints, planes);
-    profileShapes = _raiseToTop(profileShapes, planes, offsetPolyline(pathPoints, options.startOffset ?? 0, options.endOffset ?? 0));
-    return _sweepProfile(pathPoints, profileShapes, options).map(m => clampMeshToTop(m, planes));
+    const offset = offsetPolyline(pathPoints, options.startOffset ?? 0, options.endOffset ?? 0);
+    const raised = _raiseToTop(profileShapes, planes, offset);
+    // a wall raised by bounded planes (#253) is brought back to its profile height where no plane applies
+    const fallback = raised.shapes !== profileShapes ? pathHeightAt(offset, raised.profileHeight) : null;
+    return _sweepProfile(pathPoints, raised.shapes, options).map(m => clampMeshToTop(m, planes, fallback));
   }
   return _sweepProfile(pathPoints, profileShapes, options);
 }
@@ -161,20 +164,39 @@ export function sweepProfile(pathPoints, profileShapes, options = {}) {
 /**
  * The profile shapes with the top of the bands (and of every region that reaches it, and the course top of coursed
  * layers) raised to the highest point of the sloping top above the path, so that the top sets the wall's height (#187).
+ * A profile with no band but coursed regions (a brick-only gable, #253) is raised from its course top (rowTop, the
+ * profile height). A coursed layer that repeats upwards keeps its unit and gets rows up to the top, the last one
+ * reaching past it so that the clamp cuts it to the slope. Returns { shapes, profileHeight }: `shapes` is the input
+ * when nothing is raised; `profileHeight` is the height of the wall's top above the path before it is raised.
  */
 function _raiseToTop(shapes, planes, points) {
   const bands = shapes.filter(s => s.width > 0);
-  if (!bands.length) return shapes;
-  const wallTop = Math.max(...bands.flatMap(s => s.points.map(p => p.y)));
+  const coursed = shapes.filter(s => s.repeat && s.rowTop > 0);
+  if (!bands.length && !coursed.length) return { shapes, profileHeight: undefined };
+  const wallTop = bands.length
+    ? Math.max(...bands.flatMap(s => s.points.map(p => p.y)))
+    : Math.max(...coursed.map(s => s.rowTop));
   const reach = Math.max(...shapes.flatMap(s => s.points.map(p => Math.abs(p.x)))) * 2;   // past the faces, for mitres: too tall is cut back
   const h = maxTopAbovePath(planes, points, reach);
-  if (!(h > wallTop + 1e-9)) return shapes;
-  const up = (y) => (Math.abs(y - wallTop) < 1e-9 ? h : y);
-  return shapes.map(s => ({
-    ...s,
-    points: s.points.map(p => ({ x: p.x, y: up(p.y) })),
-    ...(s.rowTop !== undefined ? { rowTop: up(s.rowTop) } : {}),
-  }));
+  if (!(h > wallTop + 1e-9)) return { shapes, profileHeight: wallTop };
+  const reaches = (y) => Math.abs(y - wallTop) < 1e-9;
+  const up = (y) => (reaches(y) ? h : y);
+  return {
+    profileHeight: wallTop,
+    shapes: shapes.map((s) => {
+      if (s.repeat?.up && s.rowTop !== undefined) {
+        // rows go up while a whole row fits under rowTop: let in the row that crosses the top
+        const ys = s.points.map(p => p.y);
+        const unit = Math.max(...ys) - Math.min(...ys);
+        return reaches(s.rowTop) ? { ...s, rowTop: h + Math.max(unit - 1e-6, 0) } : s;
+      }
+      return {
+        ...s,
+        points: s.points.map(p => ({ x: p.x, y: up(p.y) })),
+        ...(s.rowTop !== undefined ? { rowTop: up(s.rowTop) } : {}),
+      };
+    }),
+  };
 }
 
 function _sweepProfile(pathPoints, profileShapes, options) {

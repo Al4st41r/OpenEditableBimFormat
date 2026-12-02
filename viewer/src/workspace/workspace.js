@@ -505,6 +505,7 @@ $('model-nav').addEventListener('click', (e) => {
   sendToModel();
   renderNav();
   scheduleLive(true);   // the walls' tops follow the junction on show (#222)
+  editor.refresh();     // and so does the 2D canvas (#253)
 });
 $('model-nav').addEventListener('change', (e) => {
   if (e.target.dataset.nav !== 'pick' || !nav?.stepper) return;
@@ -512,6 +513,7 @@ $('model-nav').addEventListener('change', (e) => {
   sendToModel();
   renderNav();
   scheduleLive(true);
+  editor.refresh();
 });
 
 // ── one undo history for the window, and one Save (#233) ─────────────────────
@@ -650,6 +652,8 @@ editor = startDetailEditor({
   view3d: () => { ws = togglePane(ws, '3d'); sync(); scheduleLive(true); refitPanes(); },
   onFit: () => { viewer.fit(); review.resetZoom(); },
   onThin: () => scheduleLive(true),
+  // the 2D canvas draws the walls' tops at the junction Show in model is on, as the 3D view does (#253)
+  junctionId: () => (nav?.kind === 'detail' && nav.id === editor?.state()?.doc?.id ? nav.stepper.current()?.id ?? null : null),
   keysEnabled: () => ws.kind === 'detail' && ws.mode === 'edit',
   active: () => ws.kind !== 'profile',
   editProfile: (id) => openItem('profile', id),   // a member's profile opens here; Back returns to the detail (#226)

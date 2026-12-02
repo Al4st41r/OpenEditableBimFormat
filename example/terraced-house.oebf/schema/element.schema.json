@@ -13,7 +13,7 @@
     "topBoundary": {
       "type": "array",
       "minItems": 3,
-      "description": "A plan polygon in model coordinates (#222): the plane applies only inside it (an IFC polygonal-bounded half-space with an upright prism). Where no plane applies the wall is not cut. A bounded plane only cuts the wall down; it does not raise it above the profile height.",
+      "description": "A plan polygon in model coordinates (#222): the plane applies only inside it (an IFC polygonal-bounded half-space with an upright prism). Inside it the plane sets the top, raising the wall above the profile height as well as lowering it (#253); where no plane applies the wall keeps its profile height.",
       "items": {
         "type": "object", "required": ["x", "y"], "additionalProperties": false,
         "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
@@ -65,7 +65,7 @@
     "end_offset":      { "type": "number" },
     "twist_per_metre": { "type": "number" },
     "top": {
-      "description": "A sloping top (#187): one plane or a list of planes; the wall's top is the lowest of the planes that apply at each point (a plane with a boundary applies only inside it, #222). When present it sets the wall's height, which may rise above the profile's height_limit_m. Absent: the top is level at the profile height.",
+      "description": "A sloping top (#187): one plane or a list of planes; the wall's top is the lowest of the planes that apply at each point (a plane with a boundary applies only inside it, #222). When present it sets the wall's height where a plane applies, which may rise above the profile's height_limit_m; elsewhere the wall keeps its profile height. Absent: the top is level at the profile height.",
       "oneOf": [
         { "$ref": "#/definitions/topPlane" },
         { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/topPlane" } }

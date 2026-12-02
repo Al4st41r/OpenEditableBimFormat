@@ -13,12 +13,14 @@
  */
 
 import { buildMemberShapes, placePoint, effectiveOriginX, isStackedSlab } from './memberShapes.js';
+import { clipBelowLine } from '../detail/memberTops.js';
 import { evaluateCoordinate } from './detailDocument.js';
 import { referenceLinesOf, clipOf, resolveMember } from './referenceOps.js';
 import { dimensionGeometry, annotationSegments, distanceToSegment, arcPoints, pointAtAngle } from './annotationOps.js';
 
 const DEFAULT_FILL = '#888888';
 const MIN_VIEW_M = 0.5;
+const DEFAULT_HEIGHT_M = 2.7;   // as memberShapes.js, for a profile with no height
 
 // ── geometry helpers ────────────────────────────────────────────────────────
 
@@ -70,9 +72,12 @@ function boundsOfPoints(pts) {
 /**
  * @param {object} doc - Detail document
  * @param {{ profiles?: Object<string, object>, materials?: Object<string, {colour_hex?: string}>,
- *           values?: Object<string, number>, selection?: object|null, handleDistance?: number, length?: number }} [ctx]
+ *           values?: Object<string, number>, selection?: object|null, handleDistance?: number, length?: number,
+ *           memberTops?: Map<string, { heightM?: number, lines?: Array<{c0: number, c1: number}> }> }} [ctx]
  *   values: parameter values for the preview slider (defaults otherwise)
  *   selection: { type: 'member', role } | { type: 'region', index, vertex? }
+ *   memberTops: the tops of the walls at a junction, by member role (memberTops in detail/memberTops.js). In a section
+ *     a member is drawn tall enough to reach its top lines and cut below the lowest of them (#253). A plan is unchanged.
  */
 export function buildCanvasModel(doc, ctx = {}) {
   const { profiles = {}, materials = {}, values, selection = null, handleDistance = 0.2 } = ctx;
@@ -92,12 +97,39 @@ export function buildCanvasModel(doc, ctx = {}) {
   const selRegion = selection?.type === 'region' ? selection.index : null;
   const selAlso = new Set(selection?.type === 'region' ? selection.also ?? [] : []);
 
-  (doc.members ?? []).forEach((m) => {
-    const r = buildMemberShapes(resolveMember(doc, m), profiles[m.profile_id], { plane, length });
+  /** The options the member's shapes are built with: in a section with a wall top, tall enough to reach the top. */
+  const optsFor = (member) => {
+    const opts = { plane, length };
+    const lines = topLinesOf(member);
+    const profile = profiles[member.profile_id];
+    if (!lines.length || !profile) return opts;
+    const r = buildMemberShapes(member, profile, opts);
+    if (!r.bounds) return opts;
+    // The member's local y runs up the drawing when it is not turned over; only then can a taller member reach the top
+    const a = ((member.placement?.rotation_deg ?? 0) * Math.PI) / 180;
+    if (Math.cos(a) < 1e-3) return opts;
+    // The highest any top line reaches over the member's drawn width: overshooting is harmless, the shapes are clipped
+    const reach = Math.max(...lines.flatMap((l) => [r.bounds.min.x, r.bounds.max.x].map((x) => l.c0 + l.c1 * x)));
+    const height = profile.height > 0 ? profile.height : DEFAULT_HEIGHT_M;
+    const needed = (reach - (member.placement?.offset_y_m ?? 0)) / Math.cos(a) + 0.05;
+    return needed > height ? { ...opts, heightM: needed } : opts;
+  };
+  /** The top lines that cut a member in a section (none for a plan, a stacked slab or a member with no top). */
+  const topLinesOf = (member) => (plane === 'section' && !isStackedSlab(profiles[member.profile_id])
+    ? ctx.memberTops?.get(member.role)?.lines ?? [] : []);
+  /** Cut a shape below every top line (the lowest wins); [] when nothing is left. */
+  const clipToTop = (points, lines) => lines.reduce((pts, l) => (pts.length ? clipBelowLine(pts, l) : pts), points);
+
+  (doc.members ?? []).forEach((m0) => {
+    const m = resolveMember(doc, m0);
+    const r = buildMemberShapes(m, profiles[m.profile_id], optsFor(m));
     warnings.push(...r.warnings);
+    const lines = topLinesOf(m);
     for (const s of r.shapes) {
+      const points = lines.length ? clipToTop(s.points, lines) : s.points;
+      if (points.length < 3) continue;   // wholly above the wall's top
       primitives.push({
-        id: `member:${m.role}:layer:${s.layer}${s.bed ? ':bed' : s.unit !== undefined ? `:unit:${s.unit}` : ''}`, kind: 'member-layer', points: s.points,
+        id: `member:${m.role}:layer:${s.layer}${s.bed ? ':bed' : s.unit !== undefined ? `:unit:${s.unit}` : ''}`, kind: 'member-layer', points,
         fill: colour(s.materialId), stroke: '#333333', materialId: s.materialId,
         order: order++, selected: m.role === selMember,
         ref: { type: 'member', role: m.role, layer: s.layer, ...(s.unit !== undefined ? { unit: s.unit } : {}) },
@@ -134,6 +166,7 @@ export function buildCanvasModel(doc, ctx = {}) {
     const profile = profiles[member.profile_id];
     if (profile && !isStackedSlab(profile)) {
       const frame = { placement, originX: effectiveOriginX(member, profile), plane };
+      // At the profile's own height, not a wall top's: a layer's end is stored against the profile height
       for (const sh of buildMemberShapes(member, profile, { plane, length }).shapes) {
         if (!sh.startPoint) continue;
         handles.push({ id: `member:${member.role}:layer:${sh.key}:start`, kind: 'layer-start', x: sh.startPoint.x, y: sh.startPoint.y, selected: false, ref: { type: 'layer-start', role: member.role, layer: sh.key, frame } });

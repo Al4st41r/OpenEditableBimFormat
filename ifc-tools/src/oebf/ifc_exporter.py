@@ -131,9 +131,18 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
         tops = _top_planes(elem, whole_path)
         if tops:   # a sloping top (#187) sets the height: the body reaches its highest point and is clipped to it
             pts = _path_points(path_data)
-            above = wall_top.max_above(tops, pts, max(origin_x, total_width - origin_x))
-            if above > -math.inf:   # only bounded planes (#222): the body keeps its profile height
-                height = max(above + 0.01, 0.01)
+            reach = max(origin_x, total_width - origin_x)
+            above = wall_top.max_above(tops, pts, reach)
+            if any(wall_top.boundary_of(t) is None for t in tops):
+                if above > -math.inf:
+                    height = max(above + 0.01, 0.01)
+            elif above > height:
+                # bounded planes only, rising above the profile height (#253): the body reaches them, and the parts of
+                # the wall outside every boundary are held at the profile height by level bounded clips (an IFC clip
+                # cannot take the complement of a polygon)
+                tops = tops + wall_top.profile_height_caps(tops, _cap_points(path_data), height, reach + 0.01)
+                height = above + 0.01
+            # only bounded planes under the profile height (#222): the body keeps its profile height
         if len(pieces) == 1 and pieces[0]["type"] == "line":
             _assign_body_geometry(ifc, entity, body_context,
                                   start, tangent, path_length, total_width, origin_x, height,
@@ -291,6 +300,23 @@ def _path_points(path_data):
     if "points" not in path_data["segments"][-1]:
         pts.append(last)
     return [(p["x"], p["y"], p.get("z", 0.0)) for p in pts]
+
+
+def _cap_points(path_data):
+    """The path as (x, y, z) points with each arc drawn as chords, for the profile-height clips (#253)."""
+    pts = []
+    for seg in path_data["segments"]:
+        if seg.get("points"):
+            seg_pts = [(p["x"], p["y"], p.get("z", 0.0)) for p in seg["points"]]
+        elif seg.get("type") == "arc" and seg.get("mid"):
+            a, m, b = ((seg[k]["x"], seg[k]["y"]) for k in ("start", "mid", "end"))
+            plan = arc_points(a, m, b)
+            z0, z1 = seg["start"].get("z", 0.0), seg["end"].get("z", 0.0)
+            seg_pts = [(x, y, z0 + (z1 - z0) * i / (len(plan) - 1)) for i, (x, y) in enumerate(plan)]
+        else:
+            seg_pts = [(seg[k]["x"], seg[k]["y"], seg[k].get("z", 0.0)) for k in ("start", "end")]
+        pts.extend(seg_pts if not pts else seg_pts[1:])
+    return pts
 
 
 def _top_planes(elem, path_data):

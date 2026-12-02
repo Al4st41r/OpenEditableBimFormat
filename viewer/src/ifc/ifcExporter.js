@@ -8,7 +8,7 @@
  */
 
 import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, runOn, chordPieces } from './ifcWallPlan.js';
-import { topPlanes, insertTopBreaks, maxTopAbovePath } from '../geometry/wallTop.js';
+import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
 
 const WALL_HEIGHT = 2.7; // default wall height (metres)
@@ -369,12 +369,22 @@ class IfcGen {
     // a sloping top (#187) sets the height: the body reaches its highest point and is clipped to it, as
     // ifc_exporter._clip_top
     const pts = [pieces[0].start, ...pieces.map(pc => pc.end)].map(([x, y, z]) => ({ x, y, z }));
-    const tops = topPlanes(elem.top, pts);
+    let tops = topPlanes(elem.top, pts);
     if (tops.length) {
       const reach = Math.max(Math.abs(originX), Math.abs(totalWidth - originX));
       const above = maxTopAbovePath(tops, insertTopBreaks(pts, tops), reach);
-      // only bounded planes (#222): the body keeps its profile height
-      if (above > -Infinity) wallHeight = Math.max(above + 0.01, 0.01);
+      if (tops.some(t => !t.boundary)) {
+        if (above > -Infinity) wallHeight = Math.max(above + 0.01, 0.01);
+      } else if (above > wallHeight) {
+        // bounded planes only, rising above the profile height (#253): the body reaches them, and the parts of the wall
+        // outside every boundary are held at the profile height by level bounded clips (an IFC clip cannot take the
+        // complement of a polygon)
+        const chords = pieces.flatMap(chordPieces);
+        const along = [chords[0].start, ...chords.map(pc => pc.end)].map(([x, y, z]) => ({ x, y, z }));
+        tops = [...tops, ...profileHeightCaps(tops, along, wallHeight, reach + 0.01)];
+        wallHeight = above + 0.01;
+      }
+      // only bounded planes under the profile height (#222): the body keeps its profile height
     }
 
     let lp, bodies, axisRep = null, clipped = false;

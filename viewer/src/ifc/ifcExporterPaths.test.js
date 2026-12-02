@@ -267,18 +267,35 @@ describe('sloping wall tops: precision and bounded clips (#222)', () => {
     const box = [{ x: -1, y: -1 }, { x: 4, y: -1 }, { x: 4, y: 1 }, { x: -1, y: 1 }];
     const { text, element, profile } = await roundTrip(withTop([
       { type: 'plane', height_at_start_m: 2, height_at_end_m: 2, boundary: box },
-      { type: 'plane', point: p(4, 0, 2.2), normal: { x: -0.3, y: 0, z: 1 }, boundary: [{ x: 4, y: -1 }, { x: 10, y: -1 }, { x: 7, y: 1 }] },
+      { type: 'plane', point: p(4, 0, 1), normal: { x: -0.2, y: 0, z: 1 }, boundary: [{ x: 4, y: -1 }, { x: 10, y: -1 }, { x: 7, y: 1 }] },
     ]));
     expect(text.match(/IFCPOLYGONALBOUNDEDHALFSPACE/g)).toHaveLength(2);
     expect(text).not.toMatch(/IFCHALFSPACESOLID/);
-    expect(profile.height_limit_m).toBeCloseTo(2.5);   // only bounded planes: the body keeps its profile height
+    expect(profile.height_limit_m).toBeCloseTo(2.5);   // only bounded planes, under it: the body keeps its profile height
     const level = element.top.find(t => t.boundary.length === 4), sloping = element.top.find(t => t.boundary.length === 3);
     expect(level.height_at_start_m).toBeCloseTo(2, 9);
     expect(level.height_at_end_m).toBeCloseTo(2, 9);
     expect(level.boundary).toEqual(box);
     expect(sloping.boundary).toEqual([{ x: 4, y: -1 }, { x: 10, y: -1 }, { x: 7, y: 1 }]);
-    expect(sloping.height_at_start_m).toBeCloseTo(1, 9);   // 2.2 m at x = 4, rising 0.3 m per metre along x
-    expect(sloping.height_at_end_m).toBeCloseTo(4, 9);
+    expect(sloping.height_at_start_m).toBeCloseTo(0.2, 9);   // 1 m at x = 4, rising 0.2 m per metre along x
+    expect(sloping.height_at_end_m).toBeCloseTo(2.2, 9);
+  });
+
+  it('a bounded plane above the profile height raises the body; level clips hold the rest at the profile height (#253)', async () => {
+    const box = [{ x: -1, y: -1 }, { x: 4, y: -1 }, { x: 4, y: 1 }, { x: -1, y: 1 }];
+    const { text, element, profile } = await roundTrip(withTop({ type: 'plane', height_at_start_m: 5, height_at_end_m: 5, boundary: box }));
+    expect(text.match(/IFCPOLYGONALBOUNDEDHALFSPACE/g)).toHaveLength(2);
+    expect(text).not.toMatch(/IFCHALFSPACESOLID/);
+    expect(profile.height_limit_m).toBeCloseTo(5.01, 6);
+    // read back as two bounded level planes: 5 m inside the box, 2.5 m over the rest of the wall
+    const [high, cap] = [...element.top].sort((a, b) => b.height_at_start_m - a.height_at_start_m);
+    expect(high.height_at_start_m).toBeCloseTo(5, 9);
+    expect(high.boundary).toEqual(box);
+    expect(cap.height_at_start_m).toBeCloseTo(2.5, 9);
+    expect(cap.height_at_end_m).toBeCloseTo(2.5, 9);
+    const xs = cap.boundary.map(q => q.x);
+    expect(Math.min(...xs)).toBeCloseTo(4, 6);
+    expect(Math.max(...xs)).toBeGreaterThan(10);
   });
 
   it('still leaves out a bounded clip whose prism is not upright', async () => {

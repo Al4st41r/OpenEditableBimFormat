@@ -161,13 +161,18 @@ export function buildAxoSvg(model, opts) {
   for (const p of prisms) {
     const base = colourOf(p);
     const pts = p.points;   // counter-clockwise (buildAxoModel)
-    for (const [w, n, ring] of [[p.w1, { x: 0, y: 0, z: 1 }, pts], [p.w0, { x: 0, y: 0, z: -1 }, [...pts].reverse()]]) {
+    // the top at a point: w1, or a plan prism's sloping top (topPlane, #253) kept within w0..w1
+    const t = plane === 'plan' ? p.topPlane : null;
+    const topW = (q) => (t ? Math.min(p.w1, Math.max(p.w0, t.c0 + t.cx * q.x + t.cy * q.y)) : p.w1);
+    const topN = t ? unit({ x: -t.cx, y: -t.cy, z: 1 }) : { x: 0, y: 0, z: 1 };
+    for (const [wOf, n, ring] of [[topW, topN, pts], [() => p.w0, { x: 0, y: 0, z: -1 }, [...pts].reverse()]]) {
       if (!visible(n)) continue;
       faceCount++;
       const fill = tone(base, n);
       const m = ring.length;
       const edge = (a, b) => (b === (a + 1) % m) || (a === (b + 1) % m);   // an edge of the outline, not a diagonal
-      for (const [a, b, c] of polygonTriangles(ring)) add([W(ring[a], w), W(ring[b], w), W(ring[c], w)], [edge(a, b), edge(b, c), edge(c, a)], n, fill, p.id);
+      const V = (q) => W(q, wOf(q));
+      for (const [a, b, c] of polygonTriangles(ring)) add([V(ring[a]), V(ring[b]), V(ring[c])], [edge(a, b), edge(b, c), edge(c, a)], n, fill, p.id);
     }
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i], b = pts[(i + 1) % pts.length];
@@ -176,7 +181,7 @@ export function buildAxoSvg(model, opts) {
       const n = { x: (b.y - a.y) / len, y: -(b.x - a.x) / len, z: 0 };
       if (!visible(n)) continue;
       faceCount++;
-      add([W(a, p.w0), W(b, p.w0), W(b, p.w1), W(a, p.w1)], [true, true, true, true], n, tone(base, n), p.id);
+      add([W(a, p.w0), W(b, p.w0), W(b, topW(b)), W(a, topW(a))], [true, true, true, true], n, tone(base, n), p.id);
     }
   }
   // Painted far to near through a BSP tree, which splits faces where solids pass through each other, so the order

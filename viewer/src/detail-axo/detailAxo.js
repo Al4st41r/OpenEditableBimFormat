@@ -24,8 +24,17 @@
  *
  * A wall's sloping top (#222). With ctx.memberTops (memberTops in detail/memberTops.js: the elements of one junction
  * that uses the detail), a member that stands for an element with a `top` is drawn to that top instead of its
- * profile's height_limit_m: in a plan it rises to the top's height at the junction (never beyond extrusion_m), and in
- * a section its shapes are cut below the top's line across the wall. Without it, members are drawn as before.
+ * profile's height_limit_m. In a section its shapes are cut below the top's line across the wall. In a plan the top
+ * varies over the member (#253): each member shape is split where a different plane is the lowest (a ridge) and where
+ * a bounded plane's boundary runs (a convex boundary exactly; a non-convex one by testing the piece's centroid), and
+ * each piece rises to its plane, carried as the prism's `topPlane` { c0, cx, cy } (the top at (x, y) is
+ * c0 + cx * x + cy * y; w1 is the highest point of it on the piece). Members still stop at extrusion_m, the height of
+ * the detail's box: a piece where the plane rises above it (or above a course's own top) is split off there and drawn
+ * level. A piece is cut where its plane falls to the datum (or to a course's base) and dropped below it. A bounded
+ * plane sets the top inside its boundary, raising as well as cutting (#253, as in wallTop.js); where no plane applies
+ * the member stands at its profile's height_limit_m. Brick courses are laid up to the highest point
+ * of the top over the member and then cut by it. A level top gives no `topPlane`, as before. Without memberTops (or
+ * with only a heightM), members are drawn to the top's height at the junction as before.
  *
  * `skipped` is kept for callers and is always empty now.
  */
@@ -36,6 +45,118 @@ import { buildMemberShapes, isStackedSlab } from '../detail-editor/memberShapes.
 import { signedArea } from '../detail/regionGeometry.js';
 import { checkRepeat, expandUnit } from '../detail/regionRepeat.js';
 import { clipBelowLine } from '../detail/memberTops.js';
+import { insidePolygon } from '../geometry/wallTop.js';
+
+const PIECE = Symbol('piece');
+const AREA_EPS = 1e-12;
+const LEVEL_EPS = 1e-9;
+const TIE_EPS = 1e-12;
+
+/** Keep the part of a polygon where f(p) >= 0, f linear (Sutherland-Hodgman, one edge). [] when nothing is left. */
+function clipHalf(points, f) {
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const da = f(a), db = f(b);
+    if (da >= 0) out.push(a);
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db);
+      out.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+    }
+  }
+  return out.length >= 3 && Math.abs(signedArea(out)) > AREA_EPS ? out : [];
+}
+
+const planeAt = (pl, p) => pl.c0 + pl.cx * p.x + pl.cy * p.y;
+
+function isConvex(poly) {
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], c = poly[(i + 2) % poly.length];
+    const z = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(z) < 1e-15) continue;
+    if (sign && Math.sign(z) !== sign) return false;
+    sign = Math.sign(z);
+  }
+  return true;
+}
+
+/** The left side (inside, for a counter-clockwise polygon) of the edge a -> b, as a linear function. */
+const leftOf = (a, b) => (p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+
+/**
+ * Split a shape's footprint by the planes of its top: where each bounded plane applies, then where each plane is the
+ * lowest. Each piece is { points, plane (null where none applies), cap (how high the member may stand there), high }.
+ */
+export function topPieces(points, planes, standing) {
+  let cells = [{ points, active: planes.filter((p) => !p.boundary) }];
+  for (const pl of planes.filter((p) => p.boundary)) {
+    const next = [];
+    const bnd = ccw(pl.boundary);
+    for (const cell of cells) {
+      if (!isConvex(bnd)) {
+        // a non-convex boundary is not cut exactly: the plane applies to the whole cell when its centroid is inside
+        const c = cell.points.reduce((s, p) => ({ x: s.x + p.x / cell.points.length, y: s.y + p.y / cell.points.length }), { x: 0, y: 0 });
+        next.push(insidePolygon(bnd.map((p) => [p.x, p.y]), c.x, c.y) ? { ...cell, active: [...cell.active, pl] } : cell);
+        continue;
+      }
+      const edges = bnd.map((a, i) => leftOf(a, bnd[(i + 1) % bnd.length]));
+      const inside = edges.reduce((pts, f) => (pts.length ? clipHalf(pts, f) : pts), cell.points);
+      if (inside.length) next.push({ points: inside, active: [...cell.active, pl] });
+      // the rest of the cell: outside edge i and inside edges 0..i-1, for each i (disjoint pieces)
+      edges.forEach((f, i) => {
+        let pts = clipHalf(cell.points, (p) => -f(p));
+        for (let j = 0; j < i && pts.length; j++) pts = clipHalf(pts, edges[j]);
+        if (pts.length) next.push({ points: pts, active: cell.active });
+      });
+    }
+    cells = next;
+  }
+  const out = [];
+  for (const cell of cells) {
+    if (!cell.active.length) { out.push({ points: cell.points, plane: null, cap: standing, high: standing }); continue; }
+    // a plane that applies here sets the top, raising as well as cutting, bounded or not (#253)
+    const cap = Infinity;
+    cell.active.forEach((pl, i) => {
+      let pts = cell.points;
+      cell.active.forEach((q, j) => {
+        if (j === i || !pts.length) return;
+        // pl is kept where it is the lowest; where two planes are equal the earlier one takes the piece
+        pts = clipHalf(pts, j < i ? (p) => planeAt(q, p) - planeAt(pl, p) - TIE_EPS : (p) => planeAt(q, p) - planeAt(pl, p));
+      });
+      if (pts.length) out.push({ points: pts, plane: pl, cap, high: Math.min(cap, Math.max(...pts.map((p) => planeAt(pl, p)))) });
+    });
+  }
+  return out;
+}
+
+/**
+ * Prisms for one member shape from its top pieces, between w0 and w1 (the shape's course, or the datum and the
+ * member's top): each piece is cut where its plane falls below w0, and split where it rises above w1 (drawn level).
+ * @returns {Array<{ points, w0, w1, topPlane? }>}
+ */
+function slopedPrisms(pieces, w0, w1) {
+  const out = [];
+  for (const piece of pieces) {
+    const hi = Math.min(w1, piece.cap);
+    if (!(hi > w0)) continue;
+    const pl = piece.plane;
+    if (!pl) { out.push({ points: piece.points, w0, w1: hi }); continue; }
+    const f = (p) => planeAt(pl, p);
+    const above = clipHalf(piece.points, (p) => f(p) - w0);
+    if (!above.length) continue;
+    const level = Math.abs(pl.cx) < LEVEL_EPS && Math.abs(pl.cy) < LEVEL_EPS;
+    if (level) { out.push({ points: above, w0, w1: Math.min(hi, pl.c0) }); continue; }
+    const capped = clipHalf(above, (p) => f(p) - hi);
+    if (capped.length) out.push({ points: capped, w0, w1: hi });
+    const sloped = clipHalf(above, (p) => hi - f(p));
+    if (sloped.length) {
+      const top = Math.max(...sloped.map(f));
+      if (top > w0) out.push({ points: sloped, w0, w1: top, topPlane: { c0: pl.c0, cx: pl.cx, cy: pl.cy } });
+    }
+  }
+  return out;
+}
 
 const ccw = (pts) => (signedArea(pts) < 0 ? [...pts].reverse() : pts);
 
@@ -53,11 +174,14 @@ function boundsOf(polys) {
 /**
  * @param {object} detail - Detail entity
  * @param {{ profiles: Map<string, object>|Object<string, object>,
- *   memberTops?: Map<string, { heightM?: number, lines?: Array<{c0, c1}> }> }} ctx
+ *   memberTops?: Map<string, { heightM?: number, planes?: Array<{c0, cx, cy, boundary?}>, lines?: Array<{c0, c1}> }> }} ctx
  * @returns {{ plane: 'plan'|'section', extrusion: number, prisms: Array<object>, skipped: string[],
  *             warnings: string[], bounds: object|null }}
  *   prism: { id, kind: 'region'|'member', role, materialId, points, w0, w1, profileId?, layer?, function?, regionIndex?, unit?,
- *            course?, outlineMm?, priority? } (outlineMm: the region's own outline_mm; priority: its own non-zero priority)
+ *            course?, outlineMm?, priority?, topPlane? } (outlineMm: the region's own outline_mm; priority: its own non-zero
+ *            priority; topPlane { c0, cx, cy }: a sloping top, w = c0 + cx * x + cy * y, never above w1 or below w0). A
+ *            member shape split by its top gives several prisms: the first keeps the id the shape would have had
+ *            (item-n), the others are item-n.1, item-n.2, ..., so the ids of every other prism stay as they were.
  *   cutHeight: a plan detail's cut_height_m, or null (see drawRole in detailSvg.js)
  */
 export function buildAxoModel(detail, ctx = {}) {
@@ -106,20 +230,44 @@ export function buildAxoModel(detail, ctx = {}) {
       runFromM = flipped ? baseY - hi : lo - baseY;
     } else if (plane === 'plan') {
       top = Math.min(extrusion, Number.isFinite(elementTop?.heightM) ? elementTop.heightM : profile.height_limit_m ?? extrusion);
-      if (!(top > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
     }
+    const planes = plane === 'plan' && elementTop?.planes?.length ? elementTop.planes : null;
+    if (plane === 'plan' && !planes && !(top > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
 
     // A column is a square prism as long as it is wide, not a strip as long as the detail.
     const length = member.kind === 'column' && profile.width > 0 ? profile.width : extrusion;
+    const build = (wallTop) => buildMemberShapes(placed, profile, { plane, length, heightM, runFromM, courses: true, wallTop });
+    let built = build(plane === 'plan' ? Math.max(top, 0) : 0);
+    let tops = null;   // plan with planes: the pieces of each shape under its top
+    if (planes) {
+      // Where no plane applies the member stands at its profile height (#222); never above the detail's box.
+      const standing = Math.min(extrusion, profile.height_limit_m ?? extrusion);
+      tops = built.shapes.map((s) => topPieces(s.points, planes, standing));
+      const highest = Math.min(extrusion, Math.max(-Infinity, ...tops.flat().map((p) => p.high)));
+      if (!(highest > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
+      if (Math.abs(highest - top) > 1e-9) {
+        // lay the courses up to the highest point of the top (a shape's footprint in plan does not depend on it)
+        built = build(highest);
+        tops = built.shapes.map((s) => topPieces(s.points, planes, standing));
+      }
+      top = highest;
+    }
     const [m0, m1] = plane === 'plan' ? [0, top] : [-length / 2, length / 2];
-    const built = buildMemberShapes(placed, profile, { plane, length, heightM, runFromM, courses: true, wallTop: plane === 'plan' ? top : 0 });
     warnings.push(...built.warnings);
     const lines = plane === 'section' ? elementTop?.lines ?? [] : [];
-    for (const s of built.shapes) {
+    built.shapes.forEach((s, k) => {
       if (lines.length) s.points = lines.reduce((pts, l) => (pts.length ? clipBelowLine(pts, l) : pts), s.points);
-      if (s.points.length < 3) continue;   // wholly above the wall's top
-      prisms.push({ kind: 'member', role: member.role, profileId: member.profile_id, layer: s.layer, function: s.function, materialId: s.materialId, points: ccw(s.points), w0: s.w0 ?? m0, w1: s.w1 ?? m1, ...(s.course !== undefined ? { course: s.course } : {}) });
-    }
+      if (s.points.length < 3) return;   // wholly above the wall's top
+      const base = { kind: 'member', role: member.role, profileId: member.profile_id, layer: s.layer, function: s.function, materialId: s.materialId };
+      const course = s.course !== undefined ? { course: s.course } : {};
+      if (!tops) {
+        prisms.push({ ...base, points: ccw(s.points), w0: s.w0 ?? m0, w1: s.w1 ?? m1, ...course });
+        return;
+      }
+      slopedPrisms(tops[k], s.w0 ?? m0, s.w1 ?? m1).forEach((piece, i) => {
+        prisms.push({ ...base, points: ccw(piece.points), w0: piece.w0, w1: piece.w1, ...course, ...(piece.topPlane ? { topPlane: piece.topPlane } : {}), ...(i ? { [PIECE]: i } : {}) });
+      });
+    });
   }
 
   regions.forEach((r, i) => {
@@ -138,7 +286,11 @@ export function buildAxoModel(detail, ctx = {}) {
   });
 
   // A stable id per prism, shared by every view of the model (the 3D pane and the 2D drawing select by it).
-  prisms.forEach((p, i) => { p.id = `item-${i}`; });
+  // The further pieces of a member shape split by a sloping top are numbered after the first, not counted.
+  let n = -1;
+  for (const p of prisms) {
+    if (p[PIECE]) { p.id = `item-${n}.${p[PIECE]}`; delete p[PIECE]; } else p.id = `item-${++n}`;
+  }
 
   // A plan's cut height (cut_height_m). A section is always cut at w = 0, so it has none.
   const cutHeight = plane === 'plan' && Number.isFinite(detail.cut_height_m) && detail.cut_height_m >= 0 ? detail.cut_height_m : null;
