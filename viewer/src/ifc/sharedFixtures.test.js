@@ -158,7 +158,7 @@ describe('a wall exported by the viewer comes back through its importer', () => 
     expect(profile.height_limit_m).toBeCloseTo(3.1, 6);
     expect(profile.assembly.map(l => l.material_id)).toEqual(['mat-brick', 'mat-block']);
     // the brick leaf on the left of the path, its face 0.1 m from it: the usage says so and the import reads it back
-    expect(text).toMatch(/IFCMATERIALLAYERSETUSAGE\(#\d+,\.AXIS2\.,\.NEGATIVE\.,0\.1\)/);
+    expect(text).toMatch(/IFCMATERIALLAYERSETUSAGE\(#\d+,\.AXIS2\.,\.NEGATIVE\.,0\.1,\$\)/);
     expect(profile.origin.x).toBeCloseTo(0.1, 6);
   });
 });

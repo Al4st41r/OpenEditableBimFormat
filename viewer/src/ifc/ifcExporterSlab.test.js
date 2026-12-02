@@ -114,6 +114,8 @@ describe('exporting a slab laid up from a slab profile (#221)', () => {
     const usage = of(ents, 'IFCMATERIALLAYERSETUSAGE')[0];
     expect(usage.attrs[1].value).toBe('AXIS3');
     expect(usage.attrs[2].value).toBe('NEGATIVE');
+    // IFC4: ForLayerSet, LayerSetDirection, DirectionSense, OffsetFromReferenceLine, ReferenceExtent (#252)
+    expect(usage.attrs).toHaveLength(5);
     const layers = at(ents, usage.attrs[0]).attrs[0].map(r => at(ents, r));
     expect(layers.map(l => [at(ents, l.attrs[0]).attrs[0], l.attrs[1], l.attrs[5]])).toEqual([
       ['Deck board', 0.05, 'Finish'], ['Fill', 0.1, 'LoadBearing']]);

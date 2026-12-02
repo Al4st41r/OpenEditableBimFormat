@@ -277,6 +277,8 @@ describe('exportBundleToIfc — material layer set', () => {
     const result = await exportBundleToIfc(adapterWithWall({}, profile));
     expect(result).toContain('IFCRELASSOCIATESMATERIAL(');
     expect(result).toContain('IFCMATERIALLAYERSETUSAGE(');
+    // IFC4 has five attributes; the fifth, ReferenceExtent, is optional and left unset (#252)
+    expect(result).toMatch(/IFCMATERIALLAYERSETUSAGE\(#\d+,\.AXIS2\.,\.NEGATIVE\.,[-\d.E]+,\$\);/);
   });
 });
 
