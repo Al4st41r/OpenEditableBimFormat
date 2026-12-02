@@ -2,14 +2,15 @@
  * profileForm.js
  *
  * Manages the layer form panel (right side of the editor).
- * Each row: name, thickness, material dropdown, function dropdown.
+ * Each row: name, thickness, material dropdown, function dropdown. A region layer adds its repeat fields and the
+ * material that fills the joints between its units (joint_material_id, #235).
  *
  * Fires on formEl:
  *   'layers-changed' — detail: { layers: Array }
  */
 
 import { FUNCTIONS, FUNCTION_META } from './profileConstants.js';
-import { materialOptions, isPickerAction, adoptMaterial, functionForMaterial } from './materialPicker.js';
+import { materialOptions, jointOptions, isPickerAction, adoptMaterial, functionForMaterial } from './materialPicker.js';
 import { NEW_MATERIAL, askNewMaterial } from '../detail-editor/newMaterial.js';
 import { librarySource, inProjectIds } from '../materials/libraryData.js';
 import { openLibraryPanel } from '../materials/libraryPanel.js';
@@ -90,6 +91,8 @@ export function getLayers(formEl) {
       if (ry    !== undefined) base.repeat_y_m = ry;
       if (ox    !== undefined) base.offset_x_m = ox;
       if (oy    !== undefined) base.offset_y_m = oy;
+      const joint = props?.querySelector('.rp-joint')?.value;
+      if (joint) base.joint_material_id = joint;
     } else {
       base.thickness = fromDisplay(parseFloat(row.querySelector('.layer-thick').value) || 0);
     }
@@ -246,6 +249,7 @@ function _appendRow(formEl, layer, index) {
       _numField('Rep Y (m)',  'rp-repeat-y', layer.repeat_y_m),
       _numField('Off X (m)',  'rp-offset-x', layer.offset_x_m),
       _numField('Off Y (m)',  'rp-offset-y', layer.offset_y_m),
+      _jointField(formEl, layer.joint_material_id),
     );
     // What the fields add up to, in words: the canvas shows the rows, but a section cannot show units along the run.
     const summary = document.createElement('div');
@@ -263,6 +267,28 @@ function _appendRow(formEl, layer, index) {
   }
 }
 
+/**
+ * A region layer's joint material: the material (eg mortar) that fills the joints between its units, which the
+ * Quantities panel counts. "empty" writes no joint_material_id. It applies only while the layer repeats.
+ */
+function _jointField(formEl, current) {
+  const wrap = document.createElement('label');
+  wrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;font-size:10px;color:#666;';
+  const lbl = document.createElement('span');
+  lbl.textContent = 'Joints';
+  const sel = document.createElement('select');
+  sel.className = 'rp-joint';
+  sel.title = 'The material in the joints between the units (eg mortar), counted by the Quantities panel. Used only when the layer repeats.';
+  sel.style.cssText = 'max-width:120px;background:#2a2a2a;color:#ddd;border:1px solid #333;border-radius:2px;padding:2px 4px;font-size:11px;';
+  for (const o of jointOptions(formEl._matIds, formEl._matMap, current)) {
+    sel.appendChild(Object.assign(document.createElement('option'), { value: o.value, textContent: o.label }));
+  }
+  sel.value = current ?? '';
+  sel.addEventListener('change', () => _emit(formEl));
+  wrap.append(lbl, sel);
+  return wrap;
+}
+
 /** Add a material to the form's maps and to every row's select (before the two actions), then select it on the row that asked. */
 async function _adopt(formEl, material, choose) {
   try { await formEl._onNewMaterial?.(material); }
@@ -271,6 +297,10 @@ async function _adopt(formEl, material, choose) {
   for (const sel of formEl.querySelectorAll('.layer-mat')) {
     if ([...sel.options].some((o) => o.value === material.id)) continue;
     sel.insertBefore(Object.assign(document.createElement('option'), { value: material.id, textContent: material.name ?? material.id }), sel.querySelector(`option[value="${NEW_MATERIAL}"]`));
+  }
+  // the joint selects offer it too
+  for (const sel of formEl.querySelectorAll('.rp-joint')) {
+    if (![...sel.options].some((o) => o.value === material.id)) sel.appendChild(Object.assign(document.createElement('option'), { value: material.id, textContent: material.name ?? material.id }));
   }
   choose(material.id);
 }

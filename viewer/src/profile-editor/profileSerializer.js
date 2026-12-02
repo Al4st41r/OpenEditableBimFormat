@@ -65,6 +65,7 @@ export function editorStateFromJson(data) {
         ...(l.repeat_y_m !== undefined && { repeat_y_m: l.repeat_y_m }),
         ...(l.offset_x_m !== undefined && { offset_x_m: l.offset_x_m }),
         ...(l.offset_y_m !== undefined && { offset_y_m: l.offset_y_m }),
+        ...(l.joint_material_id !== undefined && { joint_material_id: l.joint_material_id }),
       } : {}),
     })),
     profileType:    data.profile_type,
@@ -116,6 +117,8 @@ export function buildJson({ layers, originX, id, description, profileType, align
         if (l.repeat_y_m !== undefined) item.repeat_y_m = l.repeat_y_m;
         if (l.offset_x_m !== undefined) item.offset_x_m = l.offset_x_m;
         if (l.offset_y_m !== undefined) item.offset_y_m = l.offset_y_m;
+        // the material in the joints between the units (#235): kept as given, the loader reads it only when the layer repeats
+        if (typeof l.joint_material_id === 'string' && l.joint_material_id !== '') item.joint_material_id = l.joint_material_id;
       } else {
         item.thickness = Math.round((l.thickness ?? 0) * 1e6) / 1e6;
       }

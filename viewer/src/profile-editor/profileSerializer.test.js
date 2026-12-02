@@ -193,6 +193,26 @@ describe('buildJson — region layers', () => {
     const result = buildJson({ layers: regionLayers, originX: 0, id: 'p', description: '' });
     expect(result.assembly[0].thickness).toBeUndefined();
   });
+
+  it('writes a coursed layer\'s joint material and leaves out an empty one', () => {
+    const coursed = { ...regionLayers[0], depth_m: 0.215, repeat_x_m: 0.225 };
+    expect(buildJson({ layers: [{ ...coursed, joint_material_id: 'mat-mortar' }], originX: 0, id: 'p', description: '' })
+      .assembly[0].joint_material_id).toBe('mat-mortar');
+    for (const joint of [undefined, '']) {
+      expect(buildJson({ layers: [{ ...coursed, joint_material_id: joint }], originX: 0, id: 'p', description: '' })
+        .assembly[0]).not.toHaveProperty('joint_material_id');
+    }
+  });
+
+  it('opens and saves a joint material unchanged', () => {
+    const json = { id: 'p', width: 0.1025, origin: { x: 0, y: 0 }, alignment: 'center',
+      assembly: [{ layer: 1, name: 'Brick', material_id: 'mat-brick', function: 'structure', type: 'region',
+        vertices: [{ x: 0, y: 0.01 }, { x: 0.1025, y: 0.01 }, { x: 0.1025, y: 0.075 }, { x: 0, y: 0.075 }],
+        depth_m: 0.215, repeat_x_m: 0.225, repeat_y_m: 0.075, joint_material_id: 'mat-mortar' }] };
+    const state = editorStateFromJson(json);
+    expect(state.layers[0].joint_material_id).toBe('mat-mortar');
+    expect(buildJson(state).assembly[0]).toEqual(json.assembly[0]);
+  });
 });
 
 describe('stacked slab profiles (top-face and bottom-face)', () => {

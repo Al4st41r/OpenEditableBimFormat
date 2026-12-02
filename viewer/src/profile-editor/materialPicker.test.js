@@ -1,11 +1,23 @@
 import { describe, it, expect } from 'vitest';
-import { isPickerAction, materialOptions, adoptMaterial, functionForMaterial } from './materialPicker.js';
+import { isPickerAction, materialOptions, jointOptions, adoptMaterial, functionForMaterial } from './materialPicker.js';
 import { NEW_MATERIAL, NEW_MATERIAL_LABEL, IMPORT_MATERIAL, IMPORT_MATERIAL_LABEL } from '../detail-editor/newMaterial.js';
 
 const matMap = {
   'mat-brick': { name: 'Brick', colour_hex: '#C4693A' },
   'mat-air': { name: 'Air', category: 'air', colour_hex: '#e8f1f5' },
 };
+
+describe('jointOptions', () => {
+  it('offers empty first, then the materials by name, without the two actions', () => {
+    const opts = jointOptions(['mat-brick', 'mat-air'], matMap, undefined);
+    expect(opts).toEqual([{ value: '', label: 'empty' }, { value: 'mat-brick', label: 'Brick' }, { value: 'mat-air', label: 'Air' }]);
+  });
+
+  it('keeps a joint material the list lacks', () => {
+    expect(jointOptions(['mat-brick'], matMap, 'mat-mortar').at(-1)).toEqual({ value: 'mat-mortar', label: 'mat-mortar' });
+    expect(jointOptions(['mat-brick'], matMap, 'mat-brick')).toHaveLength(2);
+  });
+});
 
 describe('materialOptions', () => {
   it('lists materials by name in the order given, then New material and Import from library', () => {
