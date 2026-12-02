@@ -35,9 +35,15 @@ export function carbonHtml(model, materials) {
   const name = (id) => lookup(materials, id)?.name ?? id;
   const rows = c.rows.filter((r) => r.kg).slice(0, 5).map((r) =>
     `<div class="legend-row"><span>${esc(name(r.materialId))}</span><span class="count">${kg(r.kg)} kg</span></div>`).join('');
+  const unit = 'kg CO<sub>2</sub>e';
+  const known = c.counted.length, all = known + c.missing.length;
+  // No material with a figure: the total is not a result, so no number is shown (#239).
+  const headline = !known
+    ? `<strong>No carbon data</strong>${all ? `<br>None of the ${all} material${all === 1 ? '' : 's'} has a carbon figure.` : ''}`
+    : `<strong>${kg(c.totalKg)} ${unit}</strong>` + (c.perMetre !== null ? ` (${kg(c.perMetre)} ${unit} per m run)` : '') +
+      (c.missing.length ? `<br><span class="partial">partial: ${known} of ${all} materials</span>` : '');
   return `<h3>Embodied carbon (A1-A3)</h3>` +
-    `<div id="carbon-total" class="use"><strong>${kg(c.totalKg)} kgCO2e</strong>` +
-    (c.perMetre !== null ? ` (${kg(c.perMetre)} per m run)` : '') + `<br>${Math.round(c.volumeM3 * 1e4) / 1e4} m3 of material</div>` +
+    `<div id="carbon-total" class="use">${headline}<br>${Math.round(c.volumeM3 * 1e4) / 1e4} m3 of material</div>` +
     rows +
     (c.missing.length ? `<div class="note">Not counted, no per-m3 figure: ${c.missing.map((id) => esc(name(id))).join(', ')} (${Math.round(c.missingM3 * 1e4) / 1e4} m3).</div>` : '') +
     `<div class="note">Where solids overlap, the one drawn on top (the smaller, unless a region has a higher priority) owns the overlap, so nothing is counted twice.${model.clip ? ' Cut to the clip box.' : ''}</div>`;

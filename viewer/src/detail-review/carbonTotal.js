@@ -20,8 +20,10 @@ const lookup = (m, id) => (m instanceof Map ? m.get(id) : m?.[id]);
  * @param {object} model - result of buildAxoModel
  * @param {{ materials: Map<string, object>|Object<string, object> }} ctx
  * @returns {{ totalKg: number, volumeM3: number, rows: Array<{ materialId: string, volumeM3: number, kg: number|null }>,
- *             missingM3: number, missing: string[], perMetre: number|null }}
+ *             missingM3: number, missing: string[], counted: string[], perMetre: number|null }}
  *   rows: one per material, heaviest first; kg is null when the material has no per-m3 figure.
+ *   counted: the materials (air aside) whose figure is in the total; missing: those left out. When counted is empty
+ *   the total is not a result (0 means "no data", not "no carbon").
  *   perMetre: kgCO2e per metre of run for a section detail (the total over the extrusion), else null.
  */
 export function detailCarbon(model, { materials } = {}) {
@@ -40,6 +42,7 @@ export function detailCarbon(model, { materials } = {}) {
   let totalKg = 0, volumeM3 = 0, missingM3 = 0;
   const rows = [];
   const missing = [];
+  const counted = [];
   for (const [materialId, vol] of byMaterial) {
     const material = lookup(materials, materialId);
     volumeM3 += vol;
@@ -52,9 +55,10 @@ export function detailCarbon(model, { materials } = {}) {
       continue;
     }
     totalKg += perM3 * vol;
+    counted.push(materialId);
     rows.push({ materialId, volumeM3: vol, kg: perM3 * vol });
   }
   rows.sort((a, b) => (b.kg ?? -1) - (a.kg ?? -1) || b.volumeM3 - a.volumeM3);
   const perMetre = model.plane === 'section' && model.extrusion > 0 ? totalKg / model.extrusion : null;
-  return { totalKg, volumeM3, rows, missingM3, missing, perMetre };
+  return { totalKg, volumeM3, rows, missingM3, missing, counted, perMetre };
 }

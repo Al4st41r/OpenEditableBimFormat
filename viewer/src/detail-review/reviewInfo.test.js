@@ -16,7 +16,26 @@ describe('reviewInfo', () => {
     const asMap = new Map(library.map((m) => [m.id, m]));
     const asObject = Object.fromEntries(library.map((m) => [m.id, m]));
     expect(carbonHtml(model, asMap)).toBe(carbonHtml(model, asObject));
-    expect(carbonHtml(model, asObject)).toMatch(/<div id="carbon-total" class="use"><strong>\d+(\.\d)? kgCO2e<\/strong> \([\d.]+ per m run\)/);
+    expect(carbonHtml(model, asObject)).toMatch(/<div id="carbon-total" class="use"><strong>\d+(\.\d)? kg CO<sub>2<\/sub>e<\/strong> \([\d.]+ kg CO<sub>2<\/sub>e per m run\)/);
+  });
+
+  it('carbon headline: "No carbon data" when no material has a figure, never a bold 0 (#239)', () => {
+    const bare = Object.fromEntries(library.map((m) => [m.id, { ...m, properties: { ...m.properties, carbon: undefined } }]));
+    const html = carbonHtml(model, bare);
+    expect(html).toContain('<strong>No carbon data</strong>');
+    expect(html).not.toMatch(/<strong>0 kg/);
+    expect(html).not.toContain('partial:');
+  });
+
+  it('carbon headline: a total marked partial when only some materials have figures (#239)', () => {
+    const used = [...new Set(model.prisms.map((p) => p.materialId))];
+    const withFigure = used.filter((id) => library.find((m) => m.id === id)?.properties?.carbon);
+    expect(withFigure.length).toBeGreaterThan(1);
+    const drop = withFigure[0];
+    const some = Object.fromEntries(library.map((m) => [m.id, m.id === drop ? { ...m, properties: { ...m.properties, carbon: undefined } } : m]));
+    const html = carbonHtml(model, some);
+    expect(html).toMatch(/<strong>[\d.]+ kg CO<sub>2<\/sub>e<\/strong>/);
+    expect(html).toMatch(/partial: \d+ of \d+ materials/);
   });
 
   it('the panel names the detail, where it is drawn, its members and materials, with blocks for the selection and legend', () => {

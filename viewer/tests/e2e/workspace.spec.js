@@ -144,7 +144,7 @@ test('workspace review: line weights, carbon, selection linked to the panel and 
   expect(widths.length).toBeGreaterThan(10);
   for (const w of widths) expect(['0.09', '0.13', '0.18', '0.25', '0.35', '0.5', '0.7']).toContain(w);
 
-  await expect(page.locator('#carbon-total')).toContainText(/\d+(\.\d)? kgCO2e/);
+  await expect(page.locator('#carbon-total')).toContainText(/\d+(\.\d)? kg CO2e/);
   await expect(page.locator('#carbon-total')).toContainText('per m run');
 
   // a click in the drawing selects the solid, names it, and selects its region in the editor's lists

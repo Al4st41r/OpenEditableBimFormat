@@ -25,6 +25,7 @@ describe('detailCarbon', () => {
     const r = detailCarbon(model([{ materialId: 'unknown', points: rect(0, 0, 1, 1) }, { materialId: 'air', points: rect(2, 0, 3, 1) }]), { materials });
     expect(r.totalKg).toBe(0);
     expect(r.missing).toEqual(['unknown']);
+    expect(r.counted).toEqual([]);
     expect(r.missingM3).toBeCloseTo(1, 12);
     expect(r.rows.find((row) => row.materialId === 'air').kg).toBe(0);
   });
