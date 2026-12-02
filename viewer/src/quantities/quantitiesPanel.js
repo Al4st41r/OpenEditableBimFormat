@@ -8,7 +8,7 @@
 
 import { icon } from '../ui/icons.js';
 
-export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings and junction overlaps deducted; mortar counted where a coursed layer has a joint material.';
+export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings, junction overlaps (CSG included), walls crossing without a junction and walls passing through slabs are deducted; mortar counted where a coursed layer has a joint material.';
 
 /**
  * A quantity for the table: grouped thousands, fewer decimals as the number grows, a dash for no value.
@@ -143,11 +143,18 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
       d.append(ul);
       return d;
     };
+    const overlapText = (o) => {
+      const v = `${formatQty(o.volumeM3)} m³`;
+      if (o.kind === 'slab') return `${o.from}: ${v} where ${o.by} passes through it`;
+      if (o.kind === 'csg') return `${o.from}: ${v} where it meets ${o.by} at CSG junction ${o.junctionId}`;
+      return `${o.from}: ${v} where it crosses ${o.by}`;
+    };
     const blocks = [
       list('No density, so no mass', r.missing.density.map(nameOf)),
       list('No A1-A3 factor per m³, so no carbon', r.missing.carbon.map(nameOf)),
       list('Not in the material library', r.missing.library ?? []),
       list('Not counted', r.skipped.map((s) => `${s.id}: ${s.reason}`)),
+      list('Overlaps deducted', (r.overlaps ?? []).map(overlapText)),
       list('Approximations', r.notes ?? []),
     ].filter(Boolean);
     body.replaceChildren(table, ...notes, ...blocks);

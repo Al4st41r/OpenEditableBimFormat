@@ -53,7 +53,7 @@ describe('quantitiesCsv', () => {
     ]);
   });
   it('states the basis of the figures', () => {
-    expect(QTY_NOTE).toMatch(/^A1-A3 \(cradle to gate\). .*openings and junction overlaps deducted/);
+    expect(QTY_NOTE).toMatch(/^A1-A3 \(cradle to gate\). .*openings, junction overlaps \(CSG included\), walls crossing without a junction and walls passing through slabs are deducted/);
   });
 });
 
@@ -95,6 +95,26 @@ describe('openQuantitiesPanel busy state', () => {
       panel.setBusy(true);
       panel.update(result);
       expect(note.hidden).toBe(true);
+    } finally { globalThis.document = saved; }
+  });
+  it('lists the overlaps deducted, and no list when there are none', async () => {
+    const saved = globalThis.document;
+    globalThis.document = { createElement: fakeEl, addEventListener() {}, removeEventListener() {} };
+    const texts = (n, out = []) => { if (n?.textContent) out.push(n.textContent); (n?.children ?? []).forEach((c) => texts(c, out)); return out; };
+    try {
+      const { openQuantitiesPanel } = await import('./quantitiesPanel.js');
+      const overlaps = [
+        { from: 'slab-1', by: 'wall-a', kind: 'slab', volumeM3: 0.012 },
+        { from: 'wall-b', by: 'wall-a', kind: 'crossing', volumeM3: 0.04 },
+        { from: 'wall-b', by: 'wall-a', kind: 'csg', volumeM3: 0.04, junctionId: 'j-1' },
+      ];
+      const withOv = texts(openQuantitiesPanel({ parent: fakeEl('div'), result: { ...result, overlaps } }).element);
+      expect(withOv).toContain('Overlaps deducted (3)');
+      expect(withOv.some((t) => /^slab-1: .* m³ where wall-a passes through it$/.test(t))).toBe(true);
+      expect(withOv.some((t) => /^wall-b: .* m³ where it crosses wall-a$/.test(t))).toBe(true);
+      expect(withOv.some((t) => /^wall-b: .* m³ where it meets wall-a at CSG junction j-1$/.test(t))).toBe(true);
+      const without = texts(openQuantitiesPanel({ parent: fakeEl('div'), result: { ...result, overlaps: [] } }).element);
+      expect(without.some((t) => t.startsWith('Overlaps deducted'))).toBe(false);
     } finally { globalThis.document = saved; }
   });
 });

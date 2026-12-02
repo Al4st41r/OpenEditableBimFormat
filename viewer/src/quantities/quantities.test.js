@@ -316,12 +316,6 @@ describe('computeQuantities: openings, junctions and joints (#235)', () => {
     }
   });
 
-  it('notes a CSG junction, whose overlap is not deducted', () => {
-    const j = { id: 'j-csg', type: 'Junction', elements: ['w', 'x'], rule: 'butt', priority: ['w', 'x'], trim_method: 'csg', trim_planes: [] };
-    const r = computeQuantities({ materials: MATERIALS, elements: [wall()], junctions: [j], paths: [straight('p', 4)], profiles: [profile('pr', [band('mat-conc', 0.2)])] });
-    expect(r.notes.some((n) => n.startsWith('j-csg'))).toBe(true);
-  });
-
   it('counts the mortar in the joints of a coursed layer with a joint material', () => {
     const coursed = (joint) => profile('pc', [{ type: 'region', material_id: 'mat-brick', function: 'finish', ...(joint ? { joint_material_id: joint } : {}),
       vertices: [{ x: 0, y: 0 }, { x: 0.102, y: 0 }, { x: 0.102, y: 0.065 }, { x: 0, y: 0.065 }],
@@ -341,5 +335,88 @@ describe('computeQuantities: openings, junctions and joints (#235)', () => {
     const r = computeQuantities({ materials: MATERIALS, elements: [wall({ sweep_mode: 'fixed' })], paths: [straight('p', 4)], profiles: [profile('pr', [band('mat-conc', 0.2)], { height_limit_m: 3 })] });
     expect(conc(r).volumeM3).toBeCloseTo(2.4, 6);
     expect(r.notes).toEqual([]);
+  });
+});
+
+describe('computeQuantities: overlaps of walls and slabs (#254)', () => {
+  const pr = profile('pr', [band('mat-conc', 0.2)], { height_limit_m: 1, origin: { x: 0.1, y: 0 } });   // centred on the path
+  const seg = (id, a, b) => ({ id, type: 'Path', segments: [line(a, b)] });
+  const paths = [seg('pa', { x: 0, y: 0 }, { x: 4, y: 0 }), seg('pcross', { x: 2, y: -2 }, { x: 2, y: 2 }), seg('ptee', { x: 2, y: 0 }, { x: 2, y: 3 }), seg('pon', { x: 4, y: 0 }, { x: 6, y: 0 })];
+  const wall = (id, path_id) => ({ id, path_id, profile_id: 'pr' });
+  const conc = (r) => r.rows.find((x) => x.materialId === 'mat-conc')?.volumeM3;
+  const run = (elements, extra = {}) => computeQuantities({ materials: MATERIALS, elements, paths, profiles: [pr], ...extra });
+
+  it('counts walls that cross without a junction once, taking the overlap out of the later one', () => {
+    const r = run([wall('a', 'pa'), wall('b', 'pcross')]);
+    expect(conc(r)).toBeCloseTo(4 * 0.2 + 4 * 0.2 - 0.2 * 0.2, 6);
+    expect(r.overlaps).toHaveLength(1);
+    expect(r.overlaps[0]).toMatchObject({ from: 'b', by: 'a', kind: 'crossing' });
+    expect(r.overlaps[0].volumeM3).toBeCloseTo(0.04, 6);
+  });
+
+  it('at a T without a junction, the wall that ends in the other gives way, in either order', () => {
+    for (const elements of [[wall('a', 'pa'), wall('b', 'ptee')], [wall('b', 'ptee'), wall('a', 'pa')]]) {
+      const r = run(elements);
+      expect(conc(r)).toBeCloseTo(4 * 0.2 + 3 * 0.2 - 0.2 * 0.1, 6);
+      expect(r.overlaps.map((o) => o.from)).toEqual(['b']);
+    }
+  });
+
+  it('reports nothing for walls that only touch end to end', () => {
+    const r = run([wall('a', 'pa'), wall('c', 'pon')]);
+    expect(conc(r)).toBeCloseTo(6 * 0.2, 6);
+    expect(r.overlaps).toEqual([]);
+  });
+
+  it('takes the overlap at a CSG junction out of the walls not in its priority', () => {
+    for (const priority of [['a'], ['b']]) {
+      const j = { id: 'j-csg', type: 'Junction', elements: ['a', 'b'], rule: 'butt', priority, trim_method: 'csg', trim_planes: [] };
+      const r = run([wall('a', 'pa'), wall('b', 'pcross')], { junctions: [j] });
+      expect(conc(r)).toBeCloseTo(1.56, 6);
+      expect(r.overlaps).toHaveLength(1);
+      expect(r.overlaps[0]).toMatchObject({ from: priority[0] === 'a' ? 'b' : 'a', by: priority[0], kind: 'csg', junctionId: 'j-csg' });
+      expect(r.notes).toEqual([]);
+    }
+  });
+
+  it('leaves walls at a junction that is not CSG to their trim planes and bonds', () => {
+    const j = { id: 'j', type: 'Junction', elements: ['a', 'b'], rule: 'butt', priority: ['a', 'b'] };
+    const r = run([wall('a', 'pa'), wall('b', 'pcross')], { junctions: [j] });
+    expect(r.overlaps).toEqual([]);
+  });
+
+  it('takes a wall that passes through a slab out of the slab, an L-shaped one included', () => {
+    const slabPath = loop('ps', [{ x: 0, y: -1 }, { x: 5, y: -1 }, { x: 5, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 3 }, { x: 0, y: 3 }]);
+    const slab = { id: 's', thickness_m: 0.2, material_id: 'mat-steel', boundary_path_id: 'ps', elevation_m: 0.5 };
+    const r = run([wall('a', 'pa'), wall('b', 'ptee')], { slabs: [slab], paths: [...paths, slabPath] });
+    const steel = r.rows.find((x) => x.materialId === 'mat-steel');
+    // in the slab: a, 4 x 0.2 in plan; b past a's half, 0.2 x 0.9 to y = 1, then 0.1 x 2 in the L's arm (x 1.9 to 2)
+    const inSlab = (4 * 0.2 + 0.2 * 0.9 + 0.1 * 2) * 0.2;
+    expect(steel.volumeM3).toBeCloseTo(14 * 0.2 - inSlab, 6);
+    expect(steel.areaM2).toBeCloseTo(14, 9);
+    expect(conc(r)).toBeCloseTo(4 * 0.2 + 3 * 0.2 - 0.02, 6);
+    const fromSlab = r.overlaps.filter((o) => o.kind === 'slab');
+    expect(fromSlab.map((o) => o.by).sort()).toEqual(['a', 'b']);
+  });
+
+  it('leaves a wall that stands on a slab alone', () => {
+    const slab = { id: 's', thickness_m: 0.2, material_id: 'mat-steel', boundary_path_id: 'ps', elevation_m: 0 };
+    const r = run([wall('a', 'pa')], { slabs: [slab], paths: [...paths, loop('ps', [{ x: -1, y: -1 }, { x: 5, y: -1 }, { x: 5, y: 1 }, { x: -1, y: 1 }])] });
+    expect(r.rows.find((x) => x.materialId === 'mat-steel').volumeM3).toBeCloseTo(12 * 0.2, 9);
+    expect(r.overlaps).toEqual([]);
+  });
+
+  it('takes a wall out of each band of a stacked slab it passes through', () => {
+    const slabPath = loop('ps', [{ x: -1, y: -1 }, { x: 5, y: -1 }, { x: 5, y: 1 }, { x: -1, y: 1 }]);
+    const slabProfile = { id: 'sp', profile_type: 'slab', alignment: 'top-face', width: 1, assembly: [
+      { layer: 1, material_id: 'mat-timber', thickness: 0.05 }, { layer: 2, material_id: 'mat-steel', thickness: 0.15 },
+    ] };
+    const slab = { id: 's', thickness_m: 0.2, material_id: 'mat-steel', profile_id: 'sp', boundary_path_id: 'ps', elevation_m: 1.1 };
+    const r = computeQuantities({ materials: MATERIALS, elements: [wall('a', 'pa')], slabs: [slab], paths: [...paths, slabPath], profiles: [pr, slabProfile] });
+    const vol = (id) => r.rows.find((x) => x.materialId === id).volumeM3;
+    // the slab hangs from z 1.1 (timber to 1.05, steel to 0.9); the 1 m wall reaches 0.1 into the steel only
+    expect(vol('mat-timber')).toBeCloseTo(12 * 0.05, 6);
+    expect(vol('mat-steel')).toBeCloseTo(12 * 0.15 - 0.8 * 0.1, 6);
+    expect(r.overlaps).toEqual([expect.objectContaining({ from: 's', by: 'a', kind: 'slab' })]);
   });
 });

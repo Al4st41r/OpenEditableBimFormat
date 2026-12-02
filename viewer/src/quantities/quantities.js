@@ -10,8 +10,15 @@
  *   - a slab: its boundary's plan area times thickness_m, or its stacked profile's bands and regions.
  *   - an array: the instance count (arrayDistributor.js) times the volume of each part of its symbol.
  *   - an object: its symbol's parts times count_along x count_up.
- * Not deducted: the overlap of walls at a CSG junction, of a wall and a slab, and of walls that cross without a
- * junction; openings in slabs.
+ * Where two solids overlap, the overlap is counted once (#254); `overlaps` lists what was taken out of which:
+ *   - walls that cross, or meet at a T, with no junction naming both: the wall that ends in the other gives way (at a
+ *     cross, or where each ends in the other, the later one in model.json);
+ *   - a CSG junction (trim_method csg): its walls not in `priority` give way to those in it, as junction-csg.js cuts them;
+ *   - a wall that passes through a slab: the slab gives way, band by band through a stacked profile (its region
+ *     pieces, eg joists, are counted whole).
+ *   A wall that gives way is cut by the other wall's whole section, prism by prism along its path (wallPieces), up to
+ *   the highest point of its layers over each piece. A slab gives way to the wall's layers as they are counted.
+ * Not modelled: openings in slabs (the format has none).
  *
  * Carbon is A1-A3 (cradle to gate) in kgCO2e. Biogenic carbon is reported beside it, never netted off.
  */
@@ -23,7 +30,8 @@ import { offsetPolyline, sweepProfile, sweepOptionsFromElement } from '../geomet
 import { junctionBonds } from '../geometry/junctionBonds.js';
 import { oebfTrimPlanesToPlanes } from '../junction-trimmer.js';
 import { meshVolume, openingBoxPlanes, openingVolume } from './meshVolume.js';
-import { usesStackedProfile, stackedSlabLayers, slabRegionPieces } from '../geometry/slabProfile.js';
+import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, depthToZ } from '../geometry/slabProfile.js';
+import { polygonTriangles } from '../geometry/polygonTriangles.js';
 import { computePathLength } from '../path/pathSampler.js';
 import { computeInstanceCount } from '../array/arrayDistributor.js';
 import { isAir } from '../materialFill.js';
@@ -118,6 +126,125 @@ export function partVolume(part) {
   return null;
 }
 
+/** Overlaps smaller than this (m3, a 10 mm cube) are measuring noise where faces touch on the Float32 meshes, not reported. */
+const OVERLAP_EPS = 1e-6;
+
+/** Axis-aligned bounds of a list of [x, y, z] points. */
+function boundsOf(pts) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const p of pts) for (let k = 0; k < 3; k++) { if (p[k] < min[k]) min[k] = p[k]; if (p[k] > max[k]) max[k] = p[k]; }
+  return { min, max };
+}
+
+/** Bounds of the vertices of some meshes. */
+function meshBounds(meshes) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const m of meshes) {
+    const v = m.vertices;
+    for (let i = 0; i < v.length; i += 3) for (let k = 0; k < 3; k++) { if (v[i + k] < min[k]) min[k] = v[i + k]; if (v[i + k] > max[k]) max[k] = v[i + k]; }
+  }
+  return { min, max };
+}
+
+const boundsOverlap = (a, b, tol = 1e-6) => [0, 1, 2].every((k) => a.min[k] <= b.max[k] + tol && b.min[k] <= a.max[k] + tol);
+
+/**
+ * The vertical planes, facing in, of the prism on a convex plan polygon (either winding): the planes of an opening's
+ * box (meshVolume.js openingBoxPlanes) for any convex outline.
+ * @param {Array<{x:number,y:number}>} pts
+ * @returns {Array<{ normal: number[], origin: number[] }>}
+ */
+export function prismPlanes(pts) {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; s += a.x * b.y - b.x * a.y; }
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+    if (!(len > EPS)) continue;
+    const n = s >= 0 ? [-dy / len, dx / len, 0] : [dy / len, -dx / len, 0];
+    out.push({ normal: n, origin: [a.x, a.y, 0] });
+  }
+  return out;
+}
+
+/**
+ * A wall's solid as convex prisms, one per straight piece of its path: the whole thickness of the profile (every
+ * layer) across, mitred where the path turns, as sweep.js frames a perpendicular sweep (profile x along the tangent
+ * crossed with Z), and from the lowest to the highest point of the swept layers over that piece, so a sloping top
+ * counts at its highest there. Angled ends and the corner patches past a path end are left out. A piece that runs
+ * straight up (a column) has no plan, so none.
+ *
+ * @param {Array<{x:number,y:number,z:number}>} points - the path, trimmed by the start and end offsets
+ * @param {Array<{points:Array<{x:number,y:number}>}>} shapes - the profile's layer shapes (buildProfileShape)
+ * @param {Array<{vertices:ArrayLike<number>}>} meshes - the swept layers
+ * @returns {Array<{ planes: Array<{ normal: number[], origin: number[] }>, z0: number, z1: number, quad: Array<{x:number,y:number}> }>}
+ */
+export function wallPieces(points, shapes, meshes) {
+  const xs = shapes.flatMap((s) => s.points.map((p) => p.x));
+  if (!xs.length) return [];
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const pts = [];
+  for (const p of points) {
+    const q = pts[pts.length - 1];
+    if (!q || Math.hypot(p.x - q.x, p.y - q.y) > 1e-9) pts.push(p);
+  }
+  if (pts.length < 2) return [];
+  const bin = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const dx = pts[i + 1].x - pts[i].x, dy = pts[i + 1].y - pts[i].y, l = Math.hypot(dx, dy);
+    bin.push({ x: dy / l, y: -dx / l });
+  }
+  const mitre = pts.map((_, i) => {
+    if (i === 0) return bin[0];
+    if (i === pts.length - 1) return bin[bin.length - 1];
+    const a = bin[i - 1], b = bin[i];
+    const mx = a.x + b.x, my = a.y + b.y, ml = Math.hypot(mx, my);
+    if (!(ml > 1e-9)) return b;
+    const c = (mx * b.x + my * b.y) / ml;     // cos of half the turn
+    return c > 0.2 ? { x: mx / ml / c, y: my / ml / c } : b;
+  });
+  const at = (i, x) => ({ x: pts[i].x + mitre[i].x * x, y: pts[i].y + mitre[i].y * x });
+  const all = meshBounds(meshes);
+  const pieces = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const quad = [at(i, x0), at(i + 1, x0), at(i + 1, x1), at(i, x1)];
+    const pb = boundsOf(quad.map((p) => [p.x, p.y, 0]));
+    let z0 = Infinity, z1 = -Infinity;
+    for (const m of meshes) {
+      const v = m.vertices;
+      for (let k = 0; k < v.length; k += 3) {
+        if (v[k] < pb.min[0] - 1e-6 || v[k] > pb.max[0] + 1e-6 || v[k + 1] < pb.min[1] - 1e-6 || v[k + 1] > pb.max[1] + 1e-6) continue;
+        if (v[k + 2] < z0) z0 = v[k + 2];
+        if (v[k + 2] > z1) z1 = v[k + 2];
+      }
+    }
+    if (!(z1 > z0)) { z0 = all.min[2]; z1 = all.max[2]; }
+    if (!(z1 > z0)) continue;
+    pieces.push({ planes: prismPlanes(quad), z0, z1, quad });
+  }
+  return pieces;
+}
+
+/** Whether a plan point is inside a convex quad (either winding), its edges included. */
+function inConvex(p, quad) {
+  let sign = 0;
+  for (let i = 0; i < quad.length; i++) {
+    const a = quad[i], b = quad[(i + 1) % quad.length];
+    const c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    if (Math.abs(c) < 1e-9) continue;
+    if (sign === 0) sign = Math.sign(c);
+    else if (Math.sign(c) !== sign) return false;
+  }
+  return true;
+}
+
+/** Whether either end of wall A's path (after its offsets) lies in wall B's plan. */
+function endsInside(A, B) {
+  const pts = offsetPolyline(A.points, A.options.startOffset, A.options.endOffset);
+  return [pts[0], pts[pts.length - 1]].some((p) => B.pieces.some((piece) => inConvex(p, piece.quad)));
+}
+
 /**
  * Quantities of a bundle by material.
  *
@@ -133,7 +260,8 @@ export function partVolume(part) {
  * @returns {{ rows: Array<{ materialId: string, name: string, volumeM3: number, areaM2: number|null, massKg: number|null,
  *   carbonKg: number|null, biogenicKg: number|null }>, totals: { volumeM3: number, massKg: number, carbonKg: number,
  *   biogenicKg: number }, missing: { density: string[], carbon: string[], library: string[] },
- *   skipped: Array<{ id: string, reason: string }>, notes: string[] }}
+ *   skipped: Array<{ id: string, reason: string }>, notes: string[], overlaps: Array<{ from: string, by: string,
+ *   kind: 'crossing'|'csg'|'slab', volumeM3: number, junctionId?: string }> }}
  */
 export function computeQuantities({ materials = [], elements = [], profiles = [], paths = [], slabs = [], arrays = [], objects = [], symbols = [], junctions = [], openings = [], details = [], skipped: given = [] } = {}) {
   const acc = new Map();        // materialId -> { volumeM3, areaM2 }
@@ -174,9 +302,6 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
 
   const trims = new Map();       // element id -> trim planes, each with the end it trims
   for (const j of junctions ?? []) {
-    if (j?.trim_method === 'csg' && Array.isArray(j.elements) && j.elements.some((e) => items.some((i) => i.id === e))) {
-      notes.push(`${j.id}: a CSG junction; the overlap of its walls is not deducted`);
-    }
     if (!Array.isArray(j?.trim_planes)) continue;
     for (const elementId of new Set(j.trim_planes.map((tp) => tp?.element_id))) {
       try {
@@ -211,6 +336,8 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
     notes.push(`junctions not read for the corners (${err.message}); layers meet as if unjoined`);
   }
 
+  // each wall swept once: its layers, the joint cells of a coursed layer with a joint material, its plan pieces
+  const swept = [];
   for (const item of items) {
     const { id, shapes } = item;
     try {
@@ -219,21 +346,87 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       // a coursed layer with a joint material: the units swept again as cells a whole pitch each way, joints included
       const jointed = shapes.some((s) => s.repeat && s.jointMaterialId);
       const cells = jointed ? sweepProfile(item.points, shapes.map((s) => (s.repeat && s.jointMaterialId ? jointCells(s) : s)), options) : null;
+      const bounds = meshBounds([...meshes, ...(cells ?? [])]);
+      const pieces = wallPieces(offsetPolyline(item.points, item.options.startOffset, item.options.endOffset), shapes, meshes);
+      swept.push({ ...item, meshes, cells, bounds, pieces });
+    } catch (err) {
+      skip(id, err.message);
+    }
+  }
+  // the trim planes a layer is measured inside: the end a layer was bonded or cut at is left untrimmed there, as
+  // junction-renderer.js leaves it
+  const trimsFor = (id, mesh) => {
+    const done = [...(mesh.bondedEnds ?? []), ...(mesh.cutEnds ?? [])];
+    return (trims.get(id) ?? []).filter((p) => !done.includes(p.atEnd));
+  };
+
+  // walls that overlap: a CSG junction's subordinate walls give way to its priority walls; walls that cross or meet
+  // without a junction, the one that ends in the other gives way (at a cross, the later one in model.json)
+  const cutters = new Map();     // wall id -> [{ by, kind, boxes }]
+  const shared = new Map();      // 'a|b' -> the junctions that name both walls
+  const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  for (const j of junctions ?? []) {
+    const ids = Array.isArray(j?.elements) ? [...new Set(j.elements)] : [];
+    for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) {
+      const k = pairKey(ids[a], ids[b]);
+      shared.set(k, [...(shared.get(k) ?? []), j]);
+    }
+  }
+  const giveWay = (wall, other, kind, junctionId) => {
+    if (!other.pieces.length) return;
+    if ((other.options.sweepMode ?? 'perpendicular') !== 'perpendicular') {
+      notes.push(`${wall.id}: cut by ${other.id} as if ${other.id} were swept perpendicular (it is ${other.options.sweepMode})`);
+    }
+    cutters.set(wall.id, [...(cutters.get(wall.id) ?? []), { by: other.id, kind, junctionId, boxes: other.pieces }]);
+  };
+  for (let a = 0; a < swept.length; a++) {
+    for (let b = a + 1; b < swept.length; b++) {
+      const A = swept[a], B = swept[b];
+      if (!boundsOverlap(A.bounds, B.bounds)) continue;
+      const js = shared.get(pairKey(A.id, B.id));
+      if (js) {
+        for (const j of js.filter((x) => x?.trim_method === 'csg')) {
+          const priority = new Set(Array.isArray(j.priority) ? j.priority : []);
+          if (priority.has(B.id) && !priority.has(A.id)) giveWay(A, B, 'csg', j.id);
+          else if (priority.has(A.id) && !priority.has(B.id)) giveWay(B, A, 'csg', j.id);
+        }
+        continue;   // a corner or a trim-plane junction is measured by its bonds and planes
+      }
+      const aEnds = endsInside(A, B), bEnds = endsInside(B, A);
+      if (aEnds && !bEnds) giveWay(A, B, 'crossing');
+      else giveWay(B, A, 'crossing');
+    }
+  }
+
+  const overlaps = [];           // what was taken out where two solids overlap
+  const taken = new Map();       // 'wall|by|kind' -> m3
+  for (const item of swept) {
+    const { id, shapes, meshes, cells } = item;
+    try {
       const own = boxes.get(id) ?? [];
-      const measure = (mesh) => {
-        // the end a layer was bonded or cut at is left untrimmed there, as junction-renderer.js leaves it
-        const done = [...(mesh.bondedEnds ?? []), ...(mesh.cutEnds ?? [])];
-        const planes = (trims.get(id) ?? []).filter((p) => !done.includes(p.atEnd));
+      const cuts = cutters.get(id) ?? [];
+      const measure = (mesh, tally) => {
+        const planes = trimsFor(id, mesh);
         let volume = meshVolume(mesh, planes);
         for (const box of own) volume -= openingVolume(mesh, planes, box);
+        for (const cut of cuts) {
+          let v = 0;
+          for (const box of cut.boxes) v += openingVolume(mesh, planes, box);
+          v = Math.min(v, Math.max(0, volume));
+          volume -= v;
+          if (tally) {
+            const k = `${id}|${cut.by}|${cut.kind}|${cut.junctionId ?? ''}`;
+            taken.set(k, (taken.get(k) ?? 0) + v);
+          }
+        }
         return Math.max(0, volume);
       };
       meshes.forEach((mesh, i) => {
         const shape = shapes[i];
-        const volume = measure(mesh);
+        const volume = measure(mesh, true);
         add(shape.materialId, volume, shape.width > 0 ? volume / shape.width : null);
         if (!shape.repeat) return;
-        if (cells && shape.jointMaterialId) add(shape.jointMaterialId, Math.max(0, measure(cells[i]) - volume));
+        if (cells && shape.jointMaterialId) add(shape.jointMaterialId, Math.max(0, measure(cells[i], false) - volume));
         else if (shape.repeat.alongRun || shape.repeat.up) notes.push(`${item.profile.id ?? item.element.profile_id} layer ${shape.layer}: the joints between the units are not counted (no joint_material_id)`);
       });
       if ((item.options.sweepMode ?? 'perpendicular') !== 'perpendicular' && shapes.some((s) => s.repeat)) {
@@ -243,6 +436,35 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       skip(id, err.message);
     }
   }
+  for (const [k, v] of taken) {
+    if (!(v > OVERLAP_EPS)) continue;
+    const [from, by, kind, junctionId] = k.split('|');
+    overlaps.push({ from, by, kind, volumeM3: v, ...(junctionId ? { junctionId } : {}) });
+  }
+
+  /**
+   * The volume of the walls' layers (joints included) inside a convex prism, by wall: as counted, so less the part of
+   * the prism that the wall's openings and the walls it gives way to take out of it.
+   */
+  const wallVolumeIn = (box, bounds) => {
+    const by = new Map();
+    for (const item of swept) {
+      if (!boundsOverlap(item.bounds, bounds)) continue;
+      const holes = [...(boxes.get(item.id) ?? []), ...(cutters.get(item.id) ?? []).flatMap((c) => c.boxes)];
+      item.meshes.forEach((mesh, i) => {
+        const solid = item.cells && item.shapes[i].jointMaterialId ? item.cells[i] : mesh;
+        const planes = trimsFor(item.id, mesh);
+        let v = openingVolume(solid, planes, box);
+        if (!(v > 0)) return;
+        for (const h of holes) {
+          const z0 = Math.max(box.z0, h.z0), z1 = Math.min(box.z1, h.z1);
+          if (z1 > z0) v -= openingVolume(solid, [...planes, ...h.planes], { planes: box.planes, z0, z1 });
+        }
+        if (v > 0) by.set(item.id, (by.get(item.id) ?? 0) + v);
+      });
+    }
+    return by;
+  };
 
   for (const slab of slabs ?? []) {
     const id = slab?.id;
@@ -258,13 +480,40 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       if (!(isNum(slab.thickness_m) && slab.thickness_m > 0)) { skip(id, 'no thickness_m'); continue; }
       const area = polygonArea(pts);
       if (!(area > EPS)) { skip(id, 'boundary encloses no area'); continue; }
+      // the walls that pass through the slab keep their layers; the slab gives way, layer by layer through its depth
+      const tris = polygonTriangles(pts).map((t) => prismPlanes(t.map((k) => pts[k])));
+      const plan = boundsOf(pts.map((p) => [p.x, p.y, 0]));
+      const takeOut = (materialId, z0, z1, upTo) => {
+        if (!(z1 - z0 > EPS)) return;
+        const by = new Map();
+        for (const planes of tris) {
+          for (const [wallId, v] of wallVolumeIn({ planes, z0, z1 }, { min: [plan.min[0], plan.min[1], z0], max: [plan.max[0], plan.max[1], z1] })) {
+            by.set(wallId, (by.get(wallId) ?? 0) + v);
+          }
+        }
+        let left = upTo;
+        for (const [wallId, v] of by) {
+          const t = Math.min(v, left);
+          if (!(t > OVERLAP_EPS)) continue;
+          left -= t;
+          add(materialId, -t);
+          overlaps.push({ from: id, by: wallId, kind: 'slab', volumeM3: t });
+        }
+        return upTo - left;
+      };
       const slabProfile = slab.profile_id ? lookup(profiles, slab.profile_id) : null;
       if (slab.profile_id && !usesStackedProfile(slab, slabProfile)) notes.push(`${id}: profile ${slab.profile_id} is missing or not aligned to a face; counted as a plain slab`);
       if (usesStackedProfile(slab, slabProfile)) {
         // laid up from the profile: each band over the whole outline, each region piece as section area times length
         const layers = stackedSlabLayers(slab, slabProfile);
-        for (const b of layers.bands) add(b.materialId ?? slab.material_id, area * (b.d1 - b.d0), area);
+        let passed = 0;
+        for (const b of layers.bands) {
+          add(b.materialId ?? slab.material_id, area * (b.d1 - b.d0), area);
+          const za = depthToZ(layers, b.d0), zb = depthToZ(layers, b.d1);
+          passed += takeOut(b.materialId ?? slab.material_id, Math.min(za, zb), Math.max(za, zb), area * (b.d1 - b.d0)) ?? 0;
+        }
         const { pieces, warnings } = slabRegionPieces(slab, pts, slabProfile);
+        if (passed > 0 && pieces.length) notes.push(`${id}: walls pass through it; its bands give way to them, its region pieces (eg joists) are counted whole`);
         for (const w of warnings) notes.push(w);
         for (const piece of pieces) {
           const len = Math.hypot(piece.end.x - piece.start.x, piece.end.y - piece.start.y);
@@ -273,6 +522,8 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
         continue;
       }
       add(slab.material_id, area * slab.thickness_m, area);
+      const top = isNum(slab.elevation_m) ? slab.elevation_m : 0;
+      takeOut(slab.material_id, top - slab.thickness_m, top, area * slab.thickness_m);
     } catch (err) {
       skip(id, err.message);
     }
@@ -342,7 +593,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
     rows.push(row);
   }
   rows.sort((a, b) => (b.carbonKg ?? -Infinity) - (a.carbonKg ?? -Infinity) || b.volumeM3 - a.volumeM3);
-  return { rows, totals, missing, skipped, notes: [...new Set(notes)] };
+  return { rows, totals, missing, skipped, notes: [...new Set(notes)], overlaps };
 }
 
 /**
