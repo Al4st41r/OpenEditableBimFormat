@@ -23,6 +23,7 @@ import { startDetailEditor } from '../detail-editor/editor.js';
 import { startProfileEditor } from '../profile-editor/editor.js';
 import { toJsonText } from '../detail-editor/detailSerializer.js';
 import { isDirty } from '../detail-editor/pageState.js';
+import { titleWithUnsaved, sessionUnsaved } from '../store/unsavedTitle.js';
 import { AxoViewer } from '../detail-axo/axoScene.js';
 import { AXO_VIEWS } from '../detail-axo/detailAxo.js';
 import { buildLibrary } from './library.js';
@@ -387,6 +388,7 @@ function sync() {
   const search = workspaceSearch(location.search, ws);
   if (search !== location.search) history.replaceState(null, '', `${location.pathname}${search}`);
   if (ws.kind === 'profile') document.title = `${ws.id} — OEBF Workspace`;
+  syncTitle();
   viewer.resize();
 }
 
@@ -545,6 +547,13 @@ function syncHistoryUi() {
   $('save-btn').disabled = !(editor.saveEnabled() || profileUnsaved || (ws.kind === 'profile' && !!profileEditor.current()));
   // this window's unsaved edits (the library marks every unsaved item, from any window)
   $('dirty').hidden = !(editor.isDirty() || profileUnsaved);
+  syncTitle();
+}
+
+/** ● in the window title while the bundle's shared unsaved state (#223) has changes, from any window (#242). */
+function syncTitle() {
+  const unsaved = sessionUnsaved(editor?.session()) || !!editor?.isDirty() || !!profileEditor?.dirty() || !!profileEditor?.pending();
+  document.title = titleWithUnsaved(document.title, unsaved);
 }
 
 /**
@@ -584,7 +593,7 @@ function watchSaves(s) {
   offSaved();
   watchedSession = s;
   linkSession(s);
-  offSaved = s ? s.store.onChange(({ origin }) => { if (origin === 'saved' && editor.state()) loadOriginal(editor.state().doc.id); }) : () => {};
+  offSaved = s ? s.store.onChange(({ origin }) => { syncTitle(); if (origin === 'saved' && editor.state()) loadOriginal(editor.state().doc.id); }) : () => {};
 }
 
 function onRefresh(api) {

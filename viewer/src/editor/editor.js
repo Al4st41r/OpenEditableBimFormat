@@ -29,6 +29,7 @@ import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
 import { refreshDetail, groupsForDetail } from './detailIntegration.js';
 import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange, saveTarget, saveNote, SAVED_IN_WINDOWS } from '../store/session.js';
+import { titleWithUnsaved, sessionUnsaved } from '../store/unsavedTitle.js';
 import { createJoinTimer, afterNextFrame } from '../store/joinTiming.js';
 import { MSG, ROLES, ROLE_PAGE, windowName, createPresence, openOrReuse } from '../store/windowLinks.js';
 import { buildArrayGroup }    from '../array/arrayRenderer.js';
@@ -2231,7 +2232,9 @@ function _syncJournalUi() {
   undoBtn.title = u ? `Undo: ${u} (Ctrl+Z)` : 'Undo (Ctrl+Z)';
   redoBtn.title = r ? `Redo: ${r} (Ctrl+Shift+Z)` : 'Redo (Ctrl+Shift+Z)';
   // the bundle's shared unsaved state (#223): this window's edits and those made in other windows on it
-  saveBtn.classList.toggle('unsaved', !!adapter && !!session?.store.isDirty() && adapter.type !== 'server');
+  const unsaved = !!adapter && sessionUnsaved(session);
+  saveBtn.classList.toggle('unsaved', unsaved);
+  document.title = titleWithUnsaved(document.title, unsaved);   // ● in the tab bar, as in the workspace (#242)
 }
 
 // The model index (model.json) follows every edit, so the files always agree with each other and an undo step holds

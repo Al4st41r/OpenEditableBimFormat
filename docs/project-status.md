@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 **Branch:** main
-**Tests:** 2934 JS (Vitest, 191 test files) + 726 Python (711 ifc-tools, 15 live-server) + 102 Playwright e2e
+**Tests:** 2938 JS (Vitest, 192 test files) + 726 Python (711 ifc-tools, 15 live-server) + 102 Playwright e2e
 
 **Workspace: Show in model strip above the panes (2026-12-02, #238).** The Show in model strip was absolutely positioned over the top of the editing area and covered the 3D pane's view selector. It is now a strip in the flow above the 2D and 3D panes (`#editing` is a column in `viewer/src/workspace/workspace.css`), so it covers no control; the panes shrink to fit it and resize through their observers. `workspace-jumps.spec.js` checks that it does not overlap any 3D toolbar control at 1400 px and at 390 px.
 
