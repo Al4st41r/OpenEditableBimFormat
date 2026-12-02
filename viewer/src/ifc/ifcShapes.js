@@ -76,6 +76,18 @@ export function makeReader(entities) {
       if (ref?.type === 'ref' && !reader.materials.has(ref.id)) reader.materials.set(ref.id, get(e.attrs[5]));
     }
   }
+  reader.parts = new Map();
+  for (const [, e] of entities) {
+    if (e.type !== 'IFCRELAGGREGATES') continue;
+    const parent = e.attrs[4];
+    if (parent?.type !== 'ref') continue;
+    const parts = (e.attrs[5] ?? []).map(get).filter(r => r?.type === 'IFCBUILDINGELEMENTPART');
+    if (!parts.length) continue;
+    reader.parts.set(parent.id, (reader.parts.get(parent.id) ?? []).concat(parts));
+  }
+  // RelatedObjects is a set (the Python exporter lists the parts last first): exporters write the parts in the
+  // order of the pieces along the path, so the entity number is the order
+  for (const parts of reader.parts.values()) parts.sort((a, b) => Number(a.id) - Number(b.id));
   return reader;
 }
 
@@ -152,7 +164,9 @@ function _operator3d(reader, op) {
 /**
  * [{item, m, cuts}] for each body item of the product: `m` maps the item's coordinates to world metres. A mapped
  * item is replaced by the items it maps; a boolean result by its first operand, its second going into `cuts` as
- * {operator, operand, m}. Axis and other curve representations are left out.
+ * {operator, operand, m}. Axis and other curve representations are left out. A product with no Body of its own
+ * (a wall exported with parts per piece, #245) gives the items of its IFCBUILDINGELEMENTPART parts, in entity order,
+ * each already placed by the part's own ObjectPlacement.
  */
 export function bodyItems(reader, product) {
   const out = [];
@@ -179,6 +193,9 @@ export function bodyItems(reader, product) {
     const rep = reader.get(ref);
     if (!rep || (typeof rep.attrs[1] === 'string' && rep.attrs[1] !== 'Body')) continue;
     for (const itemRef of rep.attrs[3] ?? []) walk(reader.get(itemRef), world, [], 0);
+  }
+  if (!out.length) {
+    for (const part of reader.parts?.get(product.id) ?? []) out.push(...bodyItems(reader, part));
   }
   return out;
 }
@@ -1225,18 +1242,34 @@ export function clipPath(reader, items, segments, height, thickness = null) {
     // cuts on the path's own start (the first piece's) and end (the last piece's) are the wall's: a plane through that
     // end (an Axis stopping at the cut), or one that removes it (a path read from the solids, which run on past an
     // angled end, #202). A mitre at a joint keeps the end.
-    const at = (list, point) => list.filter(({ operand, m }) => {
-      if (operand?.type !== 'IFCHALFSPACESOLID') return false;
+    // {o, n} of an unbounded half-space's plane, n towards the material removed; null for anything else
+    const plane = ({ operand, m }) => {
+      if (operand?.type !== 'IFCHALFSPACESOLID') return null;
       const surface = reader.get(operand.attrs[0]);
-      if (surface?.type !== 'IFCPLANE') return false;
+      if (surface?.type !== 'IFCPLANE') return null;
       const place = matMul(m, axis2Matrix(reader, surface.attrs[0]));
       let n = unit([place[0][2], place[1][2], place[2][2]]);
-      if (isTrue(operand.attrs[1])) n = mul(n, -1);   // towards the material removed
-      const o = [place[0][3], place[1][3], place[2][3]];
-      return n[0] * (point[0] - o[0]) + n[1] * (point[1] - o[1]) + n[2] * (point[2] - o[2]) > -1e-6;
+      if (isTrue(operand.attrs[1])) n = mul(n, -1);
+      return { o: [place[0][3], place[1][3], place[2][3]], n };
+    };
+    const at = (list, point) => list.filter((cut) => {
+      const p = plane(cut);
+      return !!p && dot(p.n, sub(point, p.o)) > -1e-6;
     });
     const a = segments[0].start, b = segments.at(-1).end;
     cuts = Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9 ? [] : [...at(solidItems[0].cuts ?? [], a), ...at(solidItems.at(-1).cuts ?? [], b)];
+    // a top (a plane removing what is above, sloping or level) is the wall's whatever piece carries it; each piece
+    // carries its own copy, so a plane is taken once (#245). Bounded ones are left to the end pieces' cuts.
+    const seen = new Set();
+    for (const { cuts: pieceCuts = [] } of solidItems) {
+      for (const cut of pieceCuts) {
+        if (cut.operator !== 'DIFFERENCE' || cuts.includes(cut)) continue;
+        const p = plane(cut);
+        if (!p || p.n[2] <= 0.01) continue;
+        const key = [...p.n, dot(p.n, p.o)].map(v => v.toFixed(4)).join(',');
+        if (!seen.has(key)) { seen.add(key); cuts.push(cut); }
+      }
+    }
   }
   for (const { operator, operand, m } of cuts) {
     if (operator !== 'DIFFERENCE') { notes.push(`a boolean ${String(operator).toLowerCase()} was left out`); continue; }

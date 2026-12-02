@@ -63,7 +63,8 @@ def body_items(entity):
     """[(item, matrix, cuts)] for each representation item of the entity. `matrix` maps the item's coordinates
     (multiplied by the unit scale) to world metres. A mapped item is replaced by the items it maps, with its transform
     folded into the matrix; a boolean result by its first operand, its second operand going into `cuts` as
-    (operator, operand, matrix). Empty when the entity has no representation."""
+    (operator, operand, matrix). An entity with no body of its own (only an Axis, say) takes the bodies of the
+    IfcBuildingElementParts aggregated under it. Empty when there is no representation."""
     out = []
     try:
         scale = unit_scale(entity)
@@ -95,6 +96,14 @@ def body_items(entity):
     for rep in reps:
         for item in rep.Items:
             walk(item, world, [])
+    if not any(not item.is_a("IfcCurve") for item, _, _ in out):
+        # a wall written as parts (#202) has only its Axis: its body is that of its parts, each placed by its own
+        # placement (#245). RelatedObjects is a set; the exporters write the parts in the order of the pieces along
+        # the path, so the entity number is the order.
+        parts = [p for rel in getattr(entity, "IsDecomposedBy", None) or () for p in rel.RelatedObjects or ()
+                 if p.is_a("IfcBuildingElementPart")]
+        for part in sorted(parts, key=lambda p: p.id()):
+            out.extend(i for i in body_items(part) if not i[0].is_a("IfcCurve"))
     return out
 
 

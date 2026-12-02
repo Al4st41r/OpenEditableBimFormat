@@ -150,3 +150,52 @@ def test_a_wall_written_as_parts_comes_back_as_one_wall_on_its_path(tmp_path):
     path = json.loads((back / "paths" / f"{json.loads(elements[0].read_text())['path_id']}.json").read_text())
     ends = [(round(s["start"]["x"], 3), round(s["start"]["y"], 3)) for s in path["segments"]]
     assert ends == [(0.0, 0.0), (4.0, 0.0)]
+
+
+# ── reading parts back (#245) ────────────────────────────────────────────────
+
+def _read_back(tmp_path, segments, name, parts, browser, caps):
+    """The element and path an import makes of the wall, exported by the Python or the browser exporter."""
+    folder = tmp_path / name
+    folder.mkdir()
+    bundle = _bundle(folder, segments, caps=caps)
+    out = folder / "out.ifc"
+    if browser:
+        run = subprocess.run(["node", str(SCRIPT), str(bundle), str(out), *(["--parts-per-piece"] if parts else [])],
+                             capture_output=True, text=True)
+        assert run.returncode == 0, run.stderr
+    else:
+        export_ifc(bundle, out, parts_per_piece=parts)
+        _without_record(out)   # the browser exporter writes no OEBF record
+    back = folder / "back.oebf"
+    import_ifc(out, back)
+    (element,) = [json.loads(f.read_text()) for f in (back / "elements").glob("*.json")]
+    path = json.loads((back / "paths" / f"{element['path_id']}.json").read_text())
+    profile = json.loads((back / "profiles" / f"{element['profile_id']}.json").read_text())
+    return element, path, profile
+
+
+GABLE = [{"type": "plane", "height_at_start_m": 2.0, "height_at_end_m": 6.0},
+         {"type": "plane", "height_at_start_m": 6.0, "height_at_end_m": 2.0}]
+MONO = {"type": "plane", "height_at_start_m": 2.4, "height_at_end_m": 5.4}
+
+
+@needs_node
+@pytest.mark.parametrize("browser", [False, True])
+@pytest.mark.parametrize("segments", [L, SLOPING_L], ids=["level", "sloping"])
+@pytest.mark.parametrize("caps", [ANGLED, {"top": MONO}, {"top": GABLE, **ANGLED}], ids=["angled", "mono", "gable"])
+def test_a_wall_written_as_parts_keeps_its_height_angled_ends_and_top(tmp_path, browser, segments, caps):
+    whole = _read_back(tmp_path, segments, "whole", False, browser, caps)
+    parts = _read_back(tmp_path, segments, "parts", True, browser, caps)
+    # the profile height: the wall's 2.5 m, or as high as a top reaches
+    assert parts[2]["height_limit_m"] == pytest.approx(whole[2]["height_limit_m"])
+    if "top" not in caps:
+        assert parts[2]["height_limit_m"] == pytest.approx(2.5)
+    for key in ("cap_start", "cap_start_angle_deg", "cap_end", "cap_end_angle_deg"):
+        assert parts[0].get(key) == whole[0].get(key) == ({**ANGLED, "cap_start": "angled", "cap_end": "angled"}.get(key)
+                                                          if "cap_start" in caps else {"cap_start": "flat", "cap_end": "flat"}.get(key))
+    assert parts[0].get("top") == whole[0].get("top")
+    if "top" in caps:
+        assert len([parts[0]["top"]] if isinstance(parts[0]["top"], dict) else parts[0]["top"]) == len(
+            [caps["top"]] if isinstance(caps["top"], dict) else caps["top"])
+    assert parts[1]["segments"] == whole[1]["segments"]

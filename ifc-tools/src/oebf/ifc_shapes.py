@@ -852,6 +852,21 @@ def clip_path(entity, segments, height=None, thickness=None):
         a, b = segments[0]["start"], segments[-1]["end"]
         loop = math.dist(a[:2], b[:2]) < 1e-9
         cuts = [] if loop else at(body[0][2], a) + at(body[-1][2], b)
+        # a top (a plane removing what is above, sloping or level) is the wall's whatever piece carries it; each piece
+        # carries its own copy, so a plane is taken once (#245). Bounded ones are left to the end pieces' cuts.
+        seen = set()
+        for _, _, piece_cuts in body:
+            for cut in piece_cuts:
+                if cut[0] != "DIFFERENCE" or not cut[1].is_a("IfcHalfSpaceSolid") \
+                        or cut[1].is_a("IfcPolygonalBoundedHalfSpace") or any(cut is c for c in cuts):
+                    continue
+                plane = _plane(cut[1], cut[2], scale)
+                if plane is None or plane[1][2] <= 0.01:
+                    continue
+                key = tuple(np.round(plane[1], 4)) + (round(float(np.dot(plane[0], plane[1])), 4),)
+                if key not in seen:
+                    seen.add(key)
+                    cuts.append(cut)
     for operator, operand, m in cuts:
         if operator != "DIFFERENCE":
             notes.append(f"a boolean {operator.lower()} was left out")

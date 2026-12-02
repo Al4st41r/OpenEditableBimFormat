@@ -347,4 +347,60 @@ describe('angled ends on a wall of several pieces, and parts per piece (#202)', 
     const path = JSON.parse(back.store.get(`paths/${element.path_id}.json`));
     expect(corners(path)).toEqual([[0, 0, 0], [4, 0, 0.5], [4, 0, 0.5], [4, 3, 1]]);
   });
+
+  it('reads a wall written as parts back with its height, angled ends and path as the whole wall (#245)', async () => {
+    const caps = { cap_start: 'angled', cap_start_angle_deg: 20, cap_end: 'angled', cap_end_angle_deg: -30 };
+    const level = [{ type: 'line', start: p(0, 0), end: p(4, 0) }, { type: 'line', start: p(4, 0), end: p(4, 3) }];
+    const sloping = [{ type: 'line', start: p(0, 0, 0), end: p(4, 0, 0.5) }, { type: 'line', start: p(4, 0, 0.5), end: p(4, 3, 1) }];
+    const read = async (segments, options) => {
+      const text = await exportBundleToIfc(angled(bundle(segments), caps), options);
+      const back = memoryAdapter();
+      const { elementIds } = await importIfcText(text, back);
+      expect(elementIds).toHaveLength(1);
+      const element = JSON.parse(back.store.get(`elements/${elementIds[0]}.json`));
+      return {
+        element,
+        path: JSON.parse(back.store.get(`paths/${element.path_id}.json`)),
+        profile: JSON.parse(back.store.get(`profiles/${element.profile_id}.json`)),
+      };
+    };
+    for (const segments of [level, sloping]) {
+      const whole = await read(segments);
+      const parts = await read(segments, { partsPerPiece: true });
+      expect(parts.element.cap_start).toBe('angled');
+      expect(parts.element.cap_end).toBe('angled');
+      for (const k of ['cap_start', 'cap_start_angle_deg', 'cap_end', 'cap_end_angle_deg', 'top', 'height_m', 'height']) {
+        expect(parts.element[k]).toEqual(whole.element[k]);
+      }
+      expect(parts.profile.height_limit_m).toBeCloseTo(2.5, 6);
+      expect(parts.profile.height_limit_m).toBeCloseTo(whole.profile.height_limit_m, 6);
+      expect(corners(parts.path)).toEqual(corners(whole.path));
+    }
+    // the parts listed last first (as the Python exporter writes them) are still read in path order
+    const text = (await exportBundleToIfc(angled(bundle(sloping), caps), { partsPerPiece: true }))
+      .replace(/(IFCRELAGGREGATES\([^;]*,#\d+,\()(#\d+),(#\d+)\)\)/, '$1$3,$2))');
+    const back = memoryAdapter();
+    const { elementIds } = await importIfcText(text, back);
+    const element = JSON.parse(back.store.get(`elements/${elementIds[0]}.json`));
+    expect([element.cap_start_angle_deg, element.cap_end_angle_deg]).toEqual([20, -30]);
+  });
+
+  it('reads a sloping top back from a wall of several pieces, whole or as parts (#245)', async () => {
+    const level = [{ type: 'line', start: p(0, 0), end: p(4, 0) }, { type: 'line', start: p(4, 0), end: p(4, 3) }];
+    const sloping = [{ type: 'line', start: p(0, 0, 0), end: p(4, 0, 0.5) }, { type: 'line', start: p(4, 0, 0.5), end: p(4, 3, 1) }];
+    const gable = [{ type: 'plane', height_at_start_m: 2, height_at_end_m: 6 }, { type: 'plane', height_at_start_m: 6, height_at_end_m: 2 }];
+    const read = async (segments, top, options) => {
+      const back = memoryAdapter();
+      const { elementIds } = await importIfcText(await exportBundleToIfc(angled(bundle(segments), { top }), options), back);
+      return JSON.parse(back.store.get(`elements/${elementIds[0]}.json`)).top;
+    };
+    for (const segments of [level, sloping]) {
+      for (const top of [{ type: 'plane', height_at_start_m: 2.4, height_at_end_m: 5.4 }, gable]) {
+        const whole = await read(segments, top);
+        expect(whole).toBeDefined();
+        expect([whole].flat()).toHaveLength([top].flat().length);
+        expect(await read(segments, top, { partsPerPiece: true })).toEqual(whole);
+      }
+    }
+  });
 });
