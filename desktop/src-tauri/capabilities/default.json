@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Core APIs for the main window. The bundle folder dialog, watch and file reads run in Rust, so no dialog or fs permission is granted to the webview.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

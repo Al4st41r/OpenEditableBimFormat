@@ -85,7 +85,7 @@ Each milestone is a GitHub milestone; its open issues are the plan. Issues waiti
 
 **Theme:** A native app for live LLM editing sessions.
 
-- **Desktop wrapper (#10):** Tauri v2, with file watching that redraws the scene when an LLM CLI, a text editor or a script changes the bundle; native file dialogs; the API key in the OS keychain. Design: `docs/plans/2026-03-03-macos-file-watching-design.md`.
+- **Desktop wrapper (#10):** Tauri v2, with file watching that redraws the scene when an LLM CLI, a text editor or a script changes the bundle; native file dialogs; the API key in the OS keychain. File watching built 2026-12-02 (`desktop/`, design: `docs/plans/2026-12-02-tauri-file-watching-design.md`); native save dialogs and the keychain remain.
 - **Live copy on its own subdomain (#150).**
 - Format freeze: schemas marked 1.0, with a migration note for earlier bundles.
 

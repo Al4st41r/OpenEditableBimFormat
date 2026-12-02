@@ -29,6 +29,8 @@ import { buildGridLineSegments } from './loader/loadGrid.js';
 import { renderIcons } from './ui/icons.js';
 import { gridDrop } from './scene/renderMode.js';
 import { fitPerspective } from './scene/fitCamera.js';
+import { createLiveReload, formatLastUpdated } from './desktop/liveReload.js';
+import { isDesktop, initialBundle, openBundle, readBundleJson, onBundleChanged } from './desktop/tauriBridge.js';
 
 renderIcons();
 
@@ -93,6 +95,7 @@ animate();
 
 // --- UI ---
 const statusEl = document.getElementById('status');
+const lastUpdatedEl = document.getElementById('last-updated');
 statusEl.textContent = 'Viewer ready — open a .oebf folder to begin';
 
 // --- Bundle loading ---
@@ -114,7 +117,7 @@ function _clearScene() {
   currentGroup = null;
 }
 
-function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], materials = [], objects = []) {
+function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], materials = [], objects = [], { frame = true } = {}) {
   _clearScene();
 
   currentGroup = new THREE.Group();
@@ -199,9 +202,9 @@ function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], 
 
   scene.add(currentGroup);
 
-  // Frame the whole model (#159)
+  // Frame the whole model (#159); a desktop live reload keeps the user's view
   const box = new THREE.Box3().setFromObject(currentGroup);
-  if (!box.isEmpty()) {
+  if (frame && !box.isEmpty()) {
     fitPerspective(camera, controls.target, box.getBoundingSphere(new THREE.Sphere()));
     controls.update();
   }
@@ -209,7 +212,71 @@ function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], 
   statusEl.textContent = `${manifest.project_name} — ${meshes.length} mesh(es) loaded`;
 }
 
+// --- Desktop (Tauri) live reload (#10) ---
+const desktop = isDesktop();
+let liveReload = null;
+let unlistenChanges = null;
+
+async function _loadDesktopBundle({ frame }) {
+  const r = await loadBundle(null, { readJson: (rel) => readBundleJson(rel) });
+  _buildScene(r.meshes, r.manifest, r.junctions, r.arrays, r.grids, r.openings, r.materials, r.objects, { frame });
+  return r;
+}
+
+function _showLoaded(r, when) {
+  statusEl.textContent = `${r.manifest.project_name} — ${r.meshes.length} mesh(es) loaded`;
+  lastUpdatedEl.textContent = formatLastUpdated(when);
+}
+
+/** Stop following the open folder: the demo or an archive replaces it. */
+function _stopLiveReload() {
+  if (liveReload) { liveReload.dispose(); liveReload = null; }
+  if (unlistenChanges) { unlistenChanges(); unlistenChanges = null; }
+  if (lastUpdatedEl) lastUpdatedEl.textContent = '';
+}
+
+async function _startLiveReload() {
+  _stopLiveReload();
+  const live = createLiveReload({
+    reload: () => _loadDesktopBundle({ frame: false }).then((r) => { live.last = r; }),
+    onReloaded: (when) => _showLoaded(live.last, when),
+    onError: (err) => {
+      statusEl.textContent = `Reload failed: ${err.message} (showing the last good model)`;
+      console.error(err);
+    },
+  });
+  liveReload = live;
+  const unlisten = await onBundleChanged((paths) => live.notify(paths));
+  if (liveReload === live) unlistenChanges = unlisten; else unlisten();
+}
+
+async function _openDesktopBundle(path) {
+  statusEl.textContent = 'Opening…';
+  try {
+    const opened = await openBundle(path);
+    if (!opened) {
+      statusEl.textContent = currentGroup ? `${currentGroup.name} — loaded` : 'Viewer ready — open a .oebf folder to begin';
+      return;
+    }
+    currentDirHandle = null;
+    demoLoaded = false;
+    editProfilesBtn.disabled = true; // the workspace cannot read a desktop folder yet
+    statusEl.textContent = 'Loading…';
+    const r = await _loadDesktopBundle({ frame: true });
+    _showLoaded(r, new Date());
+    await _startLiveReload();
+  } catch (err) {
+    statusEl.textContent = `Error: ${err.message}`;
+    console.error(err);
+  }
+}
+
+if (desktop) {
+  initialBundle().then((path) => { if (path) return _openDesktopBundle(path); }).catch((err) => console.error(err));
+}
+
 document.getElementById('open-dir-btn').addEventListener('click', async () => {
+  if (desktop) { await _openDesktopBundle(null); return; }
   if (!window.showDirectoryPicker) {
     statusEl.textContent = 'Your browser does not support folder opening (Firefox). Use "Open archive" instead.';
     return;
@@ -234,6 +301,7 @@ document.getElementById('open-dir-btn').addEventListener('click', async () => {
 });
 
 document.getElementById('load-demo-btn').addEventListener('click', async () => {
+  _stopLiveReload();
   statusEl.textContent = 'Loading demo…';
   try {
     const resp = await fetch(import.meta.env.BASE_URL + 'terraced-house.oebfz');
@@ -258,6 +326,7 @@ document.getElementById('open-file-btn').addEventListener('click', () => {
   input.onchange = async () => {
     const file = input.files[0];
     if (!file) return;
+    _stopLiveReload();
     statusEl.textContent = 'Loading…';
     try {
       const result = await loadBundleZstd(file);

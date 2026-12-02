@@ -1,5 +1,7 @@
 # macOS File Watching — Implementation Plan
 
+> **Superseded (2026-12-02):** the wrapper is Tauri v2, not SwiftUI. See `2026-12-02-tauri-file-watching-design.md`.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Implement real-time file watching for the macOS OEBF wrapper so that LLM edits to bundle JSON files are reflected in the 3D view within 1 second.

@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 node_modules/
 dist/
+viewer/dist-desktop/
 example/*/ifc/last_export.ifc
 .DS_Store
 .worktrees/

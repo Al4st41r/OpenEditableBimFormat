@@ -1,0 +1,12 @@
+[package]
+name = "oebf-watch"
+version = "0.1.0"
+edition = "2021"
+description = "Watches an open OEBF bundle folder and reports changed entity files"
+publish = false
+
+[dependencies]
+notify = "8"
+
+[dev-dependencies]
+tempfile = "3"

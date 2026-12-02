@@ -1,5 +1,7 @@
 # macOS Wrapper — File Watching Design
 
+> **Superseded (2026-12-02):** the wrapper is Tauri v2, not SwiftUI. See `2026-12-02-tauri-file-watching-design.md`.
+
 **Date:** 2026-03-03
 **Status:** Approved
 **Relates to:** GitHub issue #15 (macOS file watching)

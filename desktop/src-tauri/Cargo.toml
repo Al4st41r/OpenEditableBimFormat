@@ -1,0 +1,22 @@
+[package]
+name = "oebf-desktop"
+version = "0.1.0"
+description = "OEBF desktop viewer: reloads when files in the open bundle change"
+edition = "2021"
+publish = false
+
+[lib]
+# The `_lib` suffix keeps the library name distinct from the binary name
+# (a Cargo limitation on Windows, see the Tauri v2 project template).
+name = "oebf_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+oebf-watch = { path = "../oebf-watch" }

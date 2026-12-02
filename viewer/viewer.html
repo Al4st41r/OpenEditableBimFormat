@@ -23,7 +23,9 @@
     #ui button:hover:not(:disabled) { background: #444; }
     #ui button:disabled { opacity: 0.4; cursor: default; }
     #ui .home-link { vertical-align: top; height: 30px; margin-right: 4px; }
-    #status { margin-top: 8px; opacity: 0.6; }
+    #status { margin-top: 8px; opacity: 0.6; display: inline-block; }
+    #last-updated { margin-left: 8px; opacity: 0.6; }
+    #last-updated:empty { display: none; }
     /* Phones (#160): the buttons show only their icons (each has a title), so they stay on one row. */
     @media (max-width: 699px) {
       #ui { top: 8px; left: 8px; right: 8px; }
@@ -41,6 +43,7 @@
     <button id="open-file-btn" title="Open a .oebfz archive (or a .zip saved by an earlier version)"><i data-icon="open-archive"></i><span class="lbl">Open archive</span></button>
     <button id="edit-profiles-btn" disabled title="Open the profiles of the loaded bundle in the workspace (the demo opens there at once; open a folder or archive there again)"><i data-icon="layers"></i><span class="lbl">View profiles</span></button>
     <p id="status">No project loaded</p>
+    <span id="last-updated"></span>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>
