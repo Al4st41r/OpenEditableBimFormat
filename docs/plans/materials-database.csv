@@ -5,6 +5,7 @@ masonry,Masonry & Blocks,concrete-block-dense,Concrete Block (Dense),0.073,2300,
 masonry,Masonry & Blocks,concrete-block-lightweight,Concrete Block (Lightweight),0.067,1400,0.19,ICE,,Aerated or lightweight aggregate,#BDBDBD
 masonry,Masonry & Blocks,autoclaved-aerated-concrete,Autoclaved Aerated Concrete (AAC),0.3,600,0.11,ICE,,Lightweight insulating block,#E0E0E0
 insulation,Insulation Materials,mineral-wool,Mineral Wool (Rock/Glass),1.28,30,0.034,ICE,,Average mineral wool insulation,#F5C842
+insulation,Insulation Materials,cavity-barrier,Cavity Barrier,1.28,30,0.034,ICE,,Stone mineral wool cavity barrier; same data as mineral wool,#F2A9BE
 insulation,Insulation Materials,eps,Expanded Polystyrene (EPS),3.5,20,0.038,ICE,,Standard EPS board,#F5F5F0
 insulation,Insulation Materials,xps,Extruded Polystyrene (XPS),7.5,35,0.033,ICE,,Higher carbon than EPS,#4FC3F7
 insulation,Insulation Materials,pir-pur,PIR/PUR Rigid Foam,3.48,30,0.022,ICE,,Polyisocyanurate/Polyurethane,#FFB74D

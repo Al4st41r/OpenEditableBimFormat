@@ -74,6 +74,18 @@
       "notes": "Average mineral wool insulation"
     },
     {
+      "id": "cavity-barrier",
+      "name": "Cavity Barrier",
+      "category": "insulation",
+      "category_name": "Insulation Materials",
+      "colour_hex": "#F2A9BE",
+      "carbon_kgCO2e_per_kg": 1.28,
+      "density_kg_per_m3": 30,
+      "thermal_conductivity_W_mK": 0.034,
+      "source": "ICE",
+      "notes": "Stone mineral wool cavity barrier; same data as mineral wool"
+    },
+    {
       "id": "eps",
       "name": "Expanded Polystyrene (EPS)",
       "category": "insulation",
