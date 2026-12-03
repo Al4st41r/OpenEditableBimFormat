@@ -36,6 +36,19 @@
  * of the top over the member and then cut by it. A level top gives no `topPlane`, as before. Without memberTops (or
  * with only a heightM), members are drawn to the top's height at the junction as before.
  *
+ * A plan region under a wall's top (#266). A region rises to extrusion_m unless it overlaps, in plan, a member drawn to an
+ * element's top (a memberTops entry with a heightM or planes): then it is cut at the lowest of those members' tops
+ * over it, so a cavity closer or barrier inside a wall never stands above the wall. A member's footprint is the convex
+ * hull of its shapes in plan (a straight wall's whole strip, the gaps where a layer is cut back included, which is
+ * where closers and barriers lie); "overlaps" means the region and that footprint share more than a sliver of area,
+ * so a region that only touches a wall face does not take its top, and one straddling a face takes the top of the
+ * wall it reaches into. The region takes the member's own top whatever it is (a level top: the member's height,
+ * capped at extrusion_m like the member; planes: the same pieces, topPlane and caps as a member shape, with the
+ * member's standing height where no plane applies; a top at or below the datum leaves the region out). A region
+ * in no such member, or any region without memberTops, keeps extrusion_m. A region (or unit) split by a sloping top
+ * gives several prisms, numbered as a member shape's pieces are. The 2D plan reads w1 from these prisms
+ * (drawRole in detailSvg.js), so a region cut below the cut height is drawn seen there, as its wall is.
+ *
  * `skipped` is kept for callers and is always empty now.
  */
 
@@ -160,6 +173,38 @@ function slopedPrisms(pieces, w0, w1) {
 
 const ccw = (pts) => (signedArea(pts) < 0 ? [...pts].reverse() : pts);
 
+const OVERLAP_EPS = 1e-8;   // m²: less than this is a shared edge, not an overlap
+
+/** The convex hull of a set of points (monotone chain), counter-clockwise. */
+function hullOf(pts) {
+  const p = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const half = (list) => list.reduce((h, q) => {
+    while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop();
+    h.push(q);
+    return h;
+  }, []);
+  const lo = half(p), hi = half([...p].reverse());
+  return [...lo.slice(0, -1), ...hi.slice(0, -1)];
+}
+
+/**
+ * The top over a plan region (#266): the planes of every member (with an element's top) whose footprint it overlaps,
+ * the lowest of which wins in topPieces, and the lowest of their standing heights; null when it overlaps none.
+ * @param {Array<{x, y}>} points - the region (or unit)
+ * @param {Array<{ foot: Array<{x, y}>, planes: object[], standing: number }>} feet - members with a top; foot is the
+ *   convex hull of the member's shapes, counter-clockwise
+ */
+function regionTop(points, feet) {
+  const overlaps = (foot) => {
+    let pts = points;
+    for (let i = 0; i < foot.length && pts.length; i++) pts = clipHalf(pts, leftOf(foot[i], foot[(i + 1) % foot.length]));
+    return pts.length > 0 && Math.abs(signedArea(pts)) > OVERLAP_EPS;
+  };
+  const hit = feet.filter((f) => f.foot.length >= 3 && overlaps(f.foot));
+  return hit.length ? { planes: hit.flatMap((f) => f.planes), standing: Math.min(...hit.map((f) => f.standing)) } : null;
+}
+
 function boundsOf(polys) {
   const b = { minU: Infinity, maxU: -Infinity, minV: Infinity, maxV: -Infinity };
   for (const pts of polys) {
@@ -208,6 +253,7 @@ export function buildAxoModel(detail, ctx = {}) {
     }
   });
   const rb = boundsOf(regionPolys.filter(Boolean));
+  const feet = [];   // plan members drawn to an element's top, for the regions inside them (#266)
 
   for (const member of detail.members ?? []) {
     const profile = profileOf(member.profile_id);
@@ -232,12 +278,16 @@ export function buildAxoModel(detail, ctx = {}) {
       top = Math.min(extrusion, Number.isFinite(elementTop?.heightM) ? elementTop.heightM : profile.height_limit_m ?? extrusion);
     }
     const planes = plane === 'plan' && elementTop?.planes?.length ? elementTop.planes : null;
-    if (plane === 'plan' && !planes && !(top > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
 
     // A column is a square prism as long as it is wide, not a strip as long as the detail.
     const length = member.kind === 'column' && profile.width > 0 ? profile.width : extrusion;
     const build = (wallTop) => buildMemberShapes(placed, profile, { plane, length, heightM, runFromM, courses: true, wallTop });
     let built = build(plane === 'plan' ? Math.max(top, 0) : 0);
+    // the regions inside it are cut at its top, even when the member itself is not drawn (a shape's footprint in plan does not depend on its top)
+    if (plane === 'plan' && (planes || Number.isFinite(elementTop?.heightM))) {
+      feet.push({ foot: hullOf(built.shapes.flatMap((s) => s.points)), planes: planes ?? [{ c0: top, cx: 0, cy: 0 }], standing: Math.min(extrusion, profile.height_limit_m ?? extrusion) });
+    }
+    if (plane === 'plan' && !planes && !(top > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
     let tops = null;   // plan with planes: the pieces of each shape under its top
     if (planes) {
       // Where no plane applies the member stands at its profile height (#222); never above the detail's box.
@@ -277,10 +327,19 @@ export function buildAxoModel(detail, ctx = {}) {
     // One prism per unit, so each brick or tile can be selected on its own.
     const units = problems.length ? [{ points: regionPolys[i], ix: 0, iy: 0 }] : expandUnit(regionPolys[i], r);
     for (const u of units) {
-      prisms.push({
+      const base = {
         kind: 'region', role: units.length > 1 ? `region ${i} unit ${u.ix},${u.iy}` : `region ${i}`, regionIndex: i, unit: { ix: u.ix, iy: u.iy },
-        materialId: r.material_id, points: u.points, w0, w1, ...(r.outline_mm !== undefined ? { outlineMm: r.outline_mm } : {}),
+        materialId: r.material_id, ...(r.outline_mm !== undefined ? { outlineMm: r.outline_mm } : {}),
         ...(Number.isInteger(r.priority) && r.priority !== 0 ? { priority: r.priority } : {}),
+      };
+      const top = plane === 'plan' && feet.length ? regionTop(u.points, feet) : null;
+      if (!top) { prisms.push({ ...base, points: u.points, w0, w1 }); continue; }
+      // under a wall's top (#266): cut, split and sloped as a member shape is
+      const pieces = slopedPrisms(topPieces(u.points, top.planes, top.standing), w0, w1);
+      const gone = `Region ${i}: the wall's top is at or below the datum here, so it is not drawn`;
+      if (!pieces.length && !warnings.includes(gone)) warnings.push(gone);
+      pieces.forEach((piece, k) => {
+        prisms.push({ ...base, points: ccw(piece.points), w0: piece.w0, w1: piece.w1, ...(piece.topPlane ? { topPlane: piece.topPlane } : {}), ...(k ? { [PIECE]: k } : {}) });
       });
     }
   });
