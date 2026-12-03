@@ -313,7 +313,7 @@ function memberEditor(m, bundle, a) {
 
 function regionEditor(r, pm, bundle, a) {
   const params = pm.parameters.map((p) => p.name);
-  const vertexRows = r.vertices.map((v, i) => h('div', { class: `vtx${v.selected ? ' selected' : ''}`, onclick: () => a.select({ type: 'region', index: r.index, vertex: i }) },
+  const vertexRows = r.vertices.map((v, i) => h('div', { class: `vtx${v.selected ? ' selected' : ''}`, onclick: (e) => { if (e.target.closest?.('input, select, button, textarea')) return; a.select({ type: 'region', index: r.index, vertex: i }); } },
     h('span', { class: 'note' }, i),
     axisCell(v.x, v.boundX, params, (val) => a.moveVertex(r.index, i, { x: val }), (p) => a.bind(r.index, i, 'x', p), () => a.unbind(r.index, i, 'x')),
     axisCell(v.y, v.boundY, params, (val) => a.moveVertex(r.index, i, { y: val }), (p) => a.bind(r.index, i, 'y', p), () => a.unbind(r.index, i, 'y'))));

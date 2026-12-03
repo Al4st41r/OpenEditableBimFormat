@@ -84,3 +84,31 @@ test('detail editor: DXF import reads bulged polyline segments as arcs (#166)', 
   expect(added[1]).toEqual({ type: 'arc', centre: { x: 1.5, y: 0 }, radius_m: 0.5, start_deg: 180, end_deg: 0 });
   await expect(page.locator('#status')).toContainText('read as arcs');
 });
+
+test('detail editor: typing in a vertex field keeps focus and Backspace keeps the region (#262)', async ({ page }) => {
+  await page.goto('workspace.html?demo=1');
+  await page.waitForFunction(() => window.__detailEditor?.state());
+  await page.waitForTimeout(1500);
+  const count = () => page.evaluate(() => window.__detailEditor.state().doc.geometry.regions.length);
+  const before = await count();
+  expect(before).toBeGreaterThan(0);
+
+  await page.locator('#left-panel .item', { hasText: 'pts' }).first().click();
+  const fold = page.locator('#right-panel');
+  await page.locator('#right-panel summary', { hasText: /^Vertices$/ }).click();
+  const field = () => fold.locator('.vtx').first().locator('input').first();
+  const old = await field().inputValue();
+  await field().click();
+  // The click must not select the vertex and redraw the panel: the field keeps focus.
+  await expect(field()).toBeFocused();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('123');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('4');
+  await page.keyboard.press('Enter');
+
+  expect(await count()).toBe(before);
+  await expect(field()).not.toHaveValue(old);
+  await expect(field()).toHaveValue(/124/);
+});

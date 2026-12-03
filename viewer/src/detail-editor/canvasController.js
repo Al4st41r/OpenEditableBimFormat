@@ -143,10 +143,10 @@ function selectTool(state, event, ctx) {
 
   if (type === 'key') {
     if (state.drag && event.key === 'Escape') return done({ ...state, drag: null, draft: null }, [{ type: 'cancel' }, { type: 'draft', draft: null }, ...clearHint(ctx)]);
-    if (!state.drag && (event.key === 'Delete' || event.key === 'Backspace') && ctx.selection?.type === 'region') {
+    if (!state.drag && event.key === 'Delete' && ctx.selection?.type === 'region') {
       return done(state, [{ type: 'doc', doc: removeRegions(ctx.doc, regionIndices(ctx.selection)), transient: false }, { type: 'select', selection: null }]);
     }
-    if (!state.drag && (event.key === 'Delete' || event.key === 'Backspace') && ctx.selection?.type === 'annotation') {
+    if (!state.drag && event.key === 'Delete' && ctx.selection?.type === 'annotation') {
       return done(state, [{ type: 'doc', doc: removeAnnotation(ctx.doc, ctx.selection.index), transient: false }, { type: 'select', selection: null }]);
     }
     return done(state);
