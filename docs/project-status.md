@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 **Branch:** main
-**Tests:** 3011 JS (Vitest, 199 test files) + 745 Python (730 ifc-tools, 15 live-server) + 7 Rust (`desktop/oebf-watch`) + 102 Playwright e2e
+**Tests:** 3016 JS (Vitest, 200 test files) + 745 Python (730 ifc-tools, 15 live-server) + 7 Rust (`desktop/oebf-watch`) + 103 Playwright e2e
 
 **Profile editor: joint material for coursed region layers (2026-12-02, #255).** A region layer's repeat fields in the profile editor now end with a Joints select: "empty" or a project material. It writes the layer's `joint_material_id`, which the Quantities panel counts as the material in the joints between the units; `profileSerializer.js` reads and writes it, so a profile opened and saved keeps it, and a joint material missing from the library is still listed. The options come from `jointOptions` in `profile-editor/materialPicker.js`. The 3D view still draws only the units; drawing the joints is #259.
 
