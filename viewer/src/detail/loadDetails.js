@@ -100,6 +100,21 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
     return pathCache.get(elementId);
   };
 
+  /**
+   * A wall with no top of its own stands at its profile's height_limit_m (profileSweepHeight): give it that as a level
+   * top, so the regions of a detail placed on it stop there too rather than rising the full extrusion_m (#266).
+   */
+  const withProfileTop = async (element) => {
+    if (element?.top || !element?.profile_id) return element;
+    try {
+      const profile = await profileFor(element.profile_id);
+      const h = profile?.height_limit_m;
+      return typeof h === 'number' && h > 0 ? { ...element, top: { height_at_start_m: h, height_at_end_m: h } } : element;
+    } catch {
+      return element;
+    }
+  };
+
   const profileCache = new Map(); // profileId -> Promise<profile>
   const profileFor = (profileId) => {
     if (!profileCache.has(profileId)) profileCache.set(profileId, readJson(`profiles/${profileId}.json`));
@@ -143,7 +158,7 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
       const elements = new Map();
       for (const id of junction.elements ?? []) {
         try {
-          elements.set(id, await elementFor(id));
+          elements.set(id, await withProfileTop(await elementFor(id)));
           if (!elementPaths.has(id)) elementPaths.set(id, await pointsFor(id));
         } catch { /* not matched to a top */ }
       }

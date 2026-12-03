@@ -131,6 +131,27 @@ function fsHandle(dir) {
   };
 }
 
+describe('placed detail regions stop at the profile height of a wall with no top (#266)', () => {
+  const files = (limit) => ({
+    ...FILES,
+    'elements/element-a.json': { id: 'element-a', path_id: 'path-a', profile_id: 'p1' },
+    'elements/element-b.json': { id: 'element-b', path_id: 'path-b', profile_id: 'p1' },
+    'paths/path-a.json': { segments: [{ type: 'line', start: { x: 2, y: 3, z: 3 }, end: { x: 8, y: 3, z: 3 } }] },
+    'paths/path-b.json': { segments: [{ type: 'line', start: { x: 2, y: 3, z: 3 }, end: { x: 2, y: 7, z: 3 } }] },
+    'profiles/p1.json': { id: 'p1', type: 'Profile', width: 0.3, ...(limit ? { height_limit_m: limit } : {}), assembly: [] },
+  });
+  test('a 1.5 m profile height limit: the region rises 1.5 m from the storey, not the 2.7 m extrusion', async () => {
+    const j = makeJunction('j1');
+    await run([j], files(1.5));
+    expect(bbox(j.detailGeometry).max[2]).toBeCloseTo(4.5, 9);
+  });
+  test('no height limit: the region keeps the extrusion, as before', async () => {
+    const j = makeJunction('j1');
+    await run([j], files(null));
+    expect(bbox(j.detailGeometry).max[2]).toBeCloseTo(5.7, 9);
+  });
+});
+
 describe('example bundle via loadBundle', () => {
   test('returns details and attaches geometry to the four corners without warnings', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
