@@ -165,6 +165,12 @@ describe('select tool: keys', () => {
     expect(of(r, 'select')[0].selection).toBeNull();
   });
 
+  test('Backspace does not delete a selected region or annotation (a lost field focus must not destroy work, #262)', () => {
+    const doc = exampleDetail();
+    expect(of(handleEvent(createController(), key('Backspace'), ctxFor(doc, { type: 'region', index: 0 })), 'doc')).toEqual([]);
+    expect(of(handleEvent(createController(), key('Backspace'), ctxFor(doc, { type: 'annotation', index: 0 })), 'doc')).toEqual([]);
+  });
+
   test('Delete with nothing or a member selected does nothing', () => {
     expect(of(handleEvent(createController(), key('Delete'), ctxFor(exampleDetail())), 'doc')).toEqual([]);
     expect(of(handleEvent(createController(), key('Delete'), ctxFor(exampleDetail(), { type: 'member', role: 'through-wall' })), 'doc')).toEqual([]);
