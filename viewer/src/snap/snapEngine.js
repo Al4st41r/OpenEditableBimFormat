@@ -79,9 +79,12 @@ export function snapPoint(cursor, scene = {}, options = {}) {
   const step = scene.step ?? 0;
 
   const cands = [];
+  // A dragged vertex's neighbours (alignOnly) are never a landing place, by any kind of snap: that collapses an edge.
+  const blocked = points.filter((p) => p.alignOnly);
+  const onBlocked = (q) => blocked.some((p) => Math.abs(p.x - q.x) <= EPS && Math.abs(p.y - q.y) <= EPS);
   const add = (kind, point, label, source = null, guides = [], own = false) => {
     const d = dist(cursor, point);
-    if (d <= tolerance + EPS) cands.push({ kind, point: pt(point), label, source, guides, d, own });
+    if (d <= tolerance + EPS && !onBlocked(point)) cands.push({ kind, point: pt(point), label, source, guides, d, own });
   };
 
   if (kinds.has('endpoint')) for (const p of points) if (!p.alignOnly) add('endpoint', p, 'Endpoint', null, [], !!p.own);
@@ -154,7 +157,7 @@ export function snapPoint(cursor, scene = {}, options = {}) {
       if (dy <= tolerance + EPS && better(h, dy)) h = { p, d: dy };
     }
     // Aligning on both axes must not put the point on an alignment-only neighbour, collapsing an edge: keep the nearer axis.
-    if (v && h && points.some((p) => p.alignOnly && Math.abs(p.x - v.p.x) <= EPS && Math.abs(p.y - h.p.y) <= EPS)) {
+    if (v && h && onBlocked({ x: v.p.x, y: h.p.y })) {
       if (v.d <= h.d) h = null; else v = null;
     }
     if (v && h) {

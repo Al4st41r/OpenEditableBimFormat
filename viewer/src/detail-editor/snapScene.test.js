@@ -106,6 +106,10 @@ describe('buildSnapScene', () => {
       expect(a.kind).toBe('alignment'); expect(a.point).toEqual({ x: 1, y: 0.02 });   // the nearer axis only
       const onto = snapPoint({ x: 1.001, y: 0.001 }, scene, { tolerance: 0.05, kinds });
       expect(onto.point).not.toEqual({ x: 1, y: 0 });
+      // nor by an intersection: another region's edge crossing the own far edge exactly at the neighbour
+      const crossing = { primitives: [rect(0, 0, 0, 1, 1), { ref: { type: 'region', index: 1 }, points: [{ x: -1, y: 0 }, { x: 3, y: 0 }, { x: 3, y: -1 }] }] };
+      const hit = snapPoint({ x: 0.99, y: 0.001 }, buildSnapScene(crossing, { exclude: { regionIndex: 0, vertexIndex: 2 } }), { tolerance: 0.05 });
+      expect(hit.point).not.toEqual({ x: 1, y: 0 });
       const b = snapPoint({ x: 0.5, y: 0.02 }, buildSnapScene(fake, { exclude: { regionIndex: 0, vertexIndex: 2 } }), { tolerance: 0.05, kinds: ['alignment'] });
       expect(b.kind).toBe('alignment'); expect(b.point.y).toBe(0);
     });
