@@ -97,6 +97,8 @@ export const AXO_MEMBER_OFFSET = 4;
 export const AXO_REGION_OFFSET = 2;
 export const AXO_MEMBRANE_OFFSET = 0;
 export const AXO_HIGHLIGHT_OFFSET = -1;
+/** How much further back each solid is pushed than a solid of the same depth class painted over it (#264). */
+export const AXO_OVERLAP_STEP = 2;
 
 /**
  * Whether a prism of an axonometric model (buildAxoModel or a profile's sample sweep) is a membrane. Member and
@@ -118,9 +120,10 @@ export function markMembranes(model, materials = {}) {
 
 /**
  * The polygon-offset parameters of a 3D face material: `polygonOffset`, `polygonOffsetFactor`, `polygonOffsetUnits`.
- * A membrane is nearest (0), then a region, then a member.
+ * A membrane is nearest (0), then a region, then a member. `offset`, when given, replaces the class's value (a solid
+ * under another of its class: axoOffsets in detail-axo/axoScene.js).
  */
-export function axoMaterialParams({ region = false, membrane = false } = {}) {
-  const v = membrane ? AXO_MEMBRANE_OFFSET : region ? AXO_REGION_OFFSET : AXO_MEMBER_OFFSET;
+export function axoMaterialParams({ region = false, membrane = false, offset } = {}) {
+  const v = offset ?? (membrane ? AXO_MEMBRANE_OFFSET : region ? AXO_REGION_OFFSET : AXO_MEMBER_OFFSET);
   return { polygonOffset: v !== 0, polygonOffsetFactor: v, polygonOffsetUnits: v };
 }
