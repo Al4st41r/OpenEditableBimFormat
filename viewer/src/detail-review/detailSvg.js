@@ -11,12 +11,17 @@
  * A solid the cut plane passes through is drawn as a tinted fill, a hatch and an outline at the cut weight. A solid
  * wholly beyond the cut is seen, not cut: it is drawn as an outline only, at the seen weight, under the cut solids
  * (see `drawRole`). A solid between the viewer and the cut is left out.
+ *
+ * A plan solid with a sloping top (`topPlane`, #253) is first split at the plan's cut height (`splitAtCutHeight`):
+ * the part of its outline where the top is at or above the cut is cut, the part below it is seen. A member shape
+ * split into pieces only for its top (ids item-n, item-n.1, ...: buildAxoModel) is outlined as one shape: the edges
+ * its pieces share are not drawn (`openEdges`), so the drawing shows no split lines inside a member.
  */
 
 import { resolveLineweight, functionForCategory, DEFAULT_LINEWEIGHTS, HAIRLINE_MM } from '../lineweights.js';
 import { NONE_COLOUR } from './overlays.js';
 import { fill2d } from '../materialFill.js';
-import { paintOrder } from './visibleArea.js';
+import { paintOrder, clipHalf, topAt } from './visibleArea.js';
 import { isMembrane, membranePenMm, MEMBRANE_INK, MEMBRANE_THIN_PEN_MM } from '../membrane.js';
 import { signedArea } from '../detail/regionGeometry.js';
 import { guideSvg } from './guideSvg.js';
@@ -100,6 +105,83 @@ export function drawRole(prism, plane, cutHeight = null) {
 }
 
 /**
+ * A plan prism with a sloping top (topPlane) whose top passes through the cut height, split along the line where
+ * the top is at the cut height (a straight line in plan, the top being a plane): the part where the top is at or
+ * above the cut keeps w1 (drawRole: cut); the part below it gets w1 = cutHeight (drawRole: seen). Any other prism
+ * comes back alone and unchanged. Both parts keep the prism's id.
+ * @returns {object[]}
+ */
+export function splitAtCutHeight(prism, cutHeight) {
+  const t = prism.topPlane;
+  if (!t || !Number.isFinite(cutHeight) || !(prism.w0 <= cutHeight && cutHeight < prism.w1)) return [prism];
+  const cut = clipHalf(prism.points, (p) => topAt(t, p) - cutHeight);
+  const below = clipHalf(prism.points, (p) => cutHeight - topAt(t, p));
+  const real = (pts) => Math.abs(signedArea(pts)) > 1e-12;
+  if (!real(below)) return [prism];
+  if (!real(cut)) return [{ ...prism, w1: cutHeight }];
+  return [{ ...prism, points: cut }, { ...prism, points: below, w1: cutHeight }];
+}
+
+/** Edges of two outlines that lie on one line and overlap by less than this (m) are not shared. */
+const SHARED_EPS = 1e-6;
+
+/**
+ * The edges of a polygon, less the stretches that lie along an edge of one of `others` (pieces of the same shape):
+ * the outline the pieces have together. Returns segments [a, b].
+ */
+export function openEdges(points, others) {
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < SHARED_EPS) continue;
+    const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+    const off = (p) => Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux);   // distance from the edge's line
+    const along = (p) => (p.x - a.x) * ux + (p.y - a.y) * uy;
+    const shared = [];
+    for (const o of others) {
+      for (let j = 0; j < o.length; j++) {
+        const c = o[j], d = o[(j + 1) % o.length];
+        if (off(c) > SHARED_EPS || off(d) > SHARED_EPS) continue;
+        const lo = Math.max(0, Math.min(along(c), along(d))), hi = Math.min(len, Math.max(along(c), along(d)));
+        if (hi - lo > SHARED_EPS) shared.push([lo, hi]);
+      }
+    }
+    shared.sort((p, q) => p[0] - q[0]);
+    let t = 0;
+    const at = (s) => ({ x: a.x + ux * s, y: a.y + uy * s });
+    for (const [lo, hi] of shared) {
+      if (lo - t > SHARED_EPS) out.push([at(t), at(lo)]);
+      t = Math.max(t, hi);
+    }
+    if (len - t > SHARED_EPS) out.push([t === 0 ? a : at(t), b]);
+  }
+  return out;
+}
+
+/**
+ * SVG path data for segments in order round an outline (openEdges): touching segments are joined into one line, so
+ * its corners are mitred; a closed loop ends in Z.
+ */
+export function segmentsPath(segs, pt) {
+  const same = (p, q) => Math.abs(p.x - q.x) < SHARED_EPS && Math.abs(p.y - q.y) < SHARED_EPS;
+  const runs = [];
+  for (const [a, b] of segs) {
+    const run = runs[runs.length - 1];
+    if (run && same(run[run.length - 1], a)) run.push(b);
+    else runs.push([a, b]);
+  }
+  if (runs.length > 1 && same(runs[runs.length - 1].at(-1), runs[0][0])) runs[0] = [...runs.pop(), ...runs[0].slice(1)];
+  return runs.map((r) => {
+    const closed = r.length > 3 && same(r[0], r.at(-1));
+    return `M${(closed ? r.slice(0, -1) : r).map(pt).join('L')}${closed ? 'Z' : ''}`;
+  }).join('');
+}
+
+/** The member shape a prism is a piece of: its id without the piece number (item-3.1 -> item-3). */
+const shapeOf = (p) => String(p.id).replace(/\.\d+$/, '');
+
+/**
  * @param {object} model - result of buildAxoModel
  * @param {{ materials?: Map<string, object>, profiles?: Map<string, object>, scale?: number, hairline?: boolean,
  *           selectedId?: string|string[]|Set<string>|null, fills?: Map<string, string|null> }} [opts]
@@ -131,20 +213,47 @@ export function buildDetailSvg(model, opts = {}) {
 
   // Larger solids first, so a small item is never hidden under a large one (paintOrder; the 3D pick and the carbon
   // total use the same rule).
+  // A plan solid with a sloping top is split at the cut height first; the order of the whole solids is kept.
   const role = (p) => drawRole(p, model.plane, model.cutHeight);
-  const styled = paintOrder(model.prisms.filter((p) => role(p) === 'cut')).map((p) => ({ p, s: styleFor(p, { ...opts, k }) }));
+  const parts = (list) => (model.plane === 'plan' ? list.flatMap((p) => splitAtCutHeight(p, model.cutHeight)) : list);
+  const drawn = parts(paintOrder(model.prisms));
+  // The pieces of one member shape drawn the same way (cut, or seen) are outlined together (openEdges).
+  const groups = new Map();
+  const shapes = new Map();
+  const groupKey = (p) => (p.id == null ? p : `${shapeOf(p)}\u0000${role(p)}`);
+  const add = (map, key, p) => (map.has(key) ? map.get(key).push(p) : map.set(key, [p]));
+  for (const p of drawn) {
+    add(groups, groupKey(p), p);
+    add(shapes, p.id == null ? p : shapeOf(p), p);
+  }
+  const piecesWith = (p) => groups.get(groupKey(p));
+  // A piece is styled as its whole shape, so a sliver of a wall is not taken for a membrane (THIN_SOLID_MM).
+  const whole = (p) => {
+    const all = shapes.get(p.id == null ? p : shapeOf(p));
+    return all.length > 1 ? { ...p, points: all.flatMap((q) => q.points) } : p;
+  };
+  const styled = drawn.filter((p) => role(p) === 'cut').map((p) => ({ p, s: styleFor(whole(p), { ...opts, k }) }));
   const defs = hatchDefs(styled.map(({ s }) => ({ kind: s.hatchKind, weight: s.hatch })));
+  /** Path data for the edges of p no other piece of its shape shares, or null when p is drawn whole. */
+  const ownEdges = (p) => {
+    const group = piecesWith(p);
+    if (group.length < 2) return null;
+    return segmentsPath(openEdges(p.points, group.filter((q) => q !== p).map((q) => q.points)), pt);
+  };
 
   // Seen solids: one outline per distinct shape (units in a row behind the cut share one), under the cut solids.
   let seen = '';
   const seenDone = new Set();
-  for (const p of model.prisms) {
+  for (const p of drawn) {
     if (role(p) !== 'seen') continue;
-    const key = p.points.map(pt).join(' ');
+    const d = ownEdges(p);
+    const key = d ?? p.points.map(pt).join(' ');
     if (seenDone.has(key)) continue;
     seenDone.add(key);
+    if (d === '') continue;
     const profile = p.kind === 'member' ? profileOf(opts.profiles, p.profileId) : undefined;
-    seen += `<polygon class="seen" data-seen="${esc(p.id)}" points="${key}" fill="none" stroke="#000" stroke-width="${resolveLineweight('seen', { profile })}" stroke-linejoin="miter" pointer-events="none"/>`;
+    const shape = d === null ? `<polygon class="seen" data-seen="${esc(p.id)}" points="${key}"` : `<path class="seen" data-seen="${esc(p.id)}" d="${d}"`;
+    seen += `${shape} fill="none" stroke="#000" stroke-width="${resolveLineweight('seen', { profile })}" stroke-linejoin="miter" pointer-events="none"/>`;
   }
 
   // An overlay colour for a solid, or undefined when no overlay applies to it.
@@ -174,7 +283,10 @@ export function buildDetailSvg(model, opts = {}) {
     if (s.hatchKind !== 'none') {
       fills += `<polygon class="hatch" points="${points(p)}" fill="url(#${patternId(s.hatchKind, s.hatch)})" stroke="none" pointer-events="none"/>`;
     }
-    outlines += `<polygon class="outline${isSelected(p.id) ? ' selected' : ''}" data-item="${esc(p.id)}" points="${points(p)}" fill="none" ` +
+    const d = ownEdges(p);
+    const shape = d === null ? `<polygon class="outline${isSelected(p.id) ? ' selected' : ''}" data-item="${esc(p.id)}" points="${points(p)}"`
+      : `<path class="outline${isSelected(p.id) ? ' selected' : ''}" data-item="${esc(p.id)}" d="${d}"`;
+    outlines += `${shape} fill="none" ` +
       `stroke="${s.thin && isKey(overlayOf(p.id)) ? overlayOf(p.id) : '#000'}" stroke-width="${s.thin && isKey(overlayOf(p.id)) ? 0.7 : s.cut}" stroke-linejoin="miter" stroke-linecap="butt" pointer-events="none"/>`;
     // The membrane line: the shape's own outline at the membrane pen, so it follows an upstand or a lapped tape.
     if (s.membrane) {

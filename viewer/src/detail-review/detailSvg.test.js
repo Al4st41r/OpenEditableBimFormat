@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { buildAxoModel } from '../detail-axo/detailAxo.js';
-import { buildDetailSvg, styleFor, tint, drawRole } from './detailSvg.js';
+import { buildDetailSvg, styleFor, tint, drawRole, splitAtCutHeight } from './detailSvg.js';
 import { hatchKindFor, hatchDefs, patternId } from './hatches.js';
 import { NONE_COLOUR } from './overlays.js';
 
@@ -348,5 +348,118 @@ describe('a region outline weight', () => {
     const model = buildAxoModel(detail, { profiles: new Map() });
     expect(model.prisms[0].outlineMm).toBe(0.13);
     expect(buildDetailSvg(model, { materials }).svg).toMatch(/class="outline"[^>]*stroke-width="0\.13"/);
+  });
+});
+
+describe('sloping plan tops and the cut height (#257)', () => {
+  const rectPts = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  const planModel = (prisms, cutHeight = 1) => ({ plane: 'plan', extrusion: 3, cutHeight, warnings: [], skipped: [], refLines: [], annotations: [], prisms, bounds: { minU: 0, maxU: 2, minV: 0, maxV: 0.2 } });
+  // a wall 2 m long and 0.2 m thick whose top falls from 1.5 at x = 0 to 0.5 at x = 2: at the 1 m cut at x = 1
+  const sloping = { id: 'item-0', kind: 'member', materialId: 'm', points: rectPts(0, 0, 2, 0.2), w0: 0, w1: 1.5, topPlane: { c0: 1.5, cx: -0.5, cy: 0 } };
+  const xsOf = (pts) => pts.map((p) => p.x);
+
+  it('splits a piece whose top slopes through the cut height: cut where the top is at or above it, seen below', () => {
+    const parts = splitAtCutHeight(sloping, 1);
+    expect(parts).toHaveLength(2);
+    const [cut, seen] = parts;
+    expect(Math.max(...xsOf(cut.points))).toBeCloseTo(1, 12);
+    expect(Math.min(...xsOf(seen.points))).toBeCloseTo(1, 12);
+    expect(drawRole(cut, 'plan', 1)).toBe('cut');
+    expect(drawRole(seen, 'plan', 1)).toBe('seen');
+    expect(cut.id).toBe('item-0');
+    expect(seen.id).toBe('item-0');
+  });
+  it('leaves a piece wholly below the cut seen, one wholly above hidden, and a level prism alone', () => {
+    const low = { ...sloping, w1: 0.8, topPlane: { c0: 0.8, cx: -0.1, cy: 0 } };
+    expect(splitAtCutHeight(low, 1)).toEqual([low]);
+    expect(drawRole(low, 'plan', 1)).toBe('seen');
+    const high = { ...sloping, w0: 1.1 };
+    expect(splitAtCutHeight(high, 1)).toEqual([high]);
+    const level = { ...sloping, topPlane: undefined };
+    expect(splitAtCutHeight(level, 1)).toEqual([level]);
+    // a top that only touches the cut height at a corner is seen, not cut
+    const touching = { ...sloping, w1: 1, topPlane: { c0: 1, cx: -0.25, cy: 0 } };
+    expect(splitAtCutHeight(touching, 1).map((p) => drawRole(p, 'plan', 1))).toEqual(['seen']);
+  });
+  it('draws a sloping piece partly cut and partly seen in the 2D plan', () => {
+    const { svg } = buildDetailSvg(planModel([sloping]), { materials: new Map([['m', { category: 'timber' }]]) });
+    const fill = svg.match(/<polygon data-item="item-0"[^>]*points="([^"]+)"/);
+    const xs = fill[1].split(' ').map((p) => Number(p.split(',')[0]));
+    expect(Math.max(...xs)).toBeCloseTo(200, 6);                 // the cut fill stops at x = 1 m (200 sheet mm at 1:5)
+    expect(svg).toMatch(/<polygon class="seen" data-seen="item-0"/);
+    const seen = svg.match(/<polygon class="seen"[^>]*points="([^"]+)"/)[1].split(' ').map((p) => Number(p.split(',')[0]));
+    expect(Math.min(...seen)).toBeCloseTo(200, 6);
+    expect(Math.max(...seen)).toBeCloseTo(400, 6);
+  });
+  it('draws a sloping piece wholly below the cut as seen only', () => {
+    const low = { ...sloping, w1: 0.8, topPlane: { c0: 0.8, cx: -0.1, cy: 0 } };
+    const { svg } = buildDetailSvg(planModel([low]), {});
+    expect(svg).not.toContain('data-item="item-0"');
+    expect(svg.match(/class="seen"/g)).toHaveLength(1);
+  });
+  it('outlines the pieces of one member as one shape, with no split line between them', () => {
+    // a ridge at x = 1: item-0 rises to it, item-0.1 falls from it; both above the cut
+    const a = { id: 'item-0', kind: 'member', materialId: 'm', points: rectPts(0, 0, 1, 0.2), w0: 0, w1: 2.5, topPlane: { c0: 2, cx: 0.5, cy: 0 } };
+    const b = { id: 'item-0.1', kind: 'member', materialId: 'm', points: rectPts(1, 0, 2, 0.2), w0: 0, w1: 2.5, topPlane: { c0: 3, cx: -0.5, cy: 0 } };
+    const { svg } = buildDetailSvg(planModel([a, b]), {});
+    const outlines = [...svg.matchAll(/<path class="outline" data-item="([^"]+)" d="([^"]+)"/g)];
+    expect(outlines.map((m) => m[1]).sort()).toEqual(['item-0', 'item-0.1']);
+    // no outline runs along x = 1 (200 sheet mm): each piece draws three sides, as one line
+    for (const [, , d] of outlines) {
+      expect(d.match(/M/g)).toHaveLength(1);
+      expect(d.split(/[ML]/).filter(Boolean)).toHaveLength(4);
+      const pts = d.split(/[ML]/).filter(Boolean).map((p) => p.split(',').map(Number));
+      const atRidge = pts.filter(([x]) => Math.abs(x - 200) < 1e-6);
+      expect(atRidge).toHaveLength(2);       // the line ends there, it does not run along it
+      expect(pts[0][0] === 200 && pts[pts.length - 1][0] === 200).toBe(true);
+    }
+    // the fills stay one per piece, so each piece can still be selected
+    expect(svg.match(/<polygon data-item=/g)).toHaveLength(2);
+    // other prisms with no pieces keep their whole polygon outline
+    expect(buildDetailSvg(planModel([a]), {}).svg).toMatch(/<polygon class="outline" data-item="item-0"/);
+  });
+  it('keeps the line where a member passes from cut to seen, and merges the seen pieces', () => {
+    // item-0 is cut over x < 1 and seen beyond; item-0.1 is wholly seen: the seen part of item-0 and item-0.1 read as one
+    const a = { ...sloping };
+    const b = { id: 'item-0.1', kind: 'member', materialId: 'm', points: rectPts(2, 0, 3, 0.2), w0: 0, w1: 0.5, topPlane: { c0: 1.5, cx: -0.5, cy: 0 } };
+    const { svg } = buildDetailSvg(planModel([a, b]), {});
+    const cutOutline = svg.match(/<polygon class="outline" data-item="item-0"[^>]*points="([^"]+)"/);
+    expect(cutOutline).not.toBeNull();     // the cut part is the only cut piece: a whole outline, closed at x = 1
+    const seen = [...svg.matchAll(/<path class="seen" data-seen="([^"]+)" d="([^"]+)"/g)];
+    expect(seen.map((m) => m[1]).sort()).toEqual(['item-0', 'item-0.1']);
+    for (const [, , d] of seen) {
+      const xs = d.split(/[ML]/).filter(Boolean).map((p) => Number(p.split(',')[0]));
+      // nothing drawn along x = 2 m (400 sheet mm), where the seen pieces meet
+      expect(xs.filter((x) => Math.abs(x - 400) < 1e-6)).toHaveLength(2);
+    }
+  });
+  it('splits a member sloped by memberTops in buildAxoModel and draws no split line between its pieces', () => {
+    const detail = {
+      id: 'd', plane: 'plan', cut_height_m: 1,
+      members: [{ role: 'leaf', kind: 'wall', profile_id: 'p1', extent: 'forward', placement: { offset_x_m: 0, offset_y_m: 0, rotation_deg: 0 } }],
+      geometry: { extrusion_m: 3, regions: [] },
+    };
+    const profile = { id: 'p1', origin: { x: 0, y: 0 }, width: 0.2, height_limit_m: 2.4, assembly: [{ layer: 1, name: 'leaf', thickness: 0.2, material_id: 'm', function: 'structure' }] };
+    // a gable over the 3 m run: the top is 0.5 at both ends and 2 at x = 1.5
+    const planes = [{ c0: 0.5, cx: 1, cy: 0 }, { c0: 3.5, cx: -1, cy: 0 }];
+    const model = buildAxoModel(detail, { profiles: new Map([['p1', profile]]), memberTops: new Map([['leaf', { heightM: 2, planes }]]) });
+    const ids = model.prisms.map((p) => p.id);
+    expect(ids.some((id) => /\.\d+$/.test(id))).toBe(true);   // split at the ridge
+    const { svg } = buildDetailSvg(model, {});
+    // cut between x = 0.5 and 2.5 (where the top is at or above 1 m), seen beyond
+    const cutXs = [...svg.matchAll(/<polygon data-item="[^"]+"[^>]*points="([^"]+)"/g)].flatMap((m) => m[1].split(' ').map((p) => Number(p.split(',')[0])));
+    expect(Math.min(...cutXs)).toBeCloseTo(100, 6);
+    expect(Math.max(...cutXs)).toBeCloseTo(500, 6);
+    expect(svg.match(/class="seen"/g)?.length).toBeGreaterThan(0);
+    // no cut outline runs across the wall at the ridge (x = 1.5 m, 300 sheet mm)
+    const outlineD = [...svg.matchAll(/class="outline" data-item="[^"]+" d="([^"]+)"/g)].map((m) => m[1]);
+    expect(outlineD.length).toBeGreaterThan(1);
+    for (const d of outlineD) {
+      const pts = d.replace(/Z$/, '').split(/[ML]/).filter(Boolean).map((p) => p.split(',').map(Number));
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const across = Math.abs(pts[i][0] - 300) < 1e-6 && Math.abs(pts[i + 1][0] - 300) < 1e-6;
+        expect(across).toBe(false);
+      }
+    }
   });
 });

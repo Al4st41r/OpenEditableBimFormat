@@ -45,11 +45,23 @@ describe('plan regions under a wall top (#266)', () => {
     expect(regionsOf(m)[0].w1).toBeCloseTo(2.4, 9);
   });
 
-  test('the region takes the wall\'s own height: never above the extrusion, as the wall', () => {
+  test('the region takes the wall\'s own height, above the extrusion as the wall is (#257)', () => {
     const m = buildAxoModel(plan([region('mat-x', 0, 0.1, -0.05, 0.05)]), { profiles, memberTops: level(3.5) });
     const wall = m.prisms.find((p) => p.kind === 'member');
-    expect(wall.w1).toBe(2.7);
-    expect(regionsOf(m)[0].w1).toBe(2.7);
+    expect(wall.w1).toBe(3.5);
+    expect(regionsOf(m)[0].w1).toBe(3.5);
+  });
+
+  test('outside a bounded plane the region stands at the wall\'s profile height, as the wall, not at the extrusion (#257)', () => {
+    // a bounded plane at 3.5 m over x < 0 only; the wall's profile height (3 m) is above the detail's box (2.7 m)
+    const tall = new Map([['profile-wall', { ...wallProfile, height_limit_m: 3 }]]);
+    const boundary = [{ x: -5, y: -1 }, { x: 0, y: -1 }, { x: 0, y: 1 }, { x: -5, y: 1 }];
+    const tops = new Map([['wall', { heightM: 3.5, planes: [{ c0: 3.5, cx: 0, cy: 0, boundary }] }]]);
+    const m = buildAxoModel(plan([region('mat-x', 0.2, 0.3, -0.05, 0.05)]), { profiles: tall, memberTops: tops });
+    const walls = m.prisms.filter((p) => p.kind === 'member').map((p) => p.w1);
+    expect(Math.min(...walls)).toBeCloseTo(3, 9);
+    expect(Math.max(...walls)).toBeCloseTo(3.5, 9);
+    expect(regionsOf(m)[0].w1).toBeCloseTo(3, 9);
   });
 
   test('a region over two walls takes the lower top', () => {
@@ -108,11 +120,15 @@ describe('plan regions under a sloping top (#266)', () => {
     expect(new Set(m.prisms.map((p) => p.id)).size).toBe(m.prisms.length);
   });
 
-  test('a sloping top that rises past the extrusion is drawn level there', () => {
+  test('a sloping top that rises past the extrusion is followed above it, as the wall\'s is (#257)', () => {
     const steep = new Map([['wall', { heightM: 2.6, planes: [{ c0: 2.6, cx: 1, cy: 0 }] }]]);
-    const rs = regionsOf(buildAxoModel(plan([region('mat-x', -0.2, 0.2, -0.05, 0.05)]), { profiles, memberTops: steep }));
-    expect(Math.max(...rs.map((p) => p.w1))).toBeCloseTo(2.7, 9);
-    expect(rs.some((p) => !p.topPlane && Math.abs(p.w1 - 2.7) < 1e-9)).toBe(true);
+    const m = buildAxoModel(plan([region('mat-x', -0.2, 0.2, -0.05, 0.05)]), { profiles, memberTops: steep });
+    const rs = regionsOf(m);
+    expect(rs).toHaveLength(1);
+    expect(rs[0].topPlane).toEqual({ c0: 2.6, cx: 1, cy: 0 });
+    expect(rs[0].w1).toBeCloseTo(2.8, 9);
+    // the wall it lies in goes as high
+    expect(Math.max(...m.prisms.filter((p) => p.kind === 'member').map((p) => p.w1))).toBeGreaterThanOrEqual(2.8 - 1e-9);
   });
 });
 

@@ -7,7 +7,7 @@
  *
  *   plan     the polygon lies in the horizontal plane (u, v), and w is up. Regions rise from the
  *            datum by extrusion_m (as detailToGeometry does). Members rise by their profile's
- *            height_limit_m, never beyond extrusion_m.
+ *            height_limit_m, never beyond extrusion_m (a member drawn to its wall's top, below, may pass it).
  *
  * A column member is as long as it is wide (its profile width), not as long as the detail.
  *   section  the polygon lies in the vertical plane (u across, v up), and w runs along the member,
@@ -26,26 +26,30 @@
  * that uses the detail), a member that stands for an element with a `top` is drawn to that top instead of its
  * profile's height_limit_m. In a section its shapes are cut below the top's line across the wall. In a plan the top
  * varies over the member (#253): each member shape is split where a different plane is the lowest (a ridge) and where
- * a bounded plane's boundary runs (a convex boundary exactly; a non-convex one by testing the piece's centroid), and
- * each piece rises to its plane, carried as the prism's `topPlane` { c0, cx, cy } (the top at (x, y) is
- * c0 + cx * x + cy * y; w1 is the highest point of it on the piece). Members still stop at extrusion_m, the height of
- * the detail's box: a piece where the plane rises above it (or above a course's own top) is split off there and drawn
- * level. A piece is cut where its plane falls to the datum (or to a course's base) and dropped below it. A bounded
- * plane sets the top inside its boundary, raising as well as cutting (#253, as in wallTop.js); where no plane applies
- * the member stands at its profile's height_limit_m. Brick courses are laid up to the highest point
- * of the top over the member and then cut by it. A level top gives no `topPlane`, as before. Without memberTops (or
- * with only a heightM), members are drawn to the top's height at the junction as before.
+ * a bounded plane's boundary runs, and each piece rises to its plane, carried as the prism's `topPlane` { c0, cx, cy }
+ * (the top at (x, y) is c0 + cx * x + cy * y; w1 is the highest point of it on the piece). A boundary is cut exactly,
+ * convex or not (#257): a non-convex one is split into convex parts (ear clipping, then diagonals removed where the
+ * union stays convex), and the shape is clipped to each part (inside) and cut away from every part (outside); only a
+ * self-intersecting boundary, which cannot be split so, falls back to testing each piece's centroid. A member whose
+ * wall has a top is drawn up to it, however high, not stopped at extrusion_m, the height of the detail's box (#257);
+ * where no plane applies it stands at its profile's height_limit_m. A piece is split where its plane rises above a
+ * course's own top (drawn level there), and cut where its plane falls to the datum (or to a course's base) and dropped
+ * below it. A bounded plane sets the top inside its boundary, raising as well as cutting (#253, as in wallTop.js).
+ * Brick courses are laid up to the highest point of the top over the member and then cut by it. A level top gives no
+ * `topPlane`, as before. With only a heightM, members are drawn level at the top's height at the junction. Without
+ * memberTops, members rise by their profile's height_limit_m within extrusion_m, as before.
  *
- * A plan region under a wall's top (#266). A region rises to extrusion_m unless it overlaps, in plan, a member: then it is
- * cut at the lowest of those members' tops over it, whatever sets them (an element's top from memberTops, level or
- * sloping, or else the profile's height_limit_m, within extrusion_m), so a cavity closer or barrier inside a wall never stands above the wall. A member's footprint is the convex
- * hull of its shapes in plan (a straight wall's whole strip, the gaps where a layer is cut back included, which is
- * where closers and barriers lie); "overlaps" means the region and that footprint share more than a sliver of area,
- * so a region that only touches a wall face does not take its top, and one straddling a face takes the top of the
- * wall it reaches into. The region takes the member's own top whatever it is (a level top: the member's height,
- * capped at extrusion_m like the member; planes: the same pieces, topPlane and caps as a member shape, with the
- * member's standing height where no plane applies; a top at or below the datum leaves the region out). A region
- * in no such member, or any region without memberTops, keeps extrusion_m. A region (or unit) split by a sloping top
+ * A plan region under a wall's top (#266). A region rises to extrusion_m unless it overlaps, in plan, a member: then it
+ * is cut at the lowest of those members' tops over it, whatever sets them (an element's top from memberTops, level or
+ * sloping, however high (#257), or else the profile's height_limit_m, within extrusion_m), so a cavity closer or
+ * barrier inside a wall never stands above the wall. A member's footprint is the convex hull of its shapes in plan (a
+ * straight wall's whole strip, the gaps where a layer is cut back included, which is where closers and barriers lie);
+ * "overlaps" means the region and that footprint share more than a sliver of area, so a region that only touches a
+ * wall face does not take its top, and one straddling a face takes the top of the wall it reaches into. The region
+ * takes the member's own top whatever it is (a level top: the member's height, above extrusion_m too, as the member
+ * (#257); planes: the same pieces, topPlane and caps as a member shape, with the member's standing height, its
+ * profile's height_limit_m, where no plane applies; a top at or below the datum leaves the region out). A region in no
+ * member keeps extrusion_m. A region (or unit) split by a sloping top
  * gives several prisms, numbered as a member shape's pieces are. The 2D plan reads w1 from these prisms
  * (drawRole in detailSvg.js), so a region cut below the cut height is drawn seen there, as its wall is.
  *
@@ -97,31 +101,151 @@ function isConvex(poly) {
 /** The left side (inside, for a counter-clockwise polygon) of the edge a -> b, as a linear function. */
 const leftOf = (a, b) => (p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 
+/** Signed area of the triangle a, b, c (twice it): positive when counter-clockwise. */
+const cross3 = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+
+/** A polygon's points without repeats and without points on a straight run between their neighbours. */
+function tidy(poly) {
+  const scale = Math.max(1e-9, ...poly.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
+  const eps = 1e-12 * scale * scale;
+  let pts = poly.filter((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    return Math.abs(p.x - q.x) > 1e-12 * scale || Math.abs(p.y - q.y) > 1e-12 * scale;
+  });
+  let changed = true;
+  while (changed && pts.length > 3) {
+    changed = false;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[(i + pts.length - 1) % pts.length], b = pts[i], c = pts[(i + 1) % pts.length];
+      if (Math.abs(cross3(a, b, c)) <= eps) { pts = pts.filter((_, j) => j !== i); changed = true; break; }
+    }
+  }
+  return pts;
+}
+
+/** Whether p lies in the triangle a, b, c (counter-clockwise); `strict` leaves out its edges. */
+function inTriangle(p, a, b, c, strict, eps) {
+  const d = [cross3(a, b, p), cross3(b, c, p), cross3(c, a, p)];
+  return strict ? d.every((v) => v > eps) : d.every((v) => v >= -eps);
+}
+
 /**
- * Split a shape's footprint by the planes of its top: where each bounded plane applies, then where each plane is the
- * lowest. Each piece is { points, plane (null where none applies), cap (how high the member may stand there), high }.
+ * A simple polygon (counter-clockwise) split into convex polygons that tile it: ear clipping into triangles, then a
+ * diagonal is removed wherever the two parts on either side of it make a convex polygon (Hertel-Mehlhorn). A convex
+ * polygon is returned whole. Null when the polygon cannot be split (it crosses itself).
+ */
+export function convexParts(polygon) {
+  const poly = tidy(ccw(polygon));
+  if (poly.length < 3) return null;
+  if (isConvex(poly)) return [poly];
+  const scale = Math.max(1e-9, ...poly.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
+  const eps = 1e-12 * scale * scale;
+  // ear clipping on vertex indices
+  const idx = poly.map((_, i) => i);
+  const tris = [];
+  while (idx.length > 3) {
+    let cut = -1;
+    for (const strict of [false, true]) {   // first an ear with no vertex even on its edges; then one with none inside
+      for (let k = 0; k < idx.length && cut < 0; k++) {
+        const ia = idx[(k + idx.length - 1) % idx.length], ib = idx[k], ic = idx[(k + 1) % idx.length];
+        const a = poly[ia], b = poly[ib], c = poly[ic];
+        if (!(cross3(a, b, c) > eps)) continue;   // reflex or flat: not an ear
+        const blocked = idx.some((j) => j !== ia && j !== ib && j !== ic
+          && !(poly[j].x === a.x && poly[j].y === a.y) && !(poly[j].x === c.x && poly[j].y === c.y)
+          && inTriangle(poly[j], a, b, c, strict, eps));
+        if (!blocked) cut = k;
+      }
+      if (cut >= 0) break;
+    }
+    if (cut < 0) return null;
+    tris.push([idx[(cut + idx.length - 1) % idx.length], idx[cut], idx[(cut + 1) % idx.length]]);
+    idx.splice(cut, 1);
+  }
+  tris.push([...idx]);
+  // remove diagonals where the union stays convex
+  let parts = tris;
+  const convexIdx = (ids) => isConvex(ids.map((i) => poly[i])) && signedArea(ids.map((i) => poly[i])) > 0;
+  let merged = true;
+  while (merged) {
+    merged = false;
+    outer: for (let i = 0; i < parts.length; i++) {
+      for (let j = i + 1; j < parts.length; j++) {
+        const P = parts[i], Q = parts[j];
+        for (let a = 0; a < P.length; a++) {
+          const u = P[a], v = P[(a + 1) % P.length];
+          const b = Q.findIndex((x, k) => x === v && Q[(k + 1) % Q.length] === u);
+          if (b < 0) continue;
+          // P from v round to u, then Q from u round to v, leaving out the shared ends
+          const join = [];
+          for (let k = 0; k < P.length; k++) join.push(P[(a + 1 + k) % P.length]);
+          for (let k = 2; k < Q.length; k++) join.push(Q[(b + k) % Q.length]);
+          if (!convexIdx(join)) continue;
+          parts = parts.filter((_, k) => k !== i && k !== j).concat([join]);
+          merged = true;
+          break outer;
+        }
+      }
+    }
+  }
+  return parts.map((ids) => ids.map((i) => poly[i]));
+}
+
+/** The pieces of a polygon outside a convex polygon (counter-clockwise): outside edge i and inside edges 0..i-1. */
+function outsideConvex(points, convex) {
+  const edges = convex.map((a, i) => leftOf(a, convex[(i + 1) % convex.length]));
+  const out = [];
+  edges.forEach((f, i) => {
+    let pts = clipHalf(points, (p) => -f(p));
+    for (let j = 0; j < i && pts.length; j++) pts = clipHalf(pts, edges[j]);
+    if (pts.length) out.push(pts);
+  });
+  return out;
+}
+
+/** The part of a polygon inside a convex polygon (counter-clockwise), or []. */
+function insideConvex(points, convex) {
+  const edges = convex.map((a, i) => leftOf(a, convex[(i + 1) % convex.length]));
+  return edges.reduce((pts, f) => (pts.length ? clipHalf(pts, f) : pts), points);
+}
+
+/**
+ * Split a polygon exactly by a boundary polygon, convex or not (#257): `inside` and `outside` are polygons that
+ * together tile it, every piece wholly on one side of the boundary's edges. Null when the boundary cannot be split
+ * into convex parts (it crosses itself).
+ * @param {Array<{x, y}>} points
+ * @param {Array<{x, y}>|Array<Array<{x, y}>>} boundary - the boundary, or its convexParts
+ * @returns {{ inside: Array<Array<{x, y}>>, outside: Array<Array<{x, y}>> }|null}
+ */
+export function splitByPolygon(points, boundary) {
+  const parts = Array.isArray(boundary[0]) ? boundary : convexParts(boundary);
+  if (!parts) return null;
+  const inside = parts.map((part) => insideConvex(points, part)).filter((pts) => pts.length);
+  let outside = [points];
+  for (const part of parts) outside = outside.flatMap((pts) => outsideConvex(pts, part));
+  return { inside, outside };
+}
+
+/**
+ * Split a shape's footprint by the planes of its top: where each bounded plane applies (cut exactly at its boundary,
+ * #257), then where each plane is the lowest. Each piece is { points, plane (null where none applies), cap (how high
+ * the member may stand there), high }.
  */
 export function topPieces(points, planes, standing) {
   let cells = [{ points, active: planes.filter((p) => !p.boundary) }];
   for (const pl of planes.filter((p) => p.boundary)) {
     const next = [];
     const bnd = ccw(pl.boundary);
+    const parts = convexParts(bnd);
     for (const cell of cells) {
-      if (!isConvex(bnd)) {
-        // a non-convex boundary is not cut exactly: the plane applies to the whole cell when its centroid is inside
+      if (!parts) {
+        // a boundary that crosses itself cannot be split: the plane applies to the whole cell when its centroid is inside
         const c = cell.points.reduce((s, p) => ({ x: s.x + p.x / cell.points.length, y: s.y + p.y / cell.points.length }), { x: 0, y: 0 });
         next.push(insidePolygon(bnd.map((p) => [p.x, p.y]), c.x, c.y) ? { ...cell, active: [...cell.active, pl] } : cell);
         continue;
       }
-      const edges = bnd.map((a, i) => leftOf(a, bnd[(i + 1) % bnd.length]));
-      const inside = edges.reduce((pts, f) => (pts.length ? clipHalf(pts, f) : pts), cell.points);
-      if (inside.length) next.push({ points: inside, active: [...cell.active, pl] });
-      // the rest of the cell: outside edge i and inside edges 0..i-1, for each i (disjoint pieces)
-      edges.forEach((f, i) => {
-        let pts = clipHalf(cell.points, (p) => -f(p));
-        for (let j = 0; j < i && pts.length; j++) pts = clipHalf(pts, edges[j]);
-        if (pts.length) next.push({ points: pts, active: cell.active });
-      });
+      const { inside, outside } = splitByPolygon(cell.points, parts);
+      for (const pts of inside) next.push({ points: pts, active: [...cell.active, pl] });
+      for (const pts of outside) next.push({ points: pts, active: cell.active });
     }
     cells = next;
   }
@@ -275,7 +399,8 @@ export function buildAxoModel(detail, ctx = {}) {
       const flipped = Math.cos(((placed.placement?.rotation_deg ?? 0) * Math.PI) / 180) < 0;
       runFromM = flipped ? baseY - hi : lo - baseY;
     } else if (plane === 'plan') {
-      top = Math.min(extrusion, Number.isFinite(elementTop?.heightM) ? elementTop.heightM : profile.height_limit_m ?? extrusion);
+      // A wall with a top is drawn up to it, however high (#257); otherwise to its profile height, within the box.
+      top = Number.isFinite(elementTop?.heightM) ? elementTop.heightM : Math.min(extrusion, profile.height_limit_m ?? extrusion);
     }
     const planes = plane === 'plan' && elementTop?.planes?.length ? elementTop.planes : null;
 
@@ -285,17 +410,18 @@ export function buildAxoModel(detail, ctx = {}) {
     let built = build(plane === 'plan' ? Math.max(top, 0) : 0);
     // the regions inside it are cut at its top, even when the member itself is not drawn (a shape's footprint in plan does not depend on its top)
     // Every plan member, whatever sets its height (an element's top, the profile's height_limit_m or the box): a
-    // region in a wall never stands above the wall as drawn (#266).
+    // region in a wall never stands above the wall as drawn (#266). Where no plane applies it stands at the profile's
+    // height, as the member does, above the box if need be (#257).
     if (plane === 'plan') {
-      feet.push({ foot: hullOf(built.shapes.flatMap((s) => s.points)), planes: planes ?? [{ c0: top, cx: 0, cy: 0 }], standing: Math.min(extrusion, profile.height_limit_m ?? extrusion) });
+      feet.push({ foot: hullOf(built.shapes.flatMap((s) => s.points)), planes: planes ?? [{ c0: top, cx: 0, cy: 0 }], standing: profile.height_limit_m ?? extrusion });
     }
     if (plane === 'plan' && !planes && !(top > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
     let tops = null;   // plan with planes: the pieces of each shape under its top
     if (planes) {
-      // Where no plane applies the member stands at its profile height (#222); never above the detail's box.
-      const standing = Math.min(extrusion, profile.height_limit_m ?? extrusion);
+      // Where no plane applies the member stands at its profile height (#222), above the detail's box if need be (#257).
+      const standing = profile.height_limit_m ?? extrusion;
       tops = built.shapes.map((s) => topPieces(s.points, planes, standing));
-      const highest = Math.min(extrusion, Math.max(-Infinity, ...tops.flat().map((p) => p.high)));
+      const highest = Math.max(-Infinity, ...tops.flat().map((p) => p.high));
       if (!(highest > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
       if (Math.abs(highest - top) > 1e-9) {
         // lay the courses up to the highest point of the top (a shape's footprint in plan does not depend on it)
@@ -336,8 +462,9 @@ export function buildAxoModel(detail, ctx = {}) {
       };
       const top = plane === 'plan' && feet.length ? regionTop(u.points, feet) : null;
       if (!top) { prisms.push({ ...base, points: u.points, w0, w1 }); continue; }
-      // under a wall's top (#266): cut, split and sloped as a member shape is
-      const pieces = slopedPrisms(topPieces(u.points, top.planes, top.standing), w0, w1);
+      // under a wall's top (#266): cut, split and sloped as a member shape is, up to the top however high (#257)
+      const under = topPieces(u.points, top.planes, top.standing);
+      const pieces = slopedPrisms(under, w0, Math.max(w0, ...under.map((piece) => piece.high)));
       const gone = `Region ${i}: the wall's top is at or below the datum here, so it is not drawn`;
       if (!pieces.length && !warnings.includes(gone)) warnings.push(gone);
       pieces.forEach((piece, k) => {

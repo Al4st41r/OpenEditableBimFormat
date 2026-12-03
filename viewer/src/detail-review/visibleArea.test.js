@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { visibleArea, visibleVolumes, intervalsAt, paintOrder } from './visibleArea.js';
+import { visibleArea, visibleVolumes, intervalsAt, paintOrder, sectionAt } from './visibleArea.js';
 
 const rect = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
 const prism = (id, points, w0 = 0, w1 = 1) => ({ id, points, w0, w1 });
@@ -79,5 +79,39 @@ describe('priority (#167)', () => {
     const v = visibleVolumes([big, small]);
     expect(v.get('big')).toBeCloseTo(16, 12);
     expect(v.get('small')).toBeCloseTo(0, 12);
+  });
+});
+
+describe('sloping plan tops (#257)', () => {
+  // a wall 2 m long, 0.2 m thick, whose top falls from 1.5 at x = 0 to 0.5 at x = 2 (w1 is its highest point)
+  const sloping = { ...prism('wall', rect(0, 0, 2, 0.2), 0, 1.5), topPlane: { c0: 1.5, cx: -0.5, cy: 0 } };
+  it('takes a section at a height as the part of the outline where the top is above it', () => {
+    const s = sectionAt(sloping, 1);
+    expect(Math.max(...s.map((p) => p.x))).toBeCloseTo(1, 12);
+    expect(sectionAt(sloping, 0.2).length).toBe(4);
+    expect(sectionAt({ ...sloping, topPlane: undefined }, 1.4)).toBe(sloping.points);
+  });
+  it('gives a sloping prism the volume under its top, not its outline times w1', () => {
+    expect(visibleVolumes([sloping]).get('wall')).toBeCloseTo(0.2 * 2, 12);   // 0.2 x the mean height 1 x 2 m
+  });
+  it('subtracts a level cover only under the sloping top', () => {
+    // a small post over x 0.5 to 1, the full height: the wall loses 0.2 x (mean top 1.125) x 0.5 there
+    const v = visibleVolumes([sloping, prism('post', rect(0.5, 0, 1, 0.2), 0, 3)]);
+    expect(v.get('post')).toBeCloseTo(0.3, 12);
+    expect(v.get('wall')).toBeCloseTo(0.4 - 0.2 * 0.5 * 1.125, 12);
+  });
+  it('gives a level solid only what a sloping cover above it does not fill', () => {
+    // a wedge over half of a 2 x 1 x 1 block: the wedge holds 0.5, the block keeps the rest
+    const wedge = { ...prism('wedge', rect(0, 0, 1, 1), 0, 1), topPlane: { c0: 1, cx: -1, cy: 0 } };
+    const v = visibleVolumes([prism('block', rect(0, 0, 2, 1), 0, 1), wedge]);
+    expect(v.get('wedge')).toBeCloseTo(0.5, 12);
+    expect(v.get('block')).toBeCloseTo(1.5, 12);
+  });
+  it('sums the pieces of a gable split at its ridge', () => {
+    const a = { ...prism('item-0', rect(0, 0, 1, 0.2), 0, 2), topPlane: { c0: 1, cx: 1, cy: 0 } };
+    const b = { ...prism('item-0.1', rect(1, 0, 2, 0.2), 0, 2), topPlane: { c0: 3, cx: -1, cy: 0 } };
+    const v = visibleVolumes([a, b]);
+    expect(v.get('item-0')).toBeCloseTo(0.2 * 1.5, 12);
+    expect(v.get('item-0.1')).toBeCloseTo(0.2 * 1.5, 12);
   });
 });

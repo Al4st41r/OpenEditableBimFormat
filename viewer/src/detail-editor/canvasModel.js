@@ -12,7 +12,7 @@
  *   member:<role>:origin      member:<role>:rotate
  */
 
-import { buildMemberShapes, placePoint, effectiveOriginX, isStackedSlab } from './memberShapes.js';
+import { buildMemberShapes, placePoint, effectiveOriginX, isStackedSlab, runPositionFromPoint } from './memberShapes.js';
 import { clipBelowLine } from '../detail/memberTops.js';
 import { evaluateCoordinate } from './detailDocument.js';
 import { referenceLinesOf, clipOf, resolveMember } from './referenceOps.js';
@@ -68,6 +68,38 @@ function boundsOfPoints(pts) {
 }
 
 // ── model ───────────────────────────────────────────────────────────────────
+
+/**
+ * A band's end handles in a section, moved to where the band is drawn against a wall top (#257). The far end of the
+ * band as drawn (`drawn`: built to the height the member is raised to) is brought down along the band to the lowest
+ * top line; the far handle sits there, and its run's base moves with it, so a drag still changes the layer's stored
+ * far_m (against the profile's height) by the distance dragged. The near handle is unchanged. The start handle keeps
+ * its place across the band, half way between the drawn ends. Null when the band is wholly above the top (not drawn).
+ * @param {Array<{which, point, run}>} ends - the band's end handles at the profile's own height
+ * @param {Array<{which, point, run}>} drawn - the same handles as the band is drawn, raised
+ * @param {Array<{c0: number, c1: number}>} lines - the top lines, y = c0 + c1 * x
+ */
+function topEnds(ends, drawn, lines) {
+  const of = (list, which) => list.find((e) => e.which === which);
+  const near = of(drawn, 'near')?.point, far = of(drawn, 'far')?.point, own = of(ends, 'far');
+  if (!near || !far || !own) return null;
+  let top = far;
+  for (const l of lines) {
+    const d = (p) => l.c0 + l.c1 * p.x - p.y;   // >= 0 on or below the line
+    const dn = d(near), df = d(top);
+    if (dn < 0) return null;
+    if (df < 0) {
+      const t = dn / (dn - df);
+      top = { x: near.x + t * (top.x - near.x), y: near.y + t * (top.y - near.y) };
+    }
+  }
+  const shift = { x: top.x - own.point.x, y: top.y - own.point.y };
+  const delta = runPositionFromPoint(own.run, top) - runPositionFromPoint(own.run, own.point);
+  return {
+    ends: ends.map((e) => (e.which === 'far' ? { ...e, point: top, run: { ...e.run, base: e.run.base + delta } } : e)),
+    start: (p) => ({ x: p.x + shift.x / 2, y: p.y + shift.y / 2 }),
+  };
+}
 
 /**
  * @param {object} doc - Detail document
@@ -166,11 +198,21 @@ export function buildCanvasModel(doc, ctx = {}) {
     const profile = profiles[member.profile_id];
     if (profile && !isStackedSlab(profile)) {
       const frame = { placement, originX: effectiveOriginX(member, profile), plane };
-      // At the profile's own height, not a wall top's: a layer's end is stored against the profile height
+      // The handles are worked out at the profile's own height, since a layer's end is stored against it; against a
+      // wall top (#253) they are then moved to where the layer is drawn (#257): see topEnds below.
+      const lines = topLinesOf(member);
+      const drawnEnds = new Map();   // layer key -> its end handles as drawn up to the top
+      if (lines.length) {
+        for (const sh of buildMemberShapes(member, profile, optsFor(member)).shapes) {
+          if (sh.endHandles && !drawnEnds.has(sh.key)) drawnEnds.set(sh.key, sh.endHandles);
+        }
+      }
       for (const sh of buildMemberShapes(member, profile, { plane, length }).shapes) {
         if (!sh.startPoint) continue;
-        handles.push({ id: `member:${member.role}:layer:${sh.key}:start`, kind: 'layer-start', x: sh.startPoint.x, y: sh.startPoint.y, selected: false, ref: { type: 'layer-start', role: member.role, layer: sh.key, frame } });
-        for (const eh of sh.endHandles ?? []) {
+        const shown = sh.endHandles && drawnEnds.has(sh.key) ? topEnds(sh.endHandles, drawnEnds.get(sh.key), lines) : null;
+        const start = shown ? shown.start(sh.startPoint) : sh.startPoint;
+        handles.push({ id: `member:${member.role}:layer:${sh.key}:start`, kind: 'layer-start', x: start.x, y: start.y, selected: false, ref: { type: 'layer-start', role: member.role, layer: sh.key, frame } });
+        for (const eh of (shown ? shown.ends : sh.endHandles) ?? []) {
           handles.push({ id: `member:${member.role}:layer:${sh.key}:end-${eh.which}`, kind: 'layer-end', which: eh.which, x: eh.point.x, y: eh.point.y, selected: false,
             ref: { type: 'layer-end', role: member.role, layer: sh.key, which: eh.which, run: eh.run } });
         }

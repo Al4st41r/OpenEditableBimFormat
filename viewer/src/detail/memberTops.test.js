@@ -125,12 +125,12 @@ describe('buildAxoModel draws a wall to its top (#222)', () => {
   const member = { role: 'a', kind: 'wall', profile_id: 'p1', placement: { offset_x_m: 0, offset_y_m: 0, rotation_deg: 0 } };
   const memberPrisms = (m) => m.prisms.filter((p) => p.kind === 'member');
 
-  test('plan: the top replaces the profile height limit, above or below it, within the extrusion', () => {
+  test('plan: the top replaces the profile height limit, above or below it, and may pass the extrusion (#257)', () => {
     const detail = makeDetail({ members: [member], geometry: { extrusion_m: 3, regions: [] } });
     expect(memberPrisms(buildAxoModel(detail, { profiles }))[0].w1).toBeCloseTo(2.5, 9);
     expect(memberPrisms(buildAxoModel(detail, { profiles, memberTops: new Map([['a', { heightM: 0.8 }]]) }))[0].w1).toBeCloseTo(0.8, 9);
     expect(memberPrisms(buildAxoModel(detail, { profiles, memberTops: new Map([['a', { heightM: 2.8 }]]) }))[0].w1).toBeCloseTo(2.8, 9);
-    expect(memberPrisms(buildAxoModel(detail, { profiles, memberTops: new Map([['a', { heightM: 9 }]]) }))[0].w1).toBeCloseTo(3, 9);
+    expect(memberPrisms(buildAxoModel(detail, { profiles, memberTops: new Map([['a', { heightM: 9 }]]) }))[0].w1).toBeCloseTo(9, 9);
   });
 
   test('plan: a wall whose top is below the cut height is seen, not cut', () => {
@@ -256,17 +256,15 @@ describe('plan: a top that varies along the member (#253)', () => {
     expect(none[0].w1).toBeCloseTo(2.5, 9);
   });
 
-  test('a top that falls through the datum is cut there; one that rises past the extrusion is drawn level above it', () => {
+  test('a top that falls through the datum is cut there; one that rises past the extrusion is followed above it (#257)', () => {
     let ps = memberPrisms(buildAxoModel(detail, { profiles, memberTops: withPlanes([{ c0: 0, cx: 1, cy: 0 }]) }));
     expect(ps).toHaveLength(1);
     expect(Math.min(...ps[0].points.map((q) => q.x))).toBeCloseTo(0, 9);
     expect(ps[0].w1).toBeCloseTo(2, 9);
     ps = memberPrisms(buildAxoModel(detail, { profiles, memberTops: withPlanes([{ c0: 3, cx: 1, cy: 0 }]) }));
-    expect(ps).toHaveLength(2);
-    const flat = ps.find((p) => !p.topPlane), sloped = ps.find((p) => p.topPlane);
-    expect(flat.w1).toBe(4);
-    expect(Math.min(...flat.points.map((q) => q.x))).toBeCloseTo(1, 9);
-    expect(sloped.w1).toBeCloseTo(4, 9);
+    expect(ps).toHaveLength(1);
+    expect(ps[0].topPlane).toEqual({ c0: 3, cx: 1, cy: 0 });
+    expect(ps[0].w1).toBeCloseTo(5, 9);   // the top at x = 2, above the extrusion (4)
     const gone = buildAxoModel(detail, { profiles, memberTops: withPlanes([{ c0: -3, cx: 0.5, cy: 0 }]) });
     expect(memberPrisms(gone)).toHaveLength(0);
     expect(gone.warnings.join()).toMatch(/at or below the datum/);

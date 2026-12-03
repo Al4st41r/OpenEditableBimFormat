@@ -348,3 +348,100 @@ describe('clipPolygon', () => {
     expect(_clipPolygon(sq, undefined)).toBe(sq);
   });
 });
+
+import { convexParts, splitByPolygon } from './detailAxo.js';
+import { insidePolygon } from '../geometry/wallTop.js';
+describe('a non-convex top boundary is cut exactly in plan (#257)', () => {
+  const area = (pts) => pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + (p.x * q.y - q.x * p.y) / 2; }, 0);
+  const sum = (polys) => polys.reduce((s, pts) => s + Math.abs(area(pts)), 0);
+  const centroid = (pts) => pts.reduce((s, p) => ({ x: s.x + p.x / pts.length, y: s.y + p.y / pts.length }), { x: 0, y: 0 });
+  // an L: x 0..3 for y -1..0, and x 1..3 for y 0..1; its inner corner (1, 0) lies on the member's centre line
+  const L = [{ x: 0, y: -1 }, { x: 3, y: -1 }, { x: 3, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 0 }, { x: 0, y: 0 }];
+  const distToEdges = (poly, p) => Math.min(...poly.map((a, i) => {
+    const b = poly[(i + 1) % poly.length];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+  }));
+  const inL = (p) => insidePolygon(L.map((q) => [q.x, q.y]), p.x, p.y);
+  const onOrIn = (p) => inL(p) || distToEdges(L, p) < 1e-9;
+  const onOrOut = (p) => !inL(p) || distToEdges(L, p) < 1e-9;
+  const member = [{ x: -2, y: -0.1 }, { x: 2, y: -0.1 }, { x: 2, y: 0.1 }, { x: -2, y: 0.1 }];
+
+  test('convexParts tiles an L with convex parts; a convex polygon comes back whole', () => {
+    const parts = convexParts(L);
+    expect(parts.length).toBeGreaterThanOrEqual(2);
+    expect(parts.length).toBeLessThanOrEqual(3);
+    expect(sum(parts)).toBeCloseTo(5, 12);
+    for (const part of parts) {
+      expect(area(part)).toBeGreaterThan(0);
+      part.forEach((b, i) => {
+        const a = part[(i + part.length - 1) % part.length], c = part[(i + 1) % part.length];
+        expect((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)).toBeGreaterThanOrEqual(-1e-12);
+      });
+    }
+    expect(convexParts(member)).toEqual([member]);
+  });
+
+  test('splitByPolygon gives pieces wholly inside or outside the L, with the exact areas', () => {
+    const { inside, outside } = splitByPolygon(member, L);
+    expect(sum(inside)).toBeCloseTo(0.3, 12);   // 2 x 0.1 south of the centre line, 1 x 0.1 north of it
+    expect(sum(outside)).toBeCloseTo(0.5, 12);
+    for (const pts of inside) { expect(pts.every(onOrIn)).toBe(true); expect(inL(centroid(pts))).toBe(true); }
+    for (const pts of outside) { expect(pts.every(onOrOut)).toBe(true); expect(inL(centroid(pts))).toBe(false); }
+    // the inner corner of the L is a vertex of an inside piece and of an outside piece: the cut follows its edges
+    const hasCorner = (polys) => polys.some((pts) => pts.some((p) => Math.abs(p.x - 1) < 1e-12 && Math.abs(p.y) < 1e-12));
+    expect(hasCorner(inside)).toBe(true);
+    expect(hasCorner(outside)).toBe(true);
+  });
+
+  test('buildAxoModel: a member under an L-shaped bounded plane takes the plane inside it and its profile height outside', () => {
+    const p1 = { id: 'p1', type: 'Profile', width: 0.2, origin: { x: 0.1, y: 0 }, height_limit_m: 2.5, assembly: [{ layer: 1, name: 'leaf', material_id: 'mat-a', thickness: 0.2, function: 'structure' }] };
+    const d = { id: 'd', type: 'Detail', plane: 'plan', datum: {}, geometry: { extrusion_m: 4, regions: [] }, members: [{ role: 'a', kind: 'wall', profile_id: 'p1', placement: { offset_x_m: 0, offset_y_m: 0, rotation_deg: 0 } }] };
+    const plane = { c0: 1, cx: 0, cy: 0, boundary: L };
+    const m = buildAxoModel(d, { profiles: new Map([['p1', p1]]), memberTops: new Map([['a', { heightM: 2.5, planes: [plane] }]]) });
+    const under = m.prisms.filter((p) => Math.abs(p.w1 - 1) < 1e-12);
+    const rest = m.prisms.filter((p) => Math.abs(p.w1 - 2.5) < 1e-12);
+    expect(under.length + rest.length).toBe(m.prisms.length);
+    expect(sum(under.map((p) => p.points))).toBeCloseTo(0.3, 12);
+    expect(sum(rest.map((p) => p.points))).toBeCloseTo(0.5, 12);
+    expect(under.every((p) => p.points.every(onOrIn))).toBe(true);
+    expect(rest.every((p) => p.points.every(onOrOut))).toBe(true);
+    // every piece keeps the member's role (so 2D selection finds them all) and has its own id
+    expect(m.prisms.every((p) => p.role === 'a' && p.kind === 'member')).toBe(true);
+    expect(m.prisms[0].id).toBe('item-0');
+    expect(new Set(m.prisms.map((p) => p.id)).size).toBe(m.prisms.length);
+    expect(m.prisms.slice(1).every((p) => /^item-0\.\d+$/.test(p.id))).toBe(true);
+  });
+});
+
+describe('a plan member reaches its wall\'s top above extrusion_m (#257)', () => {
+  const p1 = { id: 'p1', type: 'Profile', width: 0.2, origin: { x: 0.1, y: 0 }, height_limit_m: 2.5, assembly: [{ layer: 1, name: 'leaf', material_id: 'mat-a', thickness: 0.2, function: 'structure' }] };
+  const d = { id: 'd', type: 'Detail', plane: 'plan', datum: {}, geometry: { extrusion_m: 1, regions: [] }, members: [{ role: 'a', kind: 'wall', profile_id: 'p1', placement: { offset_x_m: 0, offset_y_m: 0, rotation_deg: 0 } }] };
+  const profilesP = new Map([['p1', p1]]);
+
+  test('without a top the member stops at extrusion_m, as before', () => {
+    expect(buildAxoModel(d, { profiles: profilesP }).prisms[0].w1).toBe(1);
+  });
+
+  test('a raised level top: the member rises to it', () => {
+    const [p, ...rest] = buildAxoModel(d, { profiles: profilesP, memberTops: new Map([['a', { heightM: 3 }]]) }).prisms;
+    expect(rest).toHaveLength(0);
+    expect(p.w1).toBeCloseTo(3, 12);
+  });
+
+  test('a sloping top: one prism whose planar top follows the plane, with no level piece at extrusion_m', () => {
+    const plane = { c0: 2, cx: 0.5, cy: 0 };   // the member runs x = -0.5..0.5 (its length is extrusion_m): 1.75 to 2.25
+    const ps = buildAxoModel(d, { profiles: profilesP, memberTops: new Map([['a', { heightM: 2, planes: [plane] }]]) }).prisms;
+    expect(ps).toHaveLength(1);
+    expect(ps[0].topPlane).toEqual(plane);
+    expect(ps[0].w0).toBe(0);
+    expect(ps[0].w1).toBeCloseTo(2.25, 12);
+  });
+
+  test('outside a bounded plane the member stands at its profile height, not at extrusion_m', () => {
+    const plane = { c0: 3, cx: 0, cy: 0, boundary: [{ x: 0, y: -1 }, { x: 3, y: -1 }, { x: 3, y: 1 }, { x: 0, y: 1 }] };
+    const ps = buildAxoModel(d, { profiles: profilesP, memberTops: new Map([['a', { heightM: 3, planes: [plane] }]]) }).prisms;
+    expect(ps.map((p) => p.w1).sort()).toEqual([2.5, 3]);
+  });
+});

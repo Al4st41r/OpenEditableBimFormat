@@ -7,10 +7,16 @@
  * into a closed prism with outward-facing winding.
  *
  * Wall tops (#253): with ctx.elements, a region is matched to the junction element whose path runs nearest it in plan,
- * and that element's `top` (geometry/wallTop.js) is applied. In a plan detail (w up) the region's top face is set to
- * the top, raising or lowering it in place of extrusion_m; a region whose top there is at or below its base is left
- * out with a warning. In a section detail (v up) any vertex above the top is brought down onto it, as the sweep does
- * for a wall (clampMeshToTop). With no top, or a frame that is not upright, the regions are extruded as before.
+ * and that element's `top` (geometry/wallTop.js) is applied. A repeating region is matched unit by unit (#257), each
+ * by its own centroid, so the bricks of a course turning a corner take the tops of their own walls; a region (or a
+ * unit) that straddles two walls still takes the top of the one nearest its centroid. In a plan detail (w up) the
+ * region's top is set to the wall's top, raising or lowering it in place of extrusion_m: the region is split exactly
+ * where a different plane is the lowest (a ridge) and along a bounded plane's boundary (topPieces in
+ * detail-axo/detailAxo.js, as the plan detail's 3D view does, #257), so each piece is a prism with a planar top and
+ * upright planar sides; where no plane applies it keeps extrusion_m. The part of a piece where its top is at or below
+ * the region's base is left out, with a warning. In a section detail (v up) any vertex above the top is brought down
+ * onto it, as the sweep does for a wall (clampMeshToTop). With no top, or a frame that is not upright, the regions are
+ * extruded as before.
  */
 
 import { applyOverrides } from './detailParams.js';
@@ -18,6 +24,7 @@ import { buildDetailFrame } from './detailFrame.js';
 import { signedArea, isSelfIntersecting, triangulate } from './regionGeometry.js';
 import { checkRepeat, expandUnit } from './regionRepeat.js';
 import { topPlanes, topZ } from '../geometry/wallTop.js';
+import { topPieces } from '../detail-axo/detailAxo.js';
 
 const get = (src, id) => (src instanceof Map ? src.get(id) : src?.[id]);
 const UPRIGHT = 1 - 1e-6;
@@ -33,6 +40,23 @@ function distanceToPath(points, x, y) {
   }
   return best;
 }
+
+/** Keep the part of a polygon {x, y}[] where f(p) >= 0, f linear; [] when less than a sliver is left. */
+function clipHalf(points, f) {
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const da = f(a), db = f(b);
+    if (da >= 0) out.push(a);
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db);
+      out.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+    }
+  }
+  return out.length >= 3 && Math.abs(signedArea(out)) > 1e-12 ? out : [];
+}
+
+const planeAt = (pl, p) => pl.c0 + pl.cx * p.x + pl.cy * p.y;
 
 function evalCoordinate(c, values, where) {
   if (typeof c === 'number') return c;
@@ -75,22 +99,36 @@ export function detailToGeometry(detail, junction, ctx) {
   // The junction elements with a top, and their paths, when the frame is upright for this kind of detail
   const plan = (detail.plane ?? 'section') === 'plan';
   const upright = plan ? w.z > UPRIGHT : v.z > UPRIGHT;
+  // world plan point -> detail space (the inverse of origin + u * x + v * y), for a bounded plane's boundary
+  const det = u.x * v.y - u.y * v.x;
+  const toDetail = ([X, Y]) => {
+    const dx = X - origin.x, dy = Y - origin.y;
+    return { x: (dx * v.y - dy * v.x) / det, y: (u.x * dy - u.y * dx) / det };
+  };
+  // a plan's planes over detail space, as the height above the datum along w: h = c0 + cx * x + cy * y (as memberTops)
+  const local = (planes) => planes.map((p) => {
+    const z = (x, y) => topZ([{ point: p.point, n: p.n }], x, y);   // the plane itself, boundary or not
+    const z0 = z(origin.x, origin.y);
+    const c = { c0: (z0 - origin.z) / w.z, cx: (z(origin.x + u.x, origin.y + u.y) - z0) / w.z, cy: (z(origin.x + v.x, origin.y + v.y) - z0) / w.z };
+    return p.boundary ? { ...c, boundary: p.boundary.map(toDetail) } : c;
+  });
   const topped = !upright || !ctx?.elements ? [] : (junction.elements ?? []).flatMap((id) => {
     const points = get(ctx.elementPaths, id);
     if (!points?.length) return [];
     const planes = topPlanes(get(ctx.elements, id)?.top, points);
-    return [{ id, points, planes }];
+    return [{ id, points, planes, inDetail: plan && Math.abs(det) > 1e-12 ? local(planes) : null }];
   });
   const anyTop = topped.some((t) => t.planes.length);
-  /** The top planes of the element nearest a placed point in plan (none when that element has no top). */
-  const planesNear = (p) => {
+  /** The element nearest a placed point in plan, of those of the junction with a path (null when none is). */
+  const nearest = (p) => {
     let best = null, d = Infinity;
     for (const t of topped) {
       const dt = distanceToPath(t.points, p.x, p.y);
       if (dt < d) { d = dt; best = t; }
     }
-    return best?.planes ?? [];
+    return best;
   };
+  const centroid = (pts) => pts.reduce((s, p) => ({ x: s.x + p.x / pts.length, y: s.y + p.y / pts.length }), { x: 0, y: 0 });
 
   regions.forEach((region, r) => {
     const where = `Detail "${detail.id}" region ${r}`;
@@ -111,42 +149,48 @@ export function detailToGeometry(detail, junction, ctx) {
     const repeat = checkRepeat(region, pts);
     if (repeat.length) throw new Error(`${where}: ${repeat[0].message}`);
 
-    // The wall top the region meets: that of the element nearest its centroid, placed at w0
-    let planes = [];
-    if (anyTop) {
-      const c = pts.reduce((s, p) => ({ x: s.x + p.x / pts.length, y: s.y + p.y / pts.length }), { x: 0, y: 0 });
-      planes = planesNear(place(c, w0));
-    }
+    // The wall top the region meets: that of the element nearest its centroid (a repeating region's: each unit's, #257)
     const units = expandUnit(pts, region);
-    const placedUnits = units.map((unit) => {
-      const bottom = unit.points.map((p) => place(p, w0));
-      const top = unit.points.map((p) => place(p, w1));
-      if (!planes.length) return { unit, bottom, top };
+    const regionWall = anyTop ? nearest(place(centroid(pts), w0)) : null;
+    let lost = false;
+    const placedUnits = units.flatMap((unit) => {
+      const wall = anyTop && units.length > 1 ? nearest(place(centroid(unit.points), w0)) : regionWall;
+      const planes = wall?.planes ?? [];
+      if (!planes.length) return [{ points: unit.points, bottom: unit.points.map((p) => place(p, w0)), top: unit.points.map((p) => place(p, w1)) }];
       if (plan) {
-        // the top face follows the wall's top; a point no plane covers keeps extrusion_m
-        for (let k = 0; k < top.length; k++) {
-          const z = topZ(planes, top[k].x, top[k].y);
-          if (Number.isFinite(z)) top[k] = { ...top[k], z };
+        // split where a different plane is the lowest and along each boundary; each piece's top follows its plane,
+        // a piece no plane covers keeps extrusion_m; the part of a piece at or below the base is left out
+        const pieces = wall.inDetail ? topPieces(unit.points, wall.inDetail, w1) : [];
+        const out = [];
+        let area = 0;
+        for (const piece of pieces) {
+          let points = piece.plane ? clipHalf(piece.points, (p) => planeAt(piece.plane, p) - w0) : piece.points;
+          if (points.length < 3) continue;
+          if (signedArea(points) < 0) points = [...points].reverse();
+          area += signedArea(points);
+          out.push({ points, bottom: points.map((p) => place(p, w0)), top: points.map((p) => place(p, piece.plane ? planeAt(piece.plane, p) : w1)) });
         }
-        if (top.some((q, k) => q.z <= bottom[k].z + 1e-9)) return null;
-        return { unit, bottom, top };
+        if (area < signedArea(unit.points) - 1e-9) lost = true;
+        return out;
       }
       // section: cut down to the top, never raised
+      const bottom = unit.points.map((p) => place(p, w0));
+      const top = unit.points.map((p) => place(p, w1));
       const all = [...bottom, ...top];
       const above = all.filter((q) => q.z >= topZ(planes, q.x, q.y) - 1e-9);
-      if (above.length === all.length) return null;
+      if (above.length === all.length) { lost = true; return []; }
       const clamp = (q) => { const z = topZ(planes, q.x, q.y); return q.z > z ? { ...q, z } : q; };
-      return { unit, bottom: bottom.map(clamp), top: top.map(clamp) };
+      return [{ points: unit.points, bottom: bottom.map(clamp), top: top.map(clamp) }];
     });
-    if (placedUnits.some((u) => u === null)) {
-      warnings.push(`${where}: the wall's top is at or below the region here, so it is left out`);
-      return;
+    if (lost) {
+      warnings.push(placedUnits.length
+        ? `${where}: the wall's top is at or below part of the region, so that part is left out`
+        : `${where}: the wall's top is at or below the region here, so it is left out`);
     }
 
     const material_id = region.material_id;
-    // One solid per unit. A region with no repeat has one unit.
-    for (const { unit, bottom, top } of placedUnits) {
-      const upts = unit.points;
+    // One solid per unit, or per piece of a unit under a wall's top. A region with no repeat has one unit.
+    for (const { points: upts, bottom, top } of placedUnits) {
       const count = upts.length;
       const base = vertices.length;
       vertices.push(...bottom, ...top);

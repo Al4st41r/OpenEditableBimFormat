@@ -33,7 +33,9 @@ async function readAll(adapter, ids, pathFor, what, warnings) {
  * @returns {Promise<{ mode: 'adapter', projectName: string, details: object[], detailIds: string[],
  *   profiles: Object<string, object>, profileIds: string[], materials: Object<string, object>, materialIds: string[],
  *   junctions: object[], elements: Object<string, object>, grids: object[], levels: Array<{id, elevation}>,
- *   elementPaths: Object<string, Array<{x, y, z}>>, warnings: string[] }>}
+ *   elementPaths: Object<string, Array<{x, y, z}>>, slabs: object[], warnings: string[] }>}
+ *   slabs: every slab in model.slabs, as the model viewer reads them (loadDetails.js), so a detail whose datum is
+ *   "bottom" (measured from the slab under its storey: detail/datum.js) can be placed to draw the walls' tops (#257)
  */
 export async function loadDetailContext(adapter) {
   const warnings = [];
@@ -77,11 +79,12 @@ export async function loadDetailContext(adapter) {
     try { elementPaths[el.id] = parsePath(await adapter.readJson(`paths/${el.path_id}.json`)).points; }
     catch (err) { warnings.push(`Path of element "${el.id}" could not be read: ${err.message}`); }
   }
+  const slabs = await readAll(adapter, model.slabs ?? [], (id) => `slabs/${id}.json`, 'Slab', warnings);
 
   return {
     mode: 'adapter', projectName, details, detailIds: details.map((d) => d.id),
     profiles, profileIds: Object.keys(profiles), materials, materialIds: Object.keys(materials),
-    junctions, elements, grids, elementPaths, symbols, warnings,
+    junctions, elements, grids, elementPaths, slabs, symbols, warnings,
     levels: listLevels(withStoreyGroups(model, await loadStoreyGroups((p) => adapter.readJson(p), model))),
   };
 }
