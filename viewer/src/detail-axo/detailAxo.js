@@ -36,9 +36,9 @@
  * of the top over the member and then cut by it. A level top gives no `topPlane`, as before. Without memberTops (or
  * with only a heightM), members are drawn to the top's height at the junction as before.
  *
- * A plan region under a wall's top (#266). A region rises to extrusion_m unless it overlaps, in plan, a member drawn to an
- * element's top (a memberTops entry with a heightM or planes): then it is cut at the lowest of those members' tops
- * over it, so a cavity closer or barrier inside a wall never stands above the wall. A member's footprint is the convex
+ * A plan region under a wall's top (#266). A region rises to extrusion_m unless it overlaps, in plan, a member: then it is
+ * cut at the lowest of those members' tops over it, whatever sets them (an element's top from memberTops, level or
+ * sloping, or else the profile's height_limit_m, within extrusion_m), so a cavity closer or barrier inside a wall never stands above the wall. A member's footprint is the convex
  * hull of its shapes in plan (a straight wall's whole strip, the gaps where a layer is cut back included, which is
  * where closers and barriers lie); "overlaps" means the region and that footprint share more than a sliver of area,
  * so a region that only touches a wall face does not take its top, and one straddling a face takes the top of the
@@ -189,7 +189,7 @@ function hullOf(pts) {
 }
 
 /**
- * The top over a plan region (#266): the planes of every member (with an element's top) whose footprint it overlaps,
+ * The top over a plan region (#266): the planes of every plan member whose footprint it overlaps,
  * the lowest of which wins in topPieces, and the lowest of their standing heights; null when it overlaps none.
  * @param {Array<{x, y}>} points - the region (or unit)
  * @param {Array<{ foot: Array<{x, y}>, planes: object[], standing: number }>} feet - members with a top; foot is the
@@ -253,7 +253,7 @@ export function buildAxoModel(detail, ctx = {}) {
     }
   });
   const rb = boundsOf(regionPolys.filter(Boolean));
-  const feet = [];   // plan members drawn to an element's top, for the regions inside them (#266)
+  const feet = [];   // every plan member's footprint and top, for the regions inside them (#266)
 
   for (const member of detail.members ?? []) {
     const profile = profileOf(member.profile_id);
@@ -284,7 +284,9 @@ export function buildAxoModel(detail, ctx = {}) {
     const build = (wallTop) => buildMemberShapes(placed, profile, { plane, length, heightM, runFromM, courses: true, wallTop });
     let built = build(plane === 'plan' ? Math.max(top, 0) : 0);
     // the regions inside it are cut at its top, even when the member itself is not drawn (a shape's footprint in plan does not depend on its top)
-    if (plane === 'plan' && (planes || Number.isFinite(elementTop?.heightM))) {
+    // Every plan member, whatever sets its height (an element's top, the profile's height_limit_m or the box): a
+    // region in a wall never stands above the wall as drawn (#266).
+    if (plane === 'plan') {
       feet.push({ foot: hullOf(built.shapes.flatMap((s) => s.points)), planes: planes ?? [{ c0: top, cx: 0, cy: 0 }], standing: Math.min(extrusion, profile.height_limit_m ?? extrusion) });
     }
     if (plane === 'plan' && !planes && !(top > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }

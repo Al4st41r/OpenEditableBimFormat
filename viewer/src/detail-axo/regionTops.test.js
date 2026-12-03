@@ -68,12 +68,14 @@ describe('plan regions under a wall top (#266)', () => {
     expect(m.warnings.some((w) => /Region 0/.test(w))).toBe(true);
   });
 
-  test('without memberTops, or with an empty map, nothing changes', () => {
-    const d = plan([region('mat-x', 0, 0.1, -0.05, 0.05)]);
+  test('without memberTops a region in a wall stops at the wall\'s profile height (user screenshot, #266)', () => {
+    const d = plan([region('mat-x', 0, 0.1, -0.05, 0.05), region('mat-x', 0, 0.1, 0.3, 0.4)]);
     const a = buildAxoModel(d, { profiles });
     const b = buildAxoModel(d, { profiles, memberTops: new Map() });
     expect(b.prisms).toEqual(a.prisms);
-    expect(regionsOf(a)[0].w1).toBe(2.7);
+    expect(regionsOf(a).map((r) => r.w1)).toEqual([2.5, 2.7]);   // inside the 2.5 m wall; outside it
+    const wall = a.prisms.filter((p) => p.kind === 'member');
+    for (const w of wall) expect(w.w1).toBeCloseTo(2.5, 9);
   });
 
   test('a section is unchanged', () => {
