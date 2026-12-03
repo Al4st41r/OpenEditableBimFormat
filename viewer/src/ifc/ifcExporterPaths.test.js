@@ -281,21 +281,19 @@ describe('sloping wall tops: precision and bounded clips (#222)', () => {
     expect(sloping.height_at_end_m).toBeCloseTo(2.2, 9);
   });
 
-  it('a bounded plane above the profile height raises the body; level clips hold the rest at the profile height (#253)', async () => {
+  it('a bounded plane above the profile height raises the body and is read back as the original JSON (#253, #257)', async () => {
     const box = [{ x: -1, y: -1 }, { x: 4, y: -1 }, { x: 4, y: 1 }, { x: -1, y: 1 }];
-    const { text, element, profile } = await roundTrip(withTop({ type: 'plane', height_at_start_m: 5, height_at_end_m: 5, boundary: box }));
+    const top = { type: 'plane', height_at_start_m: 5, height_at_end_m: 5, boundary: box };
+    const { text, element, profile } = await roundTrip(withTop(top));
+    // in IFC: the bounded plane, and the level clip at the profile height over the rest of the wall
     expect(text.match(/IFCPOLYGONALBOUNDEDHALFSPACE/g)).toHaveLength(2);
     expect(text).not.toMatch(/IFCHALFSPACESOLID/);
-    expect(profile.height_limit_m).toBeCloseTo(5.01, 6);
-    // read back as two bounded level planes: 5 m inside the box, 2.5 m over the rest of the wall
-    const [high, cap] = [...element.top].sort((a, b) => b.height_at_start_m - a.height_at_start_m);
-    expect(high.height_at_start_m).toBeCloseTo(5, 9);
-    expect(high.boundary).toEqual(box);
-    expect(cap.height_at_start_m).toBeCloseTo(2.5, 9);
-    expect(cap.height_at_end_m).toBeCloseTo(2.5, 9);
-    const xs = cap.boundary.map(q => q.x);
-    expect(Math.min(...xs)).toBeCloseTo(4, 6);
-    expect(Math.max(...xs)).toBeGreaterThan(10);
+    // read back, the exporter's own clip and raised body are taken back out (#257): the original JSON returns
+    expect(profile.height_limit_m).toBeCloseTo(2.5, 9);
+    expect(Array.isArray(element.top)).toBe(false);
+    expect(element.top.boundary).toEqual(box);
+    expect(element.top.height_at_start_m).toBeCloseTo(5, 9);
+    expect(element.top.height_at_end_m).toBeCloseTo(5, 9);
   });
 
   it('still leaves out a bounded clip whose prism is not upright', async () => {

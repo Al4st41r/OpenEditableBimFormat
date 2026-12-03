@@ -44,8 +44,12 @@ def test_profile_height_caps_end_on_a_slanting_edge_and_mitre_corners():
     corner = [(0, 0, 0), (10, 0, 0), (10, 10, 0)]
     mid = [{"x": 3, "y": -1}, {"x": 6, "y": -1}, {"x": 6, "y": 1}, {"x": 3, "y": 1}]
     caps = wall_top.profile_height_caps(wall_top.planes({**HIGH, "boundary": mid}, corner[0], corner[-1]), corner, 2.5, 0.2)
-    assert len(caps) == 2
-    assert wall_top.inside_polygon(caps[1][2], 10.15, -0.15) and wall_top.inside_polygon(caps[1][2], 10, 5)
+    # one per leg and stretch outside the boundary (#257): x 0..3 and 6..10 on the first leg, the second leg
+    assert len(caps) == 3
+    # the corner is mitred: the outer corner is covered, by one strip only, and the second leg's strip runs on
+    for x, y in ((10.15, -0.1), (10.1, -0.15), (9.9, 0.1), (10, 5)):
+        assert sum(wall_top.inside_polygon(c[2], x, y) for c in caps) == 1
+    assert wall_top.inside_polygon(caps[2][2], 10.15, -0.1) and wall_top.inside_polygon(caps[1][2], 10.1, -0.15)
 
 
 def test_no_caps_with_an_unbounded_plane():
@@ -67,22 +71,23 @@ def test_a_bounded_plane_above_the_profile_height_raises_the_wall_inside_its_bou
     assert _volume(wall) == pytest.approx((4 * 5 + 6 * 2.5) * 0.3, rel=1e-6)
 
 
-def test_the_raised_wall_comes_back_as_two_bounded_planes(tmp_path):
+def test_the_raised_wall_comes_back_as_the_original_json(tmp_path):
+    """#257: the body raised to 5.01 m and the level clip at the profile height are the exporter's own (#253); the
+    importer takes them back out, so the wall returns with its profile height and its one bounded plane."""
     bundle = _bundle(tmp_path, LINE, caps={"top": HIGH})
     _, back, element, _, profile = _round_trip(bundle, tmp_path)
-    assert profile["height_limit_m"] == pytest.approx(5.01)
-    high, cap = sorted(element["top"], key=lambda t: -t["height_at_start_m"])
-    assert high["boundary"] == BOX
-    assert (high["height_at_start_m"], high["height_at_end_m"]) == pytest.approx((5, 5), abs=1e-9)
-    assert (cap["height_at_start_m"], cap["height_at_end_m"]) == pytest.approx((2.5, 2.5), abs=1e-9)
-    assert min(p["x"] for p in cap["boundary"]) == pytest.approx(4, abs=1e-6)
+    assert profile["height_limit_m"] == pytest.approx(2.5, abs=1e-9)
+    top = element["top"]
+    assert isinstance(top, dict)
+    assert top["boundary"] == BOX
+    assert (top["height_at_start_m"], top["height_at_end_m"]) == pytest.approx((5, 5), abs=1e-9)
     assert validate_bundle(back) == []
-    # the planes read back give the same top as the original along the wall
-    planes = wall_top.planes(element["top"], PTS[0], PTS[1])
-    for x in (1, 3.9, 4.1, 9.9):
-        z = wall_top.top_z(planes, x, 0)
-        assert z == pytest.approx(5 if x < 4 else 2.5)
-    assert not math.isinf(wall_top.top_z(planes, 9.9, 0.14))
+    # the top read back gives the same wall as the original: 5 m inside the box, the profile height outside it
+    planes = wall_top.planes(top, PTS[0], PTS[1])
+    for x in (1, 3.9):
+        assert wall_top.top_z(planes, x, 0) == pytest.approx(5)
+    for x in (4.1, 9.9):
+        assert math.isinf(wall_top.top_z(planes, x, 0))
 
 
 def test_to_json_keeps_nine_decimals_of_a_shallow_normal():

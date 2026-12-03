@@ -107,8 +107,10 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
     path_length, tangent = _path_length_and_tangent(path_data)
     regions = [l for l in profile_data["assembly"] if l.get("type") == "region" and len(l.get("vertices") or []) >= 3]
     # A section (a beam or column: regions only) is swept as solids per region; a wall with bands keeps its layer
-    # set, its region layers (e.g. a DPC in one leaf, #127) left out of it.
-    section = bool(regions) and not _band_layers(profile_data["assembly"])
+    # set, its region layers (e.g. a DPC in one leaf, #127) left out of it. A wall of coursed regions only (a brick
+    # gable, #253) is a wall too, its courses written as layers across their width (#257).
+    layers, origin_x = _wall_layers(profile_data)
+    section = bool(regions) and not layers
     if not section and abs(tangent["x"]) + abs(tangent["y"]) < 1e-9:
         print(f"  Warning: skipping {element_id}: its path is vertical, which the wall exporter cannot sweep")
         return None
@@ -124,8 +126,7 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
         made = _assign_region_body(ifc, entity, body_context, path_data, profile_data)
         _assign_profile_set(ifc, entity, elem["description"], made, mat_by_id, mapping)
     else:
-        total_width = sum(layer["thickness"] for layer in _band_layers(profile_data["assembly"]))
-        origin_x = profile_data.get("origin", {}).get("x", total_width / 2)
+        total_width = sum(layer["thickness"] for layer in layers)
         pieces = _plan_pieces(path_data)
         height = _wall_height(profile_data)
         tops = _top_planes(elem, whole_path)
@@ -152,7 +153,7 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
                                    pieces, total_width, origin_x, height, _end_angles(elem), parts_per_piece)
         if tops:
             _clip_top(ifc, entity, tops)
-        _assign_material_layers(ifc, entity, profile_data["assembly"], mat_by_id, mapping, origin_x)
+        _assign_material_layers(ifc, entity, layers, mat_by_id, mapping, origin_x)
         if parts_per_piece:
             _split_into_parts(ifc, entity, body_context)
     _assign_property_set(ifc, entity, elem.get("properties", {}), mapping)
@@ -880,6 +881,48 @@ def _band_layers(assembly):
     return [layer for layer in assembly if layer.get("type") != "region" and "thickness" in layer]
 
 
+def _coursed(layer):
+    """A region layer that repeats in courses (#182): a brick or block leaf drawn as units."""
+    return (layer.get("type") == "region" and len(layer.get("vertices") or []) >= 3
+            and bool(layer.get("repeat_x_m") or layer.get("repeat_y_m")))
+
+
+def _wall_layers(profile_data):
+    """(layers, origin_x): the layers a wall is written with, each with a thickness, from its left face, and the
+    distance from that face to the path. The band layers, with the profile's origin x (else half their width). A
+    profile with no band but coursed regions (#253) is a wall of its courses (#257): each coursed region becomes a
+    layer as thick as its width (regions overlapping across the wall share one layer, with the material of the one
+    furthest left, the widest of those level with it; a gap between
+    them is a layer of no material, as an air cavity is), and the left face is that of the leftmost region. Its other
+    regions are left out, as in a wall with bands. ([], None) for a section (regions only, none coursed)."""
+    assembly = profile_data["assembly"]
+    origin = profile_data.get("origin") or {}
+    bands = _band_layers(assembly)
+    if bands:
+        return bands, origin.get("x", sum(l["thickness"] for l in bands) / 2)
+    spans = sorted(((min(v["x"] for v in l["vertices"]), max(v["x"] for v in l["vertices"]), l)
+                    for l in assembly if _coursed(l)), key=lambda t: (t[0], -t[1]))
+    spans = [(lo, hi, l) for lo, hi, l in spans if hi - lo > 1e-9]
+    if not spans:
+        return [], None
+    out, right = [], spans[0][0]
+    for lo, hi, l in spans:
+        if out and lo < right - 1e-9:   # overlaps the layer before: widen it
+            if hi > right:
+                out[-1]["thickness"] += hi - right
+                right = hi
+            continue
+        if lo > right + 1e-9:
+            out.append({"name": "Gap", "material_id": "mat-unset", "thickness": lo - right})
+        out.append({"name": l.get("name"), "material_id": l.get("material_id"), "function": l.get("function"),
+                    "thickness": hi - lo})
+        right = hi
+    left = spans[0][0]
+    width = profile_data.get("width")
+    x = origin.get("x", width / 2 if isinstance(width, (int, float)) and width > 0 else (left + right) / 2)
+    return out, x - left
+
+
 def _is_membrane(function, material):
     return function == "membrane" or (material or {}).get("category") == "membrane"
 
@@ -977,7 +1020,7 @@ def _assign_profile_set(ifc, entity, name, made, mat_by_id, mapping):
 
 
 def _assign_material_layers(ifc, entity, assembly, mat_by_id, mapping, origin_x=None):
-    """Create an IfcMaterialLayerSet from the profile assembly and assign it.
+    """Create an IfcMaterialLayerSet from the profile assembly (or the layers of _wall_layers) and assign it.
 
     OEBF's layers run from the left of the path to its right, the first layer's left face origin_x from the path.
     IFC's wall Y axis points to the left of its run, so the usage puts the layer set's base (MlsBase) origin_x along

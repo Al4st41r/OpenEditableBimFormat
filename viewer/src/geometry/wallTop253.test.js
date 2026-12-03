@@ -99,7 +99,7 @@ describe('a bounded plane raises the wall inside its boundary (#253)', () => {
   });
 });
 
-describe('profileHeightCaps (#253): level clips at the profile height outside every boundary, for IFC', () => {
+describe('profileHeightCaps (#253): clips at the profile height outside every boundary, for IFC', () => {
   test('a strip over the part of the wall outside the boundary, running on past the path end', () => {
     const caps = profileHeightCaps(topPlanes({ type: 'plane', height_at_start_m: 5, height_at_end_m: 5, boundary: box }, wall), wall, 3, 0.2);
     expect(caps).toHaveLength(1);
@@ -126,16 +126,52 @@ describe('profileHeightCaps (#253): level clips at the profile height outside ev
     const caps = profileHeightCaps(topPlanes({ type: 'plane', height_at_start_m: 5, height_at_end_m: 5, boundary: mid }, wall), wall, 3, 0.2);
     expect(caps).toHaveLength(2);
     const corner = [{ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }, { x: 10, y: 10, z: 0 }];
-    const [, cap] = profileHeightCaps(topPlanes({ type: 'plane', point: { x: 0, y: 0, z: 5 }, normal: { x: 0, y: 0, z: 1 }, boundary: mid }, corner), corner, 3, 0.2);
-    expect(insidePolygon(cap.boundary, 10.15, -0.15)).toBe(true);    // the outer corner of the wall
-    expect(insidePolygon(cap.boundary, 10, 5)).toBe(true);
-    expect(insidePolygon(cap.boundary, 4.5, 0)).toBe(false);
+    // one per leg and stretch outside the boundary (#257): x 0..3 and 6..10 on the first leg, then the second leg
+    const turned = profileHeightCaps(topPlanes({ type: 'plane', point: { x: 0, y: 0, z: 5 }, normal: { x: 0, y: 0, z: 1 }, boundary: mid }, corner), corner, 3, 0.2);
+    expect(turned).toHaveLength(3);
+    const covering = (x, y) => turned.filter(c => insidePolygon(c.boundary, x, y));
+    // the outer corner of the wall is covered, by one strip only: the two meet on the mitre
+    for (const [x, y] of [[10.15, -0.1], [10.1, -0.15], [9.9, 0.1], [10, 5]]) expect(covering(x, y)).toHaveLength(1);
+    expect(covering(10.15, -0.1)[0]).toBe(turned[2]);
+    expect(covering(10.1, -0.15)[0]).toBe(turned[1]);
+    expect(covering(4.5, 0)).toHaveLength(0);
   });
 
   test('none with an unbounded plane, or with no planes', () => {
     const planes = topPlanes([{ type: 'plane', height_at_start_m: 5, height_at_end_m: 5 }, { type: 'plane', height_at_start_m: 5, height_at_end_m: 5, boundary: box }], wall);
     expect(profileHeightCaps(planes, wall, 3, 0.2)).toEqual([]);
     expect(profileHeightCaps([], wall, 3, 0.2)).toEqual([]);
+  });
+});
+
+describe('profileHeightCaps (#257): no overlap at a corner or a closing vertex; along a sloping path', () => {
+  const high = (boundary) => ({ type: 'plane', height_at_start_m: 5, height_at_end_m: 5, boundary });
+  const capsOf = (top, pts) => profileHeightCaps(topPlanes(top, pts), pts, 2.5, 0.2);
+  const covering = (caps, x, y) => caps.filter(c => insidePolygon(c.boundary, x, y));
+
+  test('a boundary that starts within half a strip of a corner is kept out of both strips', () => {
+    const corner = [{ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }, { x: 10, y: 10, z: 0 }];
+    const near = [{ x: 8, y: 0.1 }, { x: 12, y: 0.1 }, { x: 12, y: 5 }, { x: 8, y: 5 }];   // 0.1 m up the second leg
+    const caps = capsOf(high(near), corner);
+    for (const [x, y] of [[9.9, 0.15], [10.1, 0.15], [9.85, 0.18], [8.5, 0.15]]) expect(covering(caps, x, y)).toHaveLength(0);
+    for (const [x, y] of [[10.1, 0.05], [9.9, 0.05], [10.15, -0.15], [8.5, -0.1], [10, 7]]) expect(covering(caps, x, y)).toHaveLength(1);
+  });
+
+  test('a closed path wholly outside every boundary: the strips meet on the mitres, the closing corner too', () => {
+    const square = [[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]].map(([x, y]) => ({ x, y, z: 0 }));
+    const caps = capsOf(high([{ x: 20, y: 20 }, { x: 21, y: 20 }, { x: 21, y: 21 }]), square);
+    expect(caps).toHaveLength(4);
+    for (const [x, y] of [[-0.1, -0.05], [-0.05, -0.1], [0.15, 0.05], [0.05, 0.15], [4.1, 4.05], [3.9, -0.1], [2, 0], [0, 2]]) {
+      expect(covering(caps, x, y)).toHaveLength(1);
+    }
+  });
+
+  test('on a sloping path each strip runs the profile height above its leg', () => {
+    const rising = [{ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 1 }];
+    const [cap] = capsOf(high(box), rising);
+    const z = (x, y) => cap.point[2] - (cap.n[0] * (x - cap.point[0]) + cap.n[1] * (y - cap.point[1])) / cap.n[2];
+    expect(z(8, 0)).toBeCloseTo(0.8 + 2.5, 9);
+    expect(z(4.5, 0.1)).toBeCloseTo(0.45 + 2.5, 9);
   });
 });
 

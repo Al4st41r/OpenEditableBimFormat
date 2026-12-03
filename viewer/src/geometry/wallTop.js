@@ -209,15 +209,71 @@ export function pathHeightAt(points, above = 0) {
   };
 }
 
+/** The part of a convex plan polygon [[x, y]] where f(x, y) >= 0, f linear (Sutherland-Hodgman). */
+function clipHalf(poly, f) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    const fp = f(p[0], p[1]), fq = f(q[0], q[1]);
+    if (fp >= 0) out.push(p);
+    if ((fp >= 0) !== (fq >= 0)) {
+      const u = fp / (fp - fq);
+      out.push([p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u]);
+    }
+  }
+  return out;
+}
+
+const polyArea = (poly) => poly.reduce((s, p, i) => {
+  const q = poly[(i + 1) % poly.length];
+  return s + p[0] * q[1] - q[0] * p[1];
+}, 0) / 2;
+
+/** The polygon counter-clockwise if it is convex, else null. */
+function convexCcw(poly) {
+  const pts = polyArea(poly) >= 0 ? poly : [...poly].reverse();
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = pts[(i + n - 1) % n], [bx, by] = pts[i], [cx, cy] = pts[(i + 1) % n];
+    if ((bx - ax) * (cy - by) - (by - ay) * (cx - bx) < -1e-12) return null;
+  }
+  return pts;
+}
+
+const CAP_AREA = 1e-9;   // m²: less than this is a shared edge, not an overlap
+
+/** A convex polygon less a convex ccw one, as convex pieces (the part outside each edge in turn). */
+function minusConvex(poly, bound) {
+  const inside = (a, b) => (x, y) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+  const edges = bound.map((a, i) => [a, bound[(i + 1) % bound.length]]);
+  let common = poly;
+  for (const [a, b] of edges) common = common.length >= 3 ? clipHalf(common, inside(a, b)) : [];
+  if (common.length < 3 || Math.abs(polyArea(common)) < CAP_AREA) return [poly];
+  const out = [];
+  let rest = poly;
+  for (const [a, b] of edges) {
+    const f = inside(a, b);
+    const piece = clipHalf(rest, (x, y) => -f(x, y));
+    if (piece.length >= 3 && Math.abs(polyArea(piece)) >= CAP_AREA) out.push(piece);
+    rest = clipHalf(rest, f);
+    if (rest.length < 3) break;
+  }
+  return out;
+}
+
 /**
  * For an exporter (#253): where bounded planes raise a wall above its profile height and no unbounded plane covers the
  * rest, the parts of the wall outside every boundary must be held at the profile height. An IFC clip cannot take the
- * complement of a polygon, so this returns level bounded planes { point, n: [0, 0, 1], boundary } at the profile height
- * over those parts: one per run of the path outside every boundary, its plan polygon a strip `reach` either side of the
- * path, ending on the boundary edge where the run meets one (so the strip and the boundary meet without a gap or an
- * overlap across the wall) and running on `reach` past a path end. Corners are mitred (no mitre longer than ten times
- * `reach`). The strip is level at the profile height above the lowest point of the run. Returns [] when there is an
- * unbounded plane or no bounded one.
+ * complement of a polygon, so this returns bounded planes { point, n, boundary } at the profile height above the path
+ * over those parts, as ifc-tools wall_top.profile_height_caps. One per leg of the path (an arc's chord) and stretch of
+ * it outside the boundaries (#257): its plane runs `profileHeight` above the leg, along the leg's slope (level on a
+ * level leg), and its plan polygon is a strip `reach` either side of the leg, ending on the boundary edge's line where
+ * the stretch meets a boundary (so the strip and the boundary meet without a gap across the wall; no further than ten
+ * times `reach` along the leg), on the mitre line at a corner (so the strips of two legs meet without overlapping, at
+ * a closed path's closing corner too; a corner sharper than that is ended square on each leg) and running on `reach`
+ * past an open path's end. A convex boundary that still overlaps a strip (one starting within `reach` of a corner, or
+ * crossing the strip's side) is taken out of it, which may split it in several; a non-convex one is not. Returns []
+ * when there is an unbounded plane or no bounded one.
  * @param {Array} planes - topPlanes
  * @param {Array<{x,y,z}>} points - the path
  * @param {number} profileHeight - metres above the path
@@ -232,67 +288,63 @@ export function profileHeightCaps(planes, points, profileHeight, reach) {
     const L = Math.hypot(b.x - a.x, b.y - a.y);
     if (L > 1e-9) legs.push({ a, b, L, d: [(b.x - a.x) / L, (b.y - a.y) / L] });
   }
-  // runs of the path outside every boundary: [{ from: {leg, t, edge}, to: {leg, t, edge} }]
-  const runs = [];
-  let open = null;
+  if (!legs.length) return [];
+  const closed = legs.length >= 3 && Math.hypot(legs[0].a.x - legs.at(-1).b.x, legs[0].a.y - legs.at(-1).b.y) < 1e-9;
+  const bounds = planes.map(p => convexCcw(p.boundary));
+  // the mitre line { v, m } at the vertex between legs k0 and k1, or null when the corner is too sharp
+  const corner = (k0, k1) => {
+    const l0 = legs[k0], l1 = legs[k1];
+    const mx = -l0.d[1] - l1.d[1], my = l0.d[0] + l1.d[0];
+    const ml = Math.hypot(mx, my);
+    if (ml < 1e-9 || 2 / ml > 10) return null;
+    return { v: [l0.b.x, l0.b.y], m: [mx / ml, my / ml] };
+  };
+
+  const caps = [];
   legs.forEach((leg, k) => {
-    const cuts = planes.flatMap(p => legEdgeCrossings(leg.a, leg.b, p.boundary)).sort((u, v) => u.t - v.t);
+    const { a, b, L } = leg, [ux, uy] = leg.d, [nx, ny] = [-uy, ux];
+    const cuts = planes.flatMap(p => legEdgeCrossings(a, b, p.boundary)).sort((u, v) => u.t - v.t);
     const stops = [{ t: 0, edge: null }, ...cuts, { t: 1, edge: null }];
+    const along = (x, y) => (x - a.x) * ux + (y - a.y) * uy;
     for (let i = 1; i < stops.length; i++) {
       const s0 = stops[i - 1], s1 = stops[i];
       if (s1.t - s0.t < 1e-9) continue;
       const tm = (s0.t + s1.t) / 2;
-      const out = !covered(leg.a.x + (leg.b.x - leg.a.x) * tm, leg.a.y + (leg.b.y - leg.a.y) * tm);
-      if (out && !open) open = { from: { leg: k, ...s0 } };
-      if (!out && open) { runs.push({ ...open, to: { leg: k, ...s0 } }); open = null; }
-    }
-  });
-  if (open) runs.push({ ...open, to: { leg: legs.length - 1, t: 1, edge: null } });
-
-  const at = (leg, t) => [leg.a.x + (leg.b.x - leg.a.x) * t, leg.a.y + (leg.b.y - leg.a.y) * t];
-  const zAt = (leg, t) => (leg.a.z ?? 0) + ((leg.b.z ?? 0) - (leg.a.z ?? 0)) * t;
-  // the strip's corner on side `o` (+reach left of travel, -reach right) at a run's end
-  const endPoint = (stop, o, sign) => {
-    const leg = legs[stop.leg], [nx, ny] = [-leg.d[1], leg.d[0]];
-    const [cx, cy] = at(leg, stop.t);
-    if (stop.edge) {
-      // where the boundary edge's line meets the strip's side line; square across when the edge runs nearly along the leg
-      const [[px, py], [qx, qy]] = stop.edge;
-      const den = (qx - px) * nx + (qy - py) * ny;
-      if (Math.abs(den) > 1e-12) {
-        const u = (o - ((px - leg.a.x) * nx + (py - leg.a.y) * ny)) / den;
-        const x = px + (qx - px) * u, y = py + (qy - py) * u;
-        if (Math.abs((x - cx) * leg.d[0] + (y - cy) * leg.d[1]) <= 10 * reach) return [x, y];
+      const mid = [a.x + (b.x - a.x) * tm, a.y + (b.y - a.y) * tm];
+      if (covered(mid[0], mid[1])) continue;
+      const lo = s0.t * L - 10 * reach, hi = s1.t * L + 10 * reach;
+      let poly = [[lo, -reach], [hi, -reach], [hi, reach], [lo, reach]].map(([s, o]) => [a.x + ux * s + nx * o, a.y + uy * s + ny * o]);
+      const keep = (f) => (f(mid[0], mid[1]) >= 0 ? f : (x, y) => -f(x, y));   // the side of a line the stretch's middle is on
+      for (const [stop, sign] of [[s0, -1], [s1, 1]]) {
+        const s = stop.t * L;
+        const square = (x, y) => sign * (s - along(x, y));
+        if (stop.edge) {
+          const [[px, py], [qx, qy]] = stop.edge;
+          poly = Math.abs((qx - px) * nx + (qy - py) * ny) > 1e-12
+            ? clipHalf(poly, keep((x, y) => (qx - px) * (y - py) - (qy - py) * (x - px)))
+            : clipHalf(poly, square);
+          continue;
+        }
+        const other = k + sign;
+        if ((other >= 0 && other < legs.length) || closed) {
+          const o = (other + legs.length) % legs.length;
+          const line = sign < 0 ? corner(o, k) : corner(k, o);
+          poly = line
+            ? clipHalf(poly, keep((x, y) => line.m[0] * (y - line.v[1]) - line.m[1] * (x - line.v[0])))
+            : clipHalf(poly, square);
+        } else {
+          poly = clipHalf(poly, (x, y) => sign * (s + sign * reach - along(x, y)));   // an open path's end: run on past it
+        }
       }
-      return [cx + nx * o, cy + ny * o];
+      if (poly.length < 3) continue;
+      let pieces = [poly];
+      for (const bound of bounds) if (bound) pieces = pieces.flatMap(piece => minusConvex(piece, bound));
+      const g = ((b.z ?? 0) - (a.z ?? 0)) / L;
+      const n = [-g * ux, -g * uy, 1], norm = Math.hypot(...n);
+      for (const piece of pieces) caps.push({ point: [a.x, a.y, (a.z ?? 0) + profileHeight], n: n.map(v => v / norm + 0), boundary: piece });
     }
-    // a path end or a vertex where the run starts or stops: run on past it
-    return [cx + nx * o + leg.d[0] * reach * sign, cy + ny * o + leg.d[1] * reach * sign];
-  };
-  const mitre = (k, o) => {   // side `o` at the vertex between legs k - 1 and k
-    const l0 = legs[k - 1], l1 = legs[k];
-    const n0 = [-l0.d[1], l0.d[0]], n1 = [-l1.d[1], l1.d[0]];
-    let mx = n0[0] + n1[0], my = n0[1] + n1[1];
-    const ml = Math.hypot(mx, my);
-    const cos = ml / 2;
-    if (ml < 1e-9 || 1 / cos > 10) {
-      return [[l1.a.x + n0[0] * o, l1.a.y + n0[1] * o], [l1.a.x + n1[0] * o, l1.a.y + n1[1] * o]];
-    }
-    mx /= ml; my /= ml;
-    return [[l1.a.x + mx * o / cos, l1.a.y + my * o / cos]];
-  };
-  return runs.map(({ from, to }) => {
-    const side = (o) => {
-      const pts = [endPoint(from, o, -1)];
-      for (let k = from.leg + 1; k <= to.leg; k++) pts.push(...mitre(k, o));
-      pts.push(endPoint(to, o, 1));
-      return pts;
-    };
-    let z = Math.min(zAt(legs[from.leg], from.t), zAt(legs[to.leg], to.t));
-    for (let k = from.leg + 1; k <= to.leg; k++) z = Math.min(z, legs[k].a.z ?? 0);
-    const [sx, sy] = at(legs[from.leg], from.t);
-    return { point: [sx, sy, z + profileHeight], n: [0, 0, 1], boundary: [...side(reach), ...side(-reach).reverse()] };
   });
+  return caps;
 }
 
 /**

@@ -1242,9 +1242,8 @@ export function clipPath(reader, items, segments, height, thickness = null) {
     // cuts on the path's own start (the first piece's) and end (the last piece's) are the wall's: a plane through that
     // end (an Axis stopping at the cut), or one that removes it (a path read from the solids, which run on past an
     // angled end, #202). A mitre at a joint keeps the end.
-    // {o, n} of an unbounded half-space's plane, n towards the material removed; null for anything else
-    const plane = ({ operand, m }) => {
-      if (operand?.type !== 'IFCHALFSPACESOLID') return null;
+    // {o, n} of a half-space's plane, n towards the material removed; `plane` takes unbounded half-spaces only
+    const planeOf = ({ operand, m }) => {
       const surface = reader.get(operand.attrs[0]);
       if (surface?.type !== 'IFCPLANE') return null;
       const place = matMul(m, axis2Matrix(reader, surface.attrs[0]));
@@ -1252,6 +1251,7 @@ export function clipPath(reader, items, segments, height, thickness = null) {
       if (isTrue(operand.attrs[1])) n = mul(n, -1);
       return { o: [place[0][3], place[1][3], place[2][3]], n };
     };
+    const plane = (cut) => (cut.operand?.type === 'IFCHALFSPACESOLID' ? planeOf(cut) : null);
     const at = (list, point) => list.filter((cut) => {
       const p = plane(cut);
       return !!p && dot(p.n, sub(point, p.o)) > -1e-6;
@@ -1259,15 +1259,28 @@ export function clipPath(reader, items, segments, height, thickness = null) {
     const a = segments[0].start, b = segments.at(-1).end;
     cuts = Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9 ? [] : [...at(solidItems[0].cuts ?? [], a), ...at(solidItems.at(-1).cuts ?? [], b)];
     // a top (a plane removing what is above, sloping or level) is the wall's whatever piece carries it; each piece
-    // carries its own copy, so a plane is taken once (#245). Bounded ones are left to the end pieces' cuts.
-    const seen = new Set();
+    // carries its own copy, so a plane is taken once (#245), a bounded one with its boundary (#257). The angled-end
+    // cuts bounded to an end piece (#202) are vertical, so they are not taken for tops.
+    const seen = [];
+    const key = (cut) => {
+      if (cut.operator !== 'DIFFERENCE') return null;
+      const bounded = cut.operand?.type === 'IFCPOLYGONALBOUNDEDHALFSPACE';
+      const p = bounded ? planeOf(cut) : plane(cut);
+      if (!p || p.n[2] <= 0.01) return null;
+      return { v: [...p.n, dot(p.n, p.o)], plan: bounded ? boundPlan(reader, cut.operand, cut.m) : [] };
+    };
+    const close = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= 1e-6);
+    const known = (k) => seen.some(s => (k.plan === null) === (s.plan === null) && close(k.v, s.v)
+      && close((k.plan ?? []).flat(), (s.plan ?? []).flat()));
+    for (const cut of cuts) {
+      const k = key(cut);
+      if (k && !known(k)) seen.push(k);
+    }
     for (const { cuts: pieceCuts = [] } of solidItems) {
       for (const cut of pieceCuts) {
-        if (cut.operator !== 'DIFFERENCE' || cuts.includes(cut)) continue;
-        const p = plane(cut);
-        if (!p || p.n[2] <= 0.01) continue;
-        const key = [...p.n, dot(p.n, p.o)].map(v => v.toFixed(4)).join(',');
-        if (!seen.has(key)) { seen.add(key); cuts.push(cut); }
+        if (cuts.includes(cut)) continue;
+        const k = key(cut);
+        if (k && !known(k)) { seen.push(k); cuts.push(cut); }
       }
     }
   }
@@ -1326,7 +1339,90 @@ export function clipPath(reader, items, segments, height, thickness = null) {
     if (got === 'partial') notes.push(`a clip${bounded} was left out: its boundary takes in only part of the wall's end`);
     else if (!got) notes.push("a clip that does not cross the end of the wall's centreline was left out");
   }
-  return { segments, angles, height, boxes, notes, tops };
+  const dropped = dropProfileHeightCaps(tops, segments, height);
+  return { segments, angles, height: dropped.height, boxes, notes, tops: dropped.tops };
+}
+
+const CAP_STEP = 0.05;   // metres between the path samples that test the profile-height clips (#257)
+
+function evenOdd(poly, x, y) {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j], [bx, by] = poly[i];
+    if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) hit = !hit;
+  }
+  return hit;
+}
+
+const nearEdge = (poly, x, y, tol) => poly.some((a, i) => {
+  const b = poly[(i + 1) % poly.length];
+  return lineDistance([x, y], a, b) < tol && Math.min(a[0], b[0]) - tol <= x && x <= Math.max(a[0], b[0]) + tol
+    && Math.min(a[1], b[1]) - tol <= y && y <= Math.max(a[1], b[1]) + tol;
+});
+
+/** [x, y, z] points along the path every CAP_STEP metres or less, each leg's ends included (arcs as chords). */
+function pathSamples(segments) {
+  const pts = [];
+  for (const s of segments) {
+    let leg = [s.start, s.end];
+    if (s.type === 'arc' && s.mid) {
+      const plan = arcPoints(s.start.slice(0, 2), s.mid.slice(0, 2), s.end.slice(0, 2));
+      leg = plan.map(([x, y], i) => [x, y, s.start[2] + (s.end[2] - s.start[2]) * i / (plan.length - 1)]);
+    }
+    for (let j = 0; j + 1 < leg.length; j++) {
+      const a = leg[j], b = leg[j + 1];
+      const n = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / CAP_STEP));
+      for (let i = 0; i <= n; i++) pts.push([0, 1, 2].map(k => a[k] + (b[k] - a[k]) * i / n));
+    }
+  }
+  return pts;
+}
+
+/** The lowest plane over (x, y) of those whose boundary takes it in; Infinity when none does. */
+function topAt(planes, x, y) {
+  let z = Infinity;
+  for (const { point, n, boundary } of planes) {
+    if (!boundary || evenOdd(boundary, x, y)) z = Math.min(z, point[2] - (n[0] * (x - point[0]) + n[1] * (y - point[1])) / n[2]);
+  }
+  return z;
+}
+
+/**
+ * {tops, height} with the profile-height clips an OEBF exporter adds (#253) taken back out (#257), as
+ * ifc_shapes.drop_profile_height_caps. When bounded planes raise a wall above its profile height H and no unbounded
+ * plane covers the rest, an exporter extrudes the body to the raised height plus 0.01 m and holds the parts of the wall
+ * outside every boundary at H with bounded planes H above the path (level on a level path, along each leg's slope on a
+ * sloping one), clipped after the wall's own planes, so read first. They are recognised only when: there is no
+ * unbounded plane; the leading planes all lie the same H above the path wherever their boundary takes it in; at least
+ * one plane follows them; H is more than 0.01 m below the body's height; and the top with them dropped and the wall at
+ * H where no plane is left is the same along the path. The wall then gets H as its height and the other planes as its
+ * top. Otherwise nothing changes.
+ */
+export function dropProfileHeightCaps(tops, segments, height) {
+  const same = { tops, height };
+  if (height == null || tops.length < 2 || tops.some(t => !t.boundary) || !segments.length) return same;
+  const samples = pathSamples(segments).filter(([x, y]) => !tops.some(t => nearEdge(t.boundary, x, y, 1e-3)));
+  if (!samples.length) return same;
+  const above = (top) => {   // its constant height above the path where it applies, or null
+    const hs = samples.filter(([x, y]) => evenOdd(top.boundary, x, y)).map(([x, y, z]) => topAt([top], x, y) - z);
+    return hs.length && Math.max(...hs) - Math.min(...hs) < 1e-6 ? hs[0] : null;
+  };
+  let caps = 0, level = null;
+  for (const top of tops) {
+    const h = above(top);
+    if (h === null || (level !== null && Math.abs(h - level) > 1e-6)) break;
+    if (level === null) level = h;
+    caps++;
+  }
+  if (!caps || caps === tops.length || level <= 0 || level + 0.01 > height - 1e-6) return same;
+  const kept = tops.slice(caps);
+  for (const [x, y, z] of samples) {
+    const before = topAt(tops, x, y);
+    let after = topAt(kept, x, y);
+    if (!Number.isFinite(after)) after = z + level;
+    if (!Number.isFinite(before) || Math.abs(before - after) > 1e-6) return same;
+  }
+  return { tops: kept, height: level };
 }
 
 /** Cut the path where it crosses the plane, keeping the side away from `removed` (as ifc_shapes._trim). */

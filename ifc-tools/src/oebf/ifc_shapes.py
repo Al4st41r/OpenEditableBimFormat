@@ -853,19 +853,36 @@ def clip_path(entity, segments, height=None, thickness=None):
         loop = math.dist(a[:2], b[:2]) < 1e-9
         cuts = [] if loop else at(body[0][2], a) + at(body[-1][2], b)
         # a top (a plane removing what is above, sloping or level) is the wall's whatever piece carries it; each piece
-        # carries its own copy, so a plane is taken once (#245). Bounded ones are left to the end pieces' cuts.
-        seen = set()
+        # carries its own copy, so a plane is taken once (#245), a bounded one with its boundary (#257). The angled-end
+        # cuts bounded to an end piece (#202) are vertical, so they are not taken for tops.
+        seen = []
+
+        def key(cut):
+            if cut[0] != "DIFFERENCE" or not cut[1].is_a("IfcHalfSpaceSolid"):
+                return None
+            plane = _plane(cut[1], cut[2], scale)
+            if plane is None or plane[1][2] <= 0.01:
+                return None
+            plan = _bound_plan(cut[1], cut[2], scale, angle_unit) if cut[1].is_a("IfcPolygonalBoundedHalfSpace") else ()
+            return [*plane[1], float(np.dot(plane[0], plane[1]))], plan
+
+        def known(k):
+            return any(len(k[1] or ()) == len(s[1] or ()) and (k[1] is None) == (s[1] is None)
+                       and np.allclose(k[0], s[0], atol=1e-6, rtol=0)
+                       and np.allclose(np.array(k[1] or (), dtype=float), np.array(s[1] or (), dtype=float), atol=1e-6, rtol=0)
+                       for s in seen)
+
+        for cut in cuts:
+            k = key(cut)
+            if k is not None and not known(k):
+                seen.append(k)
         for _, _, piece_cuts in body:
             for cut in piece_cuts:
-                if cut[0] != "DIFFERENCE" or not cut[1].is_a("IfcHalfSpaceSolid") \
-                        or cut[1].is_a("IfcPolygonalBoundedHalfSpace") or any(cut is c for c in cuts):
+                if any(cut is c for c in cuts):
                     continue
-                plane = _plane(cut[1], cut[2], scale)
-                if plane is None or plane[1][2] <= 0.01:
-                    continue
-                key = tuple(np.round(plane[1], 4)) + (round(float(np.dot(plane[0], plane[1])), 4),)
-                if key not in seen:
-                    seen.add(key)
+                k = key(cut)
+                if k is not None and not known(k):
+                    seen.append(k)
                     cuts.append(cut)
     for operator, operand, m in cuts:
         if operator != "DIFFERENCE":
@@ -931,7 +948,90 @@ def clip_path(entity, segments, height=None, thickness=None):
             notes.append(f"a cut by an {operand.is_a()} was left out")
             continue
         boxes.append(pts)
+    tops, height = drop_profile_height_caps(tops, segments, height)
     return segments, angled, boxes, notes, height, tops
+
+
+CAP_STEP = 0.05   # metres between the path samples that test the profile-height clips (#257)
+
+
+def _even_odd(poly, x, y):
+    hit = False
+    for (ax, ay), (bx, by) in zip(poly[-1:] + poly[:-1], poly):
+        if (ay > y) != (by > y) and x < ax + (bx - ax) * (y - ay) / (by - ay):
+            hit = not hit
+    return hit
+
+
+def _near_edge(poly, x, y, tol):
+    return any(_line_distance((x, y), a, b) < tol and min(a[0], b[0]) - tol <= x <= max(a[0], b[0]) + tol
+               and min(a[1], b[1]) - tol <= y <= max(a[1], b[1]) + tol for a, b in zip(poly, poly[1:] + poly[:1]))
+
+
+def _path_samples(segments):
+    """(x, y, z) points along the path every CAP_STEP metres or less, each leg's ends included (arcs as chords)."""
+    pts = []
+    for s in segments:
+        if s["type"] == "arc" and "mid" in s:
+            plan = arc_points(s["start"][:2], s["mid"][:2], s["end"][:2])
+            z0, z1 = s["start"][2], s["end"][2]
+            leg = [(x, y, z0 + (z1 - z0) * i / (len(plan) - 1)) for i, (x, y) in enumerate(plan)]
+        else:
+            leg = [tuple(s["start"]), tuple(s["end"])]
+        for a, b in zip(leg, leg[1:]):
+            n = max(2, math.ceil(math.dist(a[:2], b[:2]) / CAP_STEP))
+            pts.extend(tuple(a[k] + (b[k] - a[k]) * i / n for k in range(3)) for i in range(n + 1))
+    return pts
+
+
+def _top_at(plane_list, x, y):
+    """The lowest plane over (x, y) of those whose boundary takes it in; inf when none does."""
+    z = math.inf
+    for point, normal, *rest in plane_list:
+        if not rest or rest[0] is None or _even_odd(rest[0], x, y):
+            z = min(z, float(point[2] - (normal[0] * (x - point[0]) + normal[1] * (y - point[1])) / normal[2]))
+    return z
+
+
+def drop_profile_height_caps(tops, segments, height):
+    """(tops, height) with the profile-height clips an OEBF exporter adds (#253) taken back out (#257).
+
+    When bounded planes raise a wall above its profile height H and no unbounded plane covers the rest, an exporter
+    extrudes the body to the raised height plus 0.01 m and holds the parts of the wall outside every boundary at H with
+    bounded planes H above the path (level on a level path, along each leg's slope on a sloping one), clipped after the
+    wall's own planes, so read first (`tops` lists the outermost clip first). They are recognised only when: there is
+    no unbounded plane; the leading planes all lie the same H above the path wherever their boundary takes it in; at
+    least one plane follows them; H is more than 0.01 m below the body's height; and the top with them dropped and the
+    wall at H where no plane is left is the same along the path. The wall then gets H as its height and the other
+    planes as its top. Otherwise nothing changes."""
+    if height is None or len(tops) < 2 or any(len(t) < 3 or t[2] is None for t in tops) or not segments:
+        return tops, height
+    samples = [p for p in _path_samples(segments)
+               if not any(_near_edge(t[2], p[0], p[1], 1e-3) for t in tops)]
+    if not samples:
+        return tops, height
+
+    def above(top):   # its constant height above the path where it applies, or None
+        hs = [_top_at([top], x, y) - z for x, y, z in samples if _even_odd(top[2], x, y)]
+        return hs[0] if hs and max(hs) - min(hs) < 1e-6 else None
+
+    caps, level = 0, None
+    for top in tops:
+        h = above(top)
+        if h is None or (level is not None and abs(h - level) > 1e-6):
+            break
+        level = h if level is None else level
+        caps += 1
+    if not caps or caps == len(tops) or level <= 0 or level + 0.01 > height - 1e-6:
+        return tops, height
+    kept = tops[caps:]
+    for x, y, z in samples:
+        before, after = _top_at(tops, x, y), _top_at(kept, x, y)
+        if math.isinf(after):
+            after = z + level
+        if math.isinf(before) or abs(before - after) > 1e-6:
+            return tops, height
+    return kept, level
 
 
 def end_angle(outward, removed):

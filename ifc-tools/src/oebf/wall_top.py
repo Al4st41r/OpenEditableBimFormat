@@ -10,7 +10,8 @@ The plane then applies only inside it (an IfcPolygonalBoundedHalfSpace with a ve
 the lowest of the planes that apply there. A bounded plane sets the top inside its boundary, raising the wall as well
 as lowering it, as an unbounded one does (#253); where no plane applies (outside every boundary, with no unbounded
 plane) the wall keeps its profile height. An IFC clip cannot take the complement of a polygon, so an exporter holds the
-parts of a raised wall outside every boundary at the profile height with level bounded clips (profile_height_caps).
+parts of a raised wall outside every boundary at the profile height with bounded clips (profile_height_caps), which
+run along each leg's slope (#257).
 """
 
 import math
@@ -130,13 +131,70 @@ def _edge_crossings(a, b, poly):
     return out
 
 
+def _clip_half(poly, f):
+    """The part of a convex plan polygon [(x, y)] where f(x, y) >= 0, f linear (Sutherland-Hodgman)."""
+    out = []
+    for p, q in zip(poly, poly[1:] + poly[:1]):
+        fp, fq = f(*p), f(*q)
+        if fp >= 0:
+            out.append(p)
+        if (fp >= 0) != (fq >= 0):
+            u = fp / (fp - fq)
+            out.append((p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u))
+    return out
+
+
+def _area(poly):
+    return sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1])) / 2
+
+
+def _convex_ccw(poly):
+    """The polygon counter-clockwise if it is convex, else None."""
+    pts = poly if _area(poly) >= 0 else poly[::-1]
+    n = len(pts)
+    for i in range(n):
+        (ax, ay), (bx, by), (cx, cy) = pts[i - 1], pts[i], pts[(i + 1) % n]
+        if (bx - ax) * (cy - by) - (by - ay) * (cx - bx) < -1e-12:
+            return None
+    return pts
+
+
+_CAP_AREA = 1e-9   # m²: less than this is a shared edge, not an overlap
+
+
+def _minus_convex(poly, bound):
+    """A convex polygon less a convex ccw one, as convex pieces (the part outside each edge in turn)."""
+    inside = lambda a, b: (lambda x, y: (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]))
+    edges = list(zip(bound, bound[1:] + bound[:1]))
+    common = poly
+    for a, b in edges:
+        common = _clip_half(common, inside(a, b)) if len(common) >= 3 else []
+    if len(common) < 3 or abs(_area(common)) < _CAP_AREA:
+        return [poly]
+    out, rest = [], poly
+    for a, b in edges:
+        f = inside(a, b)
+        piece = _clip_half(rest, lambda x, y: -f(x, y))
+        if len(piece) >= 3 and abs(_area(piece)) >= _CAP_AREA:
+            out.append(piece)
+        rest = _clip_half(rest, f)
+        if len(rest) < 3:
+            break
+    return out
+
+
 def profile_height_caps(plane_list, points, profile_height, reach):
     """For an exporter (#253), as viewer/src/geometry/wallTop.js profileHeightCaps: where bounded planes raise a wall
-    above its profile height and no unbounded plane covers the rest, level bounded planes (point, (0, 0, 1), boundary)
-    at the profile height over the parts of the path outside every boundary. One per run of the path outside them, its
-    plan polygon a strip `reach` either side of the path, ending on the boundary edge where the run meets one and
-    running on `reach` past a path end; corners mitred (no mitre longer than ten times `reach`). Level at the profile
-    height above the lowest point of the run. [] when there is an unbounded plane or no bounded one."""
+    above its profile height and no unbounded plane covers the rest, bounded planes (point, normal, boundary) at the
+    profile height above the path over the parts of it outside every boundary. One per leg of the path (an arc's chord)
+    and stretch of it outside the boundaries (#257): its plane runs `profile_height` above the leg, along the leg's
+    slope (level on a level leg), and its plan polygon is a strip `reach` either side of the leg, ending on the
+    boundary edge's line where the stretch meets a boundary (no further than ten times `reach` along the leg), on the
+    mitre line at a corner (so the strips of two legs meet without overlapping, at a closed path's closing corner too;
+    a corner sharper than that is ended square on each leg) and running on `reach` past an open path's end. A convex
+    boundary that still overlaps a strip (one starting within `reach` of a corner, or crossing the strip's side) is
+    taken out of it, which may split it in several; a non-convex one is not. [] when there is an unbounded plane or no
+    bounded one."""
     if not plane_list or any(boundary_of(p) is None for p in plane_list) or len(points) < 2:
         return []
     covered = lambda x, y: any(applies(p, x, y) for p in plane_list)
@@ -144,69 +202,71 @@ def profile_height_caps(plane_list, points, profile_height, reach):
     for a, b in zip(points, points[1:]):
         length = math.hypot(b[0] - a[0], b[1] - a[1])
         if length > 1e-9:
-            legs.append((a, b, ((b[0] - a[0]) / length, (b[1] - a[1]) / length)))
-    runs, start = [], None   # runs: [((leg, t, edge), (leg, t, edge))]
-    for k, (a, b, _) in enumerate(legs):
+            legs.append((a, b, length, ((b[0] - a[0]) / length, (b[1] - a[1]) / length)))
+    if not legs:
+        return []
+    closed = len(legs) >= 3 and math.hypot(legs[0][0][0] - legs[-1][1][0], legs[0][0][1] - legs[-1][1][1]) < 1e-9
+    bounds = [_convex_ccw(boundary_of(p)) for p in plane_list]
+
+    def corner(k0, k1):
+        """The mitre line (point, direction) at the vertex between legs k0 and k1, or None when it is too sharp."""
+        (_, v, _, d0), (_, _, _, d1) = legs[k0], legs[k1]
+        mx, my = -d0[1] - d1[1], d0[0] + d1[0]
+        ml = math.hypot(mx, my)
+        if ml < 1e-9 or 2 / ml > 10:
+            return None
+        return (v[0], v[1]), (mx / ml, my / ml)
+
+    caps = []
+    for k, (a, b, length, (ux, uy)) in enumerate(legs):
         cuts = sorted((c for p in plane_list for c in _edge_crossings(a, b, boundary_of(p))), key=lambda c: c[0])
         stops = [(0.0, None), *cuts, (1.0, None)]
-        for (t0, e0), (t1, _e1) in zip(stops, stops[1:]):
+        for (t0, e0), (t1, e1) in zip(stops, stops[1:]):
             if t1 - t0 < 1e-9:
                 continue
             tm = (t0 + t1) / 2
-            out = not covered(a[0] + (b[0] - a[0]) * tm, a[1] + (b[1] - a[1]) * tm)
-            if out and start is None:
-                start = (k, t0, e0)
-            elif not out and start is not None:
-                runs.append((start, (k, t0, e0)))
-                start = None
-    if start is not None:
-        runs.append((start, (len(legs) - 1, 1.0, None)))
+            mid = (a[0] + (b[0] - a[0]) * tm, a[1] + (b[1] - a[1]) * tm)
+            if covered(*mid):
+                continue
+            s0, s1 = t0 * length, t1 * length
+            along = lambda x, y: (x - a[0]) * ux + (y - a[1]) * uy
+            lo, hi = s0 - 10 * reach, s1 + 10 * reach
+            nx, ny = -uy, ux
+            poly = [(a[0] + ux * s + nx * o, a[1] + uy * s + ny * o) for s, o in ((lo, -reach), (hi, -reach), (hi, reach), (lo, reach))]
 
-    def at(k, t):
-        a, b, _ = legs[k]
-        return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+            def keep(f):   # the side of a line that the stretch's middle is on
+                return f if f(*mid) >= 0 else (lambda x, y: -f(x, y))
 
-    def z_at(k, t):
-        a, b, _ = legs[k]
-        return a[2] + (b[2] - a[2]) * t
-
-    def end_point(stop, o, sign):
-        k, t, edge = stop
-        a, _, (ux, uy) = legs[k]
-        nx, ny = -uy, ux
-        cx, cy = at(k, t)
-        if edge is not None:
-            (px, py), (qx, qy) = edge
-            den = (qx - px) * nx + (qy - py) * ny
-            if abs(den) > 1e-12:
-                u = (o - ((px - a[0]) * nx + (py - a[1]) * ny)) / den
-                x, y = px + (qx - px) * u, py + (qy - py) * u
-                if abs((x - cx) * ux + (y - cy) * uy) <= 10 * reach:
-                    return x, y
-            return cx + nx * o, cy + ny * o
-        return cx + nx * o + ux * reach * sign, cy + ny * o + uy * reach * sign
-
-    def mitre(k, o):
-        (_, _, d0), (v, _, d1) = legs[k - 1], legs[k]
-        n0, n1 = (-d0[1], d0[0]), (-d1[1], d1[0])
-        mx, my = n0[0] + n1[0], n0[1] + n1[1]
-        ml = math.hypot(mx, my)
-        cos = ml / 2
-        if ml < 1e-9 or 1 / cos > 10:
-            return [(v[0] + n0[0] * o, v[1] + n0[1] * o), (v[0] + n1[0] * o, v[1] + n1[1] * o)]
-        return [(v[0] + mx / ml * o / cos, v[1] + my / ml * o / cos)]
-
-    caps = []
-    for first, last in runs:
-        def side(o):
-            pts = [end_point(first, o, -1)]
-            for k in range(first[0] + 1, last[0] + 1):
-                pts.extend(mitre(k, o))
-            pts.append(end_point(last, o, 1))
-            return pts
-        z = min([z_at(first[0], first[1]), z_at(last[0], last[1])] + [legs[k][0][2] for k in range(first[0] + 1, last[0] + 1)])
-        sx, sy = at(first[0], first[1])
-        caps.append(((sx, sy, z + profile_height), (0.0, 0.0, 1.0), side(reach) + side(-reach)[::-1]))
+            for t, edge, sign, other in ((t0, e0, -1, k - 1), (t1, e1, 1, k + 1)):
+                s = t * length
+                square = lambda x, y, s=s, sign=sign: sign * (s - along(x, y))
+                if edge is not None:
+                    (px, py), (qx, qy) = edge
+                    if abs((qx - px) * nx + (qy - py) * ny) > 1e-12:
+                        poly = _clip_half(poly, keep(lambda x, y: (qx - px) * (y - py) - (qy - py) * (x - px)))
+                    else:
+                        poly = _clip_half(poly, square)
+                    continue
+                if 0 <= other < len(legs) or closed:
+                    line = corner(*((other % len(legs), k) if sign < 0 else (k, other % len(legs))))
+                    if line is not None:
+                        (vx, vy), (mx, my) = line
+                        poly = _clip_half(poly, keep(lambda x, y: mx * (y - vy) - my * (x - vx)))
+                    else:
+                        poly = _clip_half(poly, square)
+                else:   # an open path's end: run on past it
+                    poly = _clip_half(poly, lambda x, y, s=s, sign=sign: sign * (s + sign * reach - along(x, y)))
+            if len(poly) < 3:
+                continue
+            pieces = [poly]
+            for bound in bounds:
+                if bound is not None:
+                    pieces = [q for piece in pieces for q in _minus_convex(piece, bound)]
+            gradient = (b[2] - a[2]) / length
+            n = (-gradient * ux, -gradient * uy, 1.0)
+            norm = math.hypot(*n)
+            for piece in pieces:
+                caps.append(((a[0], a[1], a[2] + profile_height), tuple(v / norm + 0.0 for v in n), piece))
     return caps
 
 

@@ -16,6 +16,44 @@ const WALL_HEIGHT = 2.7; // default wall height (metres)
 const LAYER_CATEGORY = { structure: 'LoadBearing', insulation: 'Insulation', finish: 'Finish', membrane: 'Membrane', service: 'Service' };
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
+/** A region layer that repeats in courses (#182): a brick or block leaf drawn as units. */
+const isCoursed = (l) => l?.type === 'region' && (l.vertices?.length ?? 0) >= 3 && !!(l.repeat_x_m || l.repeat_y_m);
+
+/**
+ * { layers, originX }: the layers a wall is written with, each with a thickness, from its left face, and the distance
+ * from that face to the path, as ifc_exporter._wall_layers. The band layers (region layers, such as a DPC in one leaf,
+ * are not layers of the IFC layer set), with the profile's origin x (else half their width). A profile with no band
+ * but coursed regions (#253) is a wall of its courses (#257): each coursed region becomes a layer as thick as its
+ * width (regions overlapping across the wall share one layer, with the material of the one furthest left, the widest
+ * of those level with it; a gap between them is a layer of no material, as an air cavity is), and the left face is
+ * that of the leftmost region. { layers: [], originX: null } for anything else.
+ */
+export function wallLayers(profile) {
+  const assembly = profile?.assembly ?? [];
+  const origin = profile?.origin ?? {};
+  const bands = assembly.filter(l => l?.type !== 'region' && Number.isFinite(l?.thickness));
+  if (bands.length) return { layers: bands, originX: origin.x ?? bands.reduce((s, l) => s + l.thickness, 0) / 2 };
+  const spans = assembly.filter(isCoursed)
+    .map(l => ({ lo: Math.min(...l.vertices.map(v => v.x)), hi: Math.max(...l.vertices.map(v => v.x)), l }))
+    .filter(s => s.hi - s.lo > 1e-9)
+    .sort((a, b) => a.lo - b.lo || b.hi - a.hi);
+  if (!spans.length) return { layers: [], originX: null };
+  const layers = [];
+  let right = spans[0].lo;
+  for (const { lo, hi, l } of spans) {
+    if (layers.length && lo < right - 1e-9) {   // overlaps the layer before: widen it
+      if (hi > right) { layers.at(-1).thickness += hi - right; right = hi; }
+      continue;
+    }
+    if (lo > right + 1e-9) layers.push({ name: 'Gap', material_id: 'mat-unset', thickness: lo - right });
+    layers.push({ name: l.name, material_id: l.material_id, function: l.function, thickness: hi - lo });
+    right = hi;
+  }
+  const left = spans[0].lo;
+  const x = origin.x ?? (profile.width > 0 ? profile.width / 2 : (left + right) / 2);
+  return { layers, originX: x - left };
+}
+
 /**
  * Export the current bundle to IFC4 STEP format.
  *
@@ -362,9 +400,13 @@ class IfcGen {
     }
     const angles = endAngles(elem);
 
-    const totalWidth = profile?.assembly?.reduce((sum, l) => sum + l.thickness, 0) ?? 0.3;
+    // the layers across the wall: its bands, or the courses of a profile of coursed regions only (#257)
+    const walled = wallLayers(profile);
+    const layers = walled.layers;
+    const totalWidth = layers.length ? layers.reduce((sum, l) => sum + l.thickness, 0)
+      : profile?.assembly?.reduce((sum, l) => sum + (l.thickness ?? 0), 0) ?? 0.3;
     let wallHeight   = profile?.height_limit_m ?? WALL_HEIGHT;
-    const originX    = profile?.origin?.x ?? (totalWidth / 2);
+    const originX    = walled.originX ?? profile?.origin?.x ?? (totalWidth / 2);
 
     // a sloping top (#187) sets the height: the body reaches its highest point and is clipped to it, as
     // ifc_exporter._clip_top
@@ -431,8 +473,8 @@ class IfcGen {
     if (partIds.length) this.aggregate(wallId, partIds);
 
     // Material layer set
-    if (profile?.assembly?.length) {
-      const layerIds = profile.assembly.map(layer => {
+    if (layers.length) {
+      const layerIds = layers.map(layer => {
         const matInfo = matById[layer.material_id] ?? {};
         const matId   = this._emit(this._id(), 'IFCMATERIAL',
           `'${encodeStepString(matInfo.name || layer.material_id)}'`, '$', '$');
