@@ -4,12 +4,13 @@
  * The snap engine's scene for the detail editor canvas, built from the canvas
  * model: every vertex and edge of the drawn shapes (member layers and regions),
  * plus the drawing origin's two axes. Whatever is being dragged is excluded, so
- * it does not snap to itself.
+ * it does not snap to itself: a whole region or member entirely, a single region vertex only itself and its two
+ * edges (the region's remaining points are marked `own`, issue #263).
  */
 
 /**
  * @param {object} model - buildCanvasModel() result
- * @param {{ exclude?: { regionIndex?: number, memberRole?: string }, lastPoint?: {x, y}|null, step?: number }} [opts]
+ * @param {{ exclude?: { regionIndex?: number, vertexIndex?: number, memberRole?: string }, lastPoint?: {x, y}|null, step?: number }} [opts]
  * @returns {{ points, segments, axes, lastPoint, step }}
  */
 export function buildSnapScene(model, { exclude = {}, lastPoint = null, step = 0 } = {}) {
@@ -17,13 +18,20 @@ export function buildSnapScene(model, { exclude = {}, lastPoint = null, step = 0
   const segments = [];
 
   for (const prim of model.primitives) {
-    if (prim.ref.type === 'region' && prim.ref.index === exclude.regionIndex) continue;
+    const dragged = prim.ref.type === 'region' && prim.ref.index === exclude.regionIndex;
+    if (dragged && exclude.vertexIndex === undefined) continue;
     if (prim.ref.type === 'member' && prim.ref.role === exclude.memberRole) continue;
     const pts = prim.points;
+    const n = pts.length;
     pts.forEach((p, i) => {
-      points.push({ x: p.x, y: p.y });
-      const q = pts[(i + 1) % pts.length];
-      segments.push({ a: { x: p.x, y: p.y }, b: { x: q.x, y: q.y } });
+      const q = pts[(i + 1) % n];
+      // A single dragged vertex leaves out only itself and its two edges; the region's other points stay
+      // targets and are flagged `own` so the engine ranks them first.
+      const flag = dragged ? { own: true } : {};
+      if (!(dragged && i === exclude.vertexIndex)) points.push({ x: p.x, y: p.y, ...flag });
+      if (!(dragged && (i === exclude.vertexIndex || (i + 1) % n === exclude.vertexIndex))) {
+        segments.push({ a: { x: p.x, y: p.y }, b: { x: q.x, y: q.y }, ...flag });
+      }
     });
   }
 

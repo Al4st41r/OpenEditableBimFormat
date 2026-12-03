@@ -8,7 +8,8 @@
  *
  * Candidates are generated per kind. A candidate is accepted when it lies within
  * `options.tolerance` metres of the cursor; accepted candidates are ranked by
- * kind (SNAP_KINDS order: point snaps beat line snaps) and then by distance. The
+ * kind (SNAP_KINDS order: point snaps beat line snaps), then points flagged `own` (the edited object's own
+ * points, issue #263) before others, then by distance. The
  * `step` fallback always applies when a step is given.
  *
  *   scene.points     [{x, y}]                    end points and vertices
@@ -78,12 +79,12 @@ export function snapPoint(cursor, scene = {}, options = {}) {
   const step = scene.step ?? 0;
 
   const cands = [];
-  const add = (kind, point, label, source = null, guides = []) => {
+  const add = (kind, point, label, source = null, guides = [], own = false) => {
     const d = dist(cursor, point);
-    if (d <= tolerance + EPS) cands.push({ kind, point: pt(point), label, source, guides, d });
+    if (d <= tolerance + EPS) cands.push({ kind, point: pt(point), label, source, guides, d, own });
   };
 
-  if (kinds.has('endpoint')) for (const p of points) add('endpoint', p, 'Endpoint');
+  if (kinds.has('endpoint')) for (const p of points) add('endpoint', p, 'Endpoint', null, [], !!p.own);
 
   if (kinds.has('intersection')) {
     const lines = [...segments.map(lineOf), ...axes.map(lineOf)];
@@ -147,19 +148,21 @@ export function snapPoint(cursor, scene = {}, options = {}) {
     let v = null, h = null;
     for (const p of points) {
       const dx = Math.abs(cursor.x - p.x), dy = Math.abs(cursor.y - p.y);
-      if (dx <= tolerance + EPS && (!v || dx < v.d)) v = { p, d: dx };
-      if (dy <= tolerance + EPS && (!h || dy < h.d)) h = { p, d: dy };
+      // the edited object's own points (`own`) win over others within tolerance, then the nearer wins
+      const better = (cur, d) => !cur || (!!p.own !== !!cur.p.own ? !!p.own : d < cur.d);
+      if (dx <= tolerance + EPS && better(v, dx)) v = { p, d: dx };
+      if (dy <= tolerance + EPS && better(h, dy)) h = { p, d: dy };
     }
     if (v && h) {
       const target = { x: v.p.x, y: h.p.y };
       add('alignment', target, 'Aligned with x and y', { x: pt(v.p), y: pt(h.p) },
-        [{ a: pt(v.p), b: target, kind: 'alignment' }, { a: pt(h.p), b: target, kind: 'alignment' }]);
+        [{ a: pt(v.p), b: target, kind: 'alignment' }, { a: pt(h.p), b: target, kind: 'alignment' }], !!(v.p.own && h.p.own));
     } else if (v) {
       const target = { x: v.p.x, y: cursor.y };
-      add('alignment', target, 'Aligned with x', { x: pt(v.p) }, [{ a: pt(v.p), b: target, kind: 'alignment' }]);
+      add('alignment', target, 'Aligned with x', { x: pt(v.p) }, [{ a: pt(v.p), b: target, kind: 'alignment' }], !!v.p.own);
     } else if (h) {
       const target = { x: cursor.x, y: h.p.y };
-      add('alignment', target, 'Aligned with y', { y: pt(h.p) }, [{ a: pt(h.p), b: target, kind: 'alignment' }]);
+      add('alignment', target, 'Aligned with y', { y: pt(h.p) }, [{ a: pt(h.p), b: target, kind: 'alignment' }], !!h.p.own);
     }
   }
 
@@ -168,7 +171,7 @@ export function snapPoint(cursor, scene = {}, options = {}) {
   }
 
   if (cands.length > 0) {
-    cands.sort((p, q) => rank(p.kind) - rank(q.kind) || p.d - q.d);
+    cands.sort((p, q) => rank(p.kind) - rank(q.kind) || (q.own - p.own) || p.d - q.d);
     const c = cands[0];
     return { point: { x: tidy(c.point.x), y: tidy(c.point.y) }, kind: c.kind, label: c.label, source: c.source, guides: c.guides, snapped: true };
   }

@@ -411,13 +411,13 @@ describe('smart cursor (ctx.snapFn)', () => {
   });
 
   describe('select tool', () => {
-    test('dragging a vertex snaps it, excluding its own region from the scene', () => {
+    test('dragging a vertex snaps it, excluding only that vertex', () => {
       const doc = exampleDetail(); const stub = snapStub();
       const sel = { type: 'region', index: 0 };
       let r = handleEvent(createController(), ev('down', 0, 0.145), withSnap(doc, sel, stub));
       r = handleEvent(r.state, ev('move', 0.123, 0.172), withSnap(doc, { ...sel, vertex: 0 }, stub));
       expect(lastDoc(r).doc.geometry.regions[0].vertices[0]).toEqual({ x: 0.1, y: 0.2 });
-      expect(stub.calls.at(-1).extra.exclude).toEqual({ regionIndex: 0 });
+      expect(stub.calls.at(-1).extra.exclude).toEqual({ regionIndex: 0, vertexIndex: 0 });
       expect(hints(r)[0].hint.snap.label).toBe('Endpoint');
     });
 

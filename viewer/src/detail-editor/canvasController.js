@@ -296,7 +296,7 @@ function selectTool(state, event, ctx) {
       return s.point;                                                     // already the target: dragHandle gets no grab offset
     };
     if (drag.kind === 'handle' && drag.ref.type === 'vertex' && ctx.snapFn) {
-      result = dragHandle(drag.startDoc, drag.ref, snapDrag({ regionIndex: drag.ref.region }), { snap: 0, grab: { x: 0, y: 0 } });
+      result = dragHandle(drag.startDoc, drag.ref, snapDrag({ regionIndex: drag.ref.region, vertexIndex: drag.ref.vertex }), { snap: 0, grab: { x: 0, y: 0 } });
     } else if (drag.kind === 'handle' && drag.ref.type === 'member-origin' && ctx.snapFn) {
       result = dragHandle(drag.startDoc, drag.ref, snapDrag({ memberRole: drag.ref.role }), { snap: 0, grab: { x: 0, y: 0 } });
     } else if (drag.kind === 'handle') {

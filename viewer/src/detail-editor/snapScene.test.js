@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { buildSnapScene } from './snapScene.js';
+import { snapPoint } from '../snap/snapEngine.js';
 import { buildCanvasModel } from './canvasModel.js';
 import { exampleDetail, readExample, deepFreeze } from './testUtils.js';
 
@@ -73,5 +74,47 @@ describe('buildSnapScene', () => {
     const { snapPoint } = await import('../snap/snapEngine.js');
     const r = snapPoint({ x: 0.052, y: 0.196 }, buildSnapScene(model()), { tolerance: 0.01, kinds: ['endpoint'] });
     expect(r.kind).toBe('endpoint'); close(r.point.x, 0.05); close(r.point.y, 0.195);
+  });
+
+  describe('own region points (#263)', () => {
+    const rect = (r, x0, y0, x1, y1) => ({ ref: { type: 'region', index: r }, points: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+    const fake = { primitives: [rect(0, 0, 0, 1, 1), rect(1, 2, 2, 3, 3)] };
+
+    test('a whole-region drag still excludes the whole region', () => {
+      const s = buildSnapScene(fake, { exclude: { regionIndex: 0 } });
+      expect(s.points).toHaveLength(4); expect(s.segments).toHaveLength(4);
+      expect(s.points.some((p) => p.own)).toBe(false);
+    });
+
+    test('dragging one vertex leaves out only that vertex and its two edges', () => {
+      const s = buildSnapScene(fake, { exclude: { regionIndex: 0, vertexIndex: 2 } });
+      const own = s.points.filter((p) => p.own);
+      expect(own).toHaveLength(3);
+      expect(own.some((p) => p.x === 1 && p.y === 1)).toBe(false);
+      const ownSegs = s.segments.filter((g) => g.own);
+      expect(ownSegs).toHaveLength(2);                      // the edges 0-1 and 3-0
+      expect(ownSegs.every((g) => ![g.a, g.b].some((p) => p.x === 1 && p.y === 1))).toBe(true);
+      expect(s.points).toHaveLength(7);                     // 3 own + 4 of the other region
+    });
+
+    test('the dragged vertex can snap or align to its own neighbour', () => {
+      const scene = buildSnapScene(fake, { exclude: { regionIndex: 0, vertexIndex: 2 } });
+      const a = snapPoint({ x: 1.01, y: 0.02 }, scene, { tolerance: 0.05 });
+      expect(a.kind).toBe('endpoint'); expect(a.point).toEqual({ x: 1, y: 0 });
+      const b = snapPoint({ x: 0.5, y: 0.02 }, buildSnapScene(fake, { exclude: { regionIndex: 0, vertexIndex: 2 } }), { tolerance: 0.05, kinds: ['alignment'] });
+      expect(b.kind).toBe('alignment'); expect(b.point.y).toBe(0);
+    });
+
+    test('an own vertex beats a competing point on another region at a similar distance', () => {
+      const m = { primitives: [rect(0, 0, 0, 1, 1), { ref: { type: 'region', index: 1 }, points: [{ x: 1.001, y: 0 }, { x: 5, y: 5 }, { x: 5, y: 6 }] }] };
+      const scene = buildSnapScene(m, { exclude: { regionIndex: 0, vertexIndex: 2 } });
+      const r = snapPoint({ x: 1.0015, y: 0.001 }, scene, { tolerance: 0.05 });   // the other point is nearer, the own one wins
+      expect(r.point).toEqual({ x: 1, y: 0 });
+      // alignment: x aligns with own x = 0 though another point at x = 0.001 is nearer
+      const m2 = { primitives: [rect(0, 0, 0, 1, 1), { ref: { type: 'region', index: 1 }, points: [{ x: 0.001, y: 5 }, { x: 4, y: 5 }, { x: 4, y: 6 }] }] };
+      const sc2 = buildSnapScene(m2, { exclude: { regionIndex: 0, vertexIndex: 2 } });
+      const al = snapPoint({ x: 0.002, y: 0.5 }, sc2, { tolerance: 0.05, kinds: ['alignment'] });
+      expect(al.point.x).toBe(0);
+    });
   });
 });
