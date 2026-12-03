@@ -1,0 +1,85 @@
+import { describe, test, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { axoOffsets } from './axoScene.js';
+import { buildAxoModel } from './detailAxo.js';
+import { loadDetailData } from './loadDetailData.js';
+import { bbox, visibleArea, paintOrder } from '../detail-review/visibleArea.js';
+import { signedArea } from '../detail/regionGeometry.js';
+import { markMembranes, AXO_MEMBER_OFFSET, AXO_REGION_OFFSET, AXO_MEMBRANE_OFFSET, AXO_OVERLAP_STEP } from '../membrane.js';
+
+const root = new URL('../../../example/terraced-house.oebf/', import.meta.url);
+let data;
+beforeAll(async () => { data = await loadDetailData((p) => JSON.parse(readFileSync(new URL(p, root), 'utf8'))); });
+const detail = () => structuredClone(data.details.find((d) => d.id === 'detail-corner-cavity-butt'));
+const rect = (mat, x0, x1, y0, y1) => ({ material_id: mat, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+
+/** Pairs of solids whose volumes overlap, by brute force. */
+function overlappingPairs(prisms) {
+  const pairs = [];
+  for (let i = 0; i < prisms.length; i++) {
+    for (let j = i + 1; j < prisms.length; j++) {
+      const a = prisms[i], b = prisms[j], A = bbox(a.points), B = bbox(b.points);
+      if (Math.min(a.w1, b.w1) - Math.max(a.w0, b.w0) <= 1e-9) continue;
+      if (Math.min(A.maxX, B.maxX) - Math.max(A.minX, B.minX) <= 1e-9 || Math.min(A.maxY, B.maxY) - Math.max(A.minY, B.minY) <= 1e-9) continue;
+      if (Math.abs(signedArea(a.points)) - visibleArea(a.points, [b.points]) > 1e-9) pairs.push([i, j]);
+    }
+  }
+  return pairs;
+}
+
+describe('axoOffsets (#264): overlapping solids never share a depth offset', () => {
+  test('detail-corner-cavity-butt as shipped: nothing overlaps, every solid keeps its class offset', () => {
+    const model = buildAxoModel(detail(), { profiles: data.profiles });
+    expect(overlappingPairs(model.prisms)).toEqual([]);
+    const off = axoOffsets(model.prisms, markMembranes(model, data.materials));
+    model.prisms.forEach((p, i) => expect(off[i]).toBe(p.kind === 'region' ? AXO_REGION_OFFSET : AXO_MEMBER_OFFSET));
+  });
+
+  test('a cavity barrier region drawn over the trim block and the brick leaf is drawn in front of both, steadily', () => {
+    const d = detail();
+    // the trim block runs 0..0.05 x 0.145..0.195; the barrier crosses it and runs into the through-wall's brick
+    d.geometry.regions.push(rect('mat-mortar-general', 0.01, 0.03, 0.1, 0.17));
+    const model = buildAxoModel(d, { profiles: data.profiles });
+    const off = axoOffsets(model.prisms, markMembranes(model, data.materials));
+    const pairs = overlappingPairs(model.prisms);
+    const regions = model.prisms.map((p, i) => i).filter((i) => model.prisms[i].kind === 'region');
+    expect(pairs.some(([i, j]) => regions.includes(i) && regions.includes(j))).toBe(true);
+    const order = paintOrder(model.prisms);
+    for (const [i, j] of pairs) {
+      expect(off[i]).not.toBe(off[j]);
+      // within a class, the solid painted on top in 2D is the nearer one in 3D
+      const a = model.prisms[i], b = model.prisms[j];
+      if (a.kind === b.kind) {
+        const [lower, upper] = order.indexOf(a) < order.indexOf(b) ? [i, j] : [j, i];
+        expect(off[lower]).toBeGreaterThanOrEqual(off[upper] + AXO_OVERLAP_STEP);
+      }
+    }
+    // the barrier is the smaller region, so it is painted over the trim block, which goes back a step
+    expect(off[regions[1]]).toBe(AXO_REGION_OFFSET);
+    expect(off[regions[0]]).toBe(AXO_REGION_OFFSET + AXO_OVERLAP_STEP);
+  });
+
+  test('member layers that run into each other (a layer end dragged too far) get distinct offsets', () => {
+    const d = detail();
+    // the butting wall's block runs on into the through-wall's block
+    d.members[1].layer_ends.find((e) => e.layer === 3).near_m = 0.113;
+    const model = buildAxoModel(d, { profiles: data.profiles });
+    const pairs = overlappingPairs(model.prisms);
+    expect(pairs.length).toBeGreaterThan(0);
+    const off = axoOffsets(model.prisms, markMembranes(model, data.materials));
+    for (const [i, j] of pairs) expect(off[i]).not.toBe(off[j]);
+  });
+
+  test('a membrane stays nearest and solids overlapping nothing are unchanged', () => {
+    const sq = (x) => [{ x, y: 0 }, { x: x + 1, y: 0 }, { x: x + 1, y: 1 }, { x, y: 1 }];
+    const prisms = [
+      { kind: 'member', points: sq(0), w0: 0, w1: 1 },
+      { kind: 'member', points: sq(0), w0: 0, w1: 1 },
+      { kind: 'region', points: sq(0), w0: 0, w1: 1 },
+      { kind: 'region', points: sq(5), w0: 0, w1: 1 },
+    ];
+    expect(axoOffsets(prisms, [false, false, true, false])).toEqual([
+      AXO_MEMBER_OFFSET + AXO_OVERLAP_STEP, AXO_MEMBER_OFFSET, AXO_MEMBRANE_OFFSET, AXO_REGION_OFFSET,
+    ]);
+  });
+});

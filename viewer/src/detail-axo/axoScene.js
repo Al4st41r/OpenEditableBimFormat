@@ -9,11 +9,48 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { AXO_VIEWS, clipPolygon, guideSegments } from './detailAxo.js';
 import { signedArea } from '../detail/regionGeometry.js';
-import { priorityOf } from '../detail-review/visibleArea.js';
+import { priorityOf, paintOrder, bbox, visibleArea } from '../detail-review/visibleArea.js';
 import { NONE_COLOUR } from '../detail-review/overlays.js';
-import { MEMBRANE_INK, isMembranePrism, axoMaterialParams, AXO_HIGHLIGHT_OFFSET } from '../membrane.js';
+import { MEMBRANE_INK, isMembranePrism, axoMaterialParams, AXO_HIGHLIGHT_OFFSET, AXO_OVERLAP_STEP } from '../membrane.js';
 
 const FALLBACK_COLOUR = '#999999';
+const OVERLAP_EPS = 1e-9;
+
+/**
+ * The polygon offset of each solid's faces, in prism order (#264). Each solid starts at its class's offset (member,
+ * region or membrane: axoMaterialParams). Two solids that overlap (in plan and across w) and have the same offset
+ * would have coincident faces at one depth (a region drawn over another, two member layers that run into each other):
+ * which one shows would then change as the view moves, and a face flickers. So a solid under another, in the order
+ * classes are drawn (members, then regions, then membranes) and then the 2D paint order (paintOrder), is pushed at
+ * least AXO_OVERLAP_STEP further back than the one over it. Solids that overlap nothing keep their class's offset.
+ *
+ * @param {Array<{ kind?: string, points: Array<{x,y}>, w0: number, w1: number }>} prisms
+ * @param {boolean[]} [membranes] - per prism: whether it is a membrane (isMembranePrism)
+ * @returns {number[]}
+ */
+export function axoOffsets(prisms, membranes = []) {
+  const off = prisms.map((p, i) => axoMaterialParams({ region: p.kind === 'region', membrane: !!membranes[i] }).polygonOffsetFactor);
+  const rank = new Map(paintOrder(prisms).map((p, k) => [p, k]));
+  // bottom first: the furthest-back class, then the 2D paint order within it
+  const order = prisms.map((_, i) => i).sort((a, b) => off[b] - off[a] || rank.get(prisms[a]) - rank.get(prisms[b]));
+  const boxes = prisms.map((p) => bbox(p.points));
+  const areas = prisms.map((p) => Math.abs(signedArea(p.points)));
+  const overlap = (i, j) => {
+    const a = prisms[i], b = prisms[j], ba = boxes[i], bb = boxes[j];
+    if (Math.min(a.w1, b.w1) - Math.max(a.w0, b.w0) <= OVERLAP_EPS) return false;
+    if (Math.min(ba.maxX, bb.maxX) - Math.max(ba.minX, bb.minX) <= OVERLAP_EPS) return false;
+    if (Math.min(ba.maxY, bb.maxY) - Math.max(ba.minY, bb.minY) <= OVERLAP_EPS) return false;
+    return areas[i] - visibleArea(a.points, [b.points]) > OVERLAP_EPS;
+  };
+  for (let k = order.length - 2; k >= 0; k--) {
+    const i = order[k];
+    for (let m = k + 1; m < order.length; m++) {
+      const j = order[m];
+      if (off[j] + AXO_OVERLAP_STEP > off[i] && overlap(i, j)) off[i] = off[j] + AXO_OVERLAP_STEP;
+    }
+  }
+  return off;
+}
 
 /**
  * Extruded geometry for one prism, already in world space (matches toWorld). A plan prism with a `topPlane` (a wall's
@@ -96,40 +133,42 @@ export class AxoViewer {
     }
     this.group = new THREE.Group();
     const materials = new Map();
-    const materialFor = (id, region, membrane) => {
-      const key = `${id}|${region}|${membrane}`;
+    const materialFor = (id, offset) => {
+      const key = `${id}|${offset}`;
       if (!materials.has(key)) {
         materials.set(key, new THREE.MeshStandardMaterial({
           color: colourOf(id) ?? FALLBACK_COLOUR, roughness: 0.85, metalness: 0, side: THREE.DoubleSide,
-          ...axoMaterialParams({ region, membrane }),
+          ...axoMaterialParams({ offset }),
         }));
       }
       return materials.get(key);
     };
+    const membranes = model.prisms.map((p) => isMembranePrism(p, this.materials ?? {}));
+    const offsets = axoOffsets(model.prisms, membranes);
     const edgeMaterial = new THREE.LineBasicMaterial({ color: '#2a2a2a' });
     const membraneEdgeMaterial = new THREE.LineBasicMaterial({ color: MEMBRANE_INK });
 
-    for (const prism of model.prisms) {
-      if (!(prism.points.length >= 3) || !(prism.w1 > prism.w0)) continue;
+    model.prisms.forEach((prism, index) => {
+      if (!(prism.points.length >= 3) || !(prism.w1 > prism.w0)) return;
       let geometry;
       if (prism.mesh) {
-        if (!prism.mesh.indices.length) continue;
+        if (!prism.mesh.indices.length) return;
         geometry = meshGeometry(prism.mesh);
       } else {
         // The clip cuts the polygon itself, so the solid is closed at the cut line.
         const points = this.show.clip ? clipPolygon(prism.points, model.clip) : prism.points;
-        if (points.length < 3) continue;
+        if (points.length < 3) return;
         geometry = prismGeometry(model.plane, { ...prism, points });
       }
-      const membrane = isMembranePrism(prism, this.materials ?? {});
-      const mesh = new THREE.Mesh(geometry, materialFor(prism.materialId, prism.kind === 'region', membrane));
-      mesh.userData = { kind: prism.kind, edges: false, membrane, itemId: prism.id, baseMaterial: mesh.material, materialColour: mesh.material, area: Math.abs(signedArea(prism.points)), priority: priorityOf(prism) };
+      const membrane = membranes[index], offset = offsets[index];
+      const mesh = new THREE.Mesh(geometry, materialFor(prism.materialId, offset));
+      mesh.userData = { kind: prism.kind, edges: false, membrane, offset, itemId: prism.id, baseMaterial: mesh.material, materialColour: mesh.material, area: Math.abs(signedArea(prism.points)), priority: priorityOf(prism) };
       this.group.add(mesh);
       // A membrane's outline is always drawn (it is all that shows of a sub-pixel sheet), with every edge of a thin band.
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, membrane ? 1 : 25), membrane ? membraneEdgeMaterial : edgeMaterial);
       edges.userData = { kind: prism.kind, edges: true, membrane };
       this.group.add(edges);
-    }
+    });
     this.scene.add(this.group);
     this.setGuides(model);
     this.applyVisibility();
@@ -182,10 +221,10 @@ export class AxoViewer {
         const c = colours.get(o.userData.itemId);
         // Solids outside the overlay ("none") and with no data are faded, so the ones that matter show through.
         const faded = !c || c === NONE_COLOUR;
-        o.userData.baseMaterial = made(`${c ?? 'nodata'}|${o.userData.kind === 'region'}|${!!o.userData.membrane}`, () => new THREE.MeshStandardMaterial({
+        o.userData.baseMaterial = made(`${c ?? 'nodata'}|${o.userData.offset}`, () => new THREE.MeshStandardMaterial({
           color: c ?? '#cfcfcf', roughness: 0.85, metalness: 0, side: THREE.DoubleSide,
           transparent: faded, opacity: faded ? (c ? 0.22 : 0.5) : 1, depthWrite: !faded,
-          ...axoMaterialParams({ region: o.userData.kind === 'region', membrane: o.userData.membrane }),
+          ...axoMaterialParams({ offset: o.userData.offset }),
         }));
       }
     }
