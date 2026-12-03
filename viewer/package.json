@@ -11,7 +11,8 @@
     "build:desktop": "vite build --base=/ --outDir dist-desktop",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "ai-eval": "vitest run --config vitest.ai-eval.config.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

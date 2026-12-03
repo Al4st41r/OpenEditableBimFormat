@@ -78,6 +78,14 @@ export function describeToolCall(name, input = {}) {
 
 class StopError extends Error {}
 
+const USAGE_FIELDS = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'];
+
+/** Add one turn's `usage` to the running total; a missing field counts 0. */
+function addUsage(total, u) {
+  for (const k of USAGE_FIELDS) total[k] += Number(u?.[k]) || 0;
+  total.turns += 1;
+}
+
 /**
  * Run one instruction to the end.
  *
@@ -96,7 +104,8 @@ class StopError extends Error {}
  * @param {(line: { name: string, input: object, label: string, isError: boolean, content: string }) => void} [o.onToolDone]
  * @param {(status: string) => void} [o.onStatus] - "Thinking", "Writing"
  * @param {number} [o.maxToolCalls]
- * @returns {Promise<{ text: string, stopReason: string, toolCalls: number }>}
+ * @returns {Promise<{ text: string, stopReason: string, toolCalls: number, usage: object }>} `usage` is summed over
+ *   every turn: input, output, cache write and cache read tokens, and the number of turns
  */
 export async function runAgent({
   client, model, system, tools, messages, prompt, execute, signal,
@@ -107,6 +116,7 @@ export async function runAgent({
   let toolCalls = 0;
   let text = '';
   let retries = 0;
+  const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, turns: 0 };
   for (;;) {
     if (signal?.aborted) throw abortError();
     onStatus('Thinking');
@@ -127,17 +137,18 @@ export async function runAgent({
       continue;
     }
 
+    addUsage(usage, message.usage);
     const stop = message.stop_reason;
     if (stop === 'refusal') {
       messages.push({ role: 'assistant', content: message.content });
-      return { text, stopReason: stop, toolCalls };
+      return { text, stopReason: stop, toolCalls, usage };
     }
     if (stop === 'pause_turn') { messages.push({ role: 'assistant', content: message.content }); continue; }
 
     const uses = message.content.filter((b) => b.type === 'tool_use');
     messages.push({ role: 'assistant', content: message.content });
-    if (uses.length === 0) return { text, stopReason: stop, toolCalls };
-    if (stop === 'max_tokens') throw new StopError('The reply was cut off in the middle of a tool call; nothing from that turn was run.');
+    if (uses.length === 0) return { text, stopReason: stop, toolCalls, usage };
+    if (stop === 'max_tokens') throw Object.assign(new StopError('The reply was cut off in the middle of a tool call; nothing from that turn was run.'), { usage });
 
     // every result of one turn goes back in one user message
     const results = [];
@@ -156,7 +167,7 @@ export async function runAgent({
       onToolDone({ name: use.name, input: use.input, label, isError: !!r.isError, content: r.content });
     }
     messages.push({ role: 'user', content: results });
-    if (toolCalls > maxToolCalls + 2) throw new StopError(`Stopped after ${maxToolCalls} tool calls.`);
+    if (toolCalls > maxToolCalls + 2) throw Object.assign(new StopError(`Stopped after ${maxToolCalls} tool calls.`), { usage });
     if (text && !text.endsWith('\n')) { text += '\n'; onText('\n'); }
   }
 }

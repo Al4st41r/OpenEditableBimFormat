@@ -135,15 +135,54 @@ function canonical(path, text) {
 /**
  * An overlay over a reader/adapter. Writes and deletes are held in memory; reads see them. Never writes to `base`.
  * listDir returns an array of names, as every adapter does.
+ *
+ * Reads of `base` are cached for the life of the store (raw text, parsed JSON and directory listings, including
+ * "not found"), because the validator re-reads the whole bundle after every staged change and a browser folder
+ * adapter would hit the disk each time. The cache assumes the base is not changed while the store is in use (one
+ * palette session); call clearCache() if it might have been.
  */
 export function createStagingStore(base) {
   /** @type {Map<string, string|null>} path → staged text, or null for a staged delete */
   let staged = new Map();
+  // Each cache holds promises of { value } or { missing: true }, so concurrent reads share one base call.
+  // Only NotFound is cached as a result; any other error is rethrown and not remembered.
+  const rawCache = new Map();
+  const jsonCache = new Map();
+  const dirCache = new Map();
+
+  function cached(cache, key, load) {
+    let p = cache.get(key);
+    if (!p) {
+      p = load().then(
+        (value) => ({ value }),
+        (err) => { if (isNotFound(err)) return { missing: true }; cache.delete(key); throw err; },
+      );
+      cache.set(key, p);
+    }
+    return p;
+  }
+
+  /** Base text of a file (JSON as the base gave it); throws a fresh NotFoundError when missing. */
+  async function baseRaw(path) {
+    const r = await cached(rawCache, path, async () => (typeof base.readRaw === 'function'
+      ? base.readRaw(path)
+      : JSON.stringify(await baseJson(path), null, 2)));
+    if (r.missing) throw new NotFoundError(path);
+    return r.value;
+  }
+
+  /** The cached parsed object; callers must copy it before handing it out. */
+  async function baseJson(path) {
+    const r = await cached(jsonCache, path, async () => (typeof base.readRaw === 'function'
+      ? JSON.parse(await baseRaw(path))
+      : base.readJson(path)));
+    if (r.missing) throw new NotFoundError(path);
+    return r.value;
+  }
 
   async function baseText(path) {
     try {
-      if (typeof base.readRaw === 'function') return canonical(path, await base.readRaw(path));
-      return JSON.stringify(await base.readJson(path), null, 2);
+      return canonical(path, await baseRaw(path));
     } catch (err) {
       if (isNotFound(err)) return null;
       throw err;
@@ -160,15 +199,14 @@ export function createStagingStore(base) {
         if (t === null) throw new NotFoundError(path);
         return t;
       }
-      if (typeof base.readRaw === 'function') return base.readRaw(path);
-      return JSON.stringify(await base.readJson(path), null, 2);
+      return baseRaw(path);
     },
 
     async readJson(path) {
       if (staged.has(path)) return JSON.parse(await store.readRaw(path));
       // a copy: a command that changes what it read must not change the bundle's own objects (a shared store may
-      // hand out the objects it holds)
-      return structuredClone(await base.readJson(path));
+      // hand out the objects it holds, and so does this cache)
+      return structuredClone(await baseJson(path));
     },
 
     async writeJson(path, data) { staged.set(path, JSON.stringify(data, null, 2)); },
@@ -177,9 +215,8 @@ export function createStagingStore(base) {
 
     async listDir(dir) {
       const prefix = dir.endsWith('/') ? dir : `${dir}/`;
-      let names = [];
-      try { names = (await base.listDir(dir)) ?? []; }
-      catch (err) { if (!isNotFound(err)) throw err; }
+      const r = await cached(dirCache, dir, async () => (await base.listDir(dir)) ?? []);
+      const names = r.missing ? [] : r.value;
       const set = new Set(names.map((n) => (typeof n === 'string' ? n : n?.name)).filter(Boolean));
       for (const [path, text] of staged) {
         if (!path.startsWith(prefix)) continue;
@@ -189,6 +226,9 @@ export function createStagingStore(base) {
       }
       return [...set].sort();
     },
+
+    /** Forget everything read from the base (not the staged changes). */
+    clearCache() { rawCache.clear(); jsonCache.clear(); dirCache.clear(); },
 
     snapshot() { return new Map(staged); },
     restore(snap) { staged = new Map(snap); },

@@ -66,6 +66,19 @@ describe('runAgent', () => {
     expect(client.requests).toHaveLength(3);
   });
 
+  it('sums usage over every turn, counting a missing field as 0', async () => {
+    const client = fakeClient([
+      { stop_reason: 'tool_use', content: [toolUse('t1', 'read_entity', { path: 'a.json' })],
+        usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 1000, cache_read_input_tokens: 0 } },
+      { stop_reason: 'tool_use', content: [toolUse('t2', 'read_entity', { path: 'b.json' })],
+        usage: { input_tokens: 7, output_tokens: 3, cache_read_input_tokens: 1000 } },
+      { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] },
+    ]);
+    const execute = vi.fn(async () => ({ content: '{}', isError: false }));
+    const r = await runAgent({ client, model: DEFAULT_MODEL, system: 'S', tools: [], messages: [], prompt: 'go', execute });
+    expect(r.usage).toEqual({ input_tokens: 17, output_tokens: 8, cache_creation_input_tokens: 1000, cache_read_input_tokens: 1000, turns: 3 });
+  });
+
   it('does not run the tools of a turn cut off at max_tokens', async () => {
     const client = fakeClient([{ stop_reason: 'max_tokens', content: [toolUse('t1', 'write_entity', { path: 'a.json' })] }]);
     const execute = vi.fn();

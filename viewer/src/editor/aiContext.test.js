@@ -53,7 +53,14 @@ describe('condenseGuide', () => {
     expect(c).not.toMatch(/^## IFC export/m);
     expect(c).toMatch(/Not included here: .*Worked example: add an internal wall.*read OEBF-GUIDE\.md with read_entity/);
   });
-  test('is short', () => { expect(estimateTokens(c)).toBeLessThan(3000); });
+  test('is short', () => { expect(estimateTokens(c)).toBeLessThan(5500); });
+  test('keeps long rule lines whole by default and cuts them on request (#246)', () => {
+    expect(c.split('\n').filter((l) => l.length > 200 && !l.startsWith('Not included here')).length).toBeGreaterThan(0);
+    expect(c).not.toMatch(/\.\.\.$/m);
+    const cut = condenseGuide(GUIDE, { maxLineChars: 200 });
+    expect(cut.split('\n').every((l) => l.length <= 200 || l.startsWith('Not included here'))).toBe(true);
+    expect(estimateTokens(cut)).toBeLessThan(estimateTokens(c));
+  });
   test('is pure and handles empty input', () => {
     expect(condenseGuide(GUIDE)).toBe(c);
     expect(condenseGuide('')).toBe('');

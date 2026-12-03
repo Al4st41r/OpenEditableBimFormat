@@ -23,17 +23,22 @@ const KEEP_HEADINGS = [
 /** A kept section longer than this many lines is cut to its first lines. */
 const MAX_SECTION_LINES = 60;
 
-/** A kept line longer than this (the optional-feature notes under the quick reference) is cut to its first words. */
-const MAX_LINE_CHARS = 200;
+/**
+ * Lines in a kept section are not cut by default. The long lines are the notes under the quick reference and the
+ * command and validation rules (#246): cut to 200 characters they lost the rule each one states, and keeping them
+ * whole costs about 2,000 tokens that later turns read from the prompt cache. `maxLineChars` cuts them for comparison.
+ */
+const MAX_LINE_CHARS = Infinity;
 
 /**
  * A compact version of OEBF-GUIDE.md: the title, the sections that define the format, and a one-line list of the
  * sections left out. Sections are split on level-2 headings; level-3 headings belong to their parent section.
  *
  * @param {string} markdown
+ * @param {{ maxLineChars?: number }} [opts] - cut longer lines to their first characters (default: no cut)
  * @returns {string}
  */
-export function condenseGuide(markdown) {
+export function condenseGuide(markdown, { maxLineChars = MAX_LINE_CHARS } = {}) {
   const lines = String(markdown ?? '').replace(/\r\n/g, '\n').split('\n');
   const sections = [];   // { heading, lines }
   let current = { heading: null, lines: [] };
@@ -57,7 +62,7 @@ export function condenseGuide(markdown) {
       continue;
     }
     if (KEEP_HEADINGS.some((re) => re.test(s.heading.toLowerCase()))) {
-      let body = s.lines.map((l) => (l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS - 3).trimEnd()}...` : l));
+      let body = s.lines.map((l) => (l.length > maxLineChars ? `${l.slice(0, maxLineChars - 3).trimEnd()}...` : l));
       while (body.length && /^(---|\s*)$/.test(body.at(-1))) body = body.slice(0, -1);
       if (body.length > MAX_SECTION_LINES) body = [...body.slice(0, MAX_SECTION_LINES), '[...cut; read OEBF-GUIDE.md for the rest]'];
       out.push('', ...body);

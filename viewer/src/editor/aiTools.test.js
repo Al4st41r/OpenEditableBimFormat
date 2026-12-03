@@ -67,6 +67,85 @@ describe('staging store', () => {
   });
 });
 
+describe('staging store base-read cache', () => {
+  function spyBase(files) {
+    const base = memoryBase(files);
+    const raw = base.readRaw, json = base.readJson, list = base.listDir;
+    base.readRaw = vi.fn(raw);
+    base.readJson = vi.fn(json);
+    base.listDir = vi.fn(list);
+    return base;
+  }
+
+  test('base reads hit the base once across repeated reads and listings', async () => {
+    const base = spyBase(baseFiles());
+    const s = createStagingStore(base);
+    for (let i = 0; i < 3; i++) {
+      await s.readRaw('elements/a.json');
+      await s.readJson('elements/a.json');
+      await s.listDir('elements');
+    }
+    await s.writeJson('elements/a.json', { id: 'a', type: 'Element', x: 1 });
+    await s.changes();
+    await s.changes();
+    expect(base.readRaw).toHaveBeenCalledTimes(1);
+    expect(base.readJson).not.toHaveBeenCalled();
+    expect(base.listDir).toHaveBeenCalledTimes(1);
+  });
+
+  test('readJson returns copies: mutating one does not change a later read', async () => {
+    const s = createStagingStore(spyBase(baseFiles()));
+    const first = await s.readJson('elements/a.json');
+    first.id = 'changed';
+    first.extra = true;
+    expect(await s.readJson('elements/a.json')).toEqual({ id: 'a', type: 'Element' });
+  });
+
+  test('readJson caches too when the base has no readRaw', async () => {
+    const base = spyBase(baseFiles());
+    base.readJson = vi.fn(async (p) => JSON.parse(base.map.get(p)));
+    delete base.readRaw;
+    const s = createStagingStore(base);
+    const a = await s.readJson('elements/a.json');
+    a.id = 'changed';
+    expect((await s.readJson('elements/a.json')).id).toBe('a');
+    expect(await s.readRaw('elements/a.json')).toContain('"a"');
+    expect(base.readJson).toHaveBeenCalledTimes(1);
+  });
+
+  test('a missing file stays missing without re-hitting the base', async () => {
+    const base = spyBase(baseFiles());
+    const s = createStagingStore(base);
+    await expect(s.readRaw('elements/nope.json')).rejects.toMatchObject({ name: 'NotFoundError' });
+    await expect(s.readJson('elements/nope.json')).rejects.toMatchObject({ name: 'NotFoundError' });
+    await expect(s.readRaw('elements/nope.json')).rejects.toMatchObject({ name: 'NotFoundError' });
+    expect(base.readRaw).toHaveBeenCalledTimes(1);
+    expect((await s.changes())).toEqual([]);
+  });
+
+  test('listDir still reflects staged writes and deletes while the base listing is cached', async () => {
+    const base = spyBase(baseFiles());
+    const s = createStagingStore(base);
+    expect(await s.listDir('elements')).toEqual(['a.json', 'b.json']);
+    await s.writeJson('elements/c.json', { id: 'c' });
+    await s.deleteFile('elements/a.json');
+    expect(await s.listDir('elements')).toEqual(['b.json', 'c.json']);
+    s.restore(new Map());
+    expect(await s.listDir('elements')).toEqual(['a.json', 'b.json']);
+    expect(base.listDir).toHaveBeenCalledTimes(1);
+  });
+
+  test('clearCache makes the next read go back to the base', async () => {
+    const base = spyBase(baseFiles());
+    const s = createStagingStore(base);
+    await s.readRaw('OEBF-GUIDE.md');
+    base.map.set('OEBF-GUIDE.md', '# new');
+    expect(await s.readRaw('OEBF-GUIDE.md')).toBe('# guide');
+    s.clearCache();
+    expect(await s.readRaw('OEBF-GUIDE.md')).toBe('# new');
+  });
+});
+
 describe('safeBundlePath', () => {
   test('accepts and normalises plain relative paths', () => {
     expect(safeBundlePath('elements/a.json')).toBe('elements/a.json');
