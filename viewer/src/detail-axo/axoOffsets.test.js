@@ -70,6 +70,18 @@ describe('axoOffsets (#264): overlapping solids never share a depth offset', () 
     for (const [i, j] of pairs) expect(off[i]).not.toBe(off[j]);
   });
 
+  test('a coursed brick leaf with a joint material: the mortar bed sits behind every brick (user screenshot, #264)', () => {
+    const d = detail();
+    d.members.find((m) => m.layer_units).layer_units[0].joint_material_id = 'mat-mortar';
+    const { prisms } = buildAxoModel(d, { profiles: data.profiles });
+    const off = axoOffsets(prisms);
+    const bed = prisms.findIndex((p) => p.materialId === 'mat-mortar');
+    const bricks = prisms.map((p, i) => i).filter((i) => i !== bed && prisms[i].role === prisms[bed].role && prisms[i].layer === prisms[bed].layer);
+    expect(bed).toBeGreaterThanOrEqual(0);
+    expect(bricks.length).toBeGreaterThan(100);
+    for (const i of bricks) expect(off[bed]).toBeGreaterThan(off[i]);   // further back: the bricks show, not the mortar
+  });
+
   test('a membrane stays nearest and solids overlapping nothing are unchanged', () => {
     const sq = (x) => [{ x, y: 0 }, { x: x + 1, y: 0 }, { x: x + 1, y: 1 }, { x, y: 1 }];
     const prisms = [
