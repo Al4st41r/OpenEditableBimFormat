@@ -28,7 +28,9 @@ export function buildSnapScene(model, { exclude = {}, lastPoint = null, step = 0
       // A single dragged vertex leaves out only itself and its two edges; the region's other points stay
       // targets and are flagged `own` so the engine ranks them first.
       const flag = dragged ? { own: true } : {};
-      if (!(dragged && i === exclude.vertexIndex)) points.push({ x: p.x, y: p.y, ...flag });
+      // The dragged vertex's two neighbours are alignment targets only: snapping onto one would collapse an edge.
+      const neighbour = dragged && (i === (exclude.vertexIndex + 1) % n || i === (exclude.vertexIndex + n - 1) % n);
+      if (!(dragged && i === exclude.vertexIndex)) points.push({ x: p.x, y: p.y, ...flag, ...(neighbour ? { alignOnly: true } : {}) });
       if (!(dragged && (i === exclude.vertexIndex || (i + 1) % n === exclude.vertexIndex))) {
         segments.push({ a: { x: p.x, y: p.y }, b: { x: q.x, y: q.y }, ...flag });
       }

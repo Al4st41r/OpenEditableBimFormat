@@ -84,7 +84,7 @@ export function snapPoint(cursor, scene = {}, options = {}) {
     if (d <= tolerance + EPS) cands.push({ kind, point: pt(point), label, source, guides, d, own });
   };
 
-  if (kinds.has('endpoint')) for (const p of points) add('endpoint', p, 'Endpoint', null, [], !!p.own);
+  if (kinds.has('endpoint')) for (const p of points) if (!p.alignOnly) add('endpoint', p, 'Endpoint', null, [], !!p.own);
 
   if (kinds.has('intersection')) {
     const lines = [...segments.map(lineOf), ...axes.map(lineOf)];
@@ -152,6 +152,10 @@ export function snapPoint(cursor, scene = {}, options = {}) {
       const better = (cur, d) => !cur || (!!p.own !== !!cur.p.own ? !!p.own : d < cur.d);
       if (dx <= tolerance + EPS && better(v, dx)) v = { p, d: dx };
       if (dy <= tolerance + EPS && better(h, dy)) h = { p, d: dy };
+    }
+    // Aligning on both axes must not put the point on an alignment-only neighbour, collapsing an edge: keep the nearer axis.
+    if (v && h && points.some((p) => p.alignOnly && Math.abs(p.x - v.p.x) <= EPS && Math.abs(p.y - h.p.y) <= EPS)) {
+      if (v.d <= h.d) h = null; else v = null;
     }
     if (v && h) {
       const target = { x: v.p.x, y: h.p.y };
