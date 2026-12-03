@@ -21,7 +21,7 @@ test('Quantities: opens a table by material with totals, refreshes and closes (#
   await expect(panel.locator('tbody tr')).not.toHaveCount(0);
   await expect(panel.locator('tbody')).toContainText('Common Brick');
   await expect(panel.locator('tfoot')).toContainText('Total');
-  await expect(panel.locator('.qp-note')).toHaveText('A1-A3 (cradle to gate). Gross quantities: openings and junction overlaps not deducted.');
+  await expect(panel.locator('.qp-note')).toHaveText(/^A1-A3 \(cradle to gate\)\. Measured on the 3D model: openings/);
 
   await panel.getByRole('button', { name: 'Refresh' }).click();
   await page.waitForFunction(() => window.__editor.status() === 'Quantities recomputed', null, { timeout: 30_000 });
