@@ -87,6 +87,17 @@ export function isStraightPath(pathData, tol = 1e-6) {
 export const TOP_START = 'top_start_m';
 export const TOP_END = 'top_end_m';
 
+/** The fields of an element's ends and top: caps, offsets, top heights and the bent-path note (#187, #222). */
+const END_KEYS = new Set(['cap_start', 'cap_end', 'start_offset', 'end_offset', TOP_START, TOP_END, 'top_bent_note']);
+
+/**
+ * Split field specs for the properties panel (#270): `ends` go in the Ends and top section, `main` in General.
+ * Each keeps the order of `specs`.
+ */
+export function splitEndFields(specs) {
+  return { main: specs.filter((s) => !END_KEYS.has(s.key)), ends: specs.filter((s) => END_KEYS.has(s.key)) };
+}
+
 /** True for a top that is one plane in the start/end-height form. */
 export function isStartEndTop(top) {
   return !!top && !Array.isArray(top) && typeof top.height_at_start_m === 'number' && typeof top.height_at_end_m === 'number';

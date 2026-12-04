@@ -359,3 +359,17 @@ describe('JunctionEditor: focus and also-used-at', () => {
     expect(je.otherUsages('nope')).toEqual([]);
   });
 });
+
+describe('JunctionEditor: the tabbed props panel of the editor (#270)', () => {
+  test('with beginProps the rows go in the section it gives, and the panel itself is left alone', () => {
+    const { je, propsPanel } = makeJunctionEditor();
+    const section = { appendChild: vi.fn() };
+    const titles = [];
+    je.beginProps = (title) => { titles.push(title); return section; };
+    je._showProps('j-1', ['a', 'b'], 'butt');
+    expect(titles).toEqual(['Junction']);
+    expect(section.appendChild).toHaveBeenCalled();
+    expect(propsPanel.appendChild).not.toHaveBeenCalled();
+    expect(propsPanel.removeChild).not.toHaveBeenCalled();
+  });
+});

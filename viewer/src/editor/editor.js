@@ -21,7 +21,7 @@ import { applyJunctionClipping, buildCustomJunctionMesh, buildJunctionDetailMesh
 import { sweepOptionsFromElement } from '../geometry/sweep.js';
 import {
   elementFieldSpecs, slabFieldSpecs, withMaterialOptions, storeyFieldSpecs, parseFieldValue, applyFieldValue,
-  pathSummary, storeyHeights, IFC_ELEMENT_TYPES, fieldValue, TOP_START, TOP_END,
+  pathSummary, storeyHeights, IFC_ELEMENT_TYPES, fieldValue, TOP_START, TOP_END, splitEndFields,
 } from './entityFields.js';
 import { ensureDetailMaterials } from '../detail/detailMaterials.js';
 import { loadDetails, detailContext } from '../detail/loadDetails.js';
@@ -53,6 +53,7 @@ import { openQuantitiesPanel } from '../quantities/quantitiesPanel.js';
 import { createDebouncedLatest } from '../quantities/debouncedLatest.js';
 import { FramePreview } from './framePreview.js';
 import { JunctionEditor } from './junctionEditor.js';
+import { createPropsLayout } from './propsLayout.js';
 import { DrawingTool } from './drawingTool.js';
 import { PathEditTool } from './pathEditTool.js';
 import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
@@ -96,6 +97,12 @@ import * as THREE from 'three';
 // ── DOM refs ─────────────────────────────────────────────────────────────────
 const canvas      = document.getElementById('canvas');
 const statusBar   = document.getElementById('status-bar');
+// The properties panel: Properties, Element and Model tabs with folding sections, as the workspace's detail panel (#270)
+const props = createPropsLayout({
+  tabsRoot: document.getElementById('props-tabs'),
+  content:  document.getElementById('props-content'),
+  model:    document.getElementById('props-model'),
+});
 const treeFilename = document.getElementById('scene-tree-filename');
 const treeVersion  = document.getElementById('scene-tree-version');
 const openBtn     = document.getElementById('open-btn');
@@ -592,17 +599,8 @@ function _setActiveTool(tool, buttonEl) {
   if (buttonEl) buttonEl.classList.add('active');
   document.getElementById('snap-toggle')?.classList.toggle('active', _snapOn);   // a setting, not a tool
 
-  // Show profile selectors in props panel for drawing tools
-  const wallRow = document.getElementById('wall-profile-row');
-  const slabRow = document.getElementById('slab-profile-row');
-  const toolOpts = document.getElementById('tool-options');
-  if (wallRow && slabRow && toolOpts) {
-    const isWall  = tool === wallTool;
-    const isFloor = tool === floorTool;
-    wallRow.style.display  = isWall  ? '' : 'none';
-    slabRow.style.display  = isFloor ? '' : 'none';
-    toolOpts.style.display = (isWall || isFloor) ? '' : 'none';
-  }
+  // The Wall and Floor tools show the Model tab, with their default profiles, while they are on (#270)
+  props.peek(tool && (tool === wallTool || tool === floorTool) ? 'model' : null);
 }
 
 // ── Guide and grid tool handlers ──────────────────────────────────────────────
@@ -1190,6 +1188,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   _bundleCtx.positionCtx = { model: withStoreyGroups(model, await loadStoreyGroups((p) => adapter.readJson(p), model)), grids, elementPaths };
   junctionEditor.loadJunctions(junctions, (j) => junctionPoint(j, _bundleCtx.positionCtx));
   junctionEditor.onOpenDetail = (detailId) => _openDetailEditor(detailId);
+  junctionEditor.beginProps = (title) => props.begin(title).fold('properties', 'junction.main', 'General', { open: true });
   junctionEditor.onFocusJunction = (id) => _focusJunction(id);
 
   // Frame the loaded model in both views (#159), but not after an undo: the view stays where the user left it
@@ -1443,14 +1442,12 @@ function _showProfileInModel(id) {
   _profileShown = { id, elementIds: ids };
   for (const eid of ids) _setElementEdgeHighlight(eid, true);
   document.querySelectorAll('#elements-list .tree-item').forEach((item) => item.classList.toggle('active', ids.includes(item.dataset.elementId)));
-  const panel = document.getElementById('props-content');
-  panel.innerHTML = '';
-  const h3 = document.createElement('h3');
-  h3.textContent = `Profile ${id}`;
+  ++_propsGen;
+  const panel = props.begin(`Profile ${id}`).fold('properties', 'profile.users', 'Used by', { open: true });
   const p = document.createElement('p');
   p.className = 'profile-users';
   p.textContent = ids.length ? `Used by ${ids.length} element${ids.length === 1 ? '' : 's'}, highlighted:` : 'No element uses this profile.';
-  panel.append(h3, p);
+  panel.append(p);
   for (const eid of ids) {
     const b = document.createElement('button');
     b.textContent = document.querySelector(`#elements-list .tree-item[data-element-id="${CSS.escape(eid)}"] .tree-item-name`)?.textContent ?? eid;
@@ -1661,13 +1658,9 @@ function _onPathNodeSelected(nodeInfo) {
     return;
   }
 
-  const panel = document.getElementById('props-content');
-  panel.innerHTML = '';
-
   const roleLabel = nodeInfo.role === 'start' ? 'Start node' : 'End node';
-  const h3 = document.createElement('h3');
-  h3.textContent = roleLabel;
-  panel.appendChild(h3);
+  ++_propsGen;
+  const panel = props.begin(roleLabel).fold('properties', 'node.position', 'Position', { open: true });
 
   const ul = unitLabel();
 
@@ -1838,14 +1831,12 @@ let _propsGen = 0;   // a slower, earlier call must not overwrite the panel of a
 
 async function _showElementProps(id) {
   const gen = ++_propsGen;
-  const panel = document.getElementById('props-content');
   const reg = _elementRegistry.get(id);
-  if (!reg) { panel.innerHTML = '<p id="props-empty">Element not found.</p>'; return; }
+  if (!reg) { props.empty('Element not found.'); return; }
 
-  panel.innerHTML = '';
-  const h3 = document.createElement('h3');
-  h3.textContent = 'Element';
-  panel.appendChild(h3);
+  // Properties tab: the element's own fields; Element tab: its dimensions, path, openings and objects (#270)
+  const view = props.begin('Element');
+  const panel = view.fold('properties', 'element.main', 'General', { open: true });
 
   // ID (read-only)
   _propRow(panel, 'ID', id, true);
@@ -1875,6 +1866,15 @@ async function _showElementProps(id) {
     _propRowWidget(panel, 'Profile', profileSel);
   }
 
+  // Edit profile button, under the profile it edits
+  if (adapter && reg.profileId) {
+    const btn = document.createElement('button');
+    btn.textContent = 'Edit profile';
+    btn.className = 'edit-profile-btn';
+    btn.addEventListener('click', () => _openDetailInProfileEditor(reg.profileId));
+    panel.appendChild(btn);
+  }
+
   // Entity fields (IFC type, description, sweep mode, caps, offsets; slab material), written back on change
   const entityPath = reg.kind === 'slab' ? `slabs/${id}.json` : `elements/${id}.json`;
   let entity = null;
@@ -1884,33 +1884,25 @@ async function _showElementProps(id) {
     const specs = reg.kind === 'slab'
       ? withMaterialOptions(slabFieldSpecs(), activeProfileMap)   // names in name order, the id stored (#178)
       : elementFieldSpecs(entity, reg.pathData);
-    _fieldRows(panel, specs, entity, (key, value) => _commitEntityField(id, reg, entityPath, key, value));
+    const commit = (key, value) => _commitEntityField(id, reg, entityPath, key, value);
+    const { main, ends } = splitEndFields(specs);
+    _fieldRows(panel, main, entity, commit);
+    if (ends.length) _fieldRows(view.fold('properties', 'element.ends', 'Ends and top', { open: true }), ends, entity, commit);
   }
 
   // Segment lengths: type a new length, 2400, 2.4m or 1200+300 (issue #105)
-  _addLengthRows(panel, id, reg);
-  _addPathRows(panel, id, reg);
-  if (reg.kind === 'element') { _addOpeningRows(panel, id, reg); _addObjectRows(panel, id, reg); }
-
-  // Edit profile button
-  if (adapter && reg.profileId) {
-    const btn = document.createElement('button');
-    btn.textContent = 'Edit profile';
-    btn.className = 'edit-profile-btn';
-    btn.addEventListener('click', () => _openDetailInProfileEditor(reg.profileId));
-    panel.appendChild(btn);
-  }
+  _addLengthRows(view, id, reg);
+  _addPathRows(view, id, reg);
+  if (reg.kind === 'element') { _addOpeningRows(view, id, reg); _addObjectRows(view, id, reg); }
 }
 
 let _lengthAnchor = 'start';
 
-function _addLengthRows(panel, elementId, reg) {
+function _addLengthRows(view, elementId, reg) {
   const segs = reg.pathData?.segments;
   if (!Array.isArray(segs) || segs.length === 0) return;
   const unit = getUnit();
-  const h = document.createElement('h3');
-  h.textContent = 'Dimensions';
-  panel.appendChild(h);
+  const panel = view.fold('element', 'element.dimensions', 'Dimensions', { open: true });
 
   const anchorSel = document.createElement('select');
   anchorSel.style.cssText = 'background:#2a2a2a;color:#ddd;border:1px solid #444;padding:4px 8px;border-radius:3px;font-size:12px;width:100%';
@@ -2213,7 +2205,7 @@ async function _undoRedo(kind) {
     editorScene.orthoCamera.updateProjectionMatrix();
     editorScene.requestRender();
     if (selected && _elementRegistry.has(selected)) _selectElement(selected);
-    else document.getElementById('props-content').innerHTML = '<p id="props-empty">Select an element to see properties.</p>';
+    else props.empty('Select an element to see properties.');
     statusBar.textContent = done;
   } catch (e) {
     _reportError(`${kind === 'undo' ? 'Undo' : 'Redo'} failed: ${e.message}`);
@@ -2550,7 +2542,7 @@ async function _reloadKeepingView() {
   editorScene.orthoCamera.updateProjectionMatrix();
   editorScene.requestRender();
   if (selected && _elementRegistry.has(selected)) _selectElement(selected);
-  else document.getElementById('props-content').innerHTML = '<p id="props-empty">Select an element to see properties.</p>';
+  else props.empty('Select an element to see properties.');
 }
 // ── Demo mode and a read-only hook for headless checks ────────────────────────
 window.__editor = {
@@ -3030,10 +3022,8 @@ async function _commitOpeningField(id, key, value) {
 }
 
 /** The wall's openings, each with editable fields, plus Add door and Add window. */
-function _addOpeningRows(panel, hostId, reg) {
-  const h = document.createElement('h3');
-  h.textContent = 'Openings';
-  panel.appendChild(h);
+function _addOpeningRows(view, hostId, reg) {
+  const panel = view.fold('element', 'element.openings', 'Openings', { open: true });
 
   const pathLength = pathSummary(reg.pathData).length;
   const mine = openingsOf([..._openings.values()].map((o) => o.entity), hostId);
@@ -3090,10 +3080,8 @@ async function _symbolsOfBundle() {
 }
 
 /** The wall's objects, each with Remove, plus Add object (a symbol with spacing for a grid of them). */
-function _addObjectRows(panel, hostId, reg) {
-  const h = document.createElement('h3');
-  h.textContent = 'Objects';
-  panel.appendChild(h);
+function _addObjectRows(view, hostId, reg) {
+  const panel = view.fold('element', 'element.objects', 'Objects');
   const mine = [..._objects.values()].filter((o) => o.host_element_id === hostId);
   for (const o of mine) {
     const row = document.createElement('div');
@@ -3280,14 +3268,12 @@ async function _commitEntityField(id, reg, entityPath, key, value) {
 }
 
 /** Path id, total length and every node, each coordinate editable. */
-function _addPathRows(panel, elementId, reg) {
+function _addPathRows(view, elementId, reg) {
   const path = reg.pathData;
   if (!path?.segments?.length) return;
   const { length, nodes } = pathSummary(path);
   const unit = getUnit();
-  const h = document.createElement('h3');
-  h.textContent = 'Path';
-  panel.appendChild(h);
+  const panel = view.fold('element', 'element.path', 'Path');
   _propRow(panel, 'Path ID', path.id ?? '', true);
   _propRow(panel, `Length (${unitLabel()})`, String(toDisplay(length)), true);
 
@@ -3341,13 +3327,9 @@ async function _applyNodeAxis(elementId, node, axis, inp, previous, unit) {
 /** Storey: name and elevation editable; height (to the next storey) is derived. */
 function _showStoreyProps(id) {
   const s = storeyManager.getAll().find((x) => x.id === id);
-  const panel = document.getElementById('props-content');
   ++_propsGen;
-  panel.innerHTML = '';
-  if (!s) { panel.innerHTML = '<p id="props-empty">Storey not found.</p>'; return; }
-  const h3 = document.createElement('h3');
-  h3.textContent = 'Storey';
-  panel.appendChild(h3);
+  if (!s) { props.empty('Storey not found.'); return; }
+  const panel = props.begin('Storey').fold('properties', 'storey.main', 'General', { open: true });
   _propRow(panel, 'ID', s.id, true);
   _fieldRows(panel, storeyFieldSpecs(), { name: s.name, z_m: s.z_m }, async (key, value) => {
     await storeyManager.updateStorey(id, { [key]: value });

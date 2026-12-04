@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   elementFieldSpecs, slabFieldSpecs, withMaterialOptions, storeyFieldSpecs, parseFieldValue, applyFieldValue,
   pathSummary, setPathNodeAxis, isStraightPath, storeyHeights, IFC_ELEMENT_TYPES, fieldValue, TOP_START, TOP_END,
+  splitEndFields,
 } from './entityFields.js';
 
 const element = {
@@ -196,5 +197,19 @@ describe('sloping top on a bent path (#222)', () => {
     const specs = elementFieldSpecs(sloped, bent);
     expect(specs.find(s => s.key === TOP_START).readOnly).toBe(true);
     expect(specs.find(s => s.kind === 'note').text).toMatch(/Warning/);
+  });
+});
+
+describe('splitEndFields (#270)', () => {
+  test('caps, offsets and the top go in ends; the rest in main, each in order', () => {
+    const { main, ends } = splitEndFields(elementFieldSpecs({ ...element, sweep_mode: 'twisted' }));
+    expect(main.map((s) => s.key)).toEqual(['ifc_type', 'description', 'sweep_mode', 'twist_per_metre']);
+    expect(ends.map((s) => s.key)).toEqual(['cap_start', 'cap_end', 'start_offset', 'end_offset', TOP_START, TOP_END]);
+  });
+
+  test('a slab has no end fields', () => {
+    const { main, ends } = splitEndFields(slabFieldSpecs());
+    expect(ends).toEqual([]);
+    expect(main).toEqual(slabFieldSpecs());
   });
 });

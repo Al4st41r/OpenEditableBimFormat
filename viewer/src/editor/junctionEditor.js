@@ -17,6 +17,7 @@ export class JunctionEditor {
     this._adapter    = adapter;
     this.onOpenDetail  = null; // (detailId) => void, set by editor.js
     this.onFocusJunction = null; // (junctionId) => void, set by editor.js
+    this.beginProps    = null; // (title) => HTMLElement: a fresh section of the props panel for the rows, set by editor.js
     this._elements     = []; // { id, pathData }
     this._junctions    = []; // { id, elementIds, point, rule, sprite }
   }
@@ -121,12 +122,15 @@ export class JunctionEditor {
   _showProps(id, elementIds, currentRule) {
     const junc = this._junctions.find(x => x.id === id);
 
-    // Clear props panel and rebuild with createElement (no innerHTML with user data)
-    while (this._propsPanel.firstChild) this._propsPanel.removeChild(this._propsPanel.firstChild);
-
-    const h3 = document.createElement('h3');
-    h3.textContent = 'Junction';
-    this._propsPanel.appendChild(h3);
+    // Rebuild the props panel with createElement (no innerHTML with user data). With beginProps (the editor's tabbed
+    // panel, #270) the rows go in the section it gives; without, the panel is cleared and takes them.
+    const panel = this.beginProps?.('Junction') ?? this._propsPanel;
+    if (!this.beginProps) {
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+      const h3 = document.createElement('h3');
+      h3.textContent = 'Junction';
+      panel.appendChild(h3);
+    }
 
     // Elements row
     const elemsRow = document.createElement('div');
@@ -137,7 +141,7 @@ export class JunctionEditor {
     elemsVal.style.cssText = 'font-size:11px;opacity:0.7';
     elemsVal.textContent = elementIds.join(', ');
     elemsRow.append(elemsLabel, elemsVal);
-    this._propsPanel.appendChild(elemsRow);
+    panel.appendChild(elemsRow);
 
     // Rule row
     const ruleRow = document.createElement('div');
@@ -154,7 +158,7 @@ export class JunctionEditor {
       ruleSel.appendChild(opt);
     }
     ruleRow.append(ruleLabel, ruleSel);
-    this._propsPanel.appendChild(ruleRow);
+    panel.appendChild(ruleRow);
 
     // Detail link row (the junction's reusable detail, opened in the workspace, #226)
     if (junc?.detailId) {
@@ -170,7 +174,7 @@ export class JunctionEditor {
       openBtn.title = 'Edit this detail in the workspace on this bundle';
       openBtn.addEventListener('click', () => this.onOpenDetail?.(junc.detailId));
       detailRow.append(detailLabel, detailVal, openBtn);
-      this._propsPanel.appendChild(detailRow);
+      panel.appendChild(detailRow);
     }
 
     // Other places this detail is used: one button each, to move between instances
@@ -188,7 +192,7 @@ export class JunctionEditor {
         b.addEventListener('click', () => this.onFocusJunction?.(otherId));
         usedRow.appendChild(b);
       }
-      this._propsPanel.appendChild(usedRow);
+      panel.appendChild(usedRow);
     }
 
     // Apply button row
@@ -222,7 +226,7 @@ export class JunctionEditor {
       }
     });
     applyRow.appendChild(applyBtn);
-    this._propsPanel.appendChild(applyRow);
+    panel.appendChild(applyRow);
   }
 
   /** Clear all junction sprites and state. */

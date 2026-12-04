@@ -7,6 +7,7 @@
   <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/fonts/barlow.css">
   <link rel="stylesheet" href="/src/ui/ui.css">
+  <link rel="stylesheet" href="/src/ui/panelTabs.css">
   <style>
     [hidden] { display: none !important; }
     @media (max-width: 1999px) {
@@ -245,7 +246,7 @@
     #props-toggle {
       position: absolute; top: 6px; left: 4px;
       background: none; border: none; color: #aaa; cursor: pointer;
-      font-size: 14px; padding: 2px 4px; line-height: 1;
+      font-size: 14px; padding: 2px 4px; line-height: 1; z-index: 4;   /* above the sticky tab bar */
     }
     #props-toggle:hover { color: #ddd; }
     #props-panel:not(.collapsed) #props-toggle { left: unset; right: 4px; }
@@ -261,6 +262,12 @@
       border: 1px solid #555; border-radius: 3px; font-size: 12px;
     }
     #props-empty { color: #999; font-size: 12px; padding: 8px 0; }
+    /* Tabs and folds (#270): the bar sits at the top of the scrolling panel, clear of the collapse button. */
+    #props-panel .tabs { margin: 0 0 4px; top: 0; padding: 6px 28px 0 8px; }
+    #props-panel .props-pane { padding: 4px 12px 12px; }
+    #props-panel .props-pane > h3:first-child { margin-top: 4px; }
+    #props-panel .fold > summary { margin-bottom: 8px; }
+    #props-panel .fold > .edit-profile-btn { margin: -4px 0 12px; }   /* under the profile it edits */
 
     .mat-swatch {
       width: 12px; height: 12px; border-radius: 2px; flex-shrink: 0;
@@ -466,18 +473,25 @@
 
     <div id="props-panel">
       <button id="props-toggle" title="Toggle properties panel">›</button>
-      <div id="tool-options" style="display:none;padding:8px 12px 0;border-bottom:1px solid #2a2a2a;">
-        <div class="prop-row" id="wall-profile-row" style="display:none">
-          <label>Wall profile</label>
-          <select id="default-wall-profile" disabled style="background:#2a2a2a;color:#ddd;border:1px solid #444;padding:4px 8px;border-radius:3px;font-size:12px;"><option>— none —</option></select>
-        </div>
-        <div class="prop-row" id="slab-profile-row" style="display:none">
-          <label>Slab profile</label>
-          <select id="default-slab-profile" disabled style="background:#2a2a2a;color:#ddd;border:1px solid #444;padding:4px 8px;border-radius:3px;font-size:12px;"><option>— none —</option></select>
-        </div>
-      </div>
-      <div id="props-content" style="padding:12px">
+      <!-- Tabs and folds as the workspace's detail panel (#270): built by src/editor/propsLayout.js -->
+      <div id="props-tabs"></div>
+      <div id="props-content">
         <p id="props-empty">Select an element to see properties.</p>
+      </div>
+      <div id="props-model" hidden>
+        <details class="fold first" data-fold="model.drawing" open>
+          <summary title="The profiles the Wall and Floor tools draw with">Drawing defaults</summary>
+          <div id="tool-options">
+            <div class="prop-row" id="wall-profile-row">
+              <label for="default-wall-profile">Wall profile</label>
+              <select id="default-wall-profile" disabled><option>— none —</option></select>
+            </div>
+            <div class="prop-row" id="slab-profile-row">
+              <label for="default-slab-profile">Slab profile</label>
+              <select id="default-slab-profile" disabled><option>— none —</option></select>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
   </div>
