@@ -72,7 +72,7 @@
                 "start_m":  { "type": "number", "description": "Offset of the first unit from the start of the run. Default 0." },
                 "height_m": { "type": "number", "exclusiveMinimum": 0, "description": "Plan details only: the height of one unit, so the 3D view can build the wall in courses. Needs course_m." },
                 "course_m": { "type": "number", "exclusiveMinimum": 0, "description": "Plan details only: the vertical pitch of the courses, at least height_m. The gap is the bed joint." },
-                "bond":     { "type": "string", "enum": ["stack", "running"], "description": "Plan details only, with course_m: stack puts every unit over the one below; running offsets every second course by half a unit. Default stack. The plan drawing shows the first course." },
+                "bond":     { "type": "string", "enum": ["stack", "running"], "description": "Plan details only, with course_m: stack puts every unit over the one below; running offsets every second course by half a unit. Default stack. The plan drawing shows the course at cut_height_m, else the first. At a corner the detail's corner_bond can lay the courses from the corner instead." },
                 "material_id":       { "type": "string", "description": "Material of the units. Defaults to the layer's." },
                 "joint_material_id": { "type": "string", "description": "Fills the joints (eg mortar). Without it the joints are empty." }
               }
@@ -125,6 +125,7 @@
     },
     "plane": { "type": "string", "enum": ["section", "plan"], "default": "section" },
     "cut_height_m": { "type": "number", "minimum": 0, "description": "Plan details only: the height above the datum at which the plan is cut, in metres (1.0 is usual). A solid the cut passes through is drawn cut; one wholly below it is seen and drawn as an outline at the seen weight; one wholly above it is left out. Without it the plan shows the first course cut and leaves out the courses above." },
+    "corner_bond": { "type": "string", "enum": ["bonded", "butt"], "default": "bonded", "description": "Plan details only: how coursed layers of two members that meet at a right-angle corner are built there. bonded (the default): where two coursed layers of the same material and course height meet at the corner (layer_units with height_m and course_m, or a profile region layer that repeats along and up the wall), alternate courses run through the corner, one leaf on one course and the other on the next, in a stretcher bond. butt: every layer ends straight at its own end, as for a movement joint or a cavity barrier. A junction that uses the detail builds its coursed walls the same way in the model." },
     "view_direction": { "type": "string", "enum": ["along_path", "across_path"] },
     "geometry": {
       "type": "object",

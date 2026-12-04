@@ -71,6 +71,8 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  * @property {{x:number,y:number}} binormal - the other wall's path tangent crossed with Z, in plan
  * @property {Array} shapes                 - the other wall's profile shapes (buildProfileShape)
  * @property {boolean} throughFirst         - this wall runs through on the first course (and every even one)
+ * @property {boolean} [courseBond]         - false when the junction's detail has corner_bond 'butt' (#267): the coursed
+ *   layers are not bonded but cut at their layer ends, straight, like any other layer
  * @property {boolean|'mitre'} [extend]    - this wall carries its layers on past the path end to fill the outer corner (#199): true on a butt (the wall that runs through), 'mitre' on both walls of a mitre
  * @property {Array<{at:number, skew:number}|null>} [layerEnds] - per layer of this wall, where it ends so that it meets the
  *   matching layer of the other wall (#206, cornerLayers.js); null for a layer with no match, which keeps `extend` and the trim plane
@@ -539,7 +541,7 @@ function _cornerBonds(points, seg, shape, ctx) {
   const junctionEnds = [];
   for (const [end, k, sgi] of [['start', 0, 0], ['end', n - 1, n - 2]]) {
     const jb = ctx.bonds?.[end];
-    if (!jb || ctx.angled?.[end] || closed) continue;
+    if (!jb || jb.courseBond === false || ctx.angled?.[end] || closed) continue;   // courseBond false: the junction's detail is a butt (#267)
     const own = { dir: end === 'start' ? plan(seg[sgi].tangent) : { x: -seg[sgi].tangent.x, y: -seg[sgi].tangent.y }, range, joint };
     if (!isRightAngle(own.dir, jb.dir)) continue;
     const partnerShape = pairLayer(shape, ctx.index, jb.shapes);

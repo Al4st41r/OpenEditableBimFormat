@@ -14,6 +14,7 @@
 
 import { buildMemberShapes, placePoint, effectiveOriginX, isStackedSlab, runPositionFromPoint } from './memberShapes.js';
 import { clipBelowLine } from '../detail/memberTops.js';
+import { detailCornerBonds } from './cornerBond.js';
 import { evaluateCoordinate } from './detailDocument.js';
 import { referenceLinesOf, clipOf, resolveMember } from './referenceOps.js';
 import { dimensionGeometry, annotationSegments, distanceToSegment, arcPoints, pointAtAngle } from './annotationOps.js';
@@ -130,8 +131,13 @@ export function buildCanvasModel(doc, ctx = {}) {
   const selAlso = new Set(selection?.type === 'region' ? selection.also ?? [] : []);
 
   /** The options the member's shapes are built with: in a section with a wall top, tall enough to reach the top. */
+  // Coursed layers bonded at the corner (#267), and in a plan the course the cut passes through
+  const bonds = detailCornerBonds(doc, (id) => profiles[id]);
+  const planOpts = (member) => (plane === 'plan'
+    ? { cornerBonds: bonds.get(member.role), ...(Number.isFinite(doc.cut_height_m) ? { cutHeightM: doc.cut_height_m } : {}) }
+    : {});
   const optsFor = (member) => {
-    const opts = { plane, length };
+    const opts = { plane, length, ...planOpts(member) };
     const lines = topLinesOf(member);
     const profile = profiles[member.profile_id];
     if (!lines.length || !profile) return opts;
@@ -207,7 +213,7 @@ export function buildCanvasModel(doc, ctx = {}) {
           if (sh.endHandles && !drawnEnds.has(sh.key)) drawnEnds.set(sh.key, sh.endHandles);
         }
       }
-      for (const sh of buildMemberShapes(member, profile, { plane, length }).shapes) {
+      for (const sh of buildMemberShapes(member, profile, { plane, length, ...planOpts(member) }).shapes) {
         if (!sh.startPoint) continue;
         const shown = sh.endHandles && drawnEnds.has(sh.key) ? topEnds(sh.endHandles, drawnEnds.get(sh.key), lines) : null;
         const start = shown ? shown.start(sh.startPoint) : sh.startPoint;

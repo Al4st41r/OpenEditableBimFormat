@@ -24,6 +24,7 @@
  */
 
 import { signedArea } from '../detail/regionGeometry.js';
+import { bondedSpans } from '../geometry/courseBond.js';
 
 const DEFAULT_HEIGHT_M = 2.7;
 const DEFAULT_LENGTH_M = 0.6;
@@ -286,6 +287,10 @@ export function startFromPoint(frame, point) {
  *   extent overrides member.extent for every member (used by the canvas for previews)
  *   runFromM (section only): where the bands start up the member's local y, so they run from runFromM to
  *   runFromM + heightM (default 0). Region layers keep their own heights above the member's base (issue #243).
+ *   cornerBonds (plan only): layer key -> LayerBond (detailCornerBonds in cornerBond.js, #267). A bonded coursed layer
+ *   is laid from the corner on each course, running through it or stopping short of it in turn.
+ *   cutHeightM (the 2D plan only, not with opts.courses): the detail's cut height. A coursed layer is drawn as the
+ *   course the cut passes through (the one below when the cut is in a bed joint), not the first course.
  * @returns {{ shapes: Array<{ points, materialId, function, layer }>, origin: {x, y}, bounds: object|null, warnings: string[] }}
  */
 export function buildMemberShapes(member, profile, opts = {}) {
@@ -320,12 +325,16 @@ export function buildMemberShapes(member, profile, opts = {}) {
     const ys = pts.map((p) => p.y);
     const ylo = Math.min(...ys), yhi = Math.max(...ys);
     const top = plane === 'section' ? runFrom + height : opts.courses && opts.wallTop > 0 ? opts.wallTop : null;
-    const rows = [];
-    for (let r = 0; rows.length < MAX_UNITS; r++) {
+    const rows = [];   // [row number, dy]
+    const cutRow = plane === 'plan' && !opts.courses && rep.up && Number.isFinite(opts.cutHeightM)
+      ? Math.max(0, Math.floor((opts.cutHeightM - ylo - rep.rise) / rep.pitchUp + 1e-9)) : null;
+    if (cutRow !== null) rows.push([cutRow, rep.rise + cutRow * rep.pitchUp]);
+    for (let r = 0; cutRow === null && rows.length < MAX_UNITS; r++) {
       const dy = rep.rise + (rep.up ? r * rep.pitchUp : 0);
       if (r > 0 && (!rep.up || top === null || yhi + dy > top + 1e-9)) break;
-      rows.push(dy);
+      rows.push([r, dy]);
     }
+    const bond = plane === 'plan' && mode !== 'centred' && rep.alongRun && rep.up ? opts.cornerBonds?.get(info[i].key) : null;
     let made = 0;
     const push = (local, extra) => {
       if (made >= MAX_COURSE_SHAPES) return;
@@ -333,12 +342,12 @@ export function buildMemberShapes(member, profile, opts = {}) {
       made++;
       const points = ccw(local.map((p) => placePoint(placement, p)));
       const startPoint = !first ? null : plane === 'section'
-        ? placePoint(placement, { x: lo, y: (ylo + yhi) / 2 + rows[0] })
+        ? placePoint(placement, { x: lo, y: (ylo + yhi) / 2 + rows[0][1] })
         : placePoint(placement, { x: (x0 + x1) / 2, y: -lo });
       shapes.push({ points, materialId: layer.material_id, function: layer.function, layer: i, key: info[i].key, unit: made - 1, startPoint, ...extra });
     };
     const back = plane === 'plan' && mode === 'backward';
-    rows.forEach((dy, r) => {
+    rows.forEach(([r, dy]) => {
       const shift = r % 2 ? rep.stagger : 0;
       if (plane === 'section') {
         const local = pts.map((p) => ({ x: p.x, y: p.y + dy }));
@@ -349,8 +358,12 @@ export function buildMemberShapes(member, profile, opts = {}) {
       }
       if (!(hi > lo)) return;
       const z = top !== null && rep.up ? { w0: ylo + dy, w1: Math.min(yhi + dy, top), course: r } : {};
-      const spans = rep.alongRun ? repeatRunSpans(rep, [x0, x1], back ? x1 - rep.depth : x0, back ? -shift : shift) : [[x0, x1]];
-      for (const [u0, u1] of spans) push([{ x: u0, y: -hi }, { x: u1, y: -hi }, { x: u1, y: -lo }, { x: u0, y: -lo }], z);
+      // bonded at the corner (#267): laid from the corner on each course, in v (away from the origin), then turned round
+      const spans = bond
+        ? bondedSpans(rep, bond.end(r), length, true, false).map(([v0, v1]) => (back ? [-v1, -v0] : [v0, v1]))
+        : rep.alongRun ? repeatRunSpans(rep, [x0, x1], back ? x1 - rep.depth : x0, back ? -shift : shift) : [[x0, x1]];
+      const how = bond ? { bonded: bond.through(r) ? 'through' : 'stop' } : {};
+      for (const [u0, u1] of spans) push([{ x: u0, y: -hi }, { x: u1, y: -hi }, { x: u1, y: -lo }, { x: u0, y: -lo }], { ...z, ...how });
     });
     if (made >= MAX_COURSE_SHAPES) warnings.push(`Layer ${info[i].key} of "${member.role}" has more than ${MAX_COURSE_SHAPES} repeated units; showing the first`);
   }
@@ -412,26 +425,41 @@ export function buildMemberShapes(member, profile, opts = {}) {
         const orient = (sp) => (plane === 'plan' && mode === 'backward' ? sp.map(([u0, u1]) => [-u1, -u0]) : sp);
         const spans = orient(found.spans);
         if (truncated) warnings.push(`Layer ${info[i].key} of "${member.role}" needs more than ${MAX_UNITS} units; showing ${MAX_UNITS}`);
+        // bonded with a coursed layer of another member at the corner (#267): each course is laid from its corner end
+        const bond = plane === 'plan' && mode !== 'centred' && unit.course_m > 0 && unit.height_m > 0 ? opts.cornerBonds?.get(info[i].key) : null;
         if (unit.joint_material_id) {
-          shapes.push({ points: ccw(local.map((p) => placePoint(placement, p))), materialId: unit.joint_material_id, function: layer.function, layer: i, key: info[i].key, startPoint, bed: true, endHandles });
+          // a bonded bed covers the corner square once: under the layer that runs through on the first course
+          const bed = !bond ? local : mode === 'backward'
+            ? [{ x: ex0, y: -b }, { x: -bond.bedEnd, y: -b }, { x: -bond.bedEnd, y: -a }, { x: ex0, y: -a }]
+            : [{ x: bond.bedEnd, y: -b }, { x: ex1, y: -b }, { x: ex1, y: -a }, { x: bond.bedEnd, y: -a }];
+          shapes.push({ points: ccw(bed.map((p) => placePoint(placement, p))), materialId: unit.joint_material_id, function: layer.function, layer: i, key: info[i].key, startPoint, bed: true, endHandles });
         }
         // 3D of a plan detail: the wall in courses, each a row of units, every second one offset in a running bond
         const coursed = opts.courses && plane === 'plan' && unit.course_m && unit.height_m && opts.wallTop > 0;
         const courses = coursed ? Math.max(1, Math.floor((opts.wallTop - unit.height_m) / unit.course_m + 1e-9) + 1) : 1;
+        // the 2D plan shows the course its cut passes through (#267), else the first
+        const shown = !coursed && plane === 'plan' && unit.course_m > 0 && Number.isFinite(opts.cutHeightM) ? Math.max(0, Math.floor(opts.cutHeightM / unit.course_m + 1e-9)) : 0;
         const cell = (u0, u1) => (plane === 'section'
           ? [{ x: a, y: u0 }, { x: b, y: u0 }, { x: b, y: u1 }, { x: a, y: u1 }]
           : [{ x: u0, y: -b }, { x: u1, y: -b }, { x: u1, y: -a }, { x: u0, y: -a }]);
+        const rowOf = (c) => {
+          if (bond) return orient(bondedSpans({ depth: unit.depth_m, pitchRun: unit.repeat_m }, bond.end(c), run[1], true, false));
+          return unit.bond === 'running' && c % 2 === 1 ? orient(runningBondSpans(unit, run)) : spans;
+        };
+        // the unit handles measure from the first unit as drawn: a bonded layer's starts at its corner end
+        const handleRun = bond ? [bond.end(shown) - (unit.start_m ?? 0), run[1]] : run;
         let made = 0;
-        for (let c = 0; c < courses && made < MAX_COURSE_SHAPES; c++) {
-          const row = coursed && unit.bond === 'running' && c % 2 === 1 ? orient(runningBondSpans(unit, run)) : spans;
-          row.forEach(([u0, u1], k) => {
+        for (let n = 0; n < courses && made < MAX_COURSE_SHAPES; n++) {
+          const c = coursed ? n : shown;
+          rowOf(c).forEach(([u0, u1], k) => {
             if (made >= MAX_COURSE_SHAPES) return;
             made++;
             const z = coursed ? { w0: c * unit.course_m, w1: Math.min(c * unit.course_m + unit.height_m, opts.wallTop), course: c } : {};
             shapes.push({
               points: ccw(cell(u0, u1).map((p) => placePoint(placement, p))), materialId: unit.material_id ?? layer.material_id, function: layer.function,
-              layer: i, key: info[i].key, unit: k, ...z, startPoint: c === 0 && k === 0 && !unit.joint_material_id ? startPoint : null,
-              ...(c === 0 && k === 0 ? { ...(unit.joint_material_id ? {} : { endHandles }), unitHandles: unitHandles(unit, run, plane === 'plan' && mode === 'backward' ? -1 : 1, plane, placement, (a + b) / 2) } : {}),
+              layer: i, key: info[i].key, unit: k, ...z, startPoint: n === 0 && k === 0 && !unit.joint_material_id ? startPoint : null,
+              ...(n === 0 && k === 0 ? { ...(unit.joint_material_id ? {} : { endHandles }), unitHandles: unitHandles(unit, handleRun, plane === 'plan' && mode === 'backward' ? -1 : 1, plane, placement, (a + b) / 2) } : {}),
+              ...(bond ? { bonded: bond.through(c) ? 'through' : 'stop' } : {}),
             });
           });
         }

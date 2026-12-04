@@ -82,6 +82,7 @@ export function serializeDetail(doc) {
   if (doc.datum) out.datum = { kind: doc.datum.kind, reference: doc.datum.reference };
   if (doc.plane !== undefined) out.plane = doc.plane;
   if (doc.cut_height_m !== undefined) out.cut_height_m = doc.cut_height_m;
+  if (doc.corner_bond !== undefined) out.corner_bond = doc.corner_bond;
   if (doc.view_direction !== undefined) out.view_direction = doc.view_direction;
 
   const g = {};

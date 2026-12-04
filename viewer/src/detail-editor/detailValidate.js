@@ -45,7 +45,7 @@ export function validateDetail(doc, ctx) {
     return out;
   }
 
-  noExtra(doc, ['$schema', 'id', 'type', 'description', 'condition', 'members', 'datum', 'plane', 'cut_height_m', 'view_direction', 'geometry', 'annotations', 'reference_lines', 'clip', 'parameters', 'tags'], '');
+  noExtra(doc, ['$schema', 'id', 'type', 'description', 'condition', 'members', 'datum', 'plane', 'cut_height_m', 'corner_bond', 'view_direction', 'geometry', 'annotations', 'reference_lines', 'clip', 'parameters', 'tags'], '');
 
   if (typeof doc.$schema !== 'string') add('$schema', 'required', `Missing "$schema" (expected "${SCHEMA_ID}")`);
   if (doc.type !== 'Detail') add('type', 'type', 'type must be "Detail"');
@@ -56,6 +56,10 @@ export function validateDetail(doc, ctx) {
     if (!isNum(doc.cut_height_m) || doc.cut_height_m < 0) add('cut_height_m', 'cut-height', 'cut_height_m must be a number, at least zero');
     else if (doc.plane !== 'plan') add('cut_height_m', 'cut-height-plane', 'cut_height_m applies to plan details only');
     else if (isNum(doc.geometry?.extrusion_m) && doc.cut_height_m > doc.geometry.extrusion_m) add('cut_height_m', 'cut-height-range', `cut_height_m (${doc.cut_height_m}) is above the top of the detail (extrusion_m ${doc.geometry.extrusion_m}), so nothing is cut`);
+  }
+  if (doc.corner_bond !== undefined) {
+    if (!['bonded', 'butt'].includes(doc.corner_bond)) add('corner_bond', 'enum', 'corner_bond must be bonded or butt');
+    else if (doc.plane !== 'plan') add('corner_bond', 'corner-bond-plane', 'corner_bond applies to plan details only');
   }
   if (doc.view_direction !== undefined && !VIEW_DIRECTIONS.includes(doc.view_direction)) add('view_direction', 'enum', `view_direction must be one of ${VIEW_DIRECTIONS.join(', ')}`);
   if (doc.tags !== undefined && !(Array.isArray(doc.tags) && doc.tags.every((t) => typeof t === 'string'))) add('tags', 'tags', 'tags must be an array of strings');

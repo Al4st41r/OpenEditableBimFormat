@@ -14,6 +14,7 @@ import { detailFit, suggestLocation } from './junctionAssign.js';
 import { referenceLinesOf, clipOf, resolvePlacement } from './referenceOps.js';
 import { describeLayers, isStackedSlab as stackedSlab } from './memberShapes.js';
 import { dimensionGeometry, DEFAULT_DIM_OFFSET_M } from './annotationOps.js';
+import { detailCornerBonds } from './cornerBond.js';
 
 const tidy = (x) => Math.round(x * 1e9) / 1e9 + 0;
 const boundParam = (c) => (c && typeof c === 'object' ? c.param : null);
@@ -126,6 +127,9 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
       datumKind: doc.datum?.kind, datumReference: doc.datum?.reference,
       extrusion_m: doc.geometry?.extrusion_m ?? null,
       cut_height_m: doc.cut_height_m ?? null,
+      corner_bond: doc.corner_bond ?? 'bonded',
+      // pairs of coursed layers that bond at the corner when bonded (#267), so the panel can say whether the setting does anything
+      bondedPairs: [...detailCornerBonds({ ...doc, corner_bond: 'bonded' }, (id) => profiles[id]).values()].reduce((n, m) => n + m.size, 0) / 2,
     },
     condition: doc.condition ?? null,
     members, regions: regionRows, parameters, selectedMember, selectedRegion, selectedAnnotation,

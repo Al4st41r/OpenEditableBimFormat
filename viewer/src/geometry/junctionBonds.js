@@ -20,10 +20,14 @@
  * matching layer of the other wall (cornerLayers.js), from the junction's plan detail when it has layer_ends that fit,
  * else nested L shapes on a butt and a diagonal per layer on a mitre. sweep.js cuts each layer there and leaves the
  * trim plane and the outer-corner fill to the layers that have no end (no matching layer in the other wall).
+ *
+ * A junction whose detail has corner_bond 'butt' (#267) is not bonded: each bond carries courseBond: false, and its
+ * coursed layers are cut straight at their layer ends like the other layers.
  */
 import { offsetPolyline } from './sweep.js';
 import { isRightAngle } from './courseBond.js';
 import { cornerLayerEnds, detailLayerEnds } from './cornerLayers.js';
+import { cornerBondOf } from '../detail-editor/cornerBond.js';
 
 /** How near (metres) the ends of two paths must be to be one corner. */
 export const CORNER_TOLERANCE = 0.01;
@@ -121,8 +125,10 @@ export function junctionBonds(items, junctions, ctx = {}) {
     const endsT = layerEnds(T, ends.a, fromDetail?.a), endsO = layerEnds(O, ends.b, fromDetail?.b);
     const [endsA, endsB] = throughA ? [endsT, endsO] : [endsO, endsT];
 
-    out.get(A.id)[best.ea] = { dir: best.b.dir, binormal: best.b.binormal, shapes: B.shapes, throughFirst: throughA, extend: extendA, layerEnds: endsA };
-    out.get(B.id)[best.eb] = { dir: best.a.dir, binormal: best.a.binormal, shapes: A.shapes, throughFirst: !throughA, extend: extendB, layerEnds: endsB };
+    // a detail with corner_bond 'butt' (#267): the coursed layers end straight at their layer ends instead of bonding
+    const butt = j.detail_id && cornerBondOf(details.get(j.detail_id)) === 'butt' ? { courseBond: false } : {};
+    out.get(A.id)[best.ea] = { dir: best.b.dir, binormal: best.b.binormal, shapes: B.shapes, throughFirst: throughA, extend: extendA, layerEnds: endsA, ...butt };
+    out.get(B.id)[best.eb] = { dir: best.a.dir, binormal: best.a.binormal, shapes: A.shapes, throughFirst: !throughA, extend: extendB, layerEnds: endsB, ...butt };
   }
   return out;
 }

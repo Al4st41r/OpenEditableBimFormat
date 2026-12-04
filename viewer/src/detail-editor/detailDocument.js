@@ -600,7 +600,7 @@ export function renameParameter(doc, from, to) {
 export function setPlane(doc, plane) {
   if (!PLANES.includes(plane)) throw new DetailEditError(`Unknown plane "${plane}"`);
   const d = { ...clone(doc), plane };
-  if (plane !== 'plan') delete d.cut_height_m;
+  if (plane !== 'plan') { delete d.cut_height_m; delete d.corner_bond; }
   return d;
 }
 
@@ -616,6 +616,19 @@ export function setCutHeight(doc, cut_height_m) {
   const top = doc.geometry?.extrusion_m;
   if (isNum(top) && cut_height_m > top + 1e-9) throw new DetailEditError('The cut height is above the top of the detail (its extrusion), so nothing would be cut');
   d.cut_height_m = cut_height_m;
+  return d;
+}
+
+/**
+ * Set how a plan detail's coursed layers meet at the corner (#267): 'bonded' (the default, stored by leaving the field
+ * out) or 'butt' (straight ends, for a movement joint or a cavity barrier).
+ */
+export function setCornerBond(doc, corner_bond) {
+  const d = clone(doc);
+  if (corner_bond === null || corner_bond === undefined || corner_bond === '' || corner_bond === 'bonded') { delete d.corner_bond; return d; }
+  if ((doc.plane ?? 'section') !== 'plan') throw new DetailEditError('A corner bond applies to plan details only');
+  if (corner_bond !== 'butt') throw new DetailEditError('The corner bond must be bonded or butt');
+  d.corner_bond = corner_bond;
   return d;
 }
 

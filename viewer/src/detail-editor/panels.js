@@ -16,6 +16,7 @@ import { drawReference } from './reference.js';
 import { PEN_SERIES } from '../lineweights.js';
 import { LINE_STYLES } from './annotationOps.js';
 import { REFERENCE_KINDS, AXES, CLIP_SIDES } from './referenceOps.js';
+import { CORNER_BONDS } from './cornerBond.js';
 import { LAYERS, LAYER_LABELS } from './layers.js';
 import { materialOptions } from './materialNames.js';
 import { NEW_MATERIAL, NEW_MATERIAL_LABEL, IMPORT_MATERIAL, IMPORT_MATERIAL_LABEL } from './newMaterial.js';
@@ -200,6 +201,10 @@ function detailTab(pm, bundle, a) {
     h('div', { class: 'note' }, hd.plane === 'plan'
       ? 'Plan: regions rise from the level by the extrusion. A solid the cut height passes through is drawn cut; one wholly below it is drawn seen; one wholly above it is left out.'
       : 'Section: regions run along the primary member, centred.'),
+    hd.plane === 'plan' ? row('Corner bond', select(CORNER_BONDS, hd.corner_bond, a.setCornerBond, { id: 'corner-bond', title: 'bonded: coursed leaves of the same units meeting at a right-angle corner interlock, alternate courses running through. butt: every layer ends straight (a movement joint, a cavity barrier).' })) : null,
+    hd.plane === 'plan' ? h('div', { class: 'note', id: 'corner-bond-note' }, hd.bondedPairs > 0
+      ? `${hd.bondedPairs} pair${hd.bondedPairs === 1 ? '' : 's'} of coursed layers meet at the corner: ${hd.corner_bond === 'butt' ? 'each ends straight' : 'alternate courses run through'}.`
+      : 'No coursed layers meet at a right-angle corner. To bond two leaves, select each member and draw the leaf as brick or block units (Properties).') : null,
     ...referenceEditor(pm, a), ...clipEditor(pm, a),
     h('h3', {}, 'Parameters'),
     ...(pm.parameters.length === 0 ? [h('div', { class: 'note' }, 'None. Add one, then bind a vertex coordinate to it.')] : []),

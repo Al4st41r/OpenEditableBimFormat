@@ -53,12 +53,17 @@
  * gives several prisms, numbered as a member shape's pieces are. The 2D plan reads w1 from these prisms
  * (drawRole in detailSvg.js), so a region cut below the cut height is drawn seen there, as its wall is.
  *
+ * A plan corner of coursed leaves (#267). Two members' coursed layers that meet at a right angle at the detail origin
+ * are bonded (detailCornerBonds in detail-editor/cornerBond.js) unless the detail's corner_bond is 'butt': on alternate
+ * courses one leaf's corner unit runs through and the other stops a joint short, so the corner interlocks.
+ *
  * `skipped` is kept for callers and is always empty now.
  */
 
 import { evaluateCoordinate } from '../detail-editor/detailDocument.js';
 import { referenceLinesOf, clipOf, resolveMember } from '../detail-editor/referenceOps.js';
 import { buildMemberShapes, isStackedSlab } from '../detail-editor/memberShapes.js';
+import { detailCornerBonds } from '../detail-editor/cornerBond.js';
 import { signedArea } from '../detail/regionGeometry.js';
 import { checkRepeat, expandUnit } from '../detail/regionRepeat.js';
 import { clipBelowLine } from '../detail/memberTops.js';
@@ -378,6 +383,7 @@ export function buildAxoModel(detail, ctx = {}) {
   });
   const rb = boundsOf(regionPolys.filter(Boolean));
   const feet = [];   // every plan member's footprint and top, for the regions inside them (#266)
+  const bonds = detailCornerBonds(detail, profileOf);   // coursed layers bonded at the corner of a plan (#267)
 
   for (const member of detail.members ?? []) {
     const profile = profileOf(member.profile_id);
@@ -406,7 +412,7 @@ export function buildAxoModel(detail, ctx = {}) {
 
     // A column is a square prism as long as it is wide, not a strip as long as the detail.
     const length = member.kind === 'column' && profile.width > 0 ? profile.width : extrusion;
-    const build = (wallTop) => buildMemberShapes(placed, profile, { plane, length, heightM, runFromM, courses: true, wallTop });
+    const build = (wallTop) => buildMemberShapes(placed, profile, { plane, length, heightM, runFromM, courses: true, wallTop, cornerBonds: bonds.get(member.role) });
     let built = build(plane === 'plan' ? Math.max(top, 0) : 0);
     // the regions inside it are cut at its top, even when the member itself is not drawn (a shape's footprint in plan does not depend on its top)
     // Every plan member, whatever sets its height (an element's top, the profile's height_limit_m or the box): a
