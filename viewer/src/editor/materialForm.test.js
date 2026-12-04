@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { materialIdFor, findSimilar, normaliseColour, isHexColour, buildMaterial, parseProperties, propertiesText, withUnsetMaterial } from './materialForm.js';
+import { materialIdFor, findSimilar, normaliseColour, isHexColour, buildMaterial, parseProperties, propertiesText, withUnsetMaterial, opacityFromPercent, opacityPercent, withOpacityPercent } from './materialForm.js';
 
 const lib = [
   { id: 'mat-brick-common', name: 'Common Brick', colour_hex: '#C4693A' },
@@ -102,5 +102,41 @@ describe('withUnsetMaterial', () => {
   test('leaves a library that has it alone', () => {
     const lib = { materials: [{ id: 'mat-unset', name: 'Mine' }] };
     expect(withUnsetMaterial(lib).materials).toEqual(lib.materials);
+  });
+});
+
+describe('opacity as a percentage (#269)', () => {
+  test('opacityFromPercent: 0 to 100 as 0 to 1, nothing at 100 or blank, null when not a number in range', () => {
+    expect(opacityFromPercent('0')).toBe(0);
+    expect(opacityFromPercent(0)).toBe(0);
+    expect(opacityFromPercent('15')).toBe(0.15);
+    expect(opacityFromPercent('15 %')).toBe(0.15);
+    expect(opacityFromPercent('100')).toBeUndefined();
+    expect(opacityFromPercent('')).toBeUndefined();
+    expect(opacityFromPercent('-0.1')).toBeNull();
+    expect(opacityFromPercent('100.5')).toBeNull();
+    expect(opacityFromPercent('x')).toBeNull();
+  });
+
+  test('opacityPercent: 0 is 0, none is 100', () => {
+    expect(opacityPercent({ opacity: 0 })).toBe(0);
+    expect(opacityPercent({ opacity: 0.15 })).toBe(15);
+    expect(opacityPercent({})).toBe(100);
+  });
+
+  test('withOpacityPercent sets it after the colour, and removes it at 100', () => {
+    const m = { id: 'mat-air', name: 'Air', colour_hex: '#E8F1F5', interactions: {} };
+    const zero = withOpacityPercent(m, 0);
+    expect(zero.opacity).toBe(0);
+    expect(Object.keys(zero)).toEqual(['id', 'name', 'colour_hex', 'opacity', 'interactions']);
+    expect('opacity' in withOpacityPercent(zero, 100)).toBe(false);
+    expect(() => withOpacityPercent(m, 120)).toThrow(/0 to 100/);
+  });
+
+  test('buildMaterial: a given opacity wins; air without one is 15 %', () => {
+    expect(buildMaterial('Air', '#fff', [], { category: 'air' }).opacity).toBe(0.15);
+    expect(buildMaterial('Air', '#fff', [], { category: 'air', opacity: '0' }).opacity).toBe(0);
+    expect('opacity' in buildMaterial('Oak', '#fff', [], { opacity: '100' })).toBe(false);
+    expect(() => buildMaterial('Oak', '#fff', [], { opacity: '150' })).toThrow();
   });
 });

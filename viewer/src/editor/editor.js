@@ -16,6 +16,7 @@ import { buildMaterialTreeItem } from './materialTreeItem.js';
 import { initEditorScene } from './editorScene.js';
 import { loadBundle }         from '../loader/loadBundle.js';
 import { buildThreeMesh, resetDepthBias } from '../scene/buildMesh.js';
+import { applyOpacity } from '../scene/materialOpacity.js';
 import { applyJunctionClipping, buildCustomJunctionMesh, buildJunctionDetailMeshes } from '../junction-renderer.js';
 import { sweepOptionsFromElement } from '../geometry/sweep.js';
 import {
@@ -950,7 +951,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   const matMap = new Map();
   for (const meshData of meshes) {
     if (meshData.materialId && !matMap.has(meshData.materialId)) {
-      matMap.set(meshData.materialId, new THREE.MeshStandardMaterial({
+      matMap.set(meshData.materialId, applyOpacity(new THREE.MeshStandardMaterial({
         color:               new THREE.Color(meshData.colour ?? '#888888'),
         roughness:           0.8,
         metalness:           0.0,
@@ -958,7 +959,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
         polygonOffset:       true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits:  1,
-      }));
+      }), meshData.opacity));
     }
   }
   for (const junction of junctions) {
@@ -2451,11 +2452,11 @@ export { editorScene };
 
 
 // ── Detail editor (reusable junction details, #81) ────────────────────────────
-function _makeDetailMaterial(hex) {
-  return new THREE.MeshStandardMaterial({
+function _makeDetailMaterial(hex, libMaterial) {
+  return applyOpacity(new THREE.MeshStandardMaterial({
     color: new THREE.Color(hex), roughness: 0.8, metalness: 0.0, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  });
+  }), libMaterial?.opacity);   // air is see-through in a placed detail too (#269)
 }
 
 /**

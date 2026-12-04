@@ -128,6 +128,24 @@ export async function saveProfileEdit(adapter, { id, json, svg, newMaterials = [
 }
 
 /**
+ * Change one material in materials/library.json: `change(material)` returns the material to keep (#269: its opacity).
+ * A material that is not in the library is an error. Returns the changed material.
+ *
+ * @param {object} adapter
+ * @param {string} id
+ * @param {(material: object) => object} change
+ */
+export async function saveMaterialEdit(adapter, id, change) {
+  const lib = await adapter.readJson('materials/library.json');
+  const i = (lib.materials ?? []).findIndex((m) => m.id === id);
+  if (i < 0) throw new Error(`${id} is not in the materials library`);
+  const material = change(lib.materials[i]);
+  lib.materials = lib.materials.map((m, k) => (k === i ? material : m));
+  await adapter.writeJson('materials/library.json', lib);
+  return material;
+}
+
+/**
  * Add materials to materials/library.json (ones already there are kept as they are, and a material whose id is taken is
  * left out). A library that cannot be read is an error, never a fresh library; a bundle with no library gets one.
  *

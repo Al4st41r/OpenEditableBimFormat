@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { materialFields, materialFromAnswers, addToContext, similarNote, materialFooter, NEW_MATERIAL, IMPORT_MATERIAL } from './newMaterial.js';
-import { saveNewMaterials } from './detailStore.js';
+import { saveNewMaterials, saveMaterialEdit } from './detailStore.js';
+import { withOpacityPercent } from '../editor/materialForm.js';
 import { checkFields } from '../ui/dialog.js';
 import { MemoryAdapter } from '../editor/storageAdapter.js';
 import { readExample, makeMemoryAdapter } from './testUtils.js';
@@ -77,7 +78,7 @@ describe('colour, IFC name and specification fields (#197)', () => {
   test('the colour is a colour field (swatch and hex), the specification a textarea', () => {
     expect(fields.find((f) => f.name === 'colour').type).toBe('colour');
     expect(fields.find((f) => f.name === 'properties').type).toBe('textarea');
-    expect(fields.map((f) => f.name)).toEqual(['name', 'id', 'colour', 'category', 'ifcMaterialName', 'properties']);
+    expect(fields.map((f) => f.name)).toEqual(['name', 'id', 'colour', 'category', 'opacity', 'ifcMaterialName', 'properties']);
   });
 
   test('the optional fields may be blank', () => {
@@ -153,5 +154,61 @@ describe('the list under the New material form', () => {
     const f = materialFooter(existing, { name: 'brick' });
     expect(f.rows.map((r) => r.highlight)).toEqual([false, true]);
     expect(f.note).toMatch(/an existing material/);
+  });
+});
+
+describe('opacity, editable down to 0 % (#269)', () => {
+  const opacityField = () => materialFields(existing).find((f) => f.name === 'opacity');
+
+  test('the dialog asks for Opacity (%), 100 by default', () => {
+    expect(opacityField()).toMatchObject({ label: 'Opacity (%)', type: 'number', value: '100' });
+    expect(errors({ opacity: '100' })).toEqual({});
+  });
+
+  test('0 to 100 is accepted, anything else refused', () => {
+    for (const v of ['0', '15', '100', '37.5']) expect(errors({ opacity: v }).opacity).toBeUndefined();
+    for (const v of ['-1', '101', 'half']) expect(errors({ opacity: v }).opacity).toBeTruthy();
+  });
+
+  test('it suggests 15 for an air material and 100 for any other', () => {
+    const { follow } = opacityField();
+    expect(follow.from).toBe('category');
+    expect(follow.make('air')).toBe('15');
+    expect(follow.make('timber')).toBe('100');
+  });
+
+  test('the dialog writes opacity 0 and 0.15, and nothing at 100', () => {
+    expect(materialFromAnswers(answers({ opacity: '0' }), existing).opacity).toBe(0);
+    expect(materialFromAnswers(answers({ opacity: '15' }), existing).opacity).toBe(0.15);
+    expect('opacity' in materialFromAnswers(answers({ opacity: '100' }), existing)).toBe(false);
+    expect('opacity' in materialFromAnswers(answers({ opacity: '100', category: 'air' }), existing)).toBe(false);
+  });
+
+  test('a material of opacity 0 is within the materials schema', () => {
+    const schema = readExample('../../spec/schema/materials.schema.json');
+    const { minimum, maximum } = schema.properties.materials.items.properties.opacity;
+    const m = materialFromAnswers(answers({ opacity: '0' }), existing);
+    expect(m.opacity).toBeGreaterThanOrEqual(minimum);
+    expect(m.opacity).toBeLessThanOrEqual(maximum);
+  });
+});
+
+describe('an existing material\'s opacity (#269)', () => {
+  test('saveMaterialEdit changes the one material in the library and keeps the rest', async () => {
+    const a = await makeMemoryAdapter();
+    const before = await a.readJson('materials/library.json');
+    const id = before.materials[0].id;
+    const saved = await saveMaterialEdit(a, id, (m) => withOpacityPercent(m, '0'));
+    expect(saved.opacity).toBe(0);
+    const after = await a.readJson('materials/library.json');
+    expect(after.materials[0]).toEqual({ ...before.materials[0], opacity: 0 });
+    expect(after.materials.slice(1)).toEqual(before.materials.slice(1));
+    await saveMaterialEdit(a, id, (m) => withOpacityPercent(m, '100'));
+    expect('opacity' in (await a.readJson('materials/library.json')).materials[0]).toBe(false);
+  });
+
+  test('saveMaterialEdit: a material not in the library is an error', async () => {
+    const a = await makeMemoryAdapter();
+    await expect(saveMaterialEdit(a, 'mat-nowhere', (m) => m)).rejects.toThrow(/not in the materials library/);
   });
 });

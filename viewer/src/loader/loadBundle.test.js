@@ -193,6 +193,16 @@ describe('loadBundle — slabs', () => {
     });
   }
 
+  test('a material\'s opacity reaches wall and slab meshes, 0 and 0.15 included (#269)', async () => {
+    for (const opacity of [0, 0.15]) {
+      const materials = { materials: [{ ...MATERIALS.materials[0], opacity }] };
+      const { meshes, materials: lib } = await loadBundle(mockDirHandle({ ...slabBundleFiles(), 'materials/library.json': materials }));
+      expect(meshes.find((m) => m.elementId === 'element-wall-a').opacity).toBe(opacity);
+      expect(meshes.find((m) => m.elementId === 'slab-test').opacity).toBe(opacity);
+      if (lib) expect(lib.find((m) => m.id === 'mat-brick').opacity).toBe(opacity);
+    }
+  });
+
   test('slab mesh appears in returned meshes', async () => {
     const { meshes } = await loadBundle(mockDirHandle(slabBundleFiles()));
     const slabMesh = meshes.find(m => m.elementId === 'slab-test');

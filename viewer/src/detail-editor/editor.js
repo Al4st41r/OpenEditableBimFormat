@@ -26,7 +26,8 @@ import { createDetail, toJsonText } from './detailSerializer.js';
 import { findCounterpart, counterpartDraft, counterpartId, otherPlane } from './counterpart.js';
 import { materialOptions, materialLabel } from './materialNames.js';
 import { openObjectMaker } from './objectMakerDialog.js';
-import { loadDetailContext, saveDetail, saveNewMaterials } from './detailStore.js';
+import { loadDetailContext, saveDetail, saveNewMaterials, saveMaterialEdit } from './detailStore.js';
+import { withOpacityPercent, opacityPercent } from '../editor/materialForm.js';
 import { NEW_MATERIAL, NEW_MATERIAL_LABEL, IMPORT_MATERIAL, IMPORT_MATERIAL_LABEL, askNewMaterial, addToContext } from './newMaterial.js';
 import { librarySource, inProjectIds } from '../materials/libraryData.js';
 import { openLibraryPanel } from '../materials/libraryPanel.js';
@@ -347,6 +348,7 @@ export function startDetailEditor(hooks = {}) {
     setRegionMaterial: (i, v) => apply((d) => D.setRegionMaterial(d, i, v)),
     newMaterial: (done, cancelled) => newMaterial(done, cancelled),
     importMaterial: (done, cancelled) => importMaterial(done, cancelled),
+    setMaterialOpacity: (id, percent) => setMaterialOpacity(id, percent),
     setRegionPriority: (i, v) => apply((d) => D.setRegionPriority(d, i, v)),
     refresh: () => refresh(),   // for panel controls that change which fields are shown
     // Move or copy the selection (regions, a mark or a member) by a typed or picked distance; rotate and mirror below
@@ -790,6 +792,20 @@ export function startDetailEditor(hooks = {}) {
     done(material.id);
     refresh();
     status(`Material added: ${material.name}.`);
+  }
+
+  /**
+   * Change a material's opacity (a percentage, #269) in the library. Not a step of the detail's undo: it is the
+   * library's material, so every detail and wall that uses it changes, and the other windows on the bundle redraw.
+   */
+  async function setMaterialOpacity(id, percent) {
+    if (!bundle?.ctx.materials[id]) return;
+    let material;
+    try { material = await saveMaterialEdit(bundle.adapter, id, (m) => withOpacityPercent(m, percent)); }
+    catch (err) { status(`Opacity not changed: ${err.message}`, true); refresh(); return; }
+    bundle.ctx.materials[id] = material;
+    refresh();
+    status(`${material.name ?? id}: opacity ${opacityPercent(material)} %.`);
   }
 
   /**

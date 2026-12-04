@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { oebfTrimPlanesToPlanes, sectionCaps } from './junction-trimmer.js';
 import { polygonTriangles3d } from './geometry/polygonTriangles.js';
+import { ownOpacity, OUTLINE_ONLY } from './scene/materialOpacity.js';
 
 /**
  * How far (metres) each trim plane is moved to the discarded side. A butting wall's flat end cap
@@ -165,7 +166,8 @@ export function clearJunctionClipping(sceneRoot) {
  * Used for junctions with rule === 'custom'.
  *
  * @param {object} geomJson - parsed junction-geometry.json
- * @param {Map<string, THREE.Material>} materialMap - material ID → THREE.Material
+ * @param {Map<string, THREE.Material>} materialMap - material ID → THREE.Material, each with its material's opacity
+ *   already applied (scene/materialOpacity.js applyOpacity: main.js, editor.js, detail/detailMaterials.js)
  * @returns {THREE.Group}
  */
 export function buildCustomJunctionMesh(geomJson, materialMap) {
@@ -223,7 +225,10 @@ export function buildCustomJunctionMesh(geomJson, materialMap) {
     // draws as lines rather than vanishing (#146)
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 15), new THREE.LineBasicMaterial({ color: 0x333333 }));
     edges.name = 'edges';
-    edges.visible = false;
+    // a material of opacity 0 (materialOpacity.js) draws no faces: its outline is shown in every mode, so it can be seen (#269)
+    const invisible = ownOpacity(material) === 0;
+    edges.visible = invisible;
+    if (invisible) edges.userData[OUTLINE_ONLY] = true;
     mesh.add(edges);
     group.add(mesh);
   }

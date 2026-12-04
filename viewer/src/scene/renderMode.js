@@ -19,6 +19,7 @@
  */
 
 import { MEMBRANE_INK } from '../membrane.js';
+import { ownOpacity, OUTLINE_ONLY } from './materialOpacity.js';
 
 export const RENDER_MODES = ['solid', 'lines', 'solid+edges'];
 
@@ -36,7 +37,7 @@ export function applyRenderMode(group, mode, { xray = false } = {}) {
       child.visible = true;   // a membrane's outline shows in every mode (#127)
       child.material.color.set(MEMBRANE_INK);
     } else if (child.name === 'edges') {
-      child.visible = lines || mode === 'solid+edges';
+      child.visible = lines || mode === 'solid+edges' || !!child.userData[OUTLINE_ONLY];   // opacity 0: only the outline shows (#269)
       child.material.color.setHex(lines ? 0x222222 : 0x333333);
     } else if (child.isMesh) {
       if (child.userData.outlined === false) return;
@@ -51,6 +52,7 @@ export const XRAY_OPACITY = 0.85;
 
 /**
  * Draw the objects hidden inside walls (userData.xrayable) over them, or hide them behind the wall again (#172).
+ * Off puts back each material's own opacity (materialOpacity.js), so a see-through material stays see-through (#269).
  * @param {import('three').Object3D} group
  * @param {boolean} on
  */
@@ -61,8 +63,9 @@ export function applyXray(group, on) {
       if (!m) continue;
       m.depthTest = !on;
       if (!child.isLineSegments) {
-        m.transparent = on;
-        m.opacity = on ? XRAY_OPACITY : 1;
+        const own = ownOpacity(m);
+        m.opacity = on ? Math.min(XRAY_OPACITY, own) : own;
+        m.transparent = m.opacity < 1;
       }
       m.needsUpdate = true;
     }

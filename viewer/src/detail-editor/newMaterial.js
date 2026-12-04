@@ -7,7 +7,7 @@
  */
 
 import { askForm, idValidator } from '../ui/dialog.js';
-import { buildMaterial, materialIdFor, findSimilar, isHexColour } from '../editor/materialForm.js';
+import { buildMaterial, materialIdFor, findSimilar, isHexColour, opacityProblem } from '../editor/materialForm.js';
 
 /** The value of the "New material…" option in a picker; never a material id (ids are lowercase letters, digits, hyphens). */
 export const NEW_MATERIAL = '__new__';
@@ -38,6 +38,12 @@ export function materialFields(existing) {
     {
       name: 'category', label: 'Category', placeholder: 'custom',
       hint: categories.length ? `In use: ${categories.join(', ')}. Blank is "custom".` : 'Blank is "custom".',
+    },
+    {
+      name: 'opacity', label: 'Opacity (%)', type: 'number', value: '100', placeholder: '100',
+      hint: 'How solid it is drawn in 3D: 100 is solid, 0 draws only its outline. Air is usually 15.',
+      follow: { from: 'category', make: (c) => (c.trim().toLowerCase() === 'air' ? '15' : '100') },
+      validate: opacityProblem,
     },
     { name: 'ifcMaterialName', label: 'IFC material name (optional)' },
     {
@@ -70,7 +76,7 @@ export function materialFooter(existing, values) {
 
 /** The new material entity from the dialog's answers. */
 export function materialFromAnswers(answers, existing) {
-  return buildMaterial(answers.name, answers.colour, existing, { id: answers.id, category: answers.category, ifcMaterialName: answers.ifcMaterialName, properties: answers.properties });
+  return buildMaterial(answers.name, answers.colour, existing, { id: answers.id, category: answers.category, opacity: answers.opacity, ifcMaterialName: answers.ifcMaterialName, properties: answers.properties });
 }
 
 /**

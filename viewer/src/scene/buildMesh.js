@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { MEMBRANE_DEPTH_UNITS, MEMBRANE_INK } from '../membrane.js';
+import { applyOpacity, ownOpacity, OUTLINE_ONLY } from './materialOpacity.js';
 
 const DEPTH_RANKS = 16;
 const _ranks = new Map();   // element id -> order of first appearance
@@ -72,12 +73,8 @@ export function buildThreeMesh(meshData) {
     polygonOffsetFactor: 1,
     polygonOffsetUnits:  membrane ? MEMBRANE_DEPTH_UNITS : depthBiasUnits(meshData.elementId),
   });
-  const opacity = meshData.opacity;
-  if (typeof opacity === 'number' && opacity < 1) {
-    material.transparent = true;
-    material.opacity     = Math.max(0, opacity);
-    material.depthWrite  = false;   // the layers behind still draw
-  }
+  applyOpacity(material, meshData.opacity);   // below 1 see-through, and the layers behind still draw (#269)
+  const invisible = ownOpacity(material) === 0;
 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.userData.elementId   = meshData.elementId;
@@ -91,8 +88,9 @@ export function buildThreeMesh(meshData) {
   const edgeMat   = new THREE.LineBasicMaterial({ color: membrane ? MEMBRANE_INK : 0x333333 });
   const edgeLines = new THREE.LineSegments(edgeGeo, edgeMat);
   edgeLines.name    = 'edges';
-  edgeLines.visible = membrane;
+  edgeLines.visible = membrane || invisible;
   if (membrane) edgeLines.userData.membrane = true;   // applyRenderMode keeps it shown, in its own ink
+  if (invisible) edgeLines.userData[OUTLINE_ONLY] = true;   // opacity 0: the outline is all that shows (#269)
   mesh.add(edgeLines);
 
   return mesh;

@@ -12,6 +12,7 @@ import { signedArea } from '../detail/regionGeometry.js';
 import { priorityOf, paintOrder, bbox, visibleArea } from '../detail-review/visibleArea.js';
 import { NONE_COLOUR } from '../detail-review/overlays.js';
 import { MEMBRANE_INK, isMembranePrism, axoMaterialParams, AXO_HIGHLIGHT_OFFSET, AXO_OVERLAP_STEP } from '../membrane.js';
+import { applyOpacity, materialOpacityIn } from '../scene/materialOpacity.js';
 
 const FALLBACK_COLOUR = '#999999';
 const OVERLAP_EPS = 1e-9;
@@ -89,6 +90,27 @@ export function meshGeometry(mesh) {
   return geometry;
 }
 
+/**
+ * The material of a solid: its colour, its material's own opacity (#269: below 1 see-through and writing no depth, as
+ * scene/buildMesh.js does; air is 0.15) and its polygon offset (axoOffsets, #264).
+ */
+export function axoSolidMaterial({ colour, opacity, offset }) {
+  return applyOpacity(new THREE.MeshStandardMaterial({
+    color: colour ?? FALLBACK_COLOUR, roughness: 0.85, metalness: 0, side: THREE.DoubleSide,
+    ...axoMaterialParams({ offset }),
+  }), opacity);
+}
+
+/**
+ * The material of a solid in a review overlay. A solid with an overlay colour keeps its own material's opacity; one
+ * outside the overlay (NONE_COLOUR) or with no data (no colour) is faded, never more opaque than its own material.
+ */
+export function axoOverlayMaterial({ colour, opacity = 1, offset }) {
+  const faded = !colour || colour === NONE_COLOUR;
+  const own = Math.min(1, Math.max(0, opacity));
+  return axoSolidMaterial({ colour: colour ?? '#cfcfcf', opacity: faded ? Math.min(own, colour ? 0.22 : 0.5) : own, offset });
+}
+
 export class AxoViewer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -133,13 +155,13 @@ export class AxoViewer {
     }
     this.group = new THREE.Group();
     const materials = new Map();
+    this.solidMaterials = materials;   // key -> material, restyled in place when the library changes (restyle)
     const materialFor = (id, offset) => {
       const key = `${id}|${offset}`;
       if (!materials.has(key)) {
-        materials.set(key, new THREE.MeshStandardMaterial({
-          color: colourOf(id) ?? FALLBACK_COLOUR, roughness: 0.85, metalness: 0, side: THREE.DoubleSide,
-          ...axoMaterialParams({ offset }),
-        }));
+        const material = axoSolidMaterial({ colour: colourOf(id), opacity: materialOpacityIn(this.materials, id), offset });
+        material.userData.materialId = id;
+        materials.set(key, material);
       }
       return materials.get(key);
     };
@@ -162,11 +184,11 @@ export class AxoViewer {
       }
       const membrane = membranes[index], offset = offsets[index];
       const mesh = new THREE.Mesh(geometry, materialFor(prism.materialId, offset));
-      mesh.userData = { kind: prism.kind, edges: false, membrane, offset, itemId: prism.id, baseMaterial: mesh.material, materialColour: mesh.material, area: Math.abs(signedArea(prism.points)), priority: priorityOf(prism) };
+      mesh.userData = { kind: prism.kind, edges: false, membrane, offset, materialId: prism.materialId, itemId: prism.id, baseMaterial: mesh.material, materialColour: mesh.material, area: Math.abs(signedArea(prism.points)), priority: priorityOf(prism) };
       this.group.add(mesh);
       // A membrane's outline is always drawn (it is all that shows of a sub-pixel sheet), with every edge of a thin band.
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, membrane ? 1 : 25), membrane ? membraneEdgeMaterial : edgeMaterial);
-      edges.userData = { kind: prism.kind, edges: true, membrane };
+      edges.userData = { kind: prism.kind, edges: true, membrane, materialId: prism.materialId };
       this.group.add(edges);
     });
     this.scene.add(this.group);
@@ -219,13 +241,10 @@ export class AxoViewer {
       if (!colours) { o.userData.baseMaterial = o.userData.materialColour; }
       else {
         const c = colours.get(o.userData.itemId);
-        // Solids outside the overlay ("none") and with no data are faded, so the ones that matter show through.
-        const faded = !c || c === NONE_COLOUR;
-        o.userData.baseMaterial = made(`${c ?? 'nodata'}|${o.userData.offset}`, () => new THREE.MeshStandardMaterial({
-          color: c ?? '#cfcfcf', roughness: 0.85, metalness: 0, side: THREE.DoubleSide,
-          transparent: faded, opacity: faded ? (c ? 0.22 : 0.5) : 1, depthWrite: !faded,
-          ...axoMaterialParams({ offset: o.userData.offset }),
-        }));
+        // Solids outside the overlay ("none") and with no data are faded, so the ones that matter show through; each
+        // keeps its own material's opacity (air stays see-through, #269).
+        const opacity = materialOpacityIn(this.materials, o.userData.materialId);
+        o.userData.baseMaterial = made(`${c ?? 'nodata'}|${o.userData.offset}|${opacity}`, () => axoOverlayMaterial({ colour: c, opacity, offset: o.userData.offset }));
       }
     }
     this.setSelected(selectedId);
@@ -261,11 +280,33 @@ export class AxoViewer {
     return front[0].object.userData.itemId;
   }
 
+  /**
+   * The materials changed (a colour or an opacity edited in the library, #269): restyle the solids in place, keeping
+   * the camera, the overlay and the selection.
+   * @param {object|Map} [bundleMaterials]
+   * @param {(id: string) => string} [colourOf]
+   */
+  restyle(bundleMaterials = this.materials, colourOf = this.colourOf) {
+    this.materials = bundleMaterials; this.colourOf = colourOf;
+    if (!this.group) return;
+    for (const m of this.solidMaterials?.values() ?? []) {
+      const id = m.userData.materialId;
+      m.color.set(this.colourOf?.(id) ?? FALLBACK_COLOUR);
+      applyOpacity(m, materialOpacityIn(this.materials, id));
+    }
+    for (const m of this.overlayCache?.values() ?? []) m.dispose();
+    this.overlayCache?.clear();
+    if (this.overlayColours) this.setOverlay(this.overlayColours, this.selectedId ?? null);
+    this.applyVisibility();
+  }
+
   applyVisibility() {
     if (!this.group) return;
     for (const o of this.group.children) {
       const kindOn = o.userData.kind === 'region' ? this.show.regions : this.show.members;
-      o.visible = kindOn && (!o.userData.edges || this.show.edges || !!o.userData.membrane);
+      // a solid of opacity 0 draws no faces: its outline stays, so it can still be seen and picked (#269)
+      const outlineOnly = o.userData.edges && materialOpacityIn(this.materials, o.userData.materialId) === 0;
+      o.visible = kindOn && (!o.userData.edges || this.show.edges || !!o.userData.membrane || outlineOnly);
     }
     for (const g of this.guides?.children ?? []) g.visible = g.userData.guide === 'clip' ? this.show.clip : this.show.guides;
     this.render();

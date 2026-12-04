@@ -58,9 +58,49 @@ export function propertiesText(properties) {
 }
 
 /**
+ * A material's opacity (0 to 1, materials.schema.json) from a percentage typed in a form (#269). 100, or a blank, is
+ * undefined: an opaque material has no `opacity` field. 0 is a value (an invisible solid, outline only). Kept to 0.1 %.
+ * @returns {number|undefined|null} null when the text is not a number from 0 to 100
+ */
+export function opacityFromPercent(value) {
+  const raw = String(value ?? '').trim().replace(/%$/, '').trim();
+  if (raw === '') return undefined;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+  const pct = Math.round(n * 10) / 10;
+  return pct >= 100 ? undefined : pct / 100;
+}
+
+/** A material's opacity as the percentage a form shows: 100 when it has none. */
+export function opacityPercent(material) {
+  const o = material?.opacity;
+  return typeof o === 'number' && Number.isFinite(o) ? Math.round(Math.min(1, Math.max(0, o)) * 1000) / 10 : 100;
+}
+
+/** A form's check of an opacity percentage. */
+export const opacityProblem = (value) => (opacityFromPercent(value) === null ? 'Use a number from 0 to 100.' : null);
+
+/**
+ * A material with its opacity set from a percentage: the field is left out at 100 (#269). Returns a new object.
+ * Throws on a value that is not a number from 0 to 100.
+ */
+export function withOpacityPercent(material, percent) {
+  const opacity = opacityFromPercent(percent);
+  if (opacity === null) throw new Error('Opacity must be a number from 0 to 100');
+  const { opacity: _old, ...rest } = material;
+  if (opacity === undefined) return rest;
+  // keep the field where the schema lists it, after the colour
+  const out = {};
+  for (const [k, v] of Object.entries(rest)) { out[k] = v; if (k === 'colour_hex') out.opacity = opacity; }
+  if (!('opacity' in out)) out.opacity = opacity;
+  return out;
+}
+
+/**
  * A new material entity, with a unique id.
- * @param {{ id?: string, category?: string, ifcMaterialName?: string, properties?: string }} [extra] - optional specification;
- *   an id given here is used as it is (the caller has checked it is free), otherwise one is made from the name
+ * @param {{ id?: string, category?: string, opacity?: string|number, ifcMaterialName?: string, properties?: string }} [extra] -
+ *   optional specification; an id given here is used as it is (the caller has checked it is free), otherwise one is made
+ *   from the name. `opacity` is a percentage, 0 to 100 (#269); left out, an air material is 15 % and any other 100 %.
  */
 export function buildMaterial(name, colour, existing = [], extra = {}) {
   const clean = String(name ?? '').trim();
@@ -68,11 +108,14 @@ export function buildMaterial(name, colour, existing = [], extra = {}) {
   const properties = parseProperties(extra.properties);
   const ifcName = String(extra.ifcMaterialName ?? '').trim();
   const category = String(extra.category ?? '').trim() || 'custom';
+  const given = extra.opacity !== undefined && extra.opacity !== null;
+  const opacity = given ? opacityFromPercent(extra.opacity) : (category === 'air' ? 0.15 : undefined);   // air: see-through in 3D, like the library's
+  if (opacity === null) throw new Error('Opacity must be a number from 0 to 100');
   return {
     id: String(extra.id ?? '').trim() || materialIdFor(clean, existing), type: 'Material', name: clean,
     category,
     colour_hex: normaliseColour(colour),
-    ...(category === 'air' ? { opacity: 0.15 } : {}),   // drawn see-through in 3D, like the library's air
+    ...(opacity !== undefined ? { opacity } : {}),
     ...(ifcName ? { ifc_material_name: ifcName } : {}),
     ...(properties ? { properties } : {}),
     interactions: {},

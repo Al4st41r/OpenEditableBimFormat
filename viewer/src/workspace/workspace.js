@@ -163,6 +163,15 @@ function shownDoc() {
   const doc = editor.state()?.doc ?? null;
   return showOriginal && doc && original.id === doc.id && original.doc ? original.doc : doc;
 }
+/** What the 3D pane draws of the materials (colour and opacity), so an edit to the library restyles it (#269). */
+let shownLook = '';
+const lookKey = (mats) => JSON.stringify(Object.values(mats ?? {}).map((m) => [m.id, m.colour_hex, m.opacity]));
+/** Restyle the 3D pane in place when the materials' colours or opacities changed but the model did not. */
+function restyleIfLookChanged(changed, mats, colourOf) {
+  const key = lookKey(mats);
+  if (!changed && key !== shownLook && viewer.model) viewer.restyle(mats, colourOf);
+  shownLook = key;
+}
 function updateLive() {
   clearTimeout(liveTimer); liveTimer = null;
   const kind = ws.kind === 'profile' ? 'profile' : 'detail';
@@ -185,6 +194,7 @@ function updateLive() {
     for (const w of atJunction?.warnings ?? []) editor.status(w, true);
     shared.fromEditor(r.model, editor.state()?.selection);
   }
+  if (b) restyleIfLookChanged(r.changed, b.ctx.materials, (id) => b.ctx.materials[id]?.colour_hex);
   paint3dSelection();
   if (ws.mode === 'review' && doc) {
     review.update({
@@ -210,6 +220,8 @@ function updateProfileLive() {
       $('caption').textContent = `${what} · ${toDisplay(r.model.length)} ${unitLabel()} sample · ${r.model.prisms.length} solid${r.model.prisms.length === 1 ? '' : 's'} · Z up`;
     }
   }
+  const libMats = profileEditor.materials();
+  restyleIfLookChanged(r.changed, libMats, (id) => libMats[id]?.colour_hex);
   paint3dSelection();
 }
 

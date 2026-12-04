@@ -19,6 +19,7 @@ import { REFERENCE_KINDS, AXES, CLIP_SIDES } from './referenceOps.js';
 import { LAYERS, LAYER_LABELS } from './layers.js';
 import { materialOptions } from './materialNames.js';
 import { NEW_MATERIAL, NEW_MATERIAL_LABEL, IMPORT_MATERIAL, IMPORT_MATERIAL_LABEL } from './newMaterial.js';
+import { opacityPercent, opacityProblem } from '../editor/materialForm.js';
 
 function h(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
@@ -52,6 +53,25 @@ const pickMaterial = (a, e, onChange) => {
   if (v === IMPORT_MATERIAL) { a.importMaterial((id) => onChange(id), () => a.refresh()); return; }
   onChange(v);
 };
+/**
+ * The opacity of a material, as a percentage, beside its picker (#269). It edits the material in the library, so every
+ * use of it changes, in every 3D view. 0 draws only the outline.
+ */
+export function materialOpacityRow(materialId, materials, a) {
+  const material = materials?.[materialId];
+  if (!material) return null;
+  const shown = opacityPercent(material);
+  return row('Opacity (%)', h('input', {
+    type: 'number', min: 0, max: 100, step: 1, value: shown, class: 'material-opacity',
+    title: `How solid ${material.name ?? materialId} is drawn in 3D, wherever it is used: 100 is solid, 0 draws only its outline. Changes the material in the library.`,
+    onchange: (e) => {
+      const problem = opacityProblem(e.target.value);
+      if (problem) { notify(`Opacity: ${problem}`); e.target.value = shown; return; }
+      a.setMaterialOpacity(materialId, e.target.value.trim() === '' ? 100 : e.target.value);
+    },
+  }));
+}
+
 /** A material picker. */
 const materialSelect = (ids, current, materials, a, onChange) => h('select', { title: current ?? '', onchange: (e) => pickMaterial(a, e, onChange) },
   materialChoices(ids, materials, current));
@@ -321,6 +341,7 @@ function regionEditor(r, pm, bundle, a) {
     h('h3', {}, `Region ${r.index}`),
     r.pickedCount > 1 ? h('div', { class: 'note warn' }, `${r.pickedCount} regions are selected. Changes here apply to region ${r.index} only.`) : null,
     row('Material', materialSelect(bundle.materialIds.includes(r.materialId) ? bundle.materialIds : [r.materialId, ...bundle.materialIds], r.materialId, bundle.materials, a, (v) => a.setRegionMaterial(r.index, v))),
+    materialOpacityRow(r.materialId, bundle.materials, a),
     row('Priority', h('input', {
       type: 'number', step: 1, min: -99, max: 99, value: r.priority, id: 'region-priority',
       title: 'Which solid owns an overlap: a higher priority is drawn over a lower one and owns the area they share. Members have 0; among equal priorities the smaller wins.',

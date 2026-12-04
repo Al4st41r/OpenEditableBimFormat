@@ -17,6 +17,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadBundle }           from './loader/loadBundle.js';
 import { loadBundleZstd }       from './loader/loadBundleZstd.js';
 import { buildThreeMesh, resetDepthBias } from './scene/buildMesh.js';
+import { applyOpacity } from './scene/materialOpacity.js';
 import { applyJunctionClipping, buildCustomJunctionMesh, buildJunctionDetailMeshes } from './junction-renderer.js';
 import { ensureDetailMaterials } from './detail/detailMaterials.js';
 import { applyCsgJunctions } from './junction-csg.js';
@@ -131,10 +132,10 @@ function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], 
   const matMap = new Map();
   for (const meshData of meshes) {
     if (meshData.materialId && !matMap.has(meshData.materialId)) {
-      matMap.set(meshData.materialId, new THREE.MeshLambertMaterial({
+      matMap.set(meshData.materialId, applyOpacity(new THREE.MeshLambertMaterial({
         color: new THREE.Color(meshData.colour ?? '#888888'),
         side: THREE.DoubleSide,
-      }));
+      }), meshData.opacity));
     }
   }
   for (const junction of junctions) {
@@ -147,10 +148,10 @@ function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], 
   // Junctions drawn from reusable details (junction.detailGeometry, see detail/loadDetails.js).
   // Own material map with a polygon offset so faces flush against a wall do not z-fight.
   const detailMatMap = new Map();
-  ensureDetailMaterials(detailMatMap, junctions, materials, (hex) => new THREE.MeshLambertMaterial({
+  ensureDetailMaterials(detailMatMap, junctions, materials, (hex, m) => applyOpacity(new THREE.MeshLambertMaterial({
     color: new THREE.Color(hex), side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  }));
+  }), m?.opacity));
   for (const group of buildJunctionDetailMeshes(junctions, detailMatMap)) currentGroup.add(group);
 
   // Render arrays (InstancedMesh per symbol layer)
