@@ -146,6 +146,7 @@ test('a blank bundle can be built up to the NMB example\'s kinds of content in t
 
   // ── openings: a door and a window on the ground floor wall ──────────────────
   await select(wallGf);
+  await page.locator('#props-tabs [data-tab="element"]').click();   // openings are on the Element tab (#270)
   await page.locator('[data-add-opening="IfcDoor"]').click();
   await settle(500);
   await page.locator('[data-add-opening="IfcWindow"]').click();
