@@ -20,20 +20,7 @@ import { LAYERS, LAYER_LABELS } from './layers.js';
 import { materialOptions } from './materialNames.js';
 import { NEW_MATERIAL, NEW_MATERIAL_LABEL, IMPORT_MATERIAL, IMPORT_MATERIAL_LABEL } from './newMaterial.js';
 import { opacityPercent, opacityProblem } from '../editor/materialForm.js';
-
-function h(tag, attrs = {}, ...children) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === 'class') e.className = v;
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k === 'value') e.value = v;
-    else if (k === 'checked' || k === 'disabled' || k === 'selected') e[k] = v;
-    else e.setAttribute(k, v === true ? '' : v);
-  }
-  for (const c of children.flat()) if (c !== undefined && c !== null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
-  return e;
-}
+import { h, tabBar, rememberFolds } from '../ui/panelTabs.js';
 
 const options = (values, current) => values.map((v) => h('option', { value: v, selected: v === current }, v));
 const select = (values, current, onChange, attrs = {}) => h('select', { ...attrs, onchange: (e) => onChange(e.target.value) }, options(values, current));
@@ -117,7 +104,7 @@ export function renderPanels({ left, right }, pm, bundle, a) {
   syncTab(pm);
   left.replaceChildren(...real(leftPanel(pm, bundle, a)));
   right.replaceChildren(...real(rightPanel(pm, bundle, a)));
-  for (const root of [left, right]) rememberFolds(root);
+  for (const root of [left, right]) rememberFolds(root, foldOpen);
   left.scrollTop = scroll.left;
   right.scrollTop = ui.tab === scroll.tab ? scroll.right : 0;   // a new tab starts at the top
 }
@@ -127,14 +114,6 @@ export function renderPanels({ left, right }, pm, bundle, a) {
 
 const ui = { tab: 'detail', selKey: null };
 const foldOpen = new Map();   // fold title -> open
-
-function rememberFolds(root) {
-  for (const d of root.querySelectorAll('details.fold')) {
-    const key = d.querySelector('summary')?.textContent ?? '';
-    if (foldOpen.has(key)) d.open = foldOpen.get(key);
-    d.addEventListener('toggle', () => foldOpen.set(key, d.open));
-  }
-}
 
 /** Selecting something opens the Properties tab; clearing the selection leaves it. */
 function syncTab(pm) {
@@ -186,11 +165,12 @@ function leftPanel(pm, bundle, a) {
 const TABS = [['properties', 'Properties'], ['detail', 'Detail'], ['usage', 'Used at'], ['checks', 'Checks']];
 
 function rightPanel(pm, bundle, a) {
-  const tabs = h('div', { class: 'tabs' }, ...TABS.map(([id, label]) => {
-    const disabled = id === 'properties' && ui.tab !== 'properties' && !(pm.selectedMember || pm.selectedRegion || pm.selectedAnnotation);
-    const badge = id === 'checks' && pm.messages.length ? h('span', { class: 'badge' }, pm.messages.length) : null;
-    return h('button', { class: `tab${ui.tab === id ? ' active' : ''}`, disabled, onclick: () => { ui.tab = id; a.rerender(); } }, label, badge);
-  }));
+  const tabs = tabBar(TABS, {
+    active: ui.tab,
+    disabled: (id) => id === 'properties' && ui.tab !== 'properties' && !(pm.selectedMember || pm.selectedRegion || pm.selectedAnnotation),
+    badge: (id) => (id === 'checks' ? pm.messages.length : null),
+    onSelect: (id) => { ui.tab = id; a.rerender(); },
+  });
   const body = { properties: propertiesTab, detail: detailTab, usage: usageTab, checks: checksTab }[ui.tab] ?? detailTab;
   return [tabs, ...body(pm, bundle, a)];
 }
