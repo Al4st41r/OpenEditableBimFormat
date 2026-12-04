@@ -617,7 +617,17 @@ axes and a level). The detail says *what* (members, drawn regions, parameters).
       "insertion": {
         "layer": 3,
         "at": "left-face"
-      }
+      },
+      "layer_units": [
+        {
+          "layer": 1,
+          "depth_m": 0.215,
+          "repeat_m": 0.225,
+          "height_m": 0.065,
+          "course_m": 0.075,
+          "bond": "running"
+        }
+      ]
     },
     {
       "role": "butting-wall",
@@ -657,10 +667,10 @@ axes and a level). The detail says *what* (members, drawn regions, parameters).
       "layer_units": [
         {
           "layer": 1,
-          "depth_m": 0.145,
-          "repeat_m": 0.153,
-          "height_m": 0.1025,
-          "course_m": 0.1125,
+          "depth_m": 0.215,
+          "repeat_m": 0.225,
+          "height_m": 0.065,
+          "course_m": 0.075,
           "bond": "running"
         }
       ]
@@ -754,7 +764,19 @@ Detail fields:
   what lies wholly below it (lower courses seen through the joints, a low
   upstand) is drawn as a seen line; what lies above it is left out. Without it
   the plan shows the first course cut. `oebf validate` reports it on a section
-  or above `geometry.extrusion_m`.
+  or above `geometry.extrusion_m`. A coursed layer is drawn in plan as the
+  course the cut passes through.
+- `corner_bond` — optional, plan details only: `bonded` (the default) or
+  `butt`. Where two members end at the detail origin (`extent` `forward` or
+  `backward`) at a right angle and each has a coursed layer of the same
+  material and course height at the corner (a `layer_units` entry with
+  `height_m` and `course_m`, or a profile region layer that repeats along and
+  up the wall), `bonded` interlocks them in a stretcher bond: on one course one
+  leaf runs through the corner and the other stops a joint short, on the next
+  the reverse. The member whose `role` names the through wall, else the first,
+  runs through on the first course. `butt` ends every layer straight at its
+  own end (a movement joint, a cavity barrier). A junction using the detail
+  builds its coursed walls the same way in the model.
 - `datum` — where the drawing's zero sits: `elevation` and `top` are the storey
   elevation; `bottom` is the elevation minus the thickness of the slab on that
   storey.

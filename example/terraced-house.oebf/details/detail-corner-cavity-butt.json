@@ -46,7 +46,17 @@
       "insertion": {
         "layer": 3,
         "at": "left-face"
-      }
+      },
+      "layer_units": [
+        {
+          "layer": 1,
+          "depth_m": 0.215,
+          "repeat_m": 0.225,
+          "height_m": 0.065,
+          "course_m": 0.075,
+          "bond": "running"
+        }
+      ]
     },
     {
       "role": "butting-wall",
@@ -86,10 +96,10 @@
       "layer_units": [
         {
           "layer": 1,
-          "depth_m": 0.145,
-          "repeat_m": 0.153,
-          "height_m": 0.1025,
-          "course_m": 0.1125,
+          "depth_m": 0.215,
+          "repeat_m": 0.225,
+          "height_m": 0.065,
+          "course_m": 0.075,
           "bond": "running"
         }
       ]
