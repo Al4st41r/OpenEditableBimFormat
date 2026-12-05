@@ -16,9 +16,7 @@
 import { parsePath } from '../loader/loadPath.js';
 import { detailToGeometry } from './detailToGeometry.js';
 import { withStoreyGroups, loadStoreyGroups } from './levelResolver.js';
-import { buildProfileShape } from '../loader/loadProfile.js';
-import { sweepOptionsFromElement } from '../geometry/sweep.js';
-import { junctionCorner } from '../geometry/junctionBonds.js';
+import { cornerContext } from './cornerContext.js';
 
 /**
  * The Detail entities of model.details, in order. One that cannot be read is skipped with a warning.
@@ -126,21 +124,20 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
   const cornerFor = async (detail, junction) => {
     if ((detail.plane ?? 'section') !== 'plan' || (junction.rule !== 'butt' && junction.rule !== 'mitre')) return null;
     if (!Array.isArray(junction.elements) || junction.elements.length !== 2) return null;
+    // read what cornerContext needs first: it is synchronous, shared with the workspace's wall tops (#274)
+    const elements = new Map(), points = new Map(), profiles = new Map();
     try {
-      const items = [];
       for (const id of junction.elements) {
         const element = await elementFor(id);
-        const profile = await profileFor(element.profile_id);
-        items.push({ id, points: await pointsFor(id), shapes: buildProfileShape(profile), options: sweepOptionsFromElement(element) });
+        elements.set(id, element);
+        points.set(id, await pointsFor(id));
+        profiles.set(element.profile_id, await profileFor(element.profile_id));
       }
-      const corner = junctionCorner(items[0], items[1], junction);
-      if (!corner) return null;
-      const profiles = new Map();
       for (const m of detail.members ?? []) if (m.profile_id) profiles.set(m.profile_id, await profileFor(m.profile_id));
-      return { walls: corner.walls, profiles };
     } catch {
       return null;
     }
+    return cornerContext(detail, junction, { elementOf: (id) => elements.get(id), pointsOf: (id) => points.get(id), profileOf: (id) => profiles.get(id) });
   };
 
   for (const junction of junctions) {

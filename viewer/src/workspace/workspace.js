@@ -183,14 +183,14 @@ function updateLive() {
   const chosen = nav?.kind === 'detail' && nav.id === doc?.id ? nav.stepper.current()?.id ?? null : null;
   const junction = doc && b ? junctionForDetail(doc.id, b.ctx.junctions, chosen) : null;
   const atJunction = junction ? memberTops(doc, junction, b.ctx) : null;
-  const r = live.update(doc, b?.ctx.profiles ?? {}, atJunction?.tops ?? null);
+  const r = live.update(doc, b?.ctx.profiles ?? {}, atJunction?.tops ?? null, atJunction?.mitres ?? null);
   if (r.error) editor.status(`The 3D view could not follow the last edit: ${r.error}`, true);
   if (r.changed) {
     if (r.model) viewer.setModel(r.model, (id) => b.ctx.materials[id]?.colour_hex, r.sameDetail, b.ctx.materials);
     $('empty-3d').hidden = !!r.model?.prisms.length;
     $('empty-3d').textContent = r.model ? 'This detail has no solids to draw in 3D.' : 'The 3D view of the detail you pick appears here.';
     $('caption').hidden = !r.model;
-    if (r.model) $('caption').textContent = `${r.model.plane} detail · ${r.model.prisms.length} solids · Z up${atJunction?.tops.size ? ` · wall tops at ${atJunction.junctionId}` : ''}${showOriginal ? ' · original' : ''}`;
+    if (r.model) $('caption').textContent = `${r.model.plane} detail · ${r.model.prisms.length} solids · Z up${atJunction?.tops.size || atJunction?.mitres ? ` · wall tops at ${atJunction.junctionId}` : ''}${showOriginal ? ' · original' : ''}`;
     for (const w of atJunction?.warnings ?? []) editor.status(w, true);
     shared.fromEditor(r.model, editor.state()?.selection);
   }

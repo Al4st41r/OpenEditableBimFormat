@@ -69,7 +69,11 @@ describe('memberTops', () => {
   });
 
   test('a member that could be either of two walls takes their top only when the tops agree', () => {
-    const detail = makeDetail();   // members a and b, both on p1
+    // members a and b, both on p1 and both running diagonally, along neither wall, so direction does not tell them apart
+    const detail = makeDetail({ members: [
+      { role: 'a', kind: 'wall', profile_id: 'p1', placement: { rotation_deg: 45 } },
+      { role: 'b', kind: 'wall', profile_id: 'p1', placement: { rotation_deg: 45 } },
+    ] });
     const agree = memberTops(detail, makeJunction(), ctxWith({ 'element-a': { profile_id: 'p1', top: along }, 'element-b': { profile_id: 'p1', top: { type: 'plane', height_at_start_m: 2.4, height_at_end_m: 2.4 } } }));
     expect(agree.tops.get('a').heightM).toBeCloseTo(2.4, 9);
     expect(agree.tops.get('b').heightM).toBeCloseTo(2.4, 9);
@@ -78,6 +82,49 @@ describe('memberTops', () => {
     const differ = memberTops(detail, makeJunction(), ctxWith({ 'element-a': { profile_id: 'p1', top: along }, 'element-b': { profile_id: 'p1' } }));
     expect(differ.tops.size).toBe(0);
     expect(differ.warnings[0]).toMatch(/tops differ/);
+  });
+
+  test('two walls of one profile are told apart by the way each member runs from the junction (#274)', () => {
+    const detail = makeDetail();   // members a (along detail x) and b (turned 90 degrees), both on p1
+    const level = (h) => ({ type: 'plane', height_at_start_m: h, height_at_end_m: h });
+    // element-a runs east from the junction (detail +x), element-b north (detail +y)
+    const r = memberTops(detail, makeJunction(), ctxWith({ 'element-a': { profile_id: 'p1', top: along }, 'element-b': { profile_id: 'p1', top: level(2.4) } }));
+    expect(r.warnings).toEqual([]);
+    expect(r.tops.get('a').elementId).toBe('element-a');
+    expect(r.tops.get('a').planes[0].cx).toBeCloseTo(0.5, 9);   // element-a's own sloping top, not drawn level
+    expect(r.tops.get('b').elementId).toBe('element-b');
+    expect(r.tops.get('b').heightM).toBeCloseTo(2.4, 9);
+    // element-b has no top: member b keeps its profile height, member a still takes element-a's top
+    const one = memberTops(detail, makeJunction(), ctxWith({ 'element-a': { profile_id: 'p1', top: level(3) }, 'element-b': { profile_id: 'p1' } }));
+    expect(one.warnings).toEqual([]);
+    expect(one.tops.get('a').heightM).toBeCloseTo(3, 9);
+    expect(one.tops.has('b')).toBe(false);
+    // an arm that ends at the origin only matches a wall leaving the junction that way: 'backward' along x runs west,
+    // where no wall goes, so the member is ambiguous again
+    const back = makeDetail({ members: [{ role: 'a', kind: 'wall', profile_id: 'p1', placement: {}, extent: 'backward' }] });
+    const none = memberTops(back, makeJunction(), ctxWith({ 'element-a': { profile_id: 'p1', top: level(3) }, 'element-b': { profile_id: 'p1', top: level(2.4) } }));
+    expect(none.tops.size).toBe(0);
+    expect(none.warnings[0]).toMatch(/tops differ/);
+  });
+
+  test('plan: the mitres between the walls, in detail space, with each wall\'s top (#274)', () => {
+    const level = (h) => ({ type: 'plane', height_at_start_m: h, height_at_end_m: h });
+    const r = memberTops(makeDetail(), makeJunction(), {
+      ...ctxWith({ 'element-a': { profile_id: 'p1', top: level(3) }, 'element-b': { profile_id: 'p2' } }),
+      profiles: { p1: { height_limit_m: 2.5 }, p2: { height_limit_m: 2.2 } },
+    });
+    const { J, list, walls } = r.mitres;
+    expect(J.x).toBeCloseTo(0, 9);
+    expect(J.y).toBeCloseTo(0, 9);
+    // an L of east and north arms: split on the line through the origin at 45 degrees
+    expect(list.map((s) => s.wall).sort()).toEqual(['element-a', 'element-b']);
+    expect(list.every((s) => s.d1 === null && Math.abs(Math.abs(s.d0.x) - Math.SQRT1_2) < 1e-9 && Math.abs(s.d0.x - s.d0.y) < 1e-9)).toBe(true);
+    expect(walls['element-a'].heightM).toBeCloseTo(3, 9);
+    expect(walls['element-a'].standing).toBe(2.5);
+    // a wall with no top stands at its profile's height, as the model gives it
+    expect(walls['element-b'].heightM).toBeCloseTo(2.2, 9);
+    // none for a section detail
+    expect(memberTops(makeDetail({ plane: 'section' }), makeJunction(), ctxWith({ 'element-a': { profile_id: 'p1', top: level(3) } })).mitres).toBeNull();
   });
 
   test('a junction that cannot be placed gives no tops and a warning', () => {

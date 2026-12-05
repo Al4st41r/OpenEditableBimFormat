@@ -16,17 +16,35 @@
  *            A top that slopes across the wall gives a sloping line. The member is cut below the lowest of them.
  *
  * A member is matched to the junction elements with its profile. When more than one has it (two walls of one type
- * at a corner, a wall above and a wall below a floor) and their tops differ there, the match is ambiguous and the
- * member keeps its profile height, with a warning. In a plan, tops that agree at the junction but slope differently
- * give the member that height without `planes` (drawn level), also with a warning. Nothing is returned when the
- * junction cannot be placed (no location, a datum that needs a slab the context lacks): the views then behave as before.
+ * at a corner, a wall above and a wall below a floor), a plan detail tells them apart by direction (#274): the
+ * detail is placed at the junction as the model places it (buildDetailFrame, with the corner's walls when it is a
+ * corner: cornerContext.js), each member's arm (the way it runs from the detail origin: local +x for extent
+ * 'forward', -x for 'backward', both for 'centred', turned by its rotation) is taken into plan, and the member stands
+ * for the element whose path leaves the junction along it (an arm of wallArms in geometry/mitreSectors.js, within
+ * ARM_COS). Only when that leaves no element or several (a section detail, members that run the same way) is the
+ * match ambiguous: when those elements' tops differ there, the member keeps its profile height, with a warning; in a
+ * plan, tops that agree at the junction but slope differently give the member that height without `planes` (drawn
+ * level), also with a warning. Nothing is returned when the junction cannot be placed (no location, a datum that
+ * needs a slab the context lacks): the views then behave as before.
+ *
+ * Mitres (#274). In a plan detail at two or more walls, `mitres` gives the sectors about the junction that each
+ * wall's top applies in (mitreSectors in geometry/mitreSectors.js, as the model's placed detail splits its regions,
+ * #268), in detail space: { J, list: [{ wall, d0, d1 }], walls: { [elementId]: { heightM, planes, standing } } },
+ * `wall` being the element id. A wall with no top of its own takes its profile's height_limit_m as a level top, as
+ * the model does (withProfileTop in loadDetails.js); `standing` is that height, where no plane applies. The detail
+ * 3D (detailAxo.js) splits a region on them. Null for a section, a single wall, or when the frame cannot be placed.
  */
 
 import { topPlanes, topZ } from '../geometry/wallTop.js';
 import { buildDetailFrame } from './detailFrame.js';
+import { cornerContext } from './cornerContext.js';
+import { mitreSectors, wallArms } from '../geometry/mitreSectors.js';
+import { resolveMember } from '../detail-editor/referenceOps.js';
 
 const get = (src, id) => (src instanceof Map ? src.get(id) : src?.[id]);
 const EPS = 1e-6;
+/** A member's arm and an element's arm agree when they are within about 20 degrees of each other (#274). */
+const ARM_COS = Math.cos((20 * Math.PI) / 180);
 
 /**
  * The junction whose elements the detail is shown against: the chosen one when it uses the detail, else the only
@@ -49,15 +67,18 @@ const modelOfLevels = (levels = []) => ({
  * @param {object} detail
  * @param {object|null} junction
  * @param {{ elements: Object<string, object>|Map, elementPaths: Object<string, Array>|Map, grids?: object[],
- *   levels?: Array<{id, elevation}>, model?: object, slabs?: object[] }} ctx
+ *   levels?: Array<{id, elevation}>, model?: object, slabs?: object[], profiles?: Object<string, object>|Map }} ctx
+ *   profiles (by id) place a corner detail as the model does, and give a wall with no top its profile's height
  * @returns {{ tops: Map<string, { elementId: string, heightM?: number,
  *   planes?: Array<{c0: number, cx: number, cy: number, boundary?: Array<{x, y}>}>, lines?: Array<{c0: number, c1: number}> }>,
+ *   mitres: { J: {x, y}, list: Array<{ wall: string, d0: {x, y}, d1: {x, y}|null }>,
+ *     walls: Object<string, { heightM: number, planes: object[], standing?: number }> }|null,
  *   junctionId: string|null, warnings: string[] }}
  */
 export function memberTops(detail, junction, ctx = {}) {
   const tops = new Map();
   const warnings = [];
-  const out = { tops, junctionId: junction?.id ?? null, warnings };
+  const out = { tops, mitres: null, junctionId: junction?.id ?? null, warnings };
   if (!detail || !junction) return out;
 
   const elementIds = junction.elements ?? [];
@@ -69,7 +90,9 @@ export function memberTops(detail, junction, ctx = {}) {
   let frame;
   try {
     const paths = ctx.elementPaths instanceof Map ? ctx.elementPaths : new Map(Object.entries(ctx.elementPaths ?? {}));
-    frame = buildDetailFrame(detail, junction, { model: ctx.model ?? modelOfLevels(ctx.levels), grids: ctx.grids ?? [], elementPaths: paths, slabs: ctx.slabs });
+    // placed as the model places it: by the corner's walls when it is a corner (#207)
+    const corner = cornerContext(detail, junction, { elementOf: (id) => get(ctx.elements, id), pointsOf: (id) => paths.get(id), profileOf: (id) => get(ctx.profiles, id) });
+    frame = buildDetailFrame(detail, junction, { model: ctx.model ?? modelOfLevels(ctx.levels), grids: ctx.grids ?? [], elementPaths: paths, slabs: ctx.slabs, corner });
   } catch (err) {
     warnings.push(`The tops of the walls at junction "${junction.id}" are not shown: ${err.message}`);
     return out;
@@ -84,8 +107,7 @@ export function memberTops(detail, junction, ctx = {}) {
   const plane = detail.plane ?? 'section';
 
   /** What one element's top gives the member: a height (plan) or lines (section); null when it has no top. */
-  const topOf = (id) => {
-    const planes = planesOf(id);
+  const topOf = (id, planes = planesOf(id)) => {
     if (!planes.length) return null;
     if (plane === 'plan') {
       return {
@@ -112,10 +134,22 @@ export function memberTops(detail, junction, ctx = {}) {
       && a.planes.every((p, i) => near(p.c0, b.planes[i].c0) && near(p.cx, b.planes[i].cx) && near(p.cy, b.planes[i].cy) && samePoints(p.boundary, b.planes[i].boundary))
       : a.lines.length === b.lines.length && a.lines.every((l, i) => Math.abs(l.c0 - b.lines[i].c0) < EPS && Math.abs(l.c1 - b.lines[i].c1) < EPS));
 
+  // a member's arms in plan, and the elements leaving the junction along one of them (#274)
+  const armsOf = new Map(elementIds.map((id) => [id, pathOf(id)?.length ? wallArms(pathOf(id), o)?.dirs ?? [] : []]));
+  const byDirection = (m, ids) => {
+    if (plane !== 'plan' || ids.length < 2) return ids;
+    const t = ((resolveMember(detail, m).placement?.rotation_deg ?? 0) * Math.PI) / 180;
+    const run = { x: Math.cos(t), y: Math.sin(t) };
+    const local = m.extent === 'forward' ? [run] : m.extent === 'backward' ? [{ x: -run.x, y: -run.y }] : [run, { x: -run.x, y: -run.y }];
+    const arms = local.map((d) => ({ x: u.x * d.x + v.x * d.y, y: u.y * d.x + v.y * d.y }));
+    const along = ids.filter((id) => armsOf.get(id).some((e) => arms.some((a) => a.x * e.x + a.y * e.y >= ARM_COS * Math.hypot(a.x, a.y))));
+    return along.length === 1 ? along : ids;
+  };
+
   for (const m of detail.members ?? []) {
-    const ids = elementIds.filter((id) => get(ctx.elements, id)?.profile_id === m.profile_id);
+    const ids = byDirection(m, elementIds.filter((id) => get(ctx.elements, id)?.profile_id === m.profile_id));
     if (!ids.length) continue;
-    const found = ids.map(topOf);
+    const found = ids.map((id) => topOf(id));
     if (found.every((t) => t === null)) continue;
     if (plane === 'plan' && found.every((t) => t !== null && near(t.heightM, found[0].heightM)) && !found.every((t) => same(t, found[0]))) {
       // the tops agree at the junction but not away from it: the member is drawn level, at the junction's height
@@ -128,6 +162,25 @@ export function memberTops(detail, junction, ctx = {}) {
       continue;
     }
     tops.set(m.role, { elementId: ids[0], ...found[0] });
+  }
+
+  // the mitres between the walls, in detail space, for the regions that span them (#274, as the model splits them, #268)
+  if (plane === 'plan' && Math.abs(det) > 1e-12) {
+    const walls = elementIds.filter((id) => pathOf(id)?.length).map((id) => ({ id, points: pathOf(id).map((p) => toDetail([p.x, p.y])) }));
+    const sectors = walls.length >= 2 ? mitreSectors(walls, { x: 0, y: 0 }) : null;
+    if (sectors) {
+      const byWall = {};
+      for (const { id } of walls) {
+        const profile = get(ctx.profiles, get(ctx.elements, id)?.profile_id);
+        const h = profile?.height_limit_m;
+        const standing = typeof h === 'number' && h > 0 ? { standing: h } : {};
+        const own = topOf(id);
+        // a wall with no top stands at its profile's height, as the model gives it (withProfileTop in loadDetails.js)
+        const top = own ?? (standing.standing ? topOf(id, topPlanes({ height_at_start_m: h, height_at_end_m: h }, pathOf(id))) : null);
+        if (top) byWall[id] = { ...top, ...standing };
+      }
+      out.mitres = { J: sectors.J, list: sectors.list.map(({ wall, d0, d1 }) => ({ wall: wall.id, d0, d1 })), walls: byWall };
+    }
   }
   return out;
 }

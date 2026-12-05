@@ -12,7 +12,8 @@
  * a wall that runs through has two) owns the sector between the bisectors with its neighbouring arms, and each part of
  * the region takes the top of the wall whose sector it lies in. For two walls at an L the split is the line through
  * the junction along the mitre, where the walls' own sweeps and the IFC export's clips meet; a mitre needs no priority
- * and no wall thickness. A unit that lies in one wall's sectors only is not split. In a section detail (v up), and in
+ * and no wall thickness (geometry/mitreSectors.js, shared with the workspace's detail 3D, #274). A unit that lies in one
+ * wall's sectors only is not split. In a section detail (v up), and in
  * a plan detail at a single wall, a region is matched to the element whose path runs nearest its centroid (a repeating
  * region unit by unit, each by its own centroid, #257); a section is not split, as its extrusion runs horizontally
  * and a split in plan would not give upright prisms.
@@ -32,6 +33,7 @@ import { signedArea, isSelfIntersecting, triangulate } from './regionGeometry.js
 import { checkRepeat, expandUnit } from './regionRepeat.js';
 import { topPlanes, topZ } from '../geometry/wallTop.js';
 import { topPieces } from '../detail-axo/detailAxo.js';
+import { mitreSectors, splitOnSectors } from '../geometry/mitreSectors.js';
 
 const get = (src, id) => (src instanceof Map ? src.get(id) : src?.[id]);
 const UPRIGHT = 1 - 1e-6;
@@ -64,81 +66,6 @@ function clipHalf(points, f) {
 }
 
 const planeAt = (pl, p) => pl.c0 + pl.cx * p.x + pl.cy * p.y;
-
-const TAU = 2 * Math.PI;
-/** The counter-clockwise turn from angle a to angle b, in [0, 2 pi). */
-const ccwGap = (a, b) => { const g = (b - a) % TAU; return g < 0 ? g + TAU : g; };
-
-/**
- * A wall's arms at the junction (#268): the point Q of its path nearest o in plan, the leg Q is on, and the plan
- * directions the wall leaves Q in, one at an end of the path (along the first leg, or back along the last), two where
- * the wall runs through. Null for a path with no horizontal run.
- */
-function wallArms(points, o) {
-  const legs = [];
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i], b = points[i + 1];
-    const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy);
-    if (l > 1e-12) legs.push({ a, dx, dy, l, dir: { x: dx / l, y: dy / l } });
-  }
-  if (!legs.length) return null;
-  let best = null;
-  for (const g of legs) {
-    const s = Math.max(0, Math.min(1, ((o.x - g.a.x) * g.dx + (o.y - g.a.y) * g.dy) / (g.l * g.l)));
-    const q = { x: g.a.x + s * g.dx, y: g.a.y + s * g.dy };
-    const d = Math.hypot(q.x - o.x, q.y - o.y);
-    if (!best || d < best.d) best = { d, q, dir: g.dir };
-  }
-  const first = points[0], last = points[points.length - 1];
-  const head = legs[0].dir, tail = legs[legs.length - 1].dir;
-  const dirs = Math.hypot(best.q.x - first.x, best.q.y - first.y) <= 1e-6 ? [head]
-    : Math.hypot(best.q.x - last.x, best.q.y - last.y) <= 1e-6 ? [{ x: -tail.x, y: -tail.y }]
-      : [best.dir, { x: -best.dir.x, y: -best.dir.y }];
-  return { q: best.q, dir: best.dir, dirs };
-}
-
-/**
- * The sectors about the junction point that the walls' tops apply in, split on the mitres (#268), each spanning at
- * most pi so it is the meet of two half-planes: { J, list: [{ wall, d0, d1 }] }, the sector running counter-clockwise
- * from direction d0 to d1 (d1 null for a sector of exactly pi, the half-plane left of d0). A sector wider than pi is
- * given as two, split at its mid angle. Null when the arms are all of one wall (no split).
- * @param {object[]} topped - the junction's walls with a path
- * @param {{x, y}} o - the frame origin
- */
-function mitreSectors(topped, o) {
-  const walls = topped.map((t) => ({ t, arms: wallArms(t.points, o) })).filter((w) => w.arms);
-  const arms = walls.flatMap(({ t, arms: a }) => a.dirs.map((dir) => ({ wall: t, dir, angle: Math.atan2(dir.y, dir.x) })));
-  if (new Set(arms.map((a) => a.wall)).size < 2) return null;
-  // J: where the lines of the first two walls that are not parallel cross; failing that, the frame origin
-  let J = null;
-  for (let i = 0; i < walls.length && !J; i++) {
-    for (let j = i + 1; j < walls.length && !J; j++) {
-      const a = walls[i].arms, b = walls[j].arms;
-      const cr = a.dir.x * b.dir.y - a.dir.y * b.dir.x;
-      if (Math.abs(cr) < 1e-9) continue;
-      const s = ((b.q.x - a.q.x) * b.dir.y - (b.q.y - a.q.y) * b.dir.x) / cr;
-      J = { x: a.q.x + s * a.dir.x, y: a.q.y + s * a.dir.y };
-    }
-  }
-  J ??= { x: o.x, y: o.y };
-  arms.sort((a, b) => a.angle - b.angle);
-  const ray = (angle) => ({ x: Math.cos(angle), y: Math.sin(angle) });
-  const list = [];
-  arms.forEach((arm, k) => {
-    const prev = arms[(k + arms.length - 1) % arms.length], next = arms[(k + 1) % arms.length];
-    // from the bisector with the clockwise neighbour to the bisector with the counter-clockwise one
-    const start = prev.angle + ccwGap(prev.angle, arm.angle) / 2;
-    const span = ccwGap(prev.angle, arm.angle) / 2 + ccwGap(arm.angle, next.angle) / 2;
-    // a sector of pi is one half-plane: clipping by both rays, on one line, would leave a stray vertex on it
-    if (Math.abs(span - Math.PI) <= 1e-9) list.push({ wall: arm.wall, d0: ray(start), d1: null });
-    else if (span < Math.PI) list.push({ wall: arm.wall, d0: ray(start), d1: ray(start + span) });
-    else {
-      list.push({ wall: arm.wall, d0: ray(start), d1: ray(start + span / 2) });
-      list.push({ wall: arm.wall, d0: ray(start + span / 2), d1: ray(start + span) });
-    }
-  });
-  return { J, list };
-}
 
 function evalCoordinate(c, values, where) {
   if (typeof c === 'number') return c;
@@ -216,15 +143,8 @@ export function detailToGeometry(detail, junction, ctx) {
   const sectors = plan && anyTop && topped.length >= 2 ? mitreSectors(topped, origin) : null;
   /** A unit's parts, one per sector of a wall it reaches; the whole unit when it lies in one wall's sectors only. */
   const splitOnMitres = (points) => {
-    const { J, list } = sectors;
-    // which side of the line through J along d a detail-space point lies, in world plan (place is affine, so linear)
-    const side = (d) => (p) => { const q = place(p, w0); return d.x * (q.y - J.y) - d.y * (q.x - J.x); };
-    const parts = [];
-    for (const { wall, d0, d1 } of list) {
-      let piece = clipHalf(points, side(d0));
-      if (piece.length && d1) piece = clipHalf(piece, (p) => -side(d1)(p));
-      if (piece.length) parts.push({ points: piece, wall });
-    }
+    // the sectors are in world plan: a detail-space point is placed there (geometry/mitreSectors.js)
+    const parts = splitOnSectors(points, sectors, (p) => place(p, w0));
     if (new Set(parts.map((q) => q.wall)).size > 1) return parts;
     return [{ points, wall: parts[0]?.wall ?? nearest(place(centroid(points), w0)) }];
   };

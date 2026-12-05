@@ -60,4 +60,18 @@ describe('createLiveModel', () => {
     expect(live.update(doc, {}, new Map([['wall', { heightM: 2 }]])).changed).toBe(false);
     expect(live.update(doc, {}, new Map([['wall', { heightM: 2.5 }]])).changed).toBe(true);
   });
+
+  it('rebuilds when the mitres between the walls change, and passes them to the build (#274)', () => {
+    const build = vi.fn((d, ctx) => ({ id: d.id, mitres: ctx.mitres ?? null }));
+    const live = createLiveModel({ build });
+    const doc = { id: 'd', members: [] };
+    const tops = new Map([['wall', { heightM: 2 }]]);
+    const mitres = (h) => ({ J: { x: 0, y: 0 }, list: [{ wall: 'e', d0: { x: 1, y: 0 }, d1: null }], walls: { e: { heightM: h } } });
+    expect(live.update(doc, {}, tops).model.mitres).toBeNull();
+    const r = live.update(doc, {}, tops, mitres(2));
+    expect(r.changed).toBe(true);
+    expect(r.model.mitres).toEqual(mitres(2));
+    expect(live.update(doc, {}, tops, mitres(2)).changed).toBe(false);
+    expect(live.update(doc, {}, tops, mitres(3)).changed).toBe(true);
+  });
 });
