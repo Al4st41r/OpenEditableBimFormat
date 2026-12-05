@@ -21,6 +21,8 @@
  * above the top down onto it (clampMeshToTop), and a vertex that no plane covers down to the profile height.
  */
 
+import { convexParts } from './convexParts.js';
+
 /** A plane's boundary as [[x, y], ...], or null for none (or one with fewer than three points). */
 function readBoundary(t) {
   if (!Array.isArray(t.boundary)) return null;
@@ -229,17 +231,6 @@ const polyArea = (poly) => poly.reduce((s, p, i) => {
   return s + p[0] * q[1] - q[0] * p[1];
 }, 0) / 2;
 
-/** The polygon counter-clockwise if it is convex, else null. */
-function convexCcw(poly) {
-  const pts = polyArea(poly) >= 0 ? poly : [...poly].reverse();
-  const n = pts.length;
-  for (let i = 0; i < n; i++) {
-    const [ax, ay] = pts[(i + n - 1) % n], [bx, by] = pts[i], [cx, cy] = pts[(i + 1) % n];
-    if ((bx - ax) * (cy - by) - (by - ay) * (cx - bx) < -1e-12) return null;
-  }
-  return pts;
-}
-
 const CAP_AREA = 1e-9;   // m²: less than this is a shared edge, not an overlap
 
 /** A convex polygon less a convex ccw one, as convex pieces (the part outside each edge in turn). */
@@ -270,9 +261,11 @@ function minusConvex(poly, bound) {
  * level leg), and its plan polygon is a strip `reach` either side of the leg, ending on the boundary edge's line where
  * the stretch meets a boundary (so the strip and the boundary meet without a gap across the wall; no further than ten
  * times `reach` along the leg), on the mitre line at a corner (so the strips of two legs meet without overlapping, at
- * a closed path's closing corner too; a corner sharper than that is ended square on each leg) and running on `reach`
- * past an open path's end. A convex boundary that still overlaps a strip (one starting within `reach` of a corner, or
- * crossing the strip's side) is taken out of it, which may split it in several; a non-convex one is not. Returns []
+ * a closed path's closing corner too; however sharp the turn, since the wall's plan ends on the mitre line there; only
+ * an exact U-turn ends square) and running on `reach` past an open path's end. A boundary that still overlaps a strip
+ * (one starting within `reach` of a corner, or crossing the strip's side) is taken out of it, which may split it in
+ * several; a non-convex boundary is split into convex parts and each is taken out in turn; a self-crossing one cannot
+ * be split and is not taken out. Returns []
  * when there is an unbounded plane or no bounded one.
  * @param {Array} planes - topPlanes
  * @param {Array<{x,y,z}>} points - the path
@@ -290,14 +283,18 @@ export function profileHeightCaps(planes, points, profileHeight, reach) {
   }
   if (!legs.length) return [];
   const closed = legs.length >= 3 && Math.hypot(legs[0].a.x - legs.at(-1).b.x, legs[0].a.y - legs.at(-1).b.y) < 1e-9;
-  const bounds = planes.map(p => convexCcw(p.boundary));
-  // the mitre line { v, m } at the vertex between legs k0 and k1, or null when the corner is too sharp
+  // every boundary as convex parts that tile it (ccw), so a non-convex one is cut out too; a self-crossing one is not
+  const bounds = planes.flatMap(p => {
+    const parts = convexParts(p.boundary.map(([x, y]) => ({ x, y })));
+    return parts ? parts.map(part => part.map(q => [q.x, q.y])).map(part => (polyArea(part) >= 0 ? part : [...part].reverse())) : [];
+  });
+  // the mitre line { v, m } at the vertex between legs k0 and k1, with the strip scale 2 / |m|; null only for an exact U-turn
   const corner = (k0, k1) => {
     const l0 = legs[k0], l1 = legs[k1];
     const mx = -l0.d[1] - l1.d[1], my = l0.d[0] + l1.d[0];
     const ml = Math.hypot(mx, my);
-    if (ml < 1e-9 || 2 / ml > 10) return null;
-    return { v: [l0.b.x, l0.b.y], m: [mx / ml, my / ml] };
+    if (ml < 1e-9) return null;
+    return { v: [l0.b.x, l0.b.y], m: [mx / ml, my / ml], scale: 2 / ml };
   };
 
   const caps = [];
@@ -312,7 +309,16 @@ export function profileHeightCaps(planes, points, profileHeight, reach) {
       const tm = (s0.t + s1.t) / 2;
       const mid = [a.x + (b.x - a.x) * tm, a.y + (b.y - a.y) * tm];
       if (covered(mid[0], mid[1])) continue;
-      const lo = s0.t * L - 10 * reach, hi = s1.t * L + 10 * reach;
+      // where the strip ends at a corner, far enough to reach the mitre line across its whole width
+      const cornerLine = (stop, sign) => {
+        if (stop.edge) return null;
+        const other = k + sign;
+        if (!((other >= 0 && other < legs.length) || closed)) return null;
+        const o = (other + legs.length) % legs.length;
+        return sign < 0 ? corner(o, k) : corner(k, o);
+      };
+      const reachAt = (line) => (line ? Math.max(10 * reach, reach * (line.scale + 1)) : 10 * reach);
+      const lo = s0.t * L - reachAt(cornerLine(s0, -1)), hi = s1.t * L + reachAt(cornerLine(s1, 1));
       let poly = [[lo, -reach], [hi, -reach], [hi, reach], [lo, reach]].map(([s, o]) => [a.x + ux * s + nx * o, a.y + uy * s + ny * o]);
       const keep = (f) => (f(mid[0], mid[1]) >= 0 ? f : (x, y) => -f(x, y));   // the side of a line the stretch's middle is on
       for (const [stop, sign] of [[s0, -1], [s1, 1]]) {
@@ -338,7 +344,7 @@ export function profileHeightCaps(planes, points, profileHeight, reach) {
       }
       if (poly.length < 3) continue;
       let pieces = [poly];
-      for (const bound of bounds) if (bound) pieces = pieces.flatMap(piece => minusConvex(piece, bound));
+      for (const bound of bounds) pieces = pieces.flatMap(piece => minusConvex(piece, bound));
       const g = ((b.z ?? 0) - (a.z ?? 0)) / L;
       const n = [-g * ux, -g * uy, 1], norm = Math.hypot(...n);
       for (const piece of pieces) caps.push({ point: [a.x, a.y, (a.z ?? 0) + profileHeight], n: n.map(v => v / norm + 0), boundary: piece });

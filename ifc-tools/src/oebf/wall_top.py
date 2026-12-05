@@ -183,6 +183,101 @@ def _minus_convex(poly, bound):
     return out
 
 
+def _cross3(a, b, c):
+    """Twice the signed area of the triangle a, b, c: positive when counter-clockwise."""
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def _tidy(poly):
+    """A polygon's points without repeats and without points on a straight run between their neighbours."""
+    scale = max(1e-9, *(max(abs(x), abs(y)) for x, y in poly))
+    eps = 1e-12 * scale * scale
+    n = len(poly)
+    pts = [p for i, p in enumerate(poly)
+           if abs(p[0] - poly[(i + 1) % n][0]) > 1e-12 * scale or abs(p[1] - poly[(i + 1) % n][1]) > 1e-12 * scale]
+    changed = True
+    while changed and len(pts) > 3:
+        changed = False
+        for i in range(len(pts)):
+            if abs(_cross3(pts[i - 1], pts[i], pts[(i + 1) % len(pts)])) <= eps:
+                del pts[i]
+                changed = True
+                break
+    return pts
+
+
+def _in_triangle(p, a, b, c, strict, eps):
+    """Whether p lies in the counter-clockwise triangle a, b, c; `strict` leaves out its edges."""
+    d = (_cross3(a, b, p), _cross3(b, c, p), _cross3(c, a, p))
+    return all(v > eps for v in d) if strict else all(v >= -eps for v in d)
+
+
+def _convex_parts(poly):
+    """A simple plan polygon [(x, y), ...] as counter-clockwise convex polygons that tile it, as `convexParts` in
+    viewer/src/detail-axo/detailAxo.js: ear clipping into triangles, then a diagonal is removed wherever the two parts
+    either side of it make a convex polygon (Hertel-Mehlhorn). A convex polygon comes back whole. None when it cannot
+    be split (it crosses itself)."""
+    pts = [(float(x), float(y)) for x, y in poly]
+    pts = _tidy(pts if _area(pts) >= 0 else pts[::-1])
+    if len(pts) < 3:
+        return None
+    if _convex_ccw(pts) is not None:
+        return [pts]
+    scale = max(1e-9, *(max(abs(x), abs(y)) for x, y in pts))
+    eps = 1e-12 * scale * scale
+    idx = list(range(len(pts)))
+    tris = []
+    while len(idx) > 3:
+        cut = -1
+        for strict in (False, True):   # first an ear with no vertex even on its edges; then one with none inside
+            for k in range(len(idx)):
+                ia, ib, ic = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+                a, b, c = pts[ia], pts[ib], pts[ic]
+                if not _cross3(a, b, c) > eps:
+                    continue   # reflex or flat: not an ear
+                if any(j not in (ia, ib, ic) and pts[j] != a and pts[j] != c
+                       and _in_triangle(pts[j], a, b, c, strict, eps) for j in idx):
+                    continue
+                cut = k
+                break
+            if cut >= 0:
+                break
+        if cut < 0:
+            return None
+        tris.append([idx[cut - 1], idx[cut], idx[(cut + 1) % len(idx)]])
+        del idx[cut]
+    tris.append(list(idx))
+
+    def convex_ids(ids):
+        sub = [pts[i] for i in ids]
+        return _convex_ccw(sub) is not None and _area(sub) > 0
+
+    parts = tris
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(parts)):
+            for j in range(i + 1, len(parts)):
+                P, Q = parts[i], parts[j]
+                for a in range(len(P)):
+                    u, v = P[a], P[(a + 1) % len(P)]
+                    b = next((k for k, x in enumerate(Q) if x == v and Q[(k + 1) % len(Q)] == u), -1)
+                    if b < 0:
+                        continue
+                    join = [P[(a + 1 + k) % len(P)] for k in range(len(P))]
+                    join += [Q[(b + k) % len(Q)] for k in range(2, len(Q))]
+                    if not convex_ids(join):
+                        continue
+                    parts = [q for k, q in enumerate(parts) if k not in (i, j)] + [join]
+                    merged = True
+                    break
+                if merged:
+                    break
+            if merged:
+                break
+    return [[pts[i] for i in ids] for ids in parts]
+
+
 def profile_height_caps(plane_list, points, profile_height, reach):
     """For an exporter (#253), as viewer/src/geometry/wallTop.js profileHeightCaps: where bounded planes raise a wall
     above its profile height and no unbounded plane covers the rest, bounded planes (point, normal, boundary) at the
@@ -191,9 +286,10 @@ def profile_height_caps(plane_list, points, profile_height, reach):
     slope (level on a level leg), and its plan polygon is a strip `reach` either side of the leg, ending on the
     boundary edge's line where the stretch meets a boundary (no further than ten times `reach` along the leg), on the
     mitre line at a corner (so the strips of two legs meet without overlapping, at a closed path's closing corner too;
-    a corner sharper than that is ended square on each leg) and running on `reach` past an open path's end. A convex
-    boundary that still overlaps a strip (one starting within `reach` of a corner, or crossing the strip's side) is
-    taken out of it, which may split it in several; a non-convex one is not. [] when there is an unbounded plane or no
+    only an exact U-turn is ended square, and a strip is run on far enough past a sharp corner to reach the mitre
+    line) and running on `reach` past an open path's end. A boundary that still overlaps a strip (one starting within
+    `reach` of a corner, or crossing the strip's side) is taken out of it, which may split it in several; a non-convex
+    boundary is split into convex parts (_convex_parts) and cut out, a self-crossing one is not. [] when there is an unbounded plane or no
     bounded one."""
     if not plane_list or any(boundary_of(p) is None for p in plane_list) or len(points) < 2:
         return []
@@ -206,16 +302,17 @@ def profile_height_caps(plane_list, points, profile_height, reach):
     if not legs:
         return []
     closed = len(legs) >= 3 and math.hypot(legs[0][0][0] - legs[-1][1][0], legs[0][0][1] - legs[-1][1][1]) < 1e-9
-    bounds = [_convex_ccw(boundary_of(p)) for p in plane_list]
+    bounds = [_convex_parts(boundary_of(p)) for p in plane_list]
 
     def corner(k0, k1):
-        """The mitre line (point, direction) at the vertex between legs k0 and k1, or None when it is too sharp."""
+        """The mitre line (point, direction) at the vertex between legs k0 and k1 and the scale 2 / (mitre length),
+        or None for an exact U-turn."""
         (_, v, _, d0), (_, _, _, d1) = legs[k0], legs[k1]
         mx, my = -d0[1] - d1[1], d0[0] + d1[0]
         ml = math.hypot(mx, my)
-        if ml < 1e-9 or 2 / ml > 10:
+        if ml < 1e-9:
             return None
-        return (v[0], v[1]), (mx / ml, my / ml)
+        return ((v[0], v[1]), (mx / ml, my / ml)), 2 / ml
 
     caps = []
     for k, (a, b, length, (ux, uy)) in enumerate(legs):
@@ -230,14 +327,24 @@ def profile_height_caps(plane_list, points, profile_height, reach):
                 continue
             s0, s1 = t0 * length, t1 * length
             along = lambda x, y: (x - a[0]) * ux + (y - a[1]) * uy
-            lo, hi = s0 - 10 * reach, s1 + 10 * reach
             nx, ny = -uy, ux
+            ends = {}   # per end: (stop, edge, sign, other leg, mitre line or None, extension)
+            for t, edge, sign, other in ((t0, e0, -1, k - 1), (t1, e1, 1, k + 1)):
+                line, ext = None, 10 * reach
+                if edge is None and (0 <= other < len(legs) or closed):
+                    got = corner(*((other % len(legs), k) if sign < 0 else (k, other % len(legs))))
+                    if got is not None:
+                        line, scale = got
+                        ext = max(10 * reach, reach * (scale + 1))
+                ends[sign] = (t, edge, line, ext)
+            lo, hi = s0 - ends[-1][3], s1 + ends[1][3]
             poly = [(a[0] + ux * s + nx * o, a[1] + uy * s + ny * o) for s, o in ((lo, -reach), (hi, -reach), (hi, reach), (lo, reach))]
 
             def keep(f):   # the side of a line that the stretch's middle is on
                 return f if f(*mid) >= 0 else (lambda x, y: -f(x, y))
 
-            for t, edge, sign, other in ((t0, e0, -1, k - 1), (t1, e1, 1, k + 1)):
+            for sign, other in ((-1, k - 1), (1, k + 1)):
+                t, edge, line, _ = ends[sign]
                 s = t * length
                 square = lambda x, y, s=s, sign=sign: sign * (s - along(x, y))
                 if edge is not None:
@@ -248,7 +355,6 @@ def profile_height_caps(plane_list, points, profile_height, reach):
                         poly = _clip_half(poly, square)
                     continue
                 if 0 <= other < len(legs) or closed:
-                    line = corner(*((other % len(legs), k) if sign < 0 else (k, other % len(legs))))
                     if line is not None:
                         (vx, vy), (mx, my) = line
                         poly = _clip_half(poly, keep(lambda x, y: mx * (y - vy) - my * (x - vx)))
@@ -260,8 +366,8 @@ def profile_height_caps(plane_list, points, profile_height, reach):
                 continue
             pieces = [poly]
             for bound in bounds:
-                if bound is not None:
-                    pieces = [q for piece in pieces for q in _minus_convex(piece, bound)]
+                for part in bound or []:
+                    pieces = [q for piece in pieces for q in _minus_convex(piece, part)]
             gradient = (b[2] - a[2]) / length
             n = (-gradient * ux, -gradient * uy, 1.0)
             norm = math.hypot(*n)

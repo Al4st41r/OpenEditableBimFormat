@@ -6,17 +6,24 @@
  * junction's parameter overrides, mapped through the detail frame and extruded
  * into a closed prism with outward-facing winding.
  *
- * Wall tops (#253): with ctx.elements, a region is matched to the junction element whose path runs nearest it in plan,
- * and that element's `top` (geometry/wallTop.js) is applied. A repeating region is matched unit by unit (#257), each
- * by its own centroid, so the bricks of a course turning a corner take the tops of their own walls; a region (or a
- * unit) that straddles two walls still takes the top of the one nearest its centroid. In a plan detail (w up) the
- * region's top is set to the wall's top, raising or lowering it in place of extrusion_m: the region is split exactly
- * where a different plane is the lowest (a ridge) and along a bounded plane's boundary (topPieces in
- * detail-axo/detailAxo.js, as the plan detail's 3D view does, #257), so each piece is a prism with a planar top and
- * upright planar sides; where no plane applies it keeps extrusion_m. The part of a piece where its top is at or below
- * the region's base is left out, with a warning. In a section detail (v up) any vertex above the top is brought down
- * onto it, as the sweep does for a wall (clampMeshToTop). With no top, or a frame that is not upright, the regions are
- * extruded as before.
+ * Wall tops (#253): with ctx.elements, each region is given the `top` (geometry/wallTop.js) of a junction element.
+ * In a plan detail (w up) at a junction of two or more walls, a region, or each unit of a repeating region, is split on
+ * the mitres between the walls (#268): about the junction point each wall's arm (the way its path leaves the junction;
+ * a wall that runs through has two) owns the sector between the bisectors with its neighbouring arms, and each part of
+ * the region takes the top of the wall whose sector it lies in. For two walls at an L the split is the line through
+ * the junction along the mitre, where the walls' own sweeps and the IFC export's clips meet; a mitre needs no priority
+ * and no wall thickness. A unit that lies in one wall's sectors only is not split. In a section detail (v up), and in
+ * a plan detail at a single wall, a region is matched to the element whose path runs nearest its centroid (a repeating
+ * region unit by unit, each by its own centroid, #257); a section is not split, as its extrusion runs horizontally
+ * and a split in plan would not give upright prisms.
+ *
+ * In a plan detail the region's top is set to the wall's top, raising or lowering it in place of extrusion_m: the
+ * region is split exactly where a different plane is the lowest (a ridge) and along a bounded plane's boundary
+ * (topPieces in detail-axo/detailAxo.js, as the plan detail's 3D view does, #257), so each piece is a prism with a
+ * planar top and upright planar sides; where no plane applies it keeps extrusion_m. The part of a piece where its top
+ * is at or below the region's base is left out, with a warning. In a section detail any vertex above the top is
+ * brought down onto it, as the sweep does for a wall (clampMeshToTop). With no top, or a frame that is not upright,
+ * the regions are extruded as before.
  */
 
 import { applyOverrides } from './detailParams.js';
@@ -57,6 +64,81 @@ function clipHalf(points, f) {
 }
 
 const planeAt = (pl, p) => pl.c0 + pl.cx * p.x + pl.cy * p.y;
+
+const TAU = 2 * Math.PI;
+/** The counter-clockwise turn from angle a to angle b, in [0, 2 pi). */
+const ccwGap = (a, b) => { const g = (b - a) % TAU; return g < 0 ? g + TAU : g; };
+
+/**
+ * A wall's arms at the junction (#268): the point Q of its path nearest o in plan, the leg Q is on, and the plan
+ * directions the wall leaves Q in, one at an end of the path (along the first leg, or back along the last), two where
+ * the wall runs through. Null for a path with no horizontal run.
+ */
+function wallArms(points, o) {
+  const legs = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1];
+    const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy);
+    if (l > 1e-12) legs.push({ a, dx, dy, l, dir: { x: dx / l, y: dy / l } });
+  }
+  if (!legs.length) return null;
+  let best = null;
+  for (const g of legs) {
+    const s = Math.max(0, Math.min(1, ((o.x - g.a.x) * g.dx + (o.y - g.a.y) * g.dy) / (g.l * g.l)));
+    const q = { x: g.a.x + s * g.dx, y: g.a.y + s * g.dy };
+    const d = Math.hypot(q.x - o.x, q.y - o.y);
+    if (!best || d < best.d) best = { d, q, dir: g.dir };
+  }
+  const first = points[0], last = points[points.length - 1];
+  const head = legs[0].dir, tail = legs[legs.length - 1].dir;
+  const dirs = Math.hypot(best.q.x - first.x, best.q.y - first.y) <= 1e-6 ? [head]
+    : Math.hypot(best.q.x - last.x, best.q.y - last.y) <= 1e-6 ? [{ x: -tail.x, y: -tail.y }]
+      : [best.dir, { x: -best.dir.x, y: -best.dir.y }];
+  return { q: best.q, dir: best.dir, dirs };
+}
+
+/**
+ * The sectors about the junction point that the walls' tops apply in, split on the mitres (#268), each spanning at
+ * most pi so it is the meet of two half-planes: { J, list: [{ wall, d0, d1 }] }, the sector running counter-clockwise
+ * from direction d0 to d1 (d1 null for a sector of exactly pi, the half-plane left of d0). A sector wider than pi is
+ * given as two, split at its mid angle. Null when the arms are all of one wall (no split).
+ * @param {object[]} topped - the junction's walls with a path
+ * @param {{x, y}} o - the frame origin
+ */
+function mitreSectors(topped, o) {
+  const walls = topped.map((t) => ({ t, arms: wallArms(t.points, o) })).filter((w) => w.arms);
+  const arms = walls.flatMap(({ t, arms: a }) => a.dirs.map((dir) => ({ wall: t, dir, angle: Math.atan2(dir.y, dir.x) })));
+  if (new Set(arms.map((a) => a.wall)).size < 2) return null;
+  // J: where the lines of the first two walls that are not parallel cross; failing that, the frame origin
+  let J = null;
+  for (let i = 0; i < walls.length && !J; i++) {
+    for (let j = i + 1; j < walls.length && !J; j++) {
+      const a = walls[i].arms, b = walls[j].arms;
+      const cr = a.dir.x * b.dir.y - a.dir.y * b.dir.x;
+      if (Math.abs(cr) < 1e-9) continue;
+      const s = ((b.q.x - a.q.x) * b.dir.y - (b.q.y - a.q.y) * b.dir.x) / cr;
+      J = { x: a.q.x + s * a.dir.x, y: a.q.y + s * a.dir.y };
+    }
+  }
+  J ??= { x: o.x, y: o.y };
+  arms.sort((a, b) => a.angle - b.angle);
+  const ray = (angle) => ({ x: Math.cos(angle), y: Math.sin(angle) });
+  const list = [];
+  arms.forEach((arm, k) => {
+    const prev = arms[(k + arms.length - 1) % arms.length], next = arms[(k + 1) % arms.length];
+    // from the bisector with the clockwise neighbour to the bisector with the counter-clockwise one
+    const start = prev.angle + ccwGap(prev.angle, arm.angle) / 2;
+    const span = ccwGap(prev.angle, arm.angle) / 2 + ccwGap(arm.angle, next.angle) / 2;
+    // a sector of pi is one half-plane: clipping by both rays, on one line, would leave a stray vertex on it
+    if (Math.abs(span - Math.PI) <= 1e-9) list.push({ wall: arm.wall, d0: ray(start), d1: null });
+    else if (span < Math.PI) list.push({ wall: arm.wall, d0: ray(start), d1: ray(start + span) });
+    else {
+      list.push({ wall: arm.wall, d0: ray(start), d1: ray(start + span / 2) });
+      list.push({ wall: arm.wall, d0: ray(start + span / 2), d1: ray(start + span) });
+    }
+  });
+  return { J, list };
+}
 
 function evalCoordinate(c, values, where) {
   if (typeof c === 'number') return c;
@@ -130,6 +212,54 @@ export function detailToGeometry(detail, junction, ctx) {
   };
   const centroid = (pts) => pts.reduce((s, p) => ({ x: s.x + p.x / pts.length, y: s.y + p.y / pts.length }), { x: 0, y: 0 });
 
+  // A plan detail at two or more walls is split on the mitres between them, each part taking its own wall's top (#268)
+  const sectors = plan && anyTop && topped.length >= 2 ? mitreSectors(topped, origin) : null;
+  /** A unit's parts, one per sector of a wall it reaches; the whole unit when it lies in one wall's sectors only. */
+  const splitOnMitres = (points) => {
+    const { J, list } = sectors;
+    // which side of the line through J along d a detail-space point lies, in world plan (place is affine, so linear)
+    const side = (d) => (p) => { const q = place(p, w0); return d.x * (q.y - J.y) - d.y * (q.x - J.x); };
+    const parts = [];
+    for (const { wall, d0, d1 } of list) {
+      let piece = clipHalf(points, side(d0));
+      if (piece.length && d1) piece = clipHalf(piece, (p) => -side(d1)(p));
+      if (piece.length) parts.push({ points: piece, wall });
+    }
+    if (new Set(parts.map((q) => q.wall)).size > 1) return parts;
+    return [{ points, wall: parts[0]?.wall ?? nearest(place(centroid(points), w0)) }];
+  };
+  /**
+   * The solids of a unit, or a piece of one, under a wall's top, with the plan area kept (plan) and whether all of it
+   * is left out (section).
+   */
+  const solidsUnder = (points, wall) => {
+    const planes = wall?.planes ?? [];
+    const whole = { solids: [{ points, bottom: points.map((p) => place(p, w0)), top: points.map((p) => place(p, w1)) }], area: Math.abs(signedArea(points)), gone: false };
+    if (!planes.length) return whole;
+    if (plan) {
+      // split where a different plane is the lowest and along each boundary; each piece's top follows its plane,
+      // a piece no plane covers keeps extrusion_m; the part of a piece at or below the base is left out
+      const pieces = wall.inDetail ? topPieces(points, wall.inDetail, w1) : [];
+      const solids = [];
+      let area = 0;
+      for (const piece of pieces) {
+        let pp = piece.plane ? clipHalf(piece.points, (p) => planeAt(piece.plane, p) - w0) : piece.points;
+        if (pp.length < 3) continue;
+        if (signedArea(pp) < 0) pp = [...pp].reverse();
+        area += signedArea(pp);
+        solids.push({ points: pp, bottom: pp.map((p) => place(p, w0)), top: pp.map((p) => place(p, piece.plane ? planeAt(piece.plane, p) : w1)) });
+      }
+      return { solids, area, gone: false };
+    }
+    // section: cut down to the top, never raised
+    const { bottom, top } = whole.solids[0];
+    const all = [...bottom, ...top];
+    const above = all.filter((q) => q.z >= topZ(planes, q.x, q.y) - 1e-9);
+    if (above.length === all.length) return { solids: [], area: 0, gone: true };
+    const clamp = (q) => { const z = topZ(planes, q.x, q.y); return q.z > z ? { ...q, z } : q; };
+    return { solids: [{ points, bottom: bottom.map(clamp), top: top.map(clamp) }], area: 0, gone: false };
+  };
+
   regions.forEach((region, r) => {
     const where = `Detail "${detail.id}" region ${r}`;
     if (!Array.isArray(region.vertices) || region.vertices.length < 3) {
@@ -149,38 +279,25 @@ export function detailToGeometry(detail, junction, ctx) {
     const repeat = checkRepeat(region, pts);
     if (repeat.length) throw new Error(`${where}: ${repeat[0].message}`);
 
-    // The wall top the region meets: that of the element nearest its centroid (a repeating region's: each unit's, #257)
     const units = expandUnit(pts, region);
-    const regionWall = anyTop ? nearest(place(centroid(pts), w0)) : null;
+    // The wall top the region meets: in a plan detail at two or more walls, each wall's top in its sectors (#268);
+    // otherwise that of the element nearest the region's centroid (a repeating region's: each unit's, #257)
+    const regionWall = anyTop && !sectors ? nearest(place(centroid(pts), w0)) : null;
     let lost = false;
     const placedUnits = units.flatMap((unit) => {
-      const wall = anyTop && units.length > 1 ? nearest(place(centroid(unit.points), w0)) : regionWall;
-      const planes = wall?.planes ?? [];
-      if (!planes.length) return [{ points: unit.points, bottom: unit.points.map((p) => place(p, w0)), top: unit.points.map((p) => place(p, w1)) }];
-      if (plan) {
-        // split where a different plane is the lowest and along each boundary; each piece's top follows its plane,
-        // a piece no plane covers keeps extrusion_m; the part of a piece at or below the base is left out
-        const pieces = wall.inDetail ? topPieces(unit.points, wall.inDetail, w1) : [];
-        const out = [];
-        let area = 0;
-        for (const piece of pieces) {
-          let points = piece.plane ? clipHalf(piece.points, (p) => planeAt(piece.plane, p) - w0) : piece.points;
-          if (points.length < 3) continue;
-          if (signedArea(points) < 0) points = [...points].reverse();
-          area += signedArea(points);
-          out.push({ points, bottom: points.map((p) => place(p, w0)), top: points.map((p) => place(p, piece.plane ? planeAt(piece.plane, p) : w1)) });
-        }
-        if (area < signedArea(unit.points) - 1e-9) lost = true;
-        return out;
+      const parts = sectors ? splitOnMitres(unit.points)
+        : [{ points: unit.points, wall: anyTop && units.length > 1 ? nearest(place(centroid(unit.points), w0)) : regionWall }];
+      const out = [];
+      let kept = 0;
+      for (const { points, wall } of parts) {
+        const r = solidsUnder(points, wall);
+        out.push(...r.solids);
+        kept += r.area;
+        if (r.gone) lost = true;
       }
-      // section: cut down to the top, never raised
-      const bottom = unit.points.map((p) => place(p, w0));
-      const top = unit.points.map((p) => place(p, w1));
-      const all = [...bottom, ...top];
-      const above = all.filter((q) => q.z >= topZ(planes, q.x, q.y) - 1e-9);
-      if (above.length === all.length) { lost = true; return []; }
-      const clamp = (q) => { const z = topZ(planes, q.x, q.y); return q.z > z ? { ...q, z } : q; };
-      return [{ points: unit.points, bottom: bottom.map(clamp), top: top.map(clamp) }];
+      // compared over the whole unit, not piece by piece
+      if (plan && kept < Math.abs(signedArea(unit.points)) - 1e-9) lost = true;
+      return out;
     });
     if (lost) {
       warnings.push(placedUnits.length
