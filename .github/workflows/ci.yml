@@ -19,6 +19,7 @@ jobs:
           cache-dependency-path: viewer/package-lock.json
       - run: cd viewer && npm ci
       - run: node scripts/sync-schemas.mjs --check
+      - run: node scripts/build-library.mjs --check
       - run: cd viewer && npm test
 
   ifc-tools-tests:

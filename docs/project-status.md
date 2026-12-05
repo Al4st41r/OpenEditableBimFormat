@@ -1,8 +1,8 @@
 # OEBF Project Status
 
-**Date:** 2026-12-04
+**Date:** 2026-12-05
 **Branch:** main
-**Tests:** 3156 JS (Vitest, 206 test files) + 754 Python (739 ifc-tools, 15 live-server) + 7 Rust (`desktop/oebf-watch`) + 103 Playwright e2e
+**Tests:** 3158 JS (Vitest, 207 test files) + 754 Python (739 ifc-tools, 15 live-server) + 7 Rust (`desktop/oebf-watch`) + 103 Playwright e2e
 
 **Detail editor: coursed brickwork bonds at corners (2026-12-04, #267).** Two coursed leaves that meet at a right-angle corner in a plan detail now interlock instead of each ending in a straight line. `viewer/src/detail-editor/cornerBond.js` (`detailCornerBonds`) finds the pairs: two members ending at the detail origin (extent `forward` or `backward`) at right angles, each with a coursed layer of the same material, course height and base at the corner (a band drawn as `layer_units` with `height_m` and `course_m`, or a profile region layer repeating along and up the wall), each layer's own end lying at the corner square. On alternate courses one leaf's corner unit runs through to the outer face and the other stops a joint short; the member whose role names the through wall, else the first, runs through on the first course. Each course is laid from the corner outwards, so the perpends stagger by the leaf plus a joint (a half bond for 215 mm bricks in a 102 mm leaf). The arithmetic is the model editor's (`courseBond.js`: `cornerEnd`, `runsThrough`, `bondedSpans`, `isRightAngle`), so detail and model agree. `buildMemberShapes` takes `cornerBonds` (3D courses and 2D plan) and `cutHeightM`: the 2D plan now draws a coursed layer as the course the cut passes through, not the first course. A joint-material bed covers the corner square once. New optional detail field `corner_bond` (`bonded`, the default, or `butt` for straight ends at a movement joint or cavity barrier), in the schema, validator, serialiser, `setCornerBond` and the Detail tab (a Corner bond select with a note saying how many layer pairs meet at the corner). A model junction whose detail is `butt` is not course-bonded (`junctionBonds` sets `courseBond: false`; `sweep.js` then cuts the coursed layers at their layer ends). The model editor already bonded coursed walls at L junctions (#191). The example `detail-corner-cavity-butt` now draws both brick leaves as 215 x 65 mm bricks in 75 mm courses, so its corner bonds; the guide and demo archives are updated. Tests: `viewer/src/detail-editor/cornerBond.test.js` (20).
 
@@ -149,7 +149,7 @@ The sections below record delivery in the order it happened; the earlier tables 
 ### CI / tooling
 
 - GitHub Actions: Vitest + Playwright (viewer) and pytest (ifc-tools); passing on push to main
-- Library build script: `scripts/build-library.mjs` — CSV → `library.json`
+- Library build script: `scripts/build-library.mjs` — CSV (`docs/plans/materials-database.csv`, the source of truth, including the optional `opacity` column) → `library.json`; `--check` runs in CI and `libraryJsonSync.test.js` (#265)
 
 ---
 
