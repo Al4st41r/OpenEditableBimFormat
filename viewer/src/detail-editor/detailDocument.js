@@ -266,6 +266,18 @@ export function setMemberKind(doc, role, kind) {
   return syncCondition(d);
 }
 
+/**
+ * Whether the member draws its profile layers (#250). false makes it a reference: it still stands for its element,
+ * but the detail's regions draw that build-up. true clears the field (the default).
+ */
+export function setMemberDraw(doc, role, draw) {
+  const d = clone(doc);
+  const m = d.members[memberIndex(d, role)];
+  if (draw) delete m.draw;
+  else m.draw = false;
+  return d;
+}
+
 /** How the plan view draws the member along its direction of travel; null clears it (default centred). */
 export function setMemberExtent(doc, role, extent) {
   if (extent !== null && !EXTENTS.includes(extent)) throw new DetailEditError(`Unknown extent "${extent}"`);

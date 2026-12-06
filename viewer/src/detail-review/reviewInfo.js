@@ -72,7 +72,7 @@ export function infoHtml(detail, model, { materials, junctions = [], changes = '
       ? uses.map((u) => `<div class="use"><code>${esc(u.id)}</code><br>axes ${esc(u.axes.join(' / '))}, level ${esc(u.level)}</div>`).join('')
       : '<div class="note">No junction in this bundle uses this detail.</div>') +
     `<h3>Members</h3>` +
-    (detail.members ?? []).map((m) => `<div class="use"><code>${esc(m.role)}</code> (${esc(m.kind)}) ${esc(m.profile_id)}</div>`).join('') +
+    (detail.members ?? []).map((m) => `<div class="use"><code>${esc(m.role)}</code> (${esc(m.kind)}) ${esc(m.profile_id)}${m.draw === false ? ' (reference, not drawn)' : ''}</div>`).join('') +
     `<h3>Materials</h3>${mats}` +
     carbonHtml(model, materials) +
     (warnings.length ? `<h3>Notes</h3>${warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join('')}` : '');

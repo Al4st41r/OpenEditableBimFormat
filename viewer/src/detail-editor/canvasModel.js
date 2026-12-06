@@ -170,6 +170,8 @@ export function buildCanvasModel(doc, ctx = {}) {
         id: `member:${m.role}:layer:${s.layer}${s.bed ? ':bed' : s.unit !== undefined ? `:unit:${s.unit}` : ''}`, kind: 'member-layer', points,
         fill: colour(s.materialId), stroke: '#333333', materialId: s.materialId,
         order: order++, selected: m.role === selMember,
+        // a reference member (draw: false, #250) is outlined only, so the regions it stands behind draw the build-up
+        ...(m.draw === false ? { reference: true } : {}),
         ref: { type: 'member', role: m.role, layer: s.layer, ...(s.unit !== undefined ? { unit: s.unit } : {}) },
       });
     }

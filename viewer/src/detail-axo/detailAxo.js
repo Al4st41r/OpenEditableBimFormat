@@ -68,6 +68,9 @@
  * are bonded (detailCornerBonds in detail-editor/cornerBond.js) unless the detail's corner_bond is 'butt': on alternate
  * courses one leaf's corner unit runs through and the other stops a joint short, so the corner interlocks.
  *
+ * A member with `draw: false` is a reference (#250): it still gives the regions inside it their top, but it is not
+ * drawn, so regions that draw the same build-up with a local variation are not drawn over.
+ *
  * `skipped` is kept for callers and is always empty now.
  */
 
@@ -351,6 +354,9 @@ export function buildAxoModel(detail, ctx = {}) {
     if (plane === 'plan') {
       feet.push({ foot: hullOf(built.shapes.flatMap((s) => s.points)), planes: planes ?? [{ c0: top, cx: 0, cy: 0 }], standing: profile.height_limit_m ?? extrusion });
     }
+    // A reference member (draw: false, #250) gives no prisms: the detail's regions draw that build-up. It still gives
+    // the regions inside it their top (above).
+    if (member.draw === false) continue;
     if (plane === 'plan' && !planes && !(top > 0)) { warnings.push(`Member "${member.role}": the wall's top is at or below the datum here, so it is not drawn`); continue; }
     let tops = null;   // plan with planes: the pieces of each shape under its top
     if (planes) {

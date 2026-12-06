@@ -99,6 +99,14 @@ describe('serializeDetail', () => {
     expect('extent' in b).toBe(false);
   });
 
+  test('writes draw: false after the extent (#250); leaves out draw: true, the default', () => {
+    const d = makeDetail(); d.members[0].extent = 'forward'; d.members[0].draw = false; d.members[1].draw = true;
+    const [a, b] = serializeDetail(d).members;
+    expect(Object.keys(a)).toEqual(['role', 'kind', 'profile_id', 'placement', 'extent', 'draw']);
+    expect(a.draw).toBe(false);
+    expect('draw' in b).toBe(false);
+  });
+
   test('does not mutate its input', () => {
     const d = makeDetail(); const before = JSON.stringify(d);
     serializeDetail(d);

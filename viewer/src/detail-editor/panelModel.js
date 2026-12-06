@@ -35,7 +35,7 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
   const regions = doc.geometry?.regions ?? [];
 
   const members = (doc.members ?? []).map((m) => ({
-    role: m.role, kind: m.kind, profileId: m.profile_id, extent: m.extent ?? 'centred',
+    role: m.role, kind: m.kind, profileId: m.profile_id, extent: m.extent ?? 'centred', draw: m.draw !== false,
     selected: selection?.type === 'member' && selection.role === m.role,
     profileMissing: profileSet ? !profileSet.has(m.profile_id) : false,
   }));
@@ -65,7 +65,7 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
     const m = (doc.members ?? []).find((x) => x.role === selection.role);
     if (m) {
       selectedMember = {
-        role: m.role, kind: m.kind, profileId: m.profile_id, extent: m.extent ?? 'centred',
+        role: m.role, kind: m.kind, profileId: m.profile_id, extent: m.extent ?? 'centred', draw: m.draw !== false,
         offset_x_m: m.placement?.offset_x_m ?? 0, offset_y_m: m.placement?.offset_y_m ?? 0, rotation_deg: m.placement?.rotation_deg ?? 0,
         reference: m.placement?.reference ?? {},
         insertion: m.insertion ?? null,

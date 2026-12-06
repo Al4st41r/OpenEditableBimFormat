@@ -72,8 +72,9 @@ export function validateDetail(doc, ctx) {
   members.forEach((m, i) => {
     const p = `members[${i}]`;
     if (!isObj(m)) { add(p, 'member', 'A member must be an object'); return; }
-    noExtra(m, ['role', 'kind', 'profile_id', 'extent', 'insertion', 'layer_ends', 'layer_units', 'layer_starts', 'placement'], p);
+    noExtra(m, ['role', 'kind', 'profile_id', 'extent', 'draw', 'insertion', 'layer_ends', 'layer_units', 'layer_starts', 'placement'], p);
     if (m.extent !== undefined && !EXTENTS.includes(m.extent)) add(`${p}.extent`, 'enum', `extent must be one of ${EXTENTS.join(', ')}`);
+    if (m.draw !== undefined && typeof m.draw !== 'boolean') add(`${p}.draw`, 'type', 'draw must be true or false');
     if (typeof m.role !== 'string' || !SLUG.test(m.role)) add(`${p}.role`, 'role', 'role must be lower-case letters, numbers and hyphens');
     else if (seenRoles.has(m.role)) add(`${p}.role`, 'role-duplicate', `Role "${m.role}" is used more than once`);
     else seenRoles.add(m.role);

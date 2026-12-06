@@ -79,10 +79,12 @@ describe('nmb-two-storey: where the details are drawn', () => {
   });
 
   test('the interior side of each facade detail lies inside the building footprint', () => {
-    expect(bounds('junction-slab-edge-south-ff').max.y).toBeGreaterThan(0.5);
-    expect(bounds('junction-slab-edge-north-ff').min.y).toBeLessThan(5.5);
-    expect(bounds('junction-slab-edge-east-ff').min.x).toBeLessThan(8.5);
-    expect(bounds('junction-slab-edge-west-ff').max.x).toBeGreaterThan(0.5);
+    // past the wall's inner face (0.293 m in): the steel bracket on the floor, at 0.457 m; the floor build-up itself is
+    // the slab member's, not a region, since #250
+    expect(bounds('junction-slab-edge-south-ff').max.y).toBeGreaterThan(0.4);
+    expect(bounds('junction-slab-edge-north-ff').min.y).toBeLessThan(5.6);
+    expect(bounds('junction-slab-edge-east-ff').min.x).toBeLessThan(8.6);
+    expect(bounds('junction-slab-edge-west-ff').max.x).toBeGreaterThan(0.4);
   });
 
   test('plan details at CLT walls put the exterior side outside the facade line', () => {

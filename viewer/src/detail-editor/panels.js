@@ -145,7 +145,7 @@ function leftPanel(pm, bundle, a) {
     h('h3', {}, 'Members'),
     ...pm.members.map((m) => h('div', { class: `item${m.selected ? ' selected' : ''}`, onclick: () => a.select({ type: 'member', role: m.role }) },
       h('span', {}, m.role),
-      h('span', { class: `meta${m.profileMissing ? ' warn' : ''}` }, m.profileMissing ? `${m.profileId} missing` : `${m.kind} · ${m.profileId}`))),
+      h('span', { class: `meta${m.profileMissing ? ' warn' : ''}` }, m.profileMissing ? `${m.profileId} missing` : `${m.kind} · ${m.profileId}${m.draw === false ? ' · reference' : ''}`))),
     h('div', { class: 'row' }, kind, profile,
       h('button', { disabled: bundle.profileIds.length === 0, onclick: () => a.addMember(kind.value, profile.value) }, '+')),
 
@@ -304,6 +304,7 @@ function memberEditor(m, bundle, a) {
     row('Profile', select(bundle.profileIds.includes(m.profileId) ? bundle.profileIds : [m.profileId, ...bundle.profileIds], m.profileId, (v) => a.setMemberProfile(role, v))),
     h('button', { class: 'edit-profile-btn', disabled: !bundle.profileIds.includes(m.profileId), title: 'Open this member\'s profile in the workspace', onclick: () => a.editProfile(m.profileId) }, 'Edit profile'),
     row('Plan extent', select(EXTENTS, m.extent, (v) => a.setMemberExtent(role, v))),
+    row('Draw layers', h('input', { type: 'checkbox', class: 'member-draw', checked: m.draw !== false, title: 'Untick to make the member a reference: it still stands for its element, but its profile layers are not drawn (the regions draw the build-up)', onchange: (e) => a.setMemberDraw(role, e.target.checked) })),
     insertionPointRow(m, role, a),
     insertionRow('x', m, role, a),
     insertionRow('y', m, role, a),

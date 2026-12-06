@@ -793,6 +793,13 @@ Detail fields:
 - `members[].insertion` — optional `{ "layer": 3, "at": "left-face" }`: put the member's
   insertion point on the left face, centre or right face of that profile layer (eg the
   external face of the blockwork) instead of the profile's own origin.
+- `members[].draw` — optional, default `true`. `false` makes the member a reference: it
+  still stands for its element (it is matched to the junction's elements and gives the
+  regions inside it their top), but its profile layers are not drawn, in 3D or in the
+  drawing (the editor shows a dashed outline). Use it when the detail's regions draw the
+  member's build-up themselves because they vary it locally (a step, a packer, a floor
+  broken by a wall). Otherwise leave the build-up to the member and do not repeat it as
+  regions, or it is drawn twice.
 - `members[].layer_units[]` — optional: draw a profile layer as repeating units, eg
   `{ "layer": 1, "depth_m": 0.215, "repeat_m": 0.225, "joint_material_id": "mat-mortar" }`
   for a brick leaf (215 mm bricks on a 225 mm pitch, a 10 mm joint). The unit is as

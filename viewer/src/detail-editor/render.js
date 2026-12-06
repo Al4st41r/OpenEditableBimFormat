@@ -53,16 +53,24 @@ export function renderCanvas(svg, model, view, size, { draft = null, hint = null
   const o = toScreen(view, size, { x: 0, y: 0 });
   svg.appendChild(el('circle', { cx: o.x, cy: o.y, r: 4, fill: '#d33' }));
 
-  // Shapes: tint, hatch and cut weight as in the review drawing when a style function is given
-  const styles = styleOf ? model.primitives.map(styleOf) : [];
+  // Shapes: tint, hatch and cut weight as in the review drawing when a style function is given. A reference member's
+  // layers (draw: false, #250) are a dashed outline only, never filled or styled.
+  const styles = styleOf ? model.primitives.map((p) => (p.reference ? null : styleOf(p))) : [];
   if (styleOf) {
     const defs = el('defs');
-    defs.innerHTML = patternDefs(styles);
+    defs.innerHTML = patternDefs(styles.filter(Boolean));
     svg.appendChild(defs);
   }
   model.primitives.forEach((p, i) => {
     const s = styles[i];
     const pts = pointsAttr(p.points, view, size);
+    if (p.reference) {
+      svg.appendChild(el('polygon', {
+        points: pts, fill: 'none', stroke: p.selected ? '#0a6cff' : '#8a8a85', 'stroke-width': p.selected ? 2 : 1,
+        'stroke-dasharray': '6 4', 'data-id': p.id, 'stroke-linejoin': 'round', class: 'member-reference',
+      }));
+      return;
+    }
     const stroke = p.selected ? '#0a6cff' : s ? '#000' : p.kind === 'region' ? '#222' : '#666';
     const width = p.selected ? 2.5 : s ? s.cutPx : 1;
     svg.appendChild(el('polygon', {

@@ -173,6 +173,15 @@ describe('member extent', () => {
   });
 });
 
+describe('member draw (#250)', () => {
+  test('true and false are accepted', () => {
+    for (const draw of [true, false]) {
+      const d = makeDetail(); d.members[1].draw = draw;
+      expect(check(d)).toEqual([]);
+    }
+  });
+});
+
 describe('structure (mirrors the JSON Schema)', () => {
   const mutate = (fn) => { const d = makeDetail(); fn(d); return d; };
 
@@ -195,6 +204,7 @@ describe('structure (mirrors the JSON Schema)', () => {
     'bad member role':    (d) => { d.members[0].role = 'Bad Role'; },
     'bad member extent':  (d) => { d.members[0].extent = 'left'; },
     'extent not a string': (d) => { d.members[0].extent = 1; },
+    'draw not a boolean': (d) => { d.members[0].draw = 'no'; },
     'missing profile_id': (d) => { delete d.members[0].profile_id; },
     'missing placement':  (d) => { delete d.members[0].placement; },
     'string placement':   (d) => { d.members[0].placement.offset_x_m = '125mm'; },

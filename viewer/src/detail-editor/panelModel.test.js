@@ -19,8 +19,8 @@ describe('lists', () => {
   test('members, regions and parameters are summarised', async () => {
     const m = await model();
     expect(m.members).toEqual([
-      { role: 'through-wall', kind: 'wall', profileId: 'profile-cavity-250', extent: 'forward', selected: false, profileMissing: false },
-      { role: 'butting-wall', kind: 'wall', profileId: 'profile-cavity-250', extent: 'backward', selected: false, profileMissing: false },
+      { role: 'through-wall', kind: 'wall', profileId: 'profile-cavity-250', extent: 'forward', draw: true, selected: false, profileMissing: false },
+      { role: 'butting-wall', kind: 'wall', profileId: 'profile-cavity-250', extent: 'backward', draw: true, selected: false, profileMissing: false },
     ]);
     expect(m.regions).toEqual([{ index: 0, materialId: 'mat-brick-common', vertexCount: 4, boundCount: 2, selected: false, materialMissing: false }]);
     expect(m.parameters).toEqual([{ name: 'cavity_closer_width_m', default: 0.05, min: 0.03, max: 0.1, usedBy: 2 }]);

@@ -54,6 +54,7 @@ export function detailToDxf(doc, ctx = {}) {
   const text = (layer, at, height, value, rotation = 0) => entity('TEXT', layer, [[10, f(at.x)], [20, f(at.y)], [40, height], [1, String(value).replace(/[\r\n]+/g, ' ')], ...(rotation ? [[50, deg(rotation)]] : [])], ANNOTATION_PEN);
 
   for (const p of model.primitives) {
+    if (p.reference) continue;   // a reference member (draw: false) is not part of the drawing
     const layer = p.kind === 'region' ? layerName(`OEBF-REGION-${p.materialId ?? ''}`) : layerName(`OEBF-MEMBER-${p.ref.role}`);
     polyline(layer, p.points, true, cutWeightMm(p, { doc, materials: ctx.materials ?? {}, profiles: ctx.profiles ?? {} }));
   }
