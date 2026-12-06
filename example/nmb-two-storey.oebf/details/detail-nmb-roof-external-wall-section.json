@@ -28,9 +28,10 @@
       "profile_id": "profile-nmb-rf-01",
       "placement": {
         "offset_x_m": -0.8,
-        "offset_y_m": 0.0,
+        "offset_y_m": 0.35,
         "rotation_deg": 0
-      }
+      },
+      "draw": false
     }
   ],
   "datum": {

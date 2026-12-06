@@ -27,7 +27,7 @@
       "kind": "slab",
       "profile_id": "profile-nmb-fl-01",
       "placement": {
-        "offset_x_m": 0.173,
+        "offset_x_m": 0.673,
         "offset_y_m": 0.0,
         "rotation_deg": 0
       }
@@ -42,132 +42,6 @@
   "geometry": {
     "extrusion_m": 1.0,
     "regions": [
-      {
-        "material_id": "mat-nmb-floor-finish",
-        "vertices": [
-          {
-            "x": 0.173,
-            "y": -0.02
-          },
-          {
-            "x": 0.9,
-            "y": -0.02
-          },
-          {
-            "x": 0.9,
-            "y": 0.0
-          },
-          {
-            "x": 0.173,
-            "y": 0.0
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-screedboard",
-        "vertices": [
-          {
-            "x": 0.173,
-            "y": -0.04
-          },
-          {
-            "x": 0.9,
-            "y": -0.04
-          },
-          {
-            "x": 0.9,
-            "y": -0.02
-          },
-          {
-            "x": 0.173,
-            "y": -0.02
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-ufh-insulation",
-        "vertices": [
-          {
-            "x": 0.173,
-            "y": -0.075
-          },
-          {
-            "x": 0.9,
-            "y": -0.075
-          },
-          {
-            "x": 0.9,
-            "y": -0.04
-          },
-          {
-            "x": 0.173,
-            "y": -0.04
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-acoustic-matting",
-        "vertices": [
-          {
-            "x": 0.173,
-            "y": -0.083
-          },
-          {
-            "x": 0.9,
-            "y": -0.083
-          },
-          {
-            "x": 0.9,
-            "y": -0.075
-          },
-          {
-            "x": 0.173,
-            "y": -0.075
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-clt",
-        "vertices": [
-          {
-            "x": 0.173,
-            "y": -0.223
-          },
-          {
-            "x": 0.9,
-            "y": -0.223
-          },
-          {
-            "x": 0.9,
-            "y": -0.083
-          },
-          {
-            "x": 0.173,
-            "y": -0.083
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-wall-lining-board",
-        "vertices": [
-          {
-            "x": 0.173,
-            "y": -0.253
-          },
-          {
-            "x": 0.9,
-            "y": -0.253
-          },
-          {
-            "x": 0.9,
-            "y": -0.223
-          },
-          {
-            "x": 0.173,
-            "y": -0.223
-          }
-        ]
-      },
       {
         "material_id": "mat-nmb-pipe",
         "vertices": [

@@ -27,7 +27,7 @@
       "kind": "slab",
       "profile_id": "profile-nmb-fl-02",
       "placement": {
-        "offset_x_m": 0.3,
+        "offset_x_m": 0.8,
         "offset_y_m": 0.0,
         "rotation_deg": 0
       }
@@ -42,111 +42,6 @@
   "geometry": {
     "extrusion_m": 1.0,
     "regions": [
-      {
-        "material_id": "mat-nmb-floor-finish",
-        "vertices": [
-          {
-            "x": 0.3,
-            "y": -0.025
-          },
-          {
-            "x": 0.95,
-            "y": -0.025
-          },
-          {
-            "x": 0.95,
-            "y": 0.0
-          },
-          {
-            "x": 0.3,
-            "y": 0.0
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-screed",
-        "vertices": [
-          {
-            "x": 0.3,
-            "y": -0.12
-          },
-          {
-            "x": 0.95,
-            "y": -0.12
-          },
-          {
-            "x": 0.95,
-            "y": -0.025
-          },
-          {
-            "x": 0.3,
-            "y": -0.025
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-concrete",
-        "vertices": [
-          {
-            "x": 0.3,
-            "y": -0.37
-          },
-          {
-            "x": 0.95,
-            "y": -0.37
-          },
-          {
-            "x": 0.95,
-            "y": -0.12
-          },
-          {
-            "x": 0.3,
-            "y": -0.12
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-waterproofing",
-        "vertices": [
-          {
-            "x": 0.3,
-            "y": -0.373
-          },
-          {
-            "x": 0.95,
-            "y": -0.373
-          },
-          {
-            "x": 0.95,
-            "y": -0.37
-          },
-          {
-            "x": 0.3,
-            "y": -0.37
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-ground-insulation",
-        "vertices": [
-          {
-            "x": 0.3,
-            "y": -0.578
-          },
-          {
-            "x": 0.95,
-            "y": -0.578
-          },
-          {
-            "x": 0.95,
-            "y": -0.373
-          },
-          {
-            "x": 0.3,
-            "y": -0.373
-          }
-        ]
-      },
       {
         "material_id": "mat-nmb-upstand-masonry",
         "vertices": [
