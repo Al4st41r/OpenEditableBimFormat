@@ -49,15 +49,18 @@
  * takes the member's own top whatever it is (a level top: the member's height, above extrusion_m too, as the member
  * (#257); planes: the same pieces, topPlane and caps as a member shape, with the member's standing height, its
  * profile's height_limit_m, where no plane applies; a top at or below the datum leaves the region out). A region in no
- * member keeps extrusion_m.
+ * member keeps extrusion_m, unless the junction's walls give it a top (ctx.mitres, below, #275).
  *
  * A plan region at a junction of two or more walls (#274). With ctx.mitres (memberTops in detail/memberTops.js), a
  * region (or unit) that lies in a member is split on the mitres between the walls instead (splitOnSectors in
  * geometry/mitreSectors.js, as the model's placed detail and the IFC export split it, #268): each part takes the top
  * of the wall whose sector it lies in, whichever member's footprint it overlaps; a unit in one wall's sectors only is
  * not split and takes that wall's top. So a post across a corner of walls 3.0 m and 2.4 m high is stepped on the
- * mitre, not cut at the lower. A part whose wall has no top in mitres falls back to the lowest top above. A section
- * detail, or a plan at one wall, keeps the lowest top. A region (or unit) split by a sloping top or a mitre
+ * mitre, not cut at the lower. A region in no member is split and topped the same way (#275): a cavity closer that
+ * only touches the walls along an edge takes the top of the wall whose sector it lies in, as in the model, not
+ * extrusion_m. A plan at a single wall (mitres with an empty list and `sole`) gives every region that wall's top
+ * (#275, as the model does). A part whose wall has no top in mitres falls back to the lowest top above, or keeps
+ * extrusion_m in no member. A section detail keeps the lowest top. A region (or unit) split by a sloping top or a mitre
  * gives several prisms, numbered as a member shape's pieces are. The 2D plan reads w1 from these prisms
  * (drawRole in detailSvg.js), so a region cut below the cut height is drawn seen there, as its wall is.
  *
@@ -247,11 +250,13 @@ function regionTop(points, feet) {
 
 /**
  * A plan region's parts on the mitres between the walls (#274): one per wall sector it reaches, each { points, wall }
- * (the element id); the whole region with its one wall when it lies in one wall's sectors only; with no mitres, the
- * whole region and wall null (the lowest top of the members it lies in applies).
+ * (the element id); the whole region with its one wall when it lies in one wall's sectors only, or when the detail is
+ * at a single wall (#275); with no mitres, the whole region and wall null (the lowest top of the members it lies in
+ * applies).
  */
 function mitreParts(points, mitres) {
   if (!mitres) return [{ points, wall: null }];
+  if (!mitres.list.length) return [{ points, wall: mitres.sole ?? null }];
   const parts = splitOnSectors(points, mitres);
   if (new Set(parts.map((q) => q.wall)).size > 1) return parts.map((q) => ({ points: ccw(q.points), wall: q.wall }));
   return [{ points, wall: parts[0]?.wall ?? null }];
@@ -379,7 +384,7 @@ export function buildAxoModel(detail, ctx = {}) {
     });
   }
 
-  const mitres = plane === 'plan' && ctx.mitres?.list?.length ? ctx.mitres : null;
+  const mitres = plane === 'plan' && (ctx.mitres?.list?.length || ctx.mitres?.sole) ? { ...ctx.mitres, list: ctx.mitres.list ?? [] } : null;
   regions.forEach((r, i) => {
     if (!regionPolys[i]) return;
     const problems = checkRepeat(r, regionPolys[i]);
@@ -393,12 +398,15 @@ export function buildAxoModel(detail, ctx = {}) {
         ...(Number.isInteger(r.priority) && r.priority !== 0 ? { priority: r.priority } : {}),
       };
       const top = plane === 'plan' && feet.length ? regionTop(u.points, feet) : null;
-      if (!top) { prisms.push({ ...base, points: u.points, w0, w1 }); continue; }
+      if (!top && !mitres) { prisms.push({ ...base, points: u.points, w0, w1 }); continue; }
       // under a wall's top (#266): cut, split and sloped as a member shape is, up to the top however high (#257); at
-      // two or more walls, split on the mitres first, each part under its own wall's top (#274)
+      // two or more walls, split on the mitres first, each part under its own wall's top (#274), whether or not it
+      // lies in a member (#275, as the model's placed detail); at a single wall, under that wall's top (#275)
       const pieces = mitreParts(u.points, mitres).flatMap(({ points, wall }) => {
         const own = wall !== null ? mitres.walls?.[wall] : null;
-        const t = own ? { planes: own.planes?.length ? own.planes : [{ c0: own.heightM, cx: 0, cy: 0 }], standing: own.standing ?? top.standing } : top;
+        const t = own ? { planes: own.planes?.length ? own.planes : [{ c0: own.heightM, cx: 0, cy: 0 }], standing: own.standing ?? top?.standing ?? w1 } : top;
+        // a part whose wall has no top, in no member, keeps extrusion_m, as the model leaves it
+        if (!t) return [{ points, w0, w1 }];
         const under = topPieces(points, t.planes, t.standing);
         return slopedPrisms(under, w0, Math.max(w0, ...under.map((piece) => piece.high)));
       });

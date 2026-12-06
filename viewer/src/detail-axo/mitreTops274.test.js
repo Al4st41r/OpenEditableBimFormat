@@ -94,10 +94,10 @@ describe('detail 3D: a region across two walls is split on the mitre (#274)', ()
     expect(block[0].w1).toBeCloseTo(3.0, 9);
   });
 
-  test('a region in no wall keeps the extrusion, as before (#266)', () => {
+  test('a region in no wall takes the top of the wall whose sector it lies in, not the extrusion (#275)', () => {
     const closer = postPrisms(axo(corner()).model, 0);   // the cavity closer lies just outside the walls' footprints
     expect(closer).toHaveLength(1);
-    expect(closer[0].w1).toBeCloseTo(2.7, 9);
+    expect([3.0, 2.4].some((h) => Math.abs(closer[0].w1 - h) < 1e-9)).toBe(true);   // closerTops275.test.js matches it to the model
   });
 
   test('the model editor\'s placed detail gives the post the same two tops', () => {
@@ -125,11 +125,12 @@ describe('detail 3D: unchanged where the model does not split (#274)', () => {
     expect(after).toEqual(before);
   });
 
-  test('a plan detail at a single wall has no mitres; its regions keep the lowest top of the members they lie in', () => {
+  test('a plan detail at a single wall is not split; its regions take that wall\'s top (#275)', () => {
     const c = corner();
     c.junction = { ...c.junction, elements: [EAST], priority: [EAST], rule: 'butt' };
     const { at, model } = axo(c);
-    expect(at.mitres).toBeNull();
+    expect(at.mitres.list).toEqual([]);
+    expect(at.mitres.sole).toBe(EAST);
     const [post] = postPrisms(model, postIndex(c));
     expect(postPrisms(model, postIndex(c))).toHaveLength(1);
     expect(post.w1).toBeCloseTo(2.4, 9);
