@@ -1,6 +1,6 @@
 {
   "name": "oebf-viewer",
-  "version": "0.2.199",
+  "version": "0.2.200",
   "description": "Three.js viewer for OEBF building models",
   "type": "module",
   "scripts": {
