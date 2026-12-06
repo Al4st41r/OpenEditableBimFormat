@@ -81,6 +81,18 @@ jobs:
           cache: 'npm'
           cache-dependency-path: viewer/package-lock.json
       - run: cd viewer && npm ci
+      # Specs that pack or validate bundles call `uv run oebf ...`; without uv they skip
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install uv
+        run: pip install uv
+      - name: Cache uv venv
+        uses: actions/cache@v4
+        with:
+          path: ifc-tools/.venv
+          key: ifc-tools-venv-e2e-${{ hashFiles('ifc-tools/uv.lock') }}
+      - run: cd ifc-tools && uv sync
       # Playwright's own pinned Chromium (headless shell) and its system libraries
       - run: cd viewer && npx playwright install --with-deps chromium
       # playwright.config.js starts the Vite dev server on port 5174
