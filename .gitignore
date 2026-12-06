@@ -9,6 +9,7 @@ example/*/ifc/last_export.ifc
 .DS_Store
 .worktrees/
 viewer/test-results/
+viewer/playwright-report/
 bugs/
 
 # Large reference PDFs and stray terminal output

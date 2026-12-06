@@ -1,8 +1,10 @@
 # OEBF Project Status
 
-**Date:** 2026-12-05
+**Date:** 2026-12-06
 **Branch:** main
-**Tests:** 3184 JS (Vitest, 210 test files) + 759 Python (744 ifc-tools, 15 live-server) + 7 Rust (`desktop/oebf-watch`) + 103 Playwright e2e
+**Tests:** 3184 JS (Vitest, 210 test files) + 759 Python (744 ifc-tools, 15 live-server) + 7 Rust (`desktop/oebf-watch`) + 103 Playwright e2e (all passing, run in CI)
+
+**End-to-end suite green and in CI (2026-12-06, #256).** The last two Playwright failures on main were stale checks, not app bugs. `main-editor-properties.checks.js` measured a wall's whole x span after a 1 m start offset; since #206 a butting wall's layers run past the path node to meet the through wall's (the south wall's brick leaf reaches x = 5.443), so the span fell by 1.043 m. It now checks that the start end lands 1 m along the path (x = 4.4, to 1 mm) and the other end does not move. `main-editor-assign.checks.js` expected a mirrored NE detail to move across the east wall; since #207 a corner detail that fits its walls is placed by them and `detail_mirrored` does not change it, so it now checks that the block stays on the outer face (the checkbox that does nothing there is #276). The suite passes 103 of 103, twice in a row, on the Pi (about 6.5 minutes). CI has a new `e2e` job: Playwright's own Chromium on ubuntu, `playwright.config.js` with one retry on CI (a test that passes on retry is reported as flaky), a trace on the retry, and the HTML report and results uploaded when it fails.
 
 **Detail 3D: regions split on the mitre, and walls of one profile told apart (2026-12-05, #274).** The workspace's detail 3D now agrees with the model editor and the IFC export at a corner of walls with different tops. The sector code from #268 (`wallArms`, `mitreSectors`, and the split as `splitOnSectors`) moved to `viewer/src/geometry/mitreSectors.js`, shared by `detailToGeometry.js` and the detail 3D. In a plan detail at two or more walls, `memberTops` now also returns `mitres`: the walls' sectors in detail space, with each wall's top (a wall with no top takes its profile's `height_limit_m`, as the model gives it). `buildAxoModel` takes them as `ctx.mitres`: a region, or a unit, that lies in a member is split on the mitres and each part takes its own wall's top, in place of the lowest top of the members it overlaps. A unit in one wall's sectors is not split. Section details, plan details at one wall and a detail shown on its own keep the lowest-top rule. When two walls of the junction share the member's profile, `memberTops` now tells them apart by direction: the detail is placed as the model places it (`buildDetailFrame`, with the corner's walls from the new `viewer/src/detail/cornerContext.js`, which `loadDetails.js` now uses too), and the member stands for the element whose path leaves the junction along the member's arm (extent and rotation), within 20 degrees. Only when that leaves no element or several does the old rule apply (the shared top when the tops agree, else the profile height with the "tops differ" warning). The workspace shows the detail against one junction (the Show in model stepper's, or the only one that uses it), so several junctions cannot disagree. `liveModel.update` takes the mitres and rebuilds when they change. Tests: `detail-axo/mitreTops274.test.js` (8: the example's NE corner with tops 3.0 and 2.4 m and a 300 mm post, on two profiles and on one, against the placed detail, and unchanged for section, single-wall and stand-alone details), `memberTops.test.js` (+2), `liveModel.test.js` (+1).
 
@@ -152,7 +154,7 @@ The sections below record delivery in the order it happened; the earlier tables 
 
 ### CI / tooling
 
-- GitHub Actions: Vitest + Playwright (viewer) and pytest (ifc-tools); passing on push to main
+- GitHub Actions: Vitest, Playwright e2e (`e2e` job, since #256; before that e2e ran only locally) and pytest (ifc-tools), on push and pull request to main
 - Library build script: `scripts/build-library.mjs` — CSV (`docs/plans/materials-database.csv`, the source of truth, including the optional `opacity` column) → `library.json`; `--check` runs in CI and `libraryJsonSync.test.js` (#265)
 
 ---
