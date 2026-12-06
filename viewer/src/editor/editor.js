@@ -62,7 +62,7 @@ import { icon } from '../ui/icons.js';
 import { materialLabel } from '../ui/materialNames.js';
 import { mergeStoreyGroups, syncHierarchyStoreys, storeyGroupPaths } from '../detail/levelResolver.js';
 import { buildOpeningOutline } from '../loader/loadOpening.js';
-import { objectPlacement, buildObjectGroup, colourLookup } from '../loader/loadObject.js';
+import { objectPlacement, buildObjectGroup, colourLookup, opacityLookup } from '../loader/loadObject.js';
 import { symbolParts } from '../loader/symbolParts.js';
 import { cutOpenings, openingFaces } from '../geometry/openingCut.js';
 import { nextObjectId, newObject, normaliseArray, placementProblems, instanceCount, withObjectRegistered, withObjectUnregistered } from './objectModel.js';
@@ -2947,8 +2947,10 @@ async function _reloadObjects() {
 
 async function _loadObjects(model) {
   _objects.clear();
-  let colourOf = colourLookup([]);
-  try { colourOf = colourLookup((await readEntity(adapter, 'materials/library.json')).materials ?? []); } catch { /* no library: default colour */ }
+  let library = [];
+  try { library = (await readEntity(adapter, 'materials/library.json')).materials ?? []; } catch { /* no library: default colour */ }
+  const colourOf = colourLookup(library);
+  const opacityOf = opacityLookup(library);   // a see-through material is drawn see-through on a door or tie (#272)
   for (const id of model.objects ?? []) {
     try {
       const object = await readEntity(adapter, `objects/${id}.json`);
@@ -2956,7 +2958,7 @@ async function _loadObjects(model) {
       const symbolDef = await readEntity(adapter, `symbols/${object.symbol_id}.json`);
       const pathData = await readEntity(adapter, `paths/${object.path_id}.json`);
       const openingDef = object.opening_id ? await readEntity(adapter, `openings/${object.opening_id}.json`) : null;
-      _objectGroup.add(buildObjectGroup(objectPlacement(object, symbolDef, pathData, openingDef), object.id, symbolParts(symbolDef, object.parameter_overrides ?? {}), colourOf));
+      _objectGroup.add(buildObjectGroup(objectPlacement(object, symbolDef, pathData, openingDef), object.id, symbolParts(symbolDef, object.parameter_overrides ?? {}), colourOf, opacityOf));
     } catch (err) {
       console.warn(`[OEBF] object ${id} not drawn:`, err.message);
     }

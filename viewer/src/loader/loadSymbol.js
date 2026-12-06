@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyOpacity } from '../scene/materialOpacity.js';
 
 /**
  * Build an array of {geometry, material} objects from a Symbol entity.
@@ -31,22 +32,23 @@ export function buildSymbolGeometries(symbolDef, matMap) {
  * A material lit like the walls: Standard, because the editor lights by an environment map that a
  * Lambert material ignores (a face turned from the one direct light went black).
  */
-function litMaterial(hex) {
-  return new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+function litMaterial(hex, opacity) {
+  return applyOpacity(new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: 0.8, metalness: 0, side: THREE.DoubleSide }), opacity);
 }
 
 /**
  * The material map buildSymbolGeometries needs for a symbol: its parameters.material coloured from the
- * bundle's materials (materials/library.json), so a fence post is drawn in its timber colour.
+ * bundle's materials (materials/library.json), so a fence post is drawn in its timber colour, and with the material's
+ * opacity (scene/materialOpacity.js, #272).
  *
  * @param {object} symbolDef
- * @param {Array<{ id: string, colour_hex?: string }>} materials
+ * @param {Array<{ id: string, colour_hex?: string, opacity?: number }>} materials
  * @returns {Map<string, THREE.Material>}
  */
 export function symbolMaterials(symbolDef, materials = []) {
   const map = new Map();
   const id = symbolDef.parameters?.material;
-  const hex = id && materials.find((m) => m.id === id)?.colour_hex;
-  if (hex) map.set(id, litMaterial(hex));
+  const m = id && materials.find((x) => x.id === id);
+  if (m && (m.colour_hex || m.opacity !== undefined)) map.set(id, litMaterial(m.colour_hex ?? '#888888', m.opacity));
   return map;
 }

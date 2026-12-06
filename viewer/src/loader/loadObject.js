@@ -17,6 +17,7 @@ import { frameAlong } from '../path/pathSampler.js';
 export { frameAlong };
 import { symbolParts, partsExtent } from './symbolParts.js';
 import { instancedEdgesGeometry } from '../scene/instancedEdges.js';
+import { applyOpacity, materialOpacityIn } from '../scene/materialOpacity.js';
 
 const MAX_INSTANCES = 500;
 
@@ -70,13 +71,16 @@ function partGeometry(part) {
  * Every instance of an object as one InstancedMesh per part (so a grid of wall ties is a handful of draw calls).
  * Every instance gets edge lines, merged into one LineSegments (#154). Depth-tested like the walls; one not in an
  * opening is marked `userData.xrayable` so X-ray can draw it over its wall (#172).
+ * Each part takes its material's opacity (scene/materialOpacity.js, #272): below 1 it is see-through; at 0 its faces
+ * draw nothing, but its outline ('object-edges', always shown) stays and the mesh can still be picked.
  *
  * @param {object} placement - from objectPlacement
  * @param {string} id
  * @param {import('./symbolParts.js').Part[]} parts
  * @param {(materialId?: string) => number|string|undefined} [colourOf]
+ * @param {(materialId?: string) => number|undefined} [opacityOf]  the material's opacity, 0 to 1 (opacityLookup)
  */
-export function buildObjectGroup(placement, id, parts, colourOf = () => undefined) {
+export function buildObjectGroup(placement, id, parts, colourOf = () => undefined, opacityOf = () => undefined) {
   const group = new THREE.Group();
   const { instances } = placement;
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 0, 1);
@@ -84,10 +88,10 @@ export function buildObjectGroup(placement, id, parts, colourOf = () => undefine
     const geometry = partGeometry(part);
     // Standard, as the walls are: the editor lights by its environment map, which a Lambert material ignores,
     // so a face turned from the one direct light (a south-facing door) went black
-    const material = new THREE.MeshStandardMaterial({
+    const material = applyOpacity(new THREE.MeshStandardMaterial({
       roughness: 0.8, metalness: 0,
       color: colourOf(part.material_id) ?? DEFAULT_COLOUR, side: THREE.DoubleSide,
-    });
+    }), opacityOf(part.material_id));
     const mesh = new THREE.InstancedMesh(geometry, material, instances.length);
     const matrices = instances.map((inst) => new THREE.Matrix4().compose(
       new THREE.Vector3(inst.x, inst.y, inst.z), q.setFromAxisAngle(up, inst.angle), new THREE.Vector3(1, 1, 1)));
@@ -126,4 +130,10 @@ export function loadObjectPlacement(object, readJson) {
 export function colourLookup(materials = []) {
   const byId = new Map(materials.map((m) => [m.id, m.colour_hex]));
   return (id) => byId.get(id);
+}
+
+/** An opacity lookup over a bundle's material list: the library material's opacity by id, 1 if it has none (#272). */
+export function opacityLookup(materials = []) {
+  const byId = new Map(materials.map((m) => [m.id, m]));
+  return (id) => materialOpacityIn(byId, id);
 }

@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { computePathLength, samplePathAtDistance } from '../path/pathSampler.js';
 import { computeInstanceDistances } from './arrayDistributor.js';
+import { ownOpacity, OUTLINE_ONLY } from '../scene/materialOpacity.js';
 import { instancedEdgesGeometry } from '../scene/instancedEdges.js';
 
 // Module-level constants — avoids per-instance allocations
@@ -136,7 +137,10 @@ export function buildArrayGroup(arrayDef, pathPoints, sourceGeometries) {
     if (edgeGeometry) {
       const edges = new THREE.LineSegments(edgeGeometry, new THREE.LineBasicMaterial({ color: 0x333333 }));
       edges.name = 'edges';
-      edges.visible = false;   // the render mode shows it
+      // the render mode shows it; a material of opacity 0 draws no faces, so its outline is shown in every mode (#272)
+      const invisible = ownOpacity(material) === 0;
+      edges.visible = invisible;
+      if (invisible) edges.userData[OUTLINE_ONLY] = true;
       edges.userData.arrayId = arrayDef.id;
       group.add(edges);
     } else {

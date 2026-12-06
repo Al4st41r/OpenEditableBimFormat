@@ -79,3 +79,73 @@ describe('arrays of objects', () => {
   });
 });
 import { symbolParts as symbolParts_ } from './symbolParts.js';
+
+import * as THREE from 'three';
+import { opacityLookup } from './loadObject.js';
+import { applyRenderMode, applyXray, XRAY_OPACITY } from '../scene/renderMode.js';
+
+describe('a door, window or tie takes its material\'s opacity (#272)', () => {
+  const tie = { geometry_definition: 'parts', parts: [{ shape: 'cylinder', axis: 'y', radius_m: 0.002, length_m: 0.2, material_id: 'steel', offset_m: { x: 0, y: 0, z: 0 } }] };
+  const door = { parameters: { width_m: 0.9, depth_m: 0.045, height_m: 2.1, material: 'glass' } };
+  const east = { id: 'p', segments: [{ type: 'line', start: { x: 0, y: 0, z: 0 }, end: { x: 10, y: 0, z: 0 } }] };
+  const build = (sym, mat, opacity, inOpening = null) => {
+    const mats = [{ id: mat, colour_hex: '#aabbcc', opacity }];
+    return buildObjectGroup(objectPlacement({ path_position: 1 }, sym, east, inOpening), 'o',
+      symbolParts_(sym), colourLookup(mats), opacityLookup(mats));
+  };
+  const faces = (g) => g.children.find((c) => c.isInstancedMesh);
+  const outline = (g) => g.children.find((c) => c.name === 'object-edges');
+  const hole = { path_position: 0.55, width_m: 0.9, sill_height_m: 0 };
+
+  it('opacityLookup gives the library opacity by id, 1 for none or a missing material', () => {
+    const of = opacityLookup([{ id: 'a', opacity: 0.15 }, { id: 'b', opacity: 0 }, { id: 'c' }]);
+    expect(of('a')).toBe(0.15);
+    expect(of('b')).toBe(0);
+    expect(of('c')).toBe(1);
+    expect(of('x')).toBe(1);
+  });
+
+  for (const [what, sym, mat, inOpening] of [['a door in an opening', door, 'glass', hole], ['a tie', tie, 'steel', null]]) {
+    it(`${what} at 0.15 is see-through and writes no depth`, () => {
+      const m = faces(build(sym, mat, 0.15, inOpening)).material;
+      expect(m.opacity).toBeCloseTo(0.15);
+      expect(m.transparent).toBe(true);
+      expect(m.depthWrite).toBe(false);
+      expect(m.color.getHexString()).toBe('aabbcc');
+    });
+    it(`${what} at 0 draws no faces but keeps its outline in every mode, and can still be picked`, () => {
+      const g = build(sym, mat, 0, inOpening);
+      expect(faces(g).material.opacity).toBe(0);
+      expect(faces(g).material.transparent).toBe(true);
+      for (const mode of ['solid', 'lines', 'solid+edges']) {
+        applyRenderMode(g, mode);
+        expect(outline(g).visible).toBe(true);
+        expect(faces(g).visible).toBe(true);
+      }
+      g.updateMatrixWorld(true);
+      const ray = new THREE.Raycaster(new THREE.Vector3(1, -5, inOpening ? 1 : 0), new THREE.Vector3(0, 1, 0));
+      expect(ray.intersectObject(faces(g)).length).toBeGreaterThan(0);
+    });
+    it(`${what} with no opacity stays solid`, () => {
+      const m = faces(build(sym, mat, undefined, inOpening)).material;
+      expect(m.opacity).toBe(1);
+      expect(m.transparent).toBe(false);
+    });
+  }
+
+  it('X-ray on then off gives a tie back its own opacity, not 1', () => {
+    const g = build(tie, 'steel', 0.15);
+    const m = faces(g).material;
+    applyXray(g, true);
+    expect(m.opacity).toBeCloseTo(Math.min(XRAY_OPACITY, 0.15));
+    applyXray(g, false);
+    expect(m.opacity).toBeCloseTo(0.15);
+    expect(m.transparent).toBe(true);
+    const solid = build(tie, 'steel', undefined);
+    applyXray(solid, true);
+    expect(faces(solid).material.opacity).toBeCloseTo(XRAY_OPACITY);
+    applyXray(solid, false);
+    expect(faces(solid).material.opacity).toBe(1);
+    expect(faces(solid).material.transparent).toBe(false);
+  });
+});

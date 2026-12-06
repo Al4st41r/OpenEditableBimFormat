@@ -21,7 +21,7 @@ import { applyOpacity } from './scene/materialOpacity.js';
 import { applyJunctionClipping, buildCustomJunctionMesh, buildJunctionDetailMeshes } from './junction-renderer.js';
 import { ensureDetailMaterials } from './detail/detailMaterials.js';
 import { applyCsgJunctions } from './junction-csg.js';
-import { buildObjectGroup, colourLookup } from './loader/loadObject.js';
+import { buildObjectGroup, colourLookup, opacityLookup } from './loader/loadObject.js';
 import { cutOpenings, openingFaces } from './geometry/openingCut.js';
 import { buildOpeningOutline } from './loader/loadOpening.js';
 import { buildArrayGroup }       from './array/arrayRenderer.js';
@@ -199,7 +199,8 @@ function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], 
   }
 
   const objectColour = colourLookup(materials);
-  for (const { object, placement, parts } of objects) currentGroup.add(buildObjectGroup(placement, object.id, parts, objectColour));
+  const objectOpacity = opacityLookup(materials);   // a see-through material is drawn see-through on a door or tie (#272)
+  for (const { object, placement, parts } of objects) currentGroup.add(buildObjectGroup(placement, object.id, parts, objectColour, objectOpacity));
 
   scene.add(currentGroup);
 
