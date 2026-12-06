@@ -52,12 +52,15 @@
     note(Math.abs((sw.min.x + sw.max.x) / 2) < 0.5 && Math.abs((sw.min.y + sw.max.y) / 2) < 0.5, 'assign: the new geometry sits at the SW corner', { x: +((sw.min.x + sw.max.x) / 2).toFixed(3), y: +((sw.min.y + sw.max.y) / 2).toFixed(3) });
     note(marker('junction-sw-corner').detailId === id, 'assign: SW marker has the detail again');
 
-    // mirror NE: the trim block should move to the other side of the through wall (the east wall at x = 5.4)
-    const ne0 = box3(groupOf('junction-ne-corner')); const cx0 = (ne0.min.x + ne0.max.x) / 2;
+    // mirror NE. The detail's members fit the two walls, so since #207 it is placed by the walls (cornerFrame in
+    // detailFrame.js) and detail_mirrored does not move it: the trim block stays on the outer face of the east wall
+    // (centreline x = 5.4, outer face x = 5.545). The flag is still saved and the groups are rebuilt.
+    const g0 = groupOf('junction-ne-corner');
+    const ne0 = box3(g0); const cx0 = (ne0.min.x + ne0.max.x) / 2;
     const cb = pbox('junction-ne-corner').querySelector('input[type=checkbox]'); cb.checked = true; cb.dispatchEvent(new P.Event('change', { bubbles: true }));
-    await until(() => { const g = groupOf('junction-ne-corner'); if (!g) return false; const b = box3(g); return Math.abs((b.min.x + b.max.x) / 2 - cx0) > 0.1; });
+    await until(() => J('junction-ne-corner').detail_mirrored === true && /junction-ne-corner updated/.test(E.status()) && groupOf('junction-ne-corner') && groupOf('junction-ne-corner') !== g0);
     const ne1 = box3(groupOf('junction-ne-corner')); const cx1 = (ne1.min.x + ne1.max.x) / 2;
-    note(cx0 > 5.4 && cx1 < 5.4, 'mirror: NE block moved from the east face to the west face of the east wall', { before: +cx0.toFixed(3), after: +cx1.toFixed(3) });
+    note(cx0 > 5.545 && Math.abs(cx1 - cx0) < 1e-6, 'mirror: at a fitted corner the NE block stays on the outer face of the east wall', { before: +cx0.toFixed(3), after: +cx1.toFixed(3) });
     note(J('junction-ne-corner').detail_mirrored === true && E.detailGroups(id).length === 4, 'mirror: flag saved and still four groups');
 
     // override SE width to the maximum

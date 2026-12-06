@@ -12,10 +12,10 @@
   // wait for the state a check expects instead of a fixed pause (#186); on a timeout the check after it reports FAIL
   const wait = (cond, ms) => until(() => { try { return cond(); } catch { return false; } }, ms).catch(() => {});
   const set = async (id, v, done) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(done); };
-  const xSpan = (elementId) => {
+  const xRange = (elementId) => {
     let lo = Infinity, hi = -Infinity;
     E.scene().traverse((o) => { if (o.isMesh && o.userData?.elementId === elementId) { const a = o.geometry.attributes.position; for (let i = 0; i < a.count; i++) { lo = Math.min(lo, a.getX(i)); hi = Math.max(hi, a.getX(i)); } } });
-    return hi - lo;
+    return { lo, hi };
   };
   (async () => {
     try {
@@ -35,10 +35,15 @@
       await set('field-ifc_type', 'IfcWallStandardCase', () => file(`elements/${id}.json`).ifc_type === 'IfcWallStandardCase');
       note(file(`elements/${id}.json`).ifc_type === 'IfcWallStandardCase', 'IFC type written');
 
-      const before = xSpan(id);
-      // the re-render removes the wall's meshes before it rebuilds them, so wait for the rebuilt span
-      await set('field-start_offset', '1000', () => file(`elements/${id}.json`).start_offset === 1 && Math.abs(xSpan(id) - (before - 1)) < 0.01);
-      note(file(`elements/${id}.json`).start_offset === 1 && Math.abs(xSpan(id) - (before - 1)) < 0.01, 'start offset 1000 mm shortens the wall by 1 m', { before, after: xSpan(id) });
+      // The south wall runs east to west, so its start is the east end. At a corner its layers run past the path node
+      // to meet the through wall's layers (#206: the brick leaf reaches x = 5.443), so a 1 m start offset takes the
+      // east end from the corner to a square end 1 m along the path (x = 4.4); the west end does not move.
+      const startX = file(`paths/path-wall-south-gf.json`).segments[0].start.x;
+      const before = xRange(id);
+      const offsetDone = () => { const r = xRange(id); return file(`elements/${id}.json`).start_offset === 1 && Math.abs(r.hi - (startX - 1)) < 0.001 && Math.abs(r.lo - before.lo) < 0.001; };
+      // the re-render removes the wall's meshes before it rebuilds them, so wait for the rebuilt range
+      await set('field-start_offset', '1000', offsetDone);
+      note(offsetDone(), 'start offset 1000 mm ends the wall 1 m along the path from its start', { before, after: xRange(id) });
 
       await set('field-sweep_mode', 'twisted', () => !!document.getElementById('field-twist_per_metre'));
       note(!!document.getElementById('field-twist_per_metre'), 'twisted sweep shows the twist rate');
