@@ -1191,9 +1191,10 @@ def _pset_template():
 
 def _common_pset_for(entity):
     """The IFC4 Pset_<Class>Common for the entity's class, or its nearest supertype's
-    (IfcWallStandardCase -> Pset_WallCommon). None when there is none (IfcBuildingElementPart)."""
+    (IfcWallStandardCase -> Pset_WallCommon; IfcBuildingElementPart -> Pset_ElementComponentCommon). None when
+    there is none."""
     template = _pset_template()
-    decl = entity.wrapped_data.declaration()
+    decl = entity.wrapped_data.declaration().as_entity()   # an entity declaration: a plain declaration has no supertype
     while decl is not None:
         pset = template.get_by_name(f"Pset_{decl.name()[3:]}Common")
         if pset is not None:

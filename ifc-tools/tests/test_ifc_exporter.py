@@ -279,6 +279,18 @@ def test_a_wallstandardcase_keeps_pset_wallcommon(tmp_path):
     assert _psets(wall)["Pset_WallCommon"]["FireRating"] == "REI 60"
 
 
+def test_a_wallstandardcase_takes_another_class_s_common_set_as_pset_wallcommon(tmp_path):
+    """IfcWallStandardCase has no common set of its own: the walk up to IfcWall's must not fail (found in #248)."""
+    ifc = _export(tmp_path, mapping={
+        "classes": {"IfcWall": "IfcWallStandardCase"},
+        "property_sets": {"fire_rating": {"pset": "Pset_SlabCommon", "name": "FireRating"}},
+    })
+    wall = next(w for w in ifc.by_type("IfcWallStandardCase") if "South external" in (w.Name or ""))
+    psets = _psets(wall)
+    assert "Pset_SlabCommon" not in psets
+    assert psets["Pset_WallCommon"]["FireRating"] == "REI 60"
+
+
 def test_the_mapping_can_change_the_class_and_a_material_name(tmp_path):
     ifc = _export(tmp_path, mapping={
         "$schema": "oebf://schema/0.1/ifc-mapping", "type": "IfcMapping",
