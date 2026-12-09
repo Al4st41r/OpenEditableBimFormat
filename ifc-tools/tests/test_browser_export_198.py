@@ -144,3 +144,93 @@ def test_browser_containment_matches_the_python_exporter(both_exports):
     else:
         # every name has an em dash: the browser exporter must STEP-encode it (#247) for the names to match at all
         assert len(common) == len(js_p) == 5
+
+
+# --- Property sets: the browser exporter against the Python one (#248) --------------------------------------------
+
+def _psets_by_id(f, ids):
+    """{OebfId: {pset name: {property: (IFC value type, value)}}} for the products whose OEBF_Element id is in ids.
+    The OEBF_Junction_<id> sets are left out: the browser exporter does not write junctions."""
+    out = {}
+    for p in f.by_type("IfcProduct"):
+        oebf_id = E.get_pset(p, "OEBF_Element", "OebfId")
+        if oebf_id not in ids:
+            continue
+        sets = {}
+        for rel in p.IsDefinedBy or ():
+            pset = rel.RelatingPropertyDefinition
+            if not pset.is_a("IfcPropertySet") or pset.Name.startswith("OEBF_Junction_"):
+                continue
+            props = {}
+            for prop in pset.HasProperties:
+                v = prop.NominalValue
+                props[prop.Name] = (v.is_a(), round(v.wrappedValue, 9) if isinstance(v.wrappedValue, float) else v.wrappedValue)
+            sets[pset.Name] = props
+        out[oebf_id] = sets
+    return out
+
+
+@pytest.fixture(scope="module", params=["nmb-two-storey", "terraced-house", "membrane-trial"])
+def pset_exports(request, tmp_path_factory):
+    bundle = EXAMPLES / f"{request.param}.oebf"
+    out = tmp_path_factory.mktemp(f"psets-{request.param}")
+    py, js = out / "py.ifc", out / "js.ifc"
+    export_ifc(bundle, py)
+    run = subprocess.run(["node", str(SCRIPT), str(bundle), str(js)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    return bundle, ifcopenshell.open(str(py)), ifcopenshell.open(str(js))
+
+
+def test_browser_property_sets_match_the_python_exporter(pset_exports):
+    """Per element and slab: the same set names, property names, value types and values (#248)."""
+    bundle, py, js = pset_exports
+    model = json.loads((bundle / "model.json").read_text())
+    ids = set(model.get("elements", [])) | set(model.get("slabs", []))
+    js_p, py_p = _psets_by_id(js, ids), _psets_by_id(py, ids)
+    assert js_p, "the browser export has no OEBF_Element identity sets"
+    # every entity the browser exports, the Python exporter exports too (it also writes some the browser skips)
+    assert js_p.keys() <= py_p.keys()
+    assert {i: js_p[i] for i in js_p} == {i: py_p[i] for i in js_p}
+    if bundle.name.startswith("terraced"):
+        assert any("Pset_WallCommon" in s for s in js_p.values())
+    if bundle.name.startswith("nmb"):
+        assert any("OEBF_Properties" in s for s in js_p.values())
+
+
+def test_browser_fits_common_sets_to_the_class_as_the_python_exporter(tmp_path):
+    """A membrane IfcCovering, a slab and walls under a mapping that also changes the wall class (#219, #248):
+    Pset_CoveringCommon without LoadBearing, Pset_SlabCommon, Pset_WallCommon on an IfcWallStandardCase, and the
+    leftovers, a non-ASCII value among them, in OEBF_Properties, all as the Python exporter writes them."""
+    bundle = tmp_path / "m.oebf"
+    shutil.copytree(EXAMPLES / "membrane-trial.oebf", bundle)
+    model = json.loads((bundle / "model.json").read_text())
+    extra = {"fire_rating": "REI 30", "load_bearing": False, "u_value_W_m2K": 0.25, "note": "Façade – north",
+             "count": 3, "ratio": 0.5, "nmb_type": None}
+    for folder in ("elements", "slabs"):
+        for oebf_id in model.get(folder, []):
+            path = bundle / folder / f"{oebf_id}.json"
+            data = json.loads(path.read_text())
+            data["properties"] = {**data.get("properties", {}), **extra}
+            path.write_text(json.dumps(data))
+    (bundle / "ifc").mkdir(exist_ok=True)
+    mapping = json.loads((EXAMPLES / "terraced-house.oebf" / "ifc" / "mapping.json").read_text())
+    mapping["classes"] = {"IfcWall": "IfcWallStandardCase"}
+    (bundle / "ifc" / "mapping.json").write_text(json.dumps(mapping))
+    py, js = tmp_path / "py.ifc", tmp_path / "js.ifc"
+    export_ifc(bundle, py)
+    run = subprocess.run(["node", str(SCRIPT), str(bundle), str(js)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    ids = set(model.get("elements", [])) | set(model.get("slabs", []))
+    js_f, py_f = ifcopenshell.open(str(js)), ifcopenshell.open(str(py))
+    js_p, py_p = _psets_by_id(js_f, ids), _psets_by_id(py_f, ids)
+    assert js_p.keys() == py_p.keys() == ids
+    assert js_p == py_p
+    covering = js_f.by_type("IfcCovering")[0]
+    assert covering.PredefinedType == "MEMBRANE"
+    sets = E.get_psets(covering)
+    assert sets["Pset_CoveringCommon"]["FireRating"] == "REI 30"
+    assert "LoadBearing" not in sets["Pset_CoveringCommon"]
+    assert sets["OEBF_Properties"]["load_bearing"] is False
+    assert sets["OEBF_Properties"]["note"] == "Façade – north"
+    walls = js_f.by_type("IfcWallStandardCase")
+    assert walls and "Pset_WallCommon" in E.get_psets(walls[0])

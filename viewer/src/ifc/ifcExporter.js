@@ -10,6 +10,7 @@
 import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, runOn, chordPieces } from './ifcWallPlan.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
+import { loadMapping, mappedClass, propertySets, typedValue } from './ifcPsets.js';
 
 const WALL_HEIGHT = 2.7; // default wall height (metres)
 // IfcMaterialLayer / IfcMaterialConstituent Category for each OEBF layer function (as ifc_exporter.LAYER_CATEGORY)
@@ -57,6 +58,9 @@ export function wallLayers(profile) {
 /**
  * Export the current bundle to IFC4 STEP format.
  *
+ * Each element and slab carries its OEBF_Element identity set and its properties, mapped through ifc/mapping.json
+ * (see ifcPsets.js), as the Python exporter writes them (#248); the mapping's classes are applied too.
+ *
  * @param {object} adapter  — FsaAdapter or MemoryAdapter
  * @param {object} [options]
  * @param {boolean} [options.partsPerPiece] — write a wall of several pieces (legs, curves, the runs of a sloping wall)
@@ -73,6 +77,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
   let matsLib = { materials: [] };
   try { matsLib = await adapter.readJson('materials/library.json'); } catch { /* no materials */ }
   const matById = Object.fromEntries(matsLib.materials.map(m => [m.id, m]));
+  const mapping = await loadMapping(adapter);
 
   const gen = new IfcGen();
 
@@ -110,8 +115,12 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
       let   profile = null;
       try { profile = await adapter.readJson(`profiles/${elem.profile_id}.json`); } catch { /* no profile */ }
 
-      const id = gen.wall(elem, path, profile, matById, ctxId, { partsPerPiece });
-      if (id) contained.get(storeyOf(elem, elemId)).push(id);
+      const ifcClass = mappedClass(mapping, elem.ifc_type || 'IfcWall');
+      const id = gen.wall(elem, path, profile, matById, ctxId, { partsPerPiece, ifcClass });
+      if (id) {
+        gen.entityPsets(id, ifcClass, elemId, elem.properties, mapping);
+        contained.get(storeyOf(elem, elemId)).push(id);
+      }
     } catch (e) {
       console.warn(`IFC export: skipping element ${elemId}: ${e.message}`);
     }
@@ -128,8 +137,15 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
         try { profile = await adapter.readJson(`profiles/${slab.profile_id}.json`); } catch { /* no profile */ }
       }
 
-      const id = gen.slab(slab, path, matById, ctxId, profile);
-      if (id) contained.get(storeyOf(slab, slabId)).push(id);
+      // a membrane slab (a DPM laid as its own sheet) is an IfcCovering of type MEMBRANE, as the Python exporter (#127)
+      const membrane = slab.function === 'membrane' || matById[slab.material_id]?.category === 'membrane';
+      const ifcClass = membrane ? 'IfcCovering' : mappedClass(mapping, slab.ifc_type || 'IfcSlab');
+      const kind = { ifcClass, predefined: membrane ? '.MEMBRANE.' : '$.FLOOR.$' };
+      const id = gen.slab(slab, path, matById, ctxId, profile, kind);
+      if (id) {
+        gen.entityPsets(id, ifcClass, slabId, slab.properties, mapping);
+        contained.get(storeyOf(slab, slabId)).push(id);
+      }
     } catch (e) {
       console.warn(`IFC export: skipping slab ${slabId}: ${e.message}`);
     }
@@ -392,7 +408,7 @@ class IfcGen {
     return body;
   }
 
-  wall(elem, pathData, profile, matById, ctxId, { partsPerPiece = false } = {}) {
+  wall(elem, pathData, profile, matById, ctxId, { partsPerPiece = false, ifcClass = null } = {}) {
     const pieces = planPieces(pathData);
     if (!pieces.length) {
       console.warn(`IFC export: skipping ${elem.description || elem.id}: its path has no length in plan`);
@@ -455,7 +471,7 @@ class IfcGen {
 
     // Wall entity
     const name     = elem.description || 'Wall';
-    const stepType = (elem.ifc_type || 'IfcWall').toUpperCase();
+    const stepType = (ifcClass || elem.ifc_type || 'IfcWall').toUpperCase();
     const wallId   = this._emit(this._id(), stepType,
       `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), prodShape ? this._ref(prodShape) : '$', '$', '$.NOTDEFINED.$');
@@ -712,7 +728,7 @@ class IfcGen {
     return { lp, bodies, axisRep, clipped: true };
   }
 
-  slab(slabData, pathData, matById, ctxId, profile = null) {
+  slab(slabData, pathData, matById, ctxId, profile = null, kind = {}) {
     const elevation = slabData.elevation_m ?? 0;
     const thickness = slabData.thickness_m ?? 0.2;
 
@@ -727,7 +743,7 @@ class IfcGen {
     const lp       = this.localPlace(place3d);
 
     if (usesStackedProfile(slabData, profile)) {
-      const id = this._stackedSlab(slabData, pathData, profile, matById, ctxId, lp);
+      const id = this._stackedSlab(slabData, pathData, profile, matById, ctxId, lp, kind);
       if (id) return id;
     }
 
@@ -752,10 +768,10 @@ class IfcGen {
       '$', '$', `(${this._ref(shapeRep)})`);
 
     // Slab entity
-    const stepType = (slabData.ifc_type || 'IfcSlab').toUpperCase();
+    const stepType = (kind.ifcClass || slabData.ifc_type || 'IfcSlab').toUpperCase();
     const slabId   = this._emit(this._id(), stepType,
       `'${_guid()}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
-      this._ref(lp), this._ref(prodShape), '$', '$.FLOOR.$');
+      this._ref(lp), this._ref(prodShape), '$', kind.predefined ?? '$.FLOOR.$');
 
     // Material
     const matInfo = matById[slabData.material_id] ?? {};
@@ -779,7 +795,7 @@ class IfcGen {
    * IFCMATERIALCONSTITUENTSET, one constituent per layer, each tied to its solids by an IFCSHAPEASPECT of the same name.
    * Returns the slab's id, or null (writing nothing) when the profile gives no solid.
    */
-  _stackedSlab(slabData, pathData, profile, matById, ctxId, lp) {
+  _stackedSlab(slabData, pathData, profile, matById, ctxId, lp, kind = {}) {
     const elevation = slabData.elevation_m ?? 0;
     const polygon = slabPolygon(pathData);
     const layers = stackedSlabLayers(slabData, profile);
@@ -820,10 +836,10 @@ class IfcGen {
     const shapeRep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'",
       this._refs(order.flatMap(i => byLayer.get(i))));
     const prodShape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(shapeRep)})`);
-    const stepType = (slabData.ifc_type || 'IfcSlab').toUpperCase();
+    const stepType = (kind.ifcClass || slabData.ifc_type || 'IfcSlab').toUpperCase();
     const slabId = this._emit(this._id(), stepType,
       `'${_guid()}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
-      this._ref(lp), this._ref(prodShape), '$', '$.FLOOR.$');
+      this._ref(lp), this._ref(prodShape), '$', kind.predefined ?? '$.FLOOR.$');
 
     const mats = new Map();
     const material = (mid) => {
@@ -863,6 +879,30 @@ class IfcGen {
     }
     this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${_guid()}'`, '$', '$', '$', `(${this._ref(slabId)})`, this._ref(relating));
     return slabId;
+  }
+
+  // ── Property sets ────────────────────────────────────────────────────────
+
+  /**
+   * An IFCPROPERTYSET of IFCPROPERTYSINGLEVALUEs on `productId`, tied to it by an IFCRELDEFINESBYPROPERTIES. `props`
+   * is { name: value }; each value is typed for its set (ifcPsets.typedValue).
+   */
+  propertySet(productId, name, props) {
+    const ids = Object.entries(props).map(([prop, value]) => {
+      const { type, kind, value: v } = typedValue(name, prop, value);
+      return this._emit(this._id(), 'IFCPROPERTYSINGLEVALUE', `'${encodeStepString(prop)}'`, '$',
+        `${type.toUpperCase()}(${_stepValue(v, kind)})`, '$');
+    });
+    if (!ids.length) return null;
+    const pset = this._emit(this._id(), 'IFCPROPERTYSET', `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', this._refs(ids));
+    this._emit(this._id(), 'IFCRELDEFINESBYPROPERTIES', `'${_guid()}'`, '$', '$', '$', `(${this._ref(productId)})`, this._ref(pset));
+    return pset;
+  }
+
+  /** The OEBF_Element identity set, then the entity's properties as ifcPsets.propertySets places them (#248). */
+  entityPsets(productId, ifcClass, oebfId, properties, mapping) {
+    this.propertySet(productId, 'OEBF_Element', { OebfId: oebfId });
+    for (const [name, props] of propertySets(ifcClass, properties, mapping)) this.propertySet(productId, name, props);
   }
 
   // ── Output ───────────────────────────────────────────────────────────────
@@ -919,6 +959,15 @@ function _f(n) {
   let s = String(f);
   if (/e/i.test(s)) s = f.toFixed(12).replace(/0+$/, '');
   return s.includes('.') ? s : `${s}.`;
+}
+
+/** A property value in STEP by its kind (ifcPsets.typedValue): text quoted and encoded, a boolean or logical .T. or
+ * .F., an integer as digits, a real always with a decimal point. */
+function _stepValue(v, kind) {
+  if (kind === 'b' || kind === 'l') return v ? '.T.' : '.F.';
+  if (kind === 'i') return String(Math.trunc(v));
+  if (kind === 'd') return _f(v);
+  return `'${encodeStepString(v)}'`;
 }
 
 /**
