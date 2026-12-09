@@ -200,6 +200,35 @@ describe('FloorTool polygon mode', () => {
   });
 });
 
+// ── Default slab profile (#249) ──────────────────────────────────────────────
+
+describe('FloorTool polygon mode with a default slab profile', () => {
+  const PROFILES = {
+    'profiles/fl-top.json': { id: 'fl-top', profile_type: 'slab', alignment: 'top-face', assembly: [{ material_id: 'mat-a', thickness: 0.05 }, { material_id: 'mat-b', thickness: 0.2 }] },
+    'profiles/wall-a.json': { id: 'wall-a', profile_type: 'wall', alignment: 'center', assembly: [{ material_id: 'mat-a', thickness: 0.1 }] },
+  };
+  const readProfile = (rel) => (PROFILES[rel] ? Promise.resolve(PROFILES[rel]) : Promise.reject(new Error('no profile')));
+  const slabOf = (adapter) => JSON.parse(adapter._map.get([...adapter._map.keys()].find(k => k.startsWith('slabs/'))));
+
+  test('writes the default profile on the new slab, with its band total as the thickness', async () => {
+    const { tool, adapter, created } = makeTool({ profileId: 'fl-top', readProfile });
+    await tool._onCommit(TRIANGLE, false);
+    const slab = slabOf(adapter);
+    expect(slab.profile_id).toBe('fl-top');
+    expect(slab.thickness_m).toBe(0.25);
+    expect(slab).not.toHaveProperty('profile_x_axis');   // world +x, the schema's default
+    expect(created[0].profileId).toBe('fl-top');
+  });
+
+  test('leaves the profile out when the default is not a slab profile aligned to a face', async () => {
+    const { tool, adapter } = makeTool({ profileId: 'wall-a', readProfile });
+    await tool._onCommit(TRIANGLE, false);
+    const slab = slabOf(adapter);
+    expect(slab).not.toHaveProperty('profile_id');
+    expect(slab.thickness_m).toBe(0.2);
+  });
+});
+
 // ── Path mode ─────────────────────────────────────────────────────────────────
 
 describe('FloorTool path mode', () => {

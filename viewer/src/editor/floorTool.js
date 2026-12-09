@@ -6,7 +6,10 @@
  *   Polygon mode (default, closeable:true):
  *     Click to place boundary vertices. Commit when polygon closed (click near
  *     first point, press C, or double-click). Writes a closed Path entity and a
- *     Slab entity. Renders a slab mesh via buildSlabMeshData if available.
+ *     Slab entity. When the default slab profile is a slab profile aligned to a
+ *     face (top-face or bottom-face), the slab names it (profile_id) and takes
+ *     its band total as thickness_m; profile_x_axis is left out, so profile x
+ *     runs along world +x, the schema's default (#249). Renders the slab's mesh.
  *
  *   Path mode (Shift toggles):
  *     Click to place a polyline. Commits on Enter or double-click. Writes an
@@ -29,6 +32,8 @@ import { buildProfileShape } from '../loader/loadProfile.js';
 import { sweepProfile } from '../geometry/sweep.js';
 import { buildThreeMesh } from '../scene/buildMesh.js';
 import { buildSlabMeshData } from '../loader/loadSlab.js';
+import { buildStackedSlabMeshes, usesStackedProfile } from '../geometry/slabProfile.js';
+import { withSlabProfile } from './slabProfileFields.js';
 
 export class FloorTool {
   /**
@@ -151,7 +156,7 @@ export class FloorTool {
       segments,
     };
 
-    const slabData = {
+    let slabData = {
       '$schema':         'oebf://schema/0.1/slab',
       id:                slabId,
       type:              'Slab',
@@ -164,6 +169,10 @@ export class FloorTool {
       description:       'Floor slab',
     };
 
+    // The default slab profile, when it is one a slab may name (a slab profile aligned to a face, #249)
+    const profile = await this._stackedDefaultProfile();
+    if (profile) slabData = withSlabProfile(slabData, profile.id, profile);
+
     // Write entities to bundle
     try {
       await this._ensureUnsetMaterial?.();
@@ -174,26 +183,40 @@ export class FloorTool {
       return;
     }
 
-    // Attempt slab mesh rendering
+    // Attempt slab mesh rendering: one solid per profile layer, or the plain slab
     try {
-      const meshData = buildSlabMeshData(slabData, pathData);
       const colour = '#c8a96e'; // default finish colour from style guide
-      const mesh = buildThreeMesh({
-        vertices:    meshData.vertices,
-        normals:     meshData.normals,
-        indices:     meshData.indices,
-        colour:      meshData.materialId ? (this._matMap[meshData.materialId]?.colour_hex ?? colour) : colour,
-        opacity:     meshData.materialId ? this._matMap[meshData.materialId]?.opacity : undefined,
-        elementId:   slabId,
-        description: 'Floor slab',
-      });
-      this._modelGroup.add(mesh);
+      const entries = profile ? buildStackedSlabMeshes(slabData, pathData, profile) : [buildSlabMeshData(slabData, pathData)];
+      for (const meshData of entries) {
+        const mat = meshData.materialId ? this._matMap[meshData.materialId] : undefined;
+        this._modelGroup.add(buildThreeMesh({
+          vertices:    meshData.vertices,
+          normals:     meshData.normals,
+          indices:     meshData.indices,
+          colour:      mat?.colour_hex ?? (profile ? '#888888' : colour),
+          opacity:     mat?.opacity,
+          elementId:   slabId,
+          description: 'Floor slab',
+        }));
+      }
     } catch (e) {
       console.warn('[FloorTool] Slab mesh skipped:', e.message);
     }
 
     if (this._onElementCreated) {
-      this._onElementCreated({ id: slabId, pathId, pathData, profileId: null, type: 'slab' });
+      this._onElementCreated({ id: slabId, pathId, pathData, profileId: profile?.id ?? null, type: 'slab' });
+    }
+  }
+
+  /** The default slab profile, read, when it is a slab profile aligned to a face; else null (a plain slab). */
+  async _stackedDefaultProfile() {
+    const id = this._getDefaultSlabProfile?.();
+    if (!id) return null;
+    try {
+      const profile = await this._readProfile(`profiles/${id}.json`);
+      return usesStackedProfile({ profile_id: id }, profile) ? { ...profile, id } : null;
+    } catch {
+      return null;
     }
   }
 

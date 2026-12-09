@@ -19,6 +19,8 @@ import { buildThreeMesh, resetDepthBias } from '../scene/buildMesh.js';
 import { applyOpacity } from '../scene/materialOpacity.js';
 import { applyJunctionClipping, buildCustomJunctionMesh, buildJunctionDetailMeshes } from '../junction-renderer.js';
 import { sweepOptionsFromElement } from '../geometry/sweep.js';
+import { usesStackedProfile, buildStackedSlabMeshes } from '../geometry/slabProfile.js';
+import { faceAlignedSlabProfileIds, slabProfilePickerOptions, slabAxisOptions, withSlabProfile, withSlabAxis, axisFromAngle, angleOfAxis } from './slabProfileFields.js';
 import {
   elementFieldSpecs, slabFieldSpecs, withMaterialOptions, storeyFieldSpecs, parseFieldValue, applyFieldValue,
   pathSummary, storeyHeights, IFC_ELEMENT_TYPES, fieldValue, TOP_START, TOP_END, splitEndFields,
@@ -1259,6 +1261,14 @@ async function _loadBundleFromAdapter(adapter) {
       const slab     = await adapter.readJson(`slabs/${slabId}.json`);
       const pathData = await adapter.readJson(`paths/${slab.boundary_path_id}.json`);
       const mat      = matMap[slab.material_id];
+      const profile  = await _stackedSlabProfile(slab, (rel) => adapter.readJson(rel));
+      if (profile) {   // laid up from a slab profile aligned to a face, as the viewer draws it (#221, #249)
+        for (const entry of buildStackedSlabMeshes(slab, pathData, profile)) {
+          const m = matMap[entry.materialId];
+          meshes.push({ ...entry, colour: m?.colour_hex ?? '#888888', opacity: m?.opacity, membrane: isMembrane({ function: entry.function, material: m }) });
+        }
+        continue;
+      }
       meshes.push({
         ...buildSlabMeshData(slab, pathData),
         colour: mat?.colour_hex ?? '#888888',
@@ -1775,10 +1785,14 @@ async function _reRenderElement(elementId, updatedPathData, { neighbours = true 
         const matData  = activeProfileMap[slabJson.material_id];
         const colour   = matData?.colour_hex ?? '#888888';
         const { buildSlabMeshData: bsm } = await import('../loader/loadSlab.js');
+        const profile  = await _stackedSlabProfile(slabJson, (rel) => readEntity(adapter, rel));
         if (gen !== _renderGen) return;
-        const meshData = bsm(slabJson, updatedPathData);
-        if (gen !== _renderGen) return;
-        editorScene.modelGroup.add(buildThreeMesh({ ...meshData, colour, opacity: matData?.opacity, elementId, description: reg.description }));
+        reg.profileId = slabJson.profile_id;
+        const entries = profile ? buildStackedSlabMeshes(slabJson, updatedPathData, profile) : [bsm(slabJson, updatedPathData)];
+        for (const meshData of entries) {
+          const m = profile ? activeProfileMap[meshData.materialId] : matData;
+          editorScene.modelGroup.add(buildThreeMesh({ ...meshData, colour: profile ? (m?.colour_hex ?? '#888888') : colour, opacity: m?.opacity, elementId, description: reg.description }));
+        }
       } catch (err) {
         console.warn(`[OEBF] _reRenderElement slab ${elementId}:`, err.message);
       }
@@ -1825,6 +1839,15 @@ async function _reRenderElement(elementId, updatedPathData, { neighbours = true 
   } catch (err) {
     console.warn(`[OEBF] _reRenderElement ${elementId}:`, err.message);
   }
+}
+
+/** A slab's profile, read, when the slab is laid up from it (a slab profile aligned to a face); else null. */
+async function _stackedSlabProfile(slab, read) {
+  if (!slab?.profile_id) return null;
+  const profile = await read(`profiles/${slab.profile_id}.json`).catch(() => null);
+  if (usesStackedProfile(slab, profile)) return profile;
+  console.warn(`[OEBF] Slab ${slab.id}: profile ${slab.profile_id} is missing or not a slab profile aligned to a face; drawn as a plain slab`);
+  return null;
 }
 
 let _propsGen = 0;   // a slower, earlier call must not overwrite the panel of a later selection
@@ -1888,12 +1911,97 @@ async function _showElementProps(id) {
     const { main, ends } = splitEndFields(specs);
     _fieldRows(panel, main, entity, commit);
     if (ends.length) _fieldRows(view.fold('properties', 'element.ends', 'Ends and top', { open: true }), ends, entity, commit);
+    if (reg.kind === 'slab') {
+      const profiles = await _readProfiles();
+      if (gen !== _propsGen) return;
+      _addSlabProfileRows(view, id, reg, entity, profiles);
+    }
   }
 
   // Segment lengths: type a new length, 2400, 2.4m or 1200+300 (issue #105)
   _addLengthRows(view, id, reg);
   _addPathRows(view, id, reg);
   if (reg.kind === 'element') { _addOpeningRows(view, id, reg); _addObjectRows(view, id, reg); }
+}
+
+/** Every profile in the bundle, read (a profile that cannot be read is left out). */
+async function _readProfiles() {
+  const out = [];
+  try {
+    for (const name of await adapter.listDir('profiles')) {
+      if (!name.endsWith('.json')) continue;
+      const p = await readEntity(adapter, `profiles/${name}`).catch(() => null);
+      if (p) out.push({ ...p, id: p.id ?? name.replace('.json', '') });
+    }
+  } catch { /* no profiles dir */ }
+  return out;
+}
+
+/**
+ * A slab's profile (a slab profile aligned to a face, or none) and the plan direction of profile x: world +x, along
+ * an edge of the boundary, or an angle (#249). Changes are written to the slab file and the slab is drawn again.
+ */
+function _addSlabProfileRows(view, id, reg, slab, profiles) {
+  const panel = view.fold('properties', 'element.slab-profile', 'Slab profile', { open: true });
+  const select = (elId, options) => {
+    const sel = document.createElement('select');
+    sel.id = elId;
+    sel.style.cssText = FIELD_CSS;
+    for (const o of options) sel.append(Object.assign(document.createElement('option'), { value: o.value, textContent: o.label, selected: o.selected, disabled: !!o.disabled }));
+    return sel;
+  };
+
+  const ids = faceAlignedSlabProfileIds(profiles);
+  const profileSel = select('field-slab-profile', slabProfilePickerOptions(ids, slab.profile_id));
+  profileSel.title = 'A slab profile aligned to the top or bottom face; the slab takes its layers and band thickness';
+  profileSel.addEventListener('change', () => {
+    const pid = profileSel.value;
+    _commitSlabEdit(id, reg, (s) => withSlabProfile(s, pid, profiles.find((p) => p.id === pid)),
+      pid ? `Slab profile set to ${pid}` : 'Slab profile removed');
+  });
+  _propRowWidget(panel, 'Profile', profileSel);
+
+  const hasProfile = !!slab.profile_id;
+  const axisOpts = slabAxisOptions(slab, reg.pathData);
+  const axisSel = select('field-slab-axis', axisOpts);
+  axisSel.disabled = !hasProfile;
+  axisSel.title = 'The plan direction of the profile\'s x: the way its width (and any joists) are laid across the slab';
+  axisSel.addEventListener('change', () => {
+    const o = axisOpts.find((x) => x.value === axisSel.value);
+    _commitSlabEdit(id, reg, (s) => withSlabAxis(s, o?.axis ?? null),
+      o?.axis ? `Profile x axis set ${o.label.toLowerCase()}` : 'Profile x axis set to world +x');
+  });
+  _propRowWidget(panel, 'Profile x axis', axisSel);
+
+  const angle = document.createElement('input');
+  angle.type = 'text';
+  angle.id = 'field-slab-axis-angle';
+  angle.style.cssText = FIELD_CSS;
+  angle.disabled = !hasProfile;
+  angle.title = 'Degrees anticlockwise from world +x; leave empty for world +x';
+  const shown = slab.profile_x_axis ? String(angleOfAxis(slab.profile_x_axis)) : '';
+  angle.value = shown;
+  angle.addEventListener('change', () => {
+    const text = angle.value.trim();
+    const deg = Number(text);
+    if (text !== '' && !Number.isFinite(deg)) { statusBar.textContent = `Could not read "${text}" as an angle in degrees.`; angle.value = shown; return; }
+    _commitSlabEdit(id, reg, (s) => withSlabAxis(s, text === '' ? null : axisFromAngle(deg)),
+      text === '' ? 'Profile x axis set to world +x' : `Profile x axis set to ${deg}°`);
+  });
+  _propRowWidget(panel, 'Profile x angle (°)', angle);
+}
+
+/** Change a slab's file with `edit`, draw it again and show its panel again (the thickness may follow the profile). */
+async function _commitSlabEdit(id, reg, edit, message) {
+  const rel = `slabs/${id}.json`;
+  try {
+    await writeEntity(adapter, rel, edit(await readEntity(adapter, rel)));
+    await _reRenderElement(id, reg.pathData);
+    statusBar.textContent = message;
+    await _showElementProps(id);
+  } catch (e) {
+    statusBar.textContent = `Not saved: ${e.message}`;
+  }
 }
 
 let _lengthAnchor = 'start';

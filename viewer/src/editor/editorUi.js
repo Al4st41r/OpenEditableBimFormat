@@ -55,8 +55,9 @@ export function shortcutFor(e, { typing = false, drawing = false } = {}) {
 }
 
 /**
- * Whether the properties panel offers a profile for this kind of entity. A slab is a boundary, a thickness and a
- * material; it has no profile_id, so a profile picker would only show its first option and could write an invalid
+ * Whether the properties panel offers the element profile picker (every non-detail profile) for this kind of entity.
+ * A slab does not get it: a slab may name only a slab profile aligned to a face, so it has its own picker, limited to
+ * those profiles and with a "none" option (slabProfileFields.js, #249); the general picker could write an invalid
  * field (issue #151).
  *
  * @param {'element'|'slab'|string} kind

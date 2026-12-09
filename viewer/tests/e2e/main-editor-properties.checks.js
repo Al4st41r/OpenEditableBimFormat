@@ -70,6 +70,38 @@
       await set('field-material_id', other, () => file(`slabs/${slabId}.json`).material_id === other);
       note(file(`slabs/${slabId}.json`).material_id === other, 'slab material written to the slab file', { other });
 
+      // slab profile and profile x axis (#249): the demo has no slab profile aligned to a face, so add one
+      await E.adapter().writeJson('profiles/test-slab-top.json', {
+        $schema: 'oebf://schema/0.1/profile', id: 'test-slab-top', type: 'Profile', svg_file: 'profiles/test-slab-top.svg',
+        width: 1, height: 0.2, origin: { x: 0, y: 0 }, alignment: 'top-face', profile_type: 'slab',
+        assembly: [{ layer: 1, name: 'Screed', material_id: other, thickness: 0.05, function: 'finish' },
+          { layer: 2, name: 'Slab', material_id: other, thickness: 0.15, function: 'structure' }],
+      });
+      document.querySelector('#elements-list .tree-item[data-element-id="slab-gf"]').click();
+      await wait(() => [...document.getElementById('field-slab-profile').options].some((o) => o.value === 'test-slab-top'));
+      const slabProfileSel = document.getElementById('field-slab-profile');
+      const profileChoices = [...(slabProfileSel?.options ?? [])].map((o) => o.value);
+      note(!!slabProfileSel && !!document.getElementById('field-slab-axis') && !!document.getElementById('field-slab-axis-angle'), 'slab panel shows the profile and profile x axis fields');
+      note(JSON.stringify(profileChoices) === JSON.stringify(['', 'test-slab-top']), 'slab profile picker lists none and the face-aligned slab profiles only', profileChoices);
+      note(document.getElementById('field-slab-axis').disabled, 'profile x axis is off while the slab has no profile');
+      const slabMeshes = () => { let n = 0; E.scene().traverse((o) => { if (o.isMesh && o.userData?.elementId === slabId) n++; }); return n; };
+      await set('field-slab-profile', 'test-slab-top', () => file(`slabs/${slabId}.json`).profile_id === 'test-slab-top' && slabMeshes() === 2);
+      note(file(`slabs/${slabId}.json`).profile_id === 'test-slab-top' && file(`slabs/${slabId}.json`).thickness_m === 0.2, 'choosing a slab profile writes profile_id and its band thickness', file(`slabs/${slabId}.json`));
+      note(slabMeshes() === 2, 'the slab is drawn again, one solid per profile band', slabMeshes());
+      await wait(() => !document.getElementById('field-slab-axis').disabled);
+      const edge2 = file(`paths/${file(`slabs/${slabId}.json`).boundary_path_id}.json`).segments[1];
+      const len2 = Math.hypot(edge2.end.x - edge2.start.x, edge2.end.y - edge2.start.y);
+      const axisIs = (x, y) => { const a = file(`slabs/${slabId}.json`).profile_x_axis; return !!a && Math.abs(a.x - x) < 1e-5 && Math.abs(a.y - y) < 1e-5; };
+      const along2 = [(edge2.end.x - edge2.start.x) / len2, (edge2.end.y - edge2.start.y) / len2];
+      await set('field-slab-axis', 'edge-2', () => axisIs(...along2));
+      note(axisIs(...along2), 'profile x axis along edge 2 is written to the slab file', file(`slabs/${slabId}.json`).profile_x_axis);
+      await wait(() => document.getElementById('field-slab-axis').value === 'edge-2');   // the panel is shown again
+      await set('field-slab-axis-angle', '30', () => axisIs(Math.cos(Math.PI / 6), 0.5));
+      note(axisIs(Math.cos(Math.PI / 6), 0.5), 'profile x angle 30 degrees is written as a direction', file(`slabs/${slabId}.json`).profile_x_axis);
+      await wait(() => /^Custom/.test(document.getElementById('field-slab-axis').selectedOptions[0].textContent));
+      await set('field-slab-profile', '', () => !('profile_id' in file(`slabs/${slabId}.json`)) && slabMeshes() === 1);
+      note(!('profile_id' in file(`slabs/${slabId}.json`)) && !('profile_x_axis' in file(`slabs/${slabId}.json`)), 'none removes the slab profile and its axis', file(`slabs/${slabId}.json`));
+
       // storey: the demo has one ('Ground Floor'); add a storey 3 m above it so its height is derived
       const demoStoreys = E.storeys().getAll();
       note(demoStoreys.length >= 1, 'the demo has a storey', demoStoreys.map((s) => s.name));
