@@ -7,6 +7,7 @@
   "boundary_path_id": "path-slab",
   "thickness_m": 0.15,
   "material_id": "mat-concrete",
+  "profile_id": "profile-ground-slab",
   "elevation_m": 0.0,
   "parent_group_id": "storey-gf",
   "function": "structure"
