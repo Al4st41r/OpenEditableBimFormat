@@ -16,7 +16,12 @@ const round6 = (v) => Math.round(v * 1e6) / 1e6;
  * @returns {string[]}
  */
 export function faceAlignedSlabProfileIds(profiles) {
-  return [...profiles].filter((p) => p?.id && !p.detail && isStackedSlab(p)).map((p) => p.id).sort();
+  return [...profiles].filter(isFaceAlignedSlabProfile).map((p) => p.id).sort();
+}
+
+/** Whether a profile is one a slab may name: a slab profile aligned to a face, not a sub-assembly. */
+export function isFaceAlignedSlabProfile(p) {
+  return !!(p?.id && !p.detail && isStackedSlab(p));
 }
 
 /**

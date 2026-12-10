@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
-  faceAlignedSlabProfileIds, slabProfilePickerOptions, slabProfileBandTotal, withSlabProfile, withSlabAxis,
+  faceAlignedSlabProfileIds, isFaceAlignedSlabProfile, slabProfilePickerOptions, slabProfileBandTotal, withSlabProfile, withSlabAxis,
   axisFromAngle, angleOfAxis, slabEdges, slabAxisOptions,
 } from './slabProfileFields.js';
 
@@ -22,6 +22,10 @@ const rect = { segments: [
 describe('slab profile picker (#249)', () => {
   test('lists only slab profiles aligned to a face, not sub-assemblies', () => {
     expect(faceAlignedSlabProfileIds([wall, top, centre, bottom, sub])).toEqual(['fl-bottom', 'fl-top']);
+  });
+
+  test('one profile at a time, for the Model tab default slab profile list', () => {
+    expect([wall, top, centre, bottom, sub, null].map(isFaceAlignedSlabProfile)).toEqual([false, true, false, true, false, false]);
   });
 
   test('offers none first, selected when the slab has no profile', () => {

@@ -89,6 +89,9 @@
       note(file(`slabs/${slabId}.json`).profile_id === 'test-slab-top' && file(`slabs/${slabId}.json`).thickness_m === 0.2, 'choosing a slab profile writes profile_id and its band thickness', file(`slabs/${slabId}.json`));
       note(slabMeshes() === 2, 'the slab is drawn again, one solid per profile band', slabMeshes());
       await wait(() => !document.getElementById('field-slab-axis').disabled);
+      note(document.getElementById('field-material_id').disabled
+        && [...document.querySelectorAll('#props-content .note')].some((n) => /set by the profile \(test-slab-top\)/.test(n.textContent)),
+      'a slab laid up from a profile shows its material read-only, with a note');
       const edge2 = file(`paths/${file(`slabs/${slabId}.json`).boundary_path_id}.json`).segments[1];
       const len2 = Math.hypot(edge2.end.x - edge2.start.x, edge2.end.y - edge2.start.y);
       const axisIs = (x, y) => { const a = file(`slabs/${slabId}.json`).profile_x_axis; return !!a && Math.abs(a.x - x) < 1e-5 && Math.abs(a.y - y) < 1e-5; };
@@ -101,6 +104,12 @@
       await wait(() => /^Custom/.test(document.getElementById('field-slab-axis').selectedOptions[0].textContent));
       await set('field-slab-profile', '', () => !('profile_id' in file(`slabs/${slabId}.json`)) && slabMeshes() === 1);
       note(!('profile_id' in file(`slabs/${slabId}.json`)) && !('profile_x_axis' in file(`slabs/${slabId}.json`)), 'none removes the slab profile and its axis', file(`slabs/${slabId}.json`));
+      await wait(() => document.getElementById('field-material_id') && !document.getElementById('field-material_id').disabled);
+      note(!document.getElementById('field-material_id').disabled, 'with no slab profile the material can be edited again');
+
+      // the Model tab's default slab profile list: none first, then face-aligned slab profiles only (the demo has none)
+      const defaults = [...document.getElementById('default-slab-profile').options].map((o) => o.value);
+      note(defaults[0] === '' && defaults.length === 1, 'default slab profile list offers none and no wall profiles', defaults);
 
       // storey: the demo has one ('Ground Floor'); add a storey 3 m above it so its height is derived
       const demoStoreys = E.storeys().getAll();

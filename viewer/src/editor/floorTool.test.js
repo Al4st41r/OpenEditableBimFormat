@@ -52,6 +52,7 @@ function makeTool(overrides = {}) {
     readProfile:           overrides.readProfile ?? (() => Promise.reject(new Error('no profile'))),
     matMap:                {},
     onElementCreated:      (info) => created.push(info),
+    onNotice:              overrides.onNotice,
   });
   return { tool, adapter, created };
 }
@@ -233,7 +234,7 @@ describe('FloorTool polygon mode with a default slab profile', () => {
 
 describe('FloorTool path mode', () => {
   test('ignores fewer than 2 points', async () => {
-    const { tool, adapter, created } = makeTool();
+    const { tool, adapter, created } = makeTool({ profileId: 'profile-slab' });
     tool._pathMode = true;
     await tool._onCommit([{ x: 0, y: 0 }], false);
     expect(created).toHaveLength(0);
@@ -241,7 +242,7 @@ describe('FloorTool path mode', () => {
   });
 
   test('writes a path entity', async () => {
-    const { tool, adapter } = makeTool();
+    const { tool, adapter } = makeTool({ profileId: 'profile-slab' });
     tool._pathMode = true;
     await tool._onCommit(TWO_POINTS, false);
 
@@ -250,7 +251,7 @@ describe('FloorTool path mode', () => {
   });
 
   test('writes an element entity', async () => {
-    const { tool, adapter } = makeTool();
+    const { tool, adapter } = makeTool({ profileId: 'profile-slab' });
     tool._pathMode = true;
     await tool._onCommit(TWO_POINTS, false);
 
@@ -259,7 +260,7 @@ describe('FloorTool path mode', () => {
   });
 
   test('path is open (closed=false)', async () => {
-    const { tool, adapter } = makeTool();
+    const { tool, adapter } = makeTool({ profileId: 'profile-slab' });
     tool._pathMode = true;
     await tool._onCommit(TWO_POINTS, false);
 
@@ -269,7 +270,7 @@ describe('FloorTool path mode', () => {
   });
 
   test('element has correct schema fields for path mode', async () => {
-    const { tool, adapter } = makeTool();
+    const { tool, adapter } = makeTool({ profileId: 'profile-slab' });
     tool._pathMode = true;
     await tool._onCommit(TWO_POINTS, false);
 
@@ -284,7 +285,7 @@ describe('FloorTool path mode', () => {
   });
 
   test('element references correct path_id', async () => {
-    const { tool, adapter } = makeTool();
+    const { tool, adapter } = makeTool({ profileId: 'profile-slab' });
     tool._pathMode = true;
     await tool._onCommit(TWO_POINTS, false);
 
@@ -309,9 +310,23 @@ describe('FloorTool path mode', () => {
   test('onElementCreated not called when adapter write fails in path mode', async () => {
     const adapter = makeAdapter();
     vi.spyOn(adapter, 'writeJson').mockRejectedValue(new Error('disk full'));
-    const { tool, created } = makeTool({ adapter });
+    const { tool, created } = makeTool({ adapter, profileId: 'profile-slab' });
     tool._pathMode = true;
     await tool._onCommit(TWO_POINTS, false);
     expect(created).toHaveLength(0);
+  });
+});
+
+// ── Path mode with no default slab profile (#249 follow-up) ──────────────────
+describe('FloorTool path mode with no default slab profile', () => {
+  test('writes nothing and says why', async () => {
+    const notices = [];
+    const { tool, adapter, created } = makeTool({ onNotice: (m) => notices.push(m) });
+    tool._pathMode = true;
+    await tool._onCommit(TWO_POINTS, false);
+    expect(adapter._map.size).toBe(0);
+    expect(created).toHaveLength(0);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatch(/slab profile/);
   });
 });

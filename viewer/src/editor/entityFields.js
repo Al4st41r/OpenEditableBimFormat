@@ -138,6 +138,21 @@ export function withMaterialOptions(specs, materials = {}) {
     : s));
 }
 
+/**
+ * The slab specs when the slab is laid up from a profile (#249 follow-up): the profile's layers decide what is drawn,
+ * so material_id is shown read-only, with a note. The schema still requires material_id, so it is kept in the file.
+ */
+export function withProfileMaterial(specs, profileId) {
+  if (!profileId) return specs;
+  const out = [];
+  for (const s of specs) {
+    if (s.key !== 'material_id') { out.push(s); continue; }
+    out.push({ ...s, readOnly: true, hint: `Set by the profile ${profileId}: its layers decide the materials drawn` });
+    out.push({ kind: 'note', text: `Material set by the profile (${profileId}); see Materials below.` });
+  }
+  return out;
+}
+
 export function storeyFieldSpecs() {
   return [
     { key: 'name', label: 'Name',      kind: 'name' },

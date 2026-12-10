@@ -14,12 +14,14 @@
  *   Path mode (Shift toggles):
  *     Click to place a polyline. Commits on Enter or double-click. Writes an
  *     open Path entity and an Element entity with the chosen slab profile.
- *     Renders a swept mesh the same way as WallTool.
+ *     Renders a swept mesh the same way as WallTool. An Element needs a
+ *     profile, so with no default slab profile nothing is written and
+ *     onNotice is told why.
  *
  * Constructor opts:
  *   scene, getCamera, constructionPlane, canvas, modelGroup,
  *   adapter, getDefaultSlabProfile, getStoreyZ, getStoreyId,
- *   readProfile, matMap, onElementCreated
+ *   readProfile, matMap, onElementCreated, onNotice
  *
  * onElementCreated is called with { id, pathId, type: 'slab'|'element' }.
  */
@@ -50,6 +52,7 @@ export class FloorTool {
    * @param {(path: string) => Promise<object>} opts.readProfile
    * @param {object}                            opts.matMap  materialId -> material data
    * @param {(info: object) => void}            opts.onElementCreated
+   * @param {(message: string) => void}         [opts.onNotice]  told when a commit writes nothing
    */
   constructor(opts) {
     this._scene                 = opts.scene;
@@ -62,6 +65,7 @@ export class FloorTool {
     this._matMap                = opts.matMap;
     this._ensureUnsetMaterial   = opts.ensureUnsetMaterial;
     this._onElementCreated      = opts.onElementCreated;
+    this._onNotice              = opts.onNotice ?? null;
 
     /** @type {boolean} true = path+Element mode; false = polygon+Slab mode */
     this._pathMode = false;
@@ -226,6 +230,10 @@ export class FloorTool {
     const pathId    = `path-${_uuid()}`;
     const elementId = `element-${_uuid()}`;
     const profileId = this._getDefaultSlabProfile() || null;
+    if (!profileId) {   // an Element requires profile_id
+      this._onNotice?.('Path mode needs a slab profile: choose one in the Model tab, or draw a polygon slab.');
+      return;
+    }
     const storeyZ   = this._getStoreyZ();
     const storeyId  = this._getStoreyId();
 

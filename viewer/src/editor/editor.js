@@ -20,9 +20,9 @@ import { applyOpacity } from '../scene/materialOpacity.js';
 import { applyJunctionClipping, buildCustomJunctionMesh, buildJunctionDetailMeshes } from '../junction-renderer.js';
 import { sweepOptionsFromElement } from '../geometry/sweep.js';
 import { usesStackedProfile, buildStackedSlabMeshes } from '../geometry/slabProfile.js';
-import { faceAlignedSlabProfileIds, slabProfilePickerOptions, slabAxisOptions, withSlabProfile, withSlabAxis, axisFromAngle, angleOfAxis } from './slabProfileFields.js';
+import { faceAlignedSlabProfileIds, isFaceAlignedSlabProfile, slabProfilePickerOptions, slabAxisOptions, withSlabProfile, withSlabAxis, axisFromAngle, angleOfAxis } from './slabProfileFields.js';
 import {
-  elementFieldSpecs, slabFieldSpecs, withMaterialOptions, storeyFieldSpecs, parseFieldValue, applyFieldValue,
+  elementFieldSpecs, slabFieldSpecs, withMaterialOptions, withProfileMaterial, storeyFieldSpecs, parseFieldValue, applyFieldValue,
   pathSummary, storeyHeights, IFC_ELEMENT_TYPES, fieldValue, TOP_START, TOP_END, splitEndFields,
 } from './entityFields.js';
 import { ensureDetailMaterials } from '../detail/detailMaterials.js';
@@ -1060,7 +1060,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   const wallSel = document.getElementById('default-wall-profile');
   const slabSel = document.getElementById('default-slab-profile');
   wallSel.innerHTML = '';
-  slabSel.innerHTML = '';
+  _resetSlabProfileList(slabSel);
   document.getElementById('details-list').innerHTML = '';
   document.getElementById('subassemblies-list').innerHTML = '';
   for (const d of details) _addDetailToTree(d.id);
@@ -1073,8 +1073,8 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
       if (data.detail) { _addSubassemblyToTree(id); continue; }
       const opt = document.createElement('option');
       opt.value = id; opt.textContent = id;
-      wallSel.appendChild(opt.cloneNode(true));
-      slabSel.appendChild(opt);
+      wallSel.appendChild(opt);
+      _offerSlabProfile(slabSel, { ...data, id });
     }
   } catch { /* no profiles dir */ }
 
@@ -1139,6 +1139,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
     modelGroup:          editorScene.modelGroup,
     adapter,
     getDefaultSlabProfile: () => document.getElementById('default-slab-profile').value,
+    onNotice:            (message) => { statusBar.textContent = message; },
     getStoreyZ:          () => storeyManager.getActive()?.z_m ?? 0,
     getStoreyId:         () => storeyManager.getActive()?.id ?? null,
     readProfile:         (path) => readEntity(adapter, path),
@@ -1369,8 +1370,7 @@ async function _ensureDefaultProfile() {
   const opt = document.createElement('option');
   opt.value = 'default-wall';
   opt.textContent = 'default-wall';
-  document.getElementById('default-wall-profile').appendChild(opt);
-  document.getElementById('default-slab-profile').appendChild(opt.cloneNode(true));
+  document.getElementById('default-wall-profile').appendChild(opt);   // a wall profile: not offered as a slab profile
 
   return true;
 }
@@ -1908,9 +1908,15 @@ async function _showElementProps(id) {
   let entity = null;
   try { entity = await readEntity(adapter, entityPath); } catch { /* panel still shows the rest */ }
   if (gen !== _propsGen) return;
+  // The slab's or element's profile; a slab's only when it is laid up from it (a slab profile aligned to a face)
+  const profileId = reg.kind === 'slab' ? entity?.profile_id : reg.profileId;
+  let profile = profileId ? await readEntity(adapter, `profiles/${profileId}.json`).catch(() => null) : null;
+  if (gen !== _propsGen) return;
+  if (reg.kind === 'slab' && !usesStackedProfile(entity, profile)) profile = null;   // drawn as a plain slab
   if (entity) {
     const specs = reg.kind === 'slab'
-      ? withMaterialOptions(slabFieldSpecs(), activeProfileMap)   // names in name order, the id stored (#178)
+      // names in name order, the id stored (#178); read-only when the profile's layers decide what is drawn
+      ? withProfileMaterial(withMaterialOptions(slabFieldSpecs(), activeProfileMap), profile ? profileId : null)
       : elementFieldSpecs(entity, reg.pathData);
     const commit = (key, value) => _commitEntityField(id, reg, entityPath, key, value);
     const { main, ends } = splitEndFields(specs);
@@ -1924,10 +1930,6 @@ async function _showElementProps(id) {
   }
 
   // Materials it uses, each with its opacity (#269): a library edit, so every use of the material changes
-  const profileId = reg.kind === 'slab' ? entity?.profile_id : reg.profileId;
-  let profile = profileId ? await readEntity(adapter, `profiles/${profileId}.json`).catch(() => null) : null;
-  if (gen !== _propsGen) return;
-  if (reg.kind === 'slab' && !usesStackedProfile(entity, profile)) profile = null;   // drawn as a plain slab
   const materialIds = elementMaterialIds(reg.kind, entity, profile);
   if (materialIds.length) {
     const mats = view.fold('properties', 'element.materials', 'Materials', { open: true });
@@ -2262,15 +2264,43 @@ async function _changeElementProfile(elementId, newProfileId) {
 }
 
 // ── Profiles saved in another window come in through the store (#223): see _onRemoteEdits ──
-/** Offer a profile in the default wall and slab profile lists, when it is not there yet. */
-function _offerProfile(id) {
+/**
+ * Offer a profile in the default wall profile list, when it is not there yet, and in the default slab profile list
+ * when it is a slab profile aligned to a face (a profile that no longer is one leaves the slab list).
+ */
+async function _offerProfile(id) {
   const wallSel = document.getElementById('default-wall-profile');
   const slabSel = document.getElementById('default-slab-profile');
-  if ([...wallSel.options].some(o => o.value === id)) return;
-  const opt = document.createElement('option');
-  opt.value = id; opt.textContent = id;
-  wallSel.appendChild(opt.cloneNode(true));
-  slabSel.appendChild(opt);
+  if (![...wallSel.options].some(o => o.value === id)) {
+    const opt = document.createElement('option');
+    opt.value = id; opt.textContent = id;
+    wallSel.appendChild(opt);
+  }
+  const data = await readEntity(adapter, `profiles/${id}.json`).catch(() => null);
+  if (data?.detail) return;
+  _offerSlabProfile(slabSel, data ? { ...data, id } : null, id);
+}
+
+/** Empty the default slab profile list to its "none" option (a plain slab, drawn in its own material). */
+function _resetSlabProfileList(slabSel) {
+  slabSel.innerHTML = '';
+  slabSel.appendChild(Object.assign(document.createElement('option'), { value: '', textContent: '— none —' }));
+}
+
+/**
+ * Add a profile to the default slab profile list, in id order after "none", when it is a slab profile aligned to a
+ * face, as the slab panel's picker offers (slabProfileFields.js); otherwise take it out of the list.
+ */
+function _offerSlabProfile(slabSel, profile, id = profile?.id) {
+  const existing = [...slabSel.options].find(o => o.value === id);
+  if (!isFaceAlignedSlabProfile(profile)) {
+    if (existing) { const wasSelected = existing.selected; existing.remove(); if (wasSelected) slabSel.value = ''; }
+    return;
+  }
+  if (existing) return;
+  const opt = Object.assign(document.createElement('option'), { value: id, textContent: id });
+  const after = [...slabSel.options].slice(1).find(o => o.value > id);
+  slabSel.insertBefore(opt, after ?? null);
 }
 
 // ── Save ──────────────────────────────────────────────────────────────────────

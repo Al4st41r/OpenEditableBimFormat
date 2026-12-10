@@ -2,7 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   elementFieldSpecs, slabFieldSpecs, withMaterialOptions, storeyFieldSpecs, parseFieldValue, applyFieldValue,
   pathSummary, setPathNodeAxis, isStraightPath, storeyHeights, IFC_ELEMENT_TYPES, fieldValue, TOP_START, TOP_END,
-  splitEndFields,
+  splitEndFields, withProfileMaterial,
 } from './entityFields.js';
 
 const element = {
@@ -52,6 +52,16 @@ describe('field specs', () => {
     expect(parseFieldValue(mat, 'Common brick').ok).toBe(false);
     // the other fields are untouched
     expect(spec(specs, 'thickness_m')).toEqual(spec(slabFieldSpecs(), 'thickness_m'));
+  });
+  test('a slab laid up from a profile shows its material read-only, with a note (#249 follow-up)', () => {
+    const specs = withProfileMaterial(withMaterialOptions(slabFieldSpecs(), {}), 'fl-top');
+    expect(spec(specs, 'material_id')).toMatchObject({ readOnly: true });
+    const i = specs.findIndex((s) => s.key === 'material_id');
+    expect(specs[i + 1]).toMatchObject({ kind: 'note' });
+    expect(specs[i + 1].text).toMatch(/set by the profile \(fl-top\)/);
+    expect(spec(specs, 'thickness_m')).toEqual(spec(slabFieldSpecs(), 'thickness_m'));
+    // no profile: the specs are unchanged
+    expect(withProfileMaterial(slabFieldSpecs(), undefined)).toEqual(slabFieldSpecs());
   });
   test('storey fields are name and elevation', () => {
     expect(storeyFieldSpecs().map((s) => s.key)).toEqual(['name', 'z_m']);
