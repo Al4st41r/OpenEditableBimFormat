@@ -338,6 +338,7 @@ export function startDetailEditor(hooks = {}) {
     setExtrusion: (v) => apply((d) => D.setExtrusion(d, v)),
     setCutHeight: (v) => apply((d) => D.setCutHeight(d, v)),
     setCornerBond: (v) => apply((d) => D.setCornerBond(d, v)),
+    setLayerCornerBond: (role, layer, v) => apply((d) => D.setLayerCornerBond(d, role, layer, v)),
     addMember: (kind, profile) => apply((d) => D.addMember(d, { kind, profile_id: profile })),
     removeMember: (role) => apply((d) => D.removeMember(d, role)),
     renameMember: (role, to) => { apply((d) => D.renameMemberRole(d, role, to)); if (st.doc.members.some((m) => m.role === to)) { st = select(st, { type: 'member', role: to }); refresh(); } },

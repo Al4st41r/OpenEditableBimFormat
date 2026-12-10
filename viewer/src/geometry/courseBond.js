@@ -161,3 +161,48 @@ export function bondedSpans(rep, lo, hi, startAnchored, endAnchored) {
   out.push(endUnit);
   return out;
 }
+
+/** How far (metres) the joint-material bed of a band built as units is set back from each face of the band, at most. */
+export const BED_RECESS_M = 0.002;
+
+/**
+ * A band layer drawn as units in courses by a plan detail (#273): the member's layer_units entry for the layer, with
+ * height_m and course_m, turns the band into a coursed layer that sweep.js lays and bonds like a profile region layer
+ * that repeats along and up the wall (layerRepeat). The unit is as thick as the band, height_m tall, its first course
+ * on the band's bottom; depth_m long, at a pitch of repeat_m along the run; courses at course_m up to the band's top
+ * (rowTop, the wall's height, so courseRows counts the courses as the detail's 3D view does). bond 'running' shifts
+ * every second course by half the pitch, as the detail does away from a corner. start_m and count are not used: the
+ * units fill the run, laid from a bonded corner or else from the path start. With joint_material_id the shape carries
+ * it (jointMaterialId, as a coursed region layer does) and `bed`: the band in the joint material, set back by
+ * BED_RECESS_M (at most a quarter of the band's thickness) from each face, which the units sit in, as the detail draws
+ * the bed; set back, its faces do not fight the units' faces and the joints read as recessed.
+ *
+ * @param {{points: Array<{x,y}>, materialId: string, width: number, layer: number, function?: string}} band - a band
+ *   shape (buildProfileShape)
+ * @param {{depth_m: number, repeat_m: number, height_m: number, course_m: number, bond?: string, material_id?: string,
+ *   joint_material_id?: string}|null|undefined} unit
+ * @returns {object|null} the coursed shape, or null when the band is not a band or the unit cannot be coursed
+ */
+export function bandUnits(band, unit) {
+  const pos = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  if (!band || band.repeat || !(band.width > 0) || !Array.isArray(band.points) || band.points.length < 3) return null;
+  if (!unit || !pos(unit.depth_m) || !pos(unit.repeat_m) || !pos(unit.height_m) || !pos(unit.course_m)) return null;
+  const xs = band.points.map(p => p.x), ys = band.points.map(p => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), top = Math.max(...ys);
+  if (!(top - y0 >= unit.height_m - EPS)) return null;
+  const pitchRun = Math.max(unit.repeat_m, unit.depth_m);
+  const rect = (a, b, lo, hi) => [{ x: a, y: lo }, { x: b, y: lo }, { x: b, y: hi }, { x: a, y: hi }];
+  const joint = typeof unit.joint_material_id === 'string' && unit.joint_material_id ? unit.joint_material_id : null;
+  const r = Math.min(BED_RECESS_M, (x1 - x0) / 4);
+  return {
+    materialId: unit.material_id ?? band.materialId,
+    function:   band.function,
+    layer:      band.layer,
+    width:      band.width,
+    points:     rect(x0, x1, y0, y0 + unit.height_m),
+    repeat:     { alongRun: true, up: true, depth: unit.depth_m, pitchRun, pitchUp: unit.course_m, stagger: unit.bond === 'running' ? pitchRun / 2 : 0, rise: 0 },
+    rowTop:     top,
+    fromBand:   true,
+    ...(joint ? { jointMaterialId: joint, bed: { materialId: joint, function: band.function, layer: band.layer, width: band.width, points: rect(x0 + r, x1 - r, y0, top) } } : {}),
+  };
+}

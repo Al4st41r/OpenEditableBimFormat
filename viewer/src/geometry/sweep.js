@@ -35,7 +35,7 @@
  */
 import { polygonTriangles } from './polygonTriangles.js';
 import { repeatRunSpans } from '../detail-editor/memberShapes.js';
-import { courseRows, lateralRange, pairLayer, isRightAngle, cornerEnd, runsThrough, bondedSpans } from './courseBond.js';
+import { courseRows, lateralRange, pairLayer, isRightAngle, cornerEnd, runsThrough, bondedSpans, bandUnits } from './courseBond.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeightAt } from './wallTop.js';
 
 /**
@@ -71,8 +71,16 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  * @property {{x:number,y:number}} binormal - the other wall's path tangent crossed with Z, in plan
  * @property {Array} shapes                 - the other wall's profile shapes (buildProfileShape)
  * @property {boolean} throughFirst         - this wall runs through on the first course (and every even one)
- * @property {boolean} [courseBond]         - false when the junction's detail has corner_bond 'butt' (#267): the coursed
- *   layers are not bonded but cut at their layer ends, straight, like any other layer
+ * @property {boolean} [courseBond]         - false when the junction's detail has corner_bond 'butt' (#267) and does not
+ *   fit the corner: no coursed layer is bonded at this end; each is cut at its layer end, straight, like any other layer
+ * @property {number[]} [buttLayers]        - layer numbers (shape.layer, the layer's number in the profile) of this
+ *   wall's coursed layers that are not bonded at this end but cut straight at their layer ends (#273): the layer's own
+ *   corner bond, or its partner's in the other wall, is 'butt' in the junction's plan detail (junctionBonds.js)
+ * @property {Array<object|null>} [bandUnits] - per layer of this wall (by index), the detail's layer_units entry that
+ *   builds that band layer as coursed units (#273; courseBond.bandUnits), or null to keep the layer as it is. Both
+ *   bonds of a wall carry the same list; sweepProfile applies it (bondedShapes) before it sweeps. A band so built has a
+ *   mesh of units, which carries the joint-material bed as `bed` (a mesh of its own) when the unit has a
+ *   joint_material_id
  * @property {boolean|'mitre'} [extend]    - this wall carries its layers on past the path end to fill the outer corner (#199): true on a butt (the wall that runs through), 'mitre' on both walls of a mitre
  * @property {Array<{at:number, skew:number}|null>} [layerEnds] - per layer of this wall, where it ends so that it meets the
  *   matching layer of the other wall (#206, cornerLayers.js); null for a layer with no match, which keeps `extend` and the trim plane
@@ -147,9 +155,12 @@ function _trimEnd(pts, d, atStart) {
  * @param {Array<{x,y,z}>} pathPoints - Pre-tessellated 3D polyline.
  * @param {Array<{materialId:string, points:Array<{x,y}>}>} profileShapes - Per-layer shapes.
  * @param {SweepOptions} [options]
- * @returns {Array<{materialId:string, vertices:Float32Array, normals:Float32Array, indices:Uint32Array}>}
+ * @returns {Array<{materialId:string, vertices:Float32Array, normals:Float32Array, indices:Uint32Array, bed?: object}>}
+ *   one mesh per profile shape, in order. A band built as units (options.bonds bandUnits, #273) gives the mesh of its
+ *   units, with the joint-material bed, when there is one, as the mesh's `bed`.
  */
 export function sweepProfile(pathPoints, profileShapes, options = {}) {
+  profileShapes = bondedShapes(profileShapes, options.bonds);
   // a sloping top (#187): the bands are swept tall enough to reach it, and every mesh is then cut down to it
   const planes = topPlanes(options.top, pathPoints);
   if (planes.length) {
@@ -158,9 +169,32 @@ export function sweepProfile(pathPoints, profileShapes, options = {}) {
     const raised = _raiseToTop(profileShapes, planes, offset);
     // a wall raised by bounded planes (#253) is brought back to its profile height where no plane applies
     const fallback = raised.shapes !== profileShapes ? pathHeightAt(offset, raised.profileHeight) : null;
-    return _sweepProfile(pathPoints, raised.shapes, options).map(m => clampMeshToTop(m, planes, fallback));
+    const clamp = (m) => clampMeshToTop(m, planes, fallback);
+    return _sweepProfile(pathPoints, raised.shapes, options).map(m => (m.bed ? { ...clamp(m), bed: clamp(m.bed) } : clamp(m)));
   }
   return _sweepProfile(pathPoints, profileShapes, options);
+}
+
+/**
+ * The profile shapes as sweepProfile sweeps them with these bonds (#273): each band layer that the junction's plan
+ * detail builds as units (bonds.start or bonds.end bandUnits, junctionBonds.js) replaced by its coursed shape
+ * (courseBond.bandUnits); every other shape as it is. A shape that is not a plain band of that layer number is kept.
+ * @param {Array} shapes - buildProfileShape
+ * @param {{start?: JunctionBond, end?: JunctionBond}} [bonds]
+ * @returns {Array} `shapes` itself when nothing is replaced
+ */
+export function bondedShapes(shapes, bonds) {
+  const list = bonds?.start?.bandUnits ?? bonds?.end?.bandUnits;
+  if (!Array.isArray(list) || !list.some(Boolean)) return shapes;
+  let changed = false;
+  const out = shapes.map((s, i) => {
+    const u = list[i];
+    if (!u || s?.repeat || s?.layer !== u.layer) return s;
+    const c = bandUnits(s, u);
+    if (c) changed = true;
+    return c ?? s;
+  });
+  return changed ? out : shapes;
 }
 
 /**
@@ -172,7 +206,7 @@ export function sweepProfile(pathPoints, profileShapes, options = {}) {
  * when nothing is raised; `profileHeight` is the height of the wall's top above the path before it is raised.
  */
 function _raiseToTop(shapes, planes, points) {
-  const bands = shapes.filter(s => s.width > 0);
+  const bands = shapes.filter(s => s.width > 0 && !s.repeat);   // a band built as units (#273) is coursed, not a band
   const coursed = shapes.filter(s => s.repeat && s.rowTop > 0);
   if (!bands.length && !coursed.length) return { shapes, profileHeight: undefined };
   const wallTop = bands.length
@@ -190,7 +224,10 @@ function _raiseToTop(shapes, planes, points) {
         // rows go up while a whole row fits under rowTop: let in the row that crosses the top
         const ys = s.points.map(p => p.y);
         const unit = Math.max(...ys) - Math.min(...ys);
-        return reaches(s.rowTop) ? { ...s, rowTop: h + Math.max(unit - 1e-6, 0) } : s;
+        if (!reaches(s.rowTop)) return s;
+        // the joint-material bed of a band built as units (#273) is a band: it is raised like one
+        const bed = s.bed ? { bed: { ...s.bed, points: s.bed.points.map(p => ({ x: p.x, y: up(p.y) })) } } : {};
+        return { ...s, rowTop: h + Math.max(unit - 1e-6, 0), ...bed };
       }
       return {
         ...s,
@@ -222,7 +259,7 @@ function _sweepProfile(pathPoints, profileShapes, options) {
     ? _sweepCourses(pts, frs, shape, caps, { index, bonds: bondsFor, angled })
     : null);
   // the layer function travels with the mesh, so the renderer can tell a membrane (#127)
-  return profileShapes.map((shape, index) => {
+  const sweepLayer = (shape, index) => {
     // each layer meets its own layer at a corner junction (#206): the ends that get their own cut here
     const cuts = {};
     for (const end of ['start', 'end']) {
@@ -253,6 +290,12 @@ function _sweepProfile(pathPoints, profileShapes, options) {
     }
     if (cutEnds.length) swept = { ...swept, cutEnds };
     return shape.function ? { ...swept, function: shape.function } : swept;
+  };
+  // a band built as units with a joint material (#273): its bed, a plain band, is swept as the layer would have been
+  // (its layer ends, the outer corner) and travels with the units' mesh
+  return profileShapes.map((shape, index) => {
+    const swept = sweepLayer(shape, index);
+    return shape.bed ? { ...swept, bed: sweepLayer(shape.bed, index) } : swept;
   });
 }
 
@@ -542,6 +585,7 @@ function _cornerBonds(points, seg, shape, ctx) {
   for (const [end, k, sgi] of [['start', 0, 0], ['end', n - 1, n - 2]]) {
     const jb = ctx.bonds?.[end];
     if (!jb || jb.courseBond === false || ctx.angled?.[end] || closed) continue;   // courseBond false: the junction's detail is a butt (#267)
+    if (jb.buttLayers?.includes(shape.layer)) continue;                            // this layer, or its partner, ends straight (#273)
     const own = { dir: end === 'start' ? plan(seg[sgi].tangent) : { x: -seg[sgi].tangent.x, y: -seg[sgi].tangent.y }, range, joint };
     if (!isRightAngle(own.dir, jb.dir)) continue;
     const partnerShape = pairLayer(shape, ctx.index, jb.shapes);
@@ -915,3 +959,18 @@ const _normalize = v => {
   const l = _len(v);
   return l < 1e-10 ? { ...v } : { x: v.x / l, y: v.y / l, z: v.z / l };
 };
+
+/**
+ * The meshes of sweepProfile as a flat list to draw (#273): each mesh, then its joint-material bed (a band built as
+ * units with a joint material) as a mesh of its own. The bed is taken off the units' mesh.
+ * @param {Array<object>} meshes - sweepProfile's result
+ * @returns {Array<object>}
+ */
+export function meshesWithBeds(meshes) {
+  if (!meshes.some((m) => m?.bed)) return meshes;
+  return meshes.flatMap((m) => {
+    if (!m?.bed) return [m];
+    const { bed, ...units } = m;
+    return [units, bed];
+  });
+}

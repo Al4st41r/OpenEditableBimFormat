@@ -245,6 +245,25 @@ export function setLayerUnit(doc, role, layer, spec) {
   return d;
 }
 
+/**
+ * Set how one layer of a member meets the corner in a plan detail (#273): 'bonded' or 'butt', overriding the detail's
+ * corner_bond for that layer. null, undefined or '' removes the entry (the layer follows the detail again).
+ */
+export function setLayerCornerBond(doc, role, layer, corner_bond) {
+  const d = clone(doc);
+  const m = d.members[memberIndex(d, role)];
+  if (!Number.isInteger(layer) || layer < 1) throw new DetailEditError('layer must be a whole number from 1');
+  const list = (m.layer_bonds ?? []).filter((e) => e.layer !== layer);
+  if (corner_bond !== null && corner_bond !== undefined && corner_bond !== '') {
+    if ((doc.plane ?? 'section') !== 'plan') throw new DetailEditError('A layer corner bond applies to plan details only');
+    if (corner_bond !== 'bonded' && corner_bond !== 'butt') throw new DetailEditError('The corner bond must be bonded or butt');
+    list.push({ layer, corner_bond });
+  }
+  list.sort((a, b) => a.layer - b.layer);
+  if (list.length) m.layer_bonds = list; else delete m.layer_bonds;
+  return d;
+}
+
 export function rotateMember(doc, role, degrees) {
   if (!isNum(degrees)) throw new DetailEditError('Rotation must be a finite number');
   const d = clone(doc);
@@ -625,7 +644,10 @@ export function renameParameter(doc, from, to) {
 export function setPlane(doc, plane) {
   if (!PLANES.includes(plane)) throw new DetailEditError(`Unknown plane "${plane}"`);
   const d = { ...clone(doc), plane };
-  if (plane !== 'plan') { delete d.cut_height_m; delete d.corner_bond; }
+  if (plane !== 'plan') {
+    delete d.cut_height_m; delete d.corner_bond;
+    for (const m of d.members ?? []) delete m.layer_bonds;
+  }
   return d;
 }
 

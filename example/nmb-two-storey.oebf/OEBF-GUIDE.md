@@ -784,8 +784,10 @@ Detail fields:
   leaf runs through the corner and the other stops a joint short, on the next
   the reverse. The member whose `role` names the through wall, else the first,
   runs through on the first course. `butt` ends every layer straight at its
-  own end (a movement joint, a cavity barrier). A junction using the detail
-  builds its coursed walls the same way in the model.
+  own end (a movement joint, a cavity barrier). A member's `layer_bonds` can
+  override this for single layers: a pair of coursed layers bonds only when
+  both layers are `bonded`. A junction using the detail builds its coursed
+  walls the same way in the model.
 - `datum` — where the drawing's zero sits: `elevation` and `top` are the storey
   elevation; `bottom` is the elevation minus the thickness of the slab on that
   storey.
@@ -817,6 +819,15 @@ Detail fields:
   the unit's material. In a plan detail `height_m`, `course_m` and `bond` (`stack` or
   `running`) make the 3D view build the wall in courses, every second one offset by
   half a unit for a running bond. For this use only; the profile is unchanged.
+- `members[].layer_bonds[]` — optional, plan details only:
+  `{ "layer": 2, "corner_bond": "butt" }` sets how that coursed layer of the
+  member meets a right-angle corner (`bonded` or `butt`), for this use only.
+  Without an entry a layer takes the detail's `corner_bond`. A pair of coursed
+  layers bonds only when both are `bonded`, so the brick outer leaf can bond while
+  the block inner leaf butts (wall ties, movement). Unlike `corner_bond` it can
+  set a layer `bonded` in a detail whose `corner_bond` is `butt`. It applies to
+  layers drawn with `layer_units` (`height_m` and `course_m`) and to profile
+  region layers that repeat along and up the wall.
 - `members[].layer_starts[]` — optional `{ "layer": 3, "start_m": 0.1 }`: where that
   layer of the member's profile starts across its width, for this use only. Without
   an entry a layer starts where the one before it ends.

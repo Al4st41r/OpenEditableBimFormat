@@ -15,7 +15,7 @@ import { detailFit, suggestLocation } from './junctionAssign.js';
 import { referenceLinesOf, clipOf, resolvePlacement } from './referenceOps.js';
 import { describeLayers, isStackedSlab as stackedSlab } from './memberShapes.js';
 import { dimensionGeometry, DEFAULT_DIM_OFFSET_M } from './annotationOps.js';
-import { detailCornerBonds } from './cornerBond.js';
+import { detailCornerBonds, layerCornerBond } from './cornerBond.js';
 
 const tidy = (x) => Math.round(x * 1e9) / 1e9 + 0;
 const boundParam = (c) => (c && typeof c === 'object' ? c.param : null);
@@ -121,6 +121,8 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
   const candidateRows = findCandidates(doc, junctions, elements).map(suggestionRow);
   const candidateIds = new Set(candidateRows.map((c) => c.id));
 
+  const bondPairs = cornerBondPairs(doc, profiles);
+
   return {
     title: doc.id, dirty, canUndo, canRedo,
     header: {
@@ -129,8 +131,11 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
       extrusion_m: doc.geometry?.extrusion_m ?? null,
       cut_height_m: doc.cut_height_m ?? null,
       corner_bond: doc.corner_bond ?? 'bonded',
-      // pairs of coursed layers that bond at the corner when bonded (#267), so the panel can say whether the setting does anything
-      bondedPairs: [...detailCornerBonds({ ...doc, corner_bond: 'bonded' }, (id) => profiles[id]).values()].reduce((n, m) => n + m.size, 0) / 2,
+      // pairs of coursed layers that meet at the corner (#267, #273), each layer with its own bond, so the panel can list
+      // them and say how many bond (both layers bonded) and how many end straight
+      bondPairs,
+      bondedPairs: bondPairs.filter((p) => p.bonds).length,
+      straightPairs: bondPairs.filter((p) => !p.bonds).length,
     },
     condition: doc.condition ?? null,
     members, regions: regionRows, parameters, selectedMember, selectedRegion, selectedAnnotation,
@@ -163,4 +168,22 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
     messages: validation.map((m) => ({ ...m, severity: 'error' })),
     saveEnabled: dirty && validation.length === 0,
   };
+}
+
+/** The coursed-layer pairs that meet at a plan detail's corner, whatever the settings: [{ a, b: { role, layer, corner_bond }, bonds }]. */
+function cornerBondPairs(doc, profiles) {
+  const found = detailCornerBonds(doc, (id) => profiles[id], { ignoreSettings: true });
+  const memberOf = (role) => (doc.members ?? []).find((m) => m.role === role);
+  const side = (role, layer) => ({ role, layer, corner_bond: layerCornerBond(doc, memberOf(role), layer) });
+  const seen = new Set(), pairs = [];
+  for (const [role, layers] of found) {
+    for (const [layer, bond] of layers) {
+      const k = [`${role}:${layer}`, `${bond.partnerRole}:${bond.partnerLayer}`].sort().join('|');
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const a = side(role, layer), b = side(bond.partnerRole, bond.partnerLayer);
+      pairs.push({ a, b, bonds: a.corner_bond === 'bonded' && b.corner_bond === 'bonded' });
+    }
+  }
+  return pairs;
 }

@@ -72,7 +72,7 @@ export function validateDetail(doc, ctx) {
   members.forEach((m, i) => {
     const p = `members[${i}]`;
     if (!isObj(m)) { add(p, 'member', 'A member must be an object'); return; }
-    noExtra(m, ['role', 'kind', 'profile_id', 'extent', 'length_m', 'draw', 'insertion', 'layer_ends', 'layer_units', 'layer_starts', 'placement'], p);
+    noExtra(m, ['role', 'kind', 'profile_id', 'extent', 'length_m', 'draw', 'insertion', 'layer_ends', 'layer_units', 'layer_bonds', 'layer_starts', 'placement'], p);
     if (m.extent !== undefined && !EXTENTS.includes(m.extent)) add(`${p}.extent`, 'enum', `extent must be one of ${EXTENTS.join(', ')}`);
     if (m.length_m !== undefined && !(isNum(m.length_m) && m.length_m > 0)) add(`${p}.length_m`, 'length', 'length_m must be a number above 0');
     if (m.draw !== undefined && typeof m.draw !== 'boolean') add(`${p}.draw`, 'type', 'draw must be true or false');
@@ -115,6 +115,22 @@ export function validateDetail(doc, ctx) {
           for (const f of ['material_id', 'joint_material_id']) {
             if (u && typeof u[f] === 'string' && materialIds && !materialIds.has(u[f])) add(`${up}.${f}`, 'material-missing', `Material "${u[f]}" is not in the library`);
           }
+        });
+      }
+    }
+    if (m.layer_bonds !== undefined) {
+      if (!Array.isArray(m.layer_bonds)) add(`${p}.layer_bonds`, 'layer-bonds', 'layer_bonds must be an array');
+      else {
+        if (doc.plane !== 'plan') add(`${p}.layer_bonds`, 'layer-bonds-plane', 'layer_bonds applies to plan details only');
+        const seenBonds = new Set();
+        m.layer_bonds.forEach((o, k) => {
+          const bp = `${p}.layer_bonds[${k}]`;
+          if (!isObj(o)) { add(bp, 'layer-bonds', 'A layer bond must be an object'); return; }
+          noExtra(o, ['layer', 'corner_bond'], bp);
+          if (!Number.isInteger(o.layer) || o.layer < 1) add(`${bp}.layer`, 'layer-bonds', 'layer must be a whole number from 1');
+          else if (seenBonds.has(o.layer)) add(`${bp}.layer`, 'layer-bonds', `Layer ${o.layer} is listed twice`);
+          seenBonds.add(o.layer);
+          if (!['bonded', 'butt'].includes(o.corner_bond)) add(`${bp}.corner_bond`, 'enum', 'corner_bond must be bonded or butt');
         });
       }
     }

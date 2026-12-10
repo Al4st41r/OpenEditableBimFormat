@@ -15,7 +15,7 @@
 import { clipOutline, isWholeRing } from './clipOutline.js';
 import { buildMemberShapes, placePoint, effectiveOriginX, isStackedSlab, runPositionFromPoint } from './memberShapes.js';
 import { clipBelowLine } from '../detail/memberTops.js';
-import { detailCornerBonds } from './cornerBond.js';
+import { detailCornerBonds, plainMemberTop } from './cornerBond.js';
 import { evaluateCoordinate } from './detailDocument.js';
 import { referenceLinesOf, clipOf, resolveMember } from './referenceOps.js';
 import { dimensionGeometry, annotationSegments, distanceToSegment, arcPoints, pointAtAngle } from './annotationOps.js';
@@ -133,7 +133,8 @@ export function buildCanvasModel(doc, ctx = {}) {
 
   /** The options the member's shapes are built with: in a section with a wall top, tall enough to reach the top. */
   // Coursed layers bonded at the corner (#267), and in a plan the course the cut passes through
-  const bonds = detailCornerBonds(doc, (id) => profiles[id]);
+  // (#273: a layer runs through on the courses its partner's wall does not reach)
+  const bonds = detailCornerBonds(doc, (id) => profiles[id], { topOf: (m, profile) => plainMemberTop(doc, profile, ctx.memberTops?.get(m.role)) });
   const planOpts = (member) => (plane === 'plan'
     ? { cornerBonds: bonds.get(member.role), ...(Number.isFinite(doc.cut_height_m) ? { cutHeightM: doc.cut_height_m } : {}) }
     : {});

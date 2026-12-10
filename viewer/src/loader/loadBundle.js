@@ -19,7 +19,7 @@
 
 import { parsePath }           from './loadPath.js';
 import { buildProfileShape }   from './loadProfile.js';
-import { sweepProfile, sweepOptionsFromElement } from '../geometry/sweep.js';
+import { sweepProfile, meshesWithBeds, sweepOptionsFromElement } from '../geometry/sweep.js';
 import { junctionBonds }      from '../geometry/junctionBonds.js';
 import { buildSlabMeshData }   from './loadSlab.js';
 import { usesStackedProfile, buildStackedSlabMeshes } from '../geometry/slabProfile.js';
@@ -81,7 +81,7 @@ export async function loadBundle(dirHandle, { readJson = null } = {}) {
   const bonds = junctionBonds(prepared, junctions, detailCtx);
   for (const { id: elementId, element, points, shapes, options } of prepared) {
     try {
-      const sweptMeshes = sweepProfile(points, shapes, { ...options, bonds: bonds.get(elementId) });
+      const sweptMeshes = meshesWithBeds(sweepProfile(points, shapes, { ...options, bonds: bonds.get(elementId) }));
 
       for (const sm of sweptMeshes) {
         const mat = matMap[sm.materialId];

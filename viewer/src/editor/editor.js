@@ -1209,7 +1209,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
 async function _loadBundleFromAdapter(adapter) {
   const { parsePath }         = await import('../loader/loadPath.js');
   const { buildProfileShape } = await import('../loader/loadProfile.js');
-  const { sweepProfile, sweepOptionsFromElement } = await import('../geometry/sweep.js');
+  const { sweepProfile, meshesWithBeds, sweepOptionsFromElement } = await import('../geometry/sweep.js');
   const { junctionBonds }     = await import('../geometry/junctionBonds.js');
   const { buildSlabMeshData } = await import('../loader/loadSlab.js');
 
@@ -1251,7 +1251,7 @@ async function _loadBundleFromAdapter(adapter) {
   const bonds = junctionBonds(prepared, junctions, detailCtx);
   for (const { id: elementId, element, points, shapes, options } of prepared) {
     try {
-      const sweptMeshes = sweepProfile(points, shapes, { ...options, bonds: bonds.get(elementId) });
+      const sweptMeshes = meshesWithBeds(sweepProfile(points, shapes, { ...options, bonds: bonds.get(elementId) }));
       for (const sm of sweptMeshes) {
         const mat = matMap[sm.materialId];
         meshes.push({ ...sm, elementId, colour: mat?.colour_hex ?? '#888888', opacity: mat?.opacity, membrane: isMembrane({ function: sm.function, material: mat }), description: element.description });
@@ -1778,7 +1778,7 @@ async function _reRenderElement(elementId, updatedPathData, { neighbours = true 
   try {
     const { parsePath }         = await import('../loader/loadPath.js');
     const { buildProfileShape } = await import('../loader/loadProfile.js');
-    const { sweepProfile }      = await import('../geometry/sweep.js');
+    const { sweepProfile, meshesWithBeds } = await import('../geometry/sweep.js');
 
     if (gen !== _renderGen) return;
 
@@ -1812,7 +1812,7 @@ async function _reRenderElement(elementId, updatedPathData, { neighbours = true 
       const around = await _bondsAround(elementId, pathPoints, profileShapes);
       if (gen !== _renderGen) return;
       bondedNeighbours = neighbours ? around.neighbours : [];
-      const layerMeshes = sweepProfile(pathPoints, profileShapes, { ...reg.sweep, bonds: around.own });
+      const layerMeshes = meshesWithBeds(sweepProfile(pathPoints, profileShapes, { ...reg.sweep, bonds: around.own }));
       if (gen !== _renderGen) return;
       for (const layerData of layerMeshes) {
         const matData = activeProfileMap[layerData.materialId];
@@ -2201,13 +2201,13 @@ async function _changeElementProfile(elementId, newProfileId) {
   try {
     const { parsePath }         = await import('../loader/loadPath.js');
     const { buildProfileShape } = await import('../loader/loadProfile.js');
-    const { sweepProfile }      = await import('../geometry/sweep.js');
+    const { sweepProfile, meshesWithBeds } = await import('../geometry/sweep.js');
 
     const profData      = await readEntity(adapter, `profiles/${newProfileId}.json`);
     const profileShapes = buildProfileShape(profData);
     const { points: pathPoints } = parsePath(reg.pathData);
     const around        = await _bondsAround(elementId, pathPoints, profileShapes);
-    const layerMeshes   = sweepProfile(pathPoints, profileShapes, { ...reg.sweep, bonds: around.own });
+    const layerMeshes   = meshesWithBeds(sweepProfile(pathPoints, profileShapes, { ...reg.sweep, bonds: around.own }));
 
     if (layerMeshes.length === 0) {
       statusBar.textContent = 'Profile change: new profile produced no geometry.';

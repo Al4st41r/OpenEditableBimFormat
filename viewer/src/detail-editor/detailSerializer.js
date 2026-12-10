@@ -77,6 +77,7 @@ export function serializeDetail(doc) {
     if (m.layer_ends?.length) o.layer_ends = structuredClone(m.layer_ends);
     if (m.insertion) o.insertion = { layer: m.insertion.layer, at: m.insertion.at };
     if (m.layer_units?.length) o.layer_units = structuredClone(m.layer_units);
+    if (m.layer_bonds?.length) o.layer_bonds = structuredClone(m.layer_bonds);
     if (m.layer_starts?.length) o.layer_starts = structuredClone(m.layer_starts);
     return o;
   });

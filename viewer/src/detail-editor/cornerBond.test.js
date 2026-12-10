@@ -10,7 +10,7 @@ import { detailCornerBonds, cornerBondOf, coursedLayers } from './cornerBond.js'
 import { buildAxoModel } from '../detail-axo/detailAxo.js';
 import { buildCanvasModel } from './canvasModel.js';
 import { buildPanelModel } from './panelModel.js';
-import { setCornerBond, setPlane } from './detailDocument.js';
+import { setCornerBond, setPlane, setLayerCornerBond } from './detailDocument.js';
 import { validateDetail } from './detailValidate.js';
 import { serializeDetail } from './detailSerializer.js';
 import { junctionBonds } from '../geometry/junctionBonds.js';
@@ -219,6 +219,18 @@ describe('the corner_bond setting (#267)', () => {
     expect(pm.header.corner_bond).toBe('bonded');
     expect(pm.header.bondedPairs).toBe(1);
   });
+
+  test('the panel lists each pair with each layer\'s own bond, and counts bonded and straight pairs (#273)', () => {
+    const pm = buildPanelModel({ doc: detail(), selection: null, validation: [], dirty: false, canUndo: false, canRedo: false, profiles });
+    expect(pm.header.bondPairs).toHaveLength(1);
+    const [pair] = pm.header.bondPairs;
+    expect(pair).toMatchObject({ bonds: true, a: { corner_bond: 'bonded' }, b: { corner_bond: 'bonded' } });
+    const d = setLayerCornerBond(detail(), pair.a.role, pair.a.layer, 'butt');
+    const pm2 = buildPanelModel({ doc: d, selection: null, validation: [], dirty: false, canUndo: false, canRedo: false, profiles });
+    expect(pm2.header.bondPairs[0]).toMatchObject({ bonds: false, a: { corner_bond: 'butt' }, b: { corner_bond: 'bonded' } });
+    expect(pm2.header.straightPairs).toBe(1);
+    expect(pm2.header.bondedPairs).toBe(0);
+  });
 });
 
 describe('a junction whose detail is a butt is not bonded in the model (#267)', () => {
@@ -240,5 +252,46 @@ describe('a junction whose detail is a butt is not bonded in the model (#267)', 
     const butt = junctionBonds(items, [ne], { details: [{ id: 'detail-x', type: 'Detail', plane: 'plan', members: [], corner_bond: 'butt' }] });
     expect(butt.get(items[0].id).end.courseBond).toBe(false);
     expect(brickOf(sweepNorth(butt))).toBeNull();
+  });
+});
+
+describe('layer_bonds (#273)', () => {
+  const doc = () => ({ ...detail(), members: detail().members.map((m) => ({ ...m })) });
+  const role = () => doc().members[0].role;
+
+  test('setLayerCornerBond stores, replaces and removes an entry, and the array when empty', () => {
+    let d = setLayerCornerBond(doc(), role(), 2, 'butt');
+    expect(d.members[0].layer_bonds).toEqual([{ layer: 2, corner_bond: 'butt' }]);
+    d = setLayerCornerBond(d, role(), 1, 'bonded');
+    expect(d.members[0].layer_bonds).toEqual([{ layer: 1, corner_bond: 'bonded' }, { layer: 2, corner_bond: 'butt' }]);
+    d = setLayerCornerBond(d, role(), 2, 'bonded');
+    expect(d.members[0].layer_bonds[1]).toEqual({ layer: 2, corner_bond: 'bonded' });
+    for (const empty of [null, undefined, '']) d = setLayerCornerBond(d, role(), 2, empty);
+    d = setLayerCornerBond(d, role(), 1, null);
+    expect(d.members[0].layer_bonds).toBeUndefined();
+  });
+
+  test('setLayerCornerBond refuses a bad value, a bad layer, an unknown member and a section', () => {
+    expect(() => setLayerCornerBond(doc(), role(), 2, 'flemish')).toThrow(/bonded or butt/);
+    expect(() => setLayerCornerBond(doc(), role(), 0, 'butt')).toThrow(/from 1/);
+    expect(() => setLayerCornerBond(doc(), 'nope', 1, 'butt')).toThrow(/No member/);
+    expect(() => setLayerCornerBond({ ...doc(), plane: 'section' }, role(), 1, 'butt')).toThrow(/plan/);
+  });
+
+  test('a section drops the members\' layer_bonds; the serialiser keeps them', () => {
+    const d = setLayerCornerBond(doc(), role(), 2, 'butt');
+    expect(serializeDetail(d).members[0].layer_bonds).toEqual([{ layer: 2, corner_bond: 'butt' }]);
+    expect(setPlane(d, 'section').members.every((m) => m.layer_bonds === undefined)).toBe(true);
+  });
+
+  test('the validator accepts layer_bonds and rejects bad entries, duplicates and sections', () => {
+    const bad = (lb, over = {}) => { const d = { ...doc(), ...over }; d.members = d.members.map((m, i) => (i ? m : { ...m, layer_bonds: lb })); return validateDetail(d, {}).filter((p) => p.path.includes('layer_bonds')); };
+    expect(bad([{ layer: 2, corner_bond: 'butt' }])).toEqual([]);
+    expect(bad([{ layer: 2, corner_bond: 'x' }]).map((p) => p.path)).toContain('members[0].layer_bonds[0].corner_bond');
+    expect(bad([{ layer: 0, corner_bond: 'butt' }])).toHaveLength(1);
+    expect(bad([{ layer: 1, corner_bond: 'butt' }, { layer: 1, corner_bond: 'bonded' }]).some((p) => /twice/.test(p.message))).toBe(true);
+    expect(bad([{ layer: 1, corner_bond: 'butt', extra: 1 }])).toHaveLength(1);
+    expect(bad('x')).toHaveLength(1);
+    expect(bad([{ layer: 1, corner_bond: 'butt' }], { plane: 'section' }).some((p) => p.code === 'layer-bonds-plane' || /plan/.test(p.message))).toBe(true);
   });
 });

@@ -127,9 +127,11 @@ export function cornerLayerEnds(A, B, rule) {
  * @param {object} detail
  * @param {Array<{arm, binormal, shapes}>} walls - [A, B], A being the wall that runs through on a butt
  * @param {Map<string, object>} profiles - profile entities by id, for the members' profiles
- * @returns {{x: {x,y}, y: {x,y}, ends: {a: Map<number, object>, b: Map<number, object>}}|null} x and y are the plan
- *   directions of the detail's local +x and +y (M applied to them; a reflection when x cross y is negative); ends are
- *   the layer ends (layer number -> end) for each wall, from near_m (0 for a layer without one)
+ * @returns {{x: {x,y}, y: {x,y}, ends: {a: Map<number, object>, b: Map<number, object>}, members: {a: object, b: object}}|null}
+ *   x and y are the plan directions of the detail's local +x and +y (M applied to them; a reflection when x cross y is
+ *   negative); ends are the layer ends (layer number -> end) for each wall, from near_m (0 for a layer without one);
+ *   members are the detail members (as in detail.members) that went to each wall, a to walls[0] and b to walls[1], for
+ *   what else the model takes from them: their layer_bonds and layer_units (#273, junctionBonds.js)
  */
 export function detailPlanMap(detail, walls, profiles) {
   if (!detail || (detail.plane ?? 'section') !== 'plan' || !Array.isArray(detail.members) || detail.members.length !== 2) return null;
@@ -151,7 +153,7 @@ export function detailPlanMap(detail, walls, profiles) {
       const c0 = dot(o, across) - (l.start + l.thickness - originX), c1 = dot(o, across) - (l.start - originX);
       return { key: l.key, lateral: [c0, c1], at: dot(o, arm) - (l.ends.near_m ?? 0) };
     });
-    members.push({ role: m.role ?? '', arm, across, layers });
+    members.push({ role: m.role ?? '', member: m, arm, across, layers });
   }
   if (Math.abs(dot(members[0].arm, members[1].arm)) > 0.02) return null;
 
@@ -161,6 +163,7 @@ export function detailPlanMap(detail, walls, profiles) {
     const M = (v) => ms.reduce((acc, { m, w }) => { const d = dot(m.arm, v); return { x: acc.x + w.arm.x * d, y: acc.y + w.arm.y * d }; }, { x: 0, y: 0 });
     if (Math.abs(dot(walls[order[0]].arm, walls[order[1]].arm)) > 0.02) return null;
     const out = new Map();
+    const memberOf = new Map(ms.map(({ m, w }) => [w, m.member]));
     for (const { m, w } of ms) {
       const acrossPlan = M(m.across);
       const k = dot(w.binormal, acrossPlan);                        // +-1: wall profile x along the mapped across axis
@@ -176,7 +179,7 @@ export function detailPlanMap(detail, walls, profiles) {
       if (!ends.size) return null;
       out.set(w, ends);
     }
-    return { M, ends: out };
+    return { M, ends: out, memberOf };
   };
   const straight = fits([0, 1]), swapped = fits([1, 0]);
   let chosen = straight ?? swapped;
@@ -185,7 +188,11 @@ export function detailPlanMap(detail, walls, profiles) {
     chosen = throughIndex === 0 ? straight : swapped;
   }
   if (!chosen) return null;
-  return { x: chosen.M({ x: 1, y: 0 }), y: chosen.M({ x: 0, y: 1 }), ends: { a: chosen.ends.get(walls[0]), b: chosen.ends.get(walls[1]) } };
+  return {
+    x: chosen.M({ x: 1, y: 0 }), y: chosen.M({ x: 0, y: 1 }),
+    ends: { a: chosen.ends.get(walls[0]), b: chosen.ends.get(walls[1]) },
+    members: { a: chosen.memberOf.get(walls[0]), b: chosen.memberOf.get(walls[1]) },
+  };
 }
 
 /**

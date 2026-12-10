@@ -97,7 +97,10 @@ function checkCorners(meshes) {
 }
 
 describe('the terraced house corners: each layer meets its own layer (#206)', () => {
-  for (const [label, ctx] of [['nested L, no detail', {}], ['from the detail', { details: [detail] }]]) {
+  // the detail's layer_units build the brick leaf as bonded units (#273, junctionBonds273.test.js): here they are left
+  // out, so that each layer is one solid and the layer ends can be checked by its plan outline
+  const plainDetail = { ...detail, members: detail.members.map(({ layer_units, ...m }) => m) };
+  for (const [label, ctx] of [['nested L, no detail', {}], ['from the detail', { details: [plainDetail] }]]) {
     test(`${label}: at every corner each point is in exactly one layer, of the right material`, () => {
       expect(checkCorners(sweepAll(WALLS, CORNERS, ctx)).slice(0, 5)).toEqual([]);
     });

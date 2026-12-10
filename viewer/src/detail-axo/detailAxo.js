@@ -72,7 +72,9 @@
  *
  * A plan corner of coursed leaves (#267). Two members' coursed layers that meet at a right angle at the detail origin
  * are bonded (detailCornerBonds in detail-editor/cornerBond.js) unless the detail's corner_bond is 'butt': on alternate
- * courses one leaf's corner unit runs through and the other stops a joint short, so the corner interlocks.
+ * courses one leaf's corner unit runs through and the other stops a joint short, so the corner interlocks. A member's
+ * layer_bonds can set a layer 'butt' or 'bonded' on its own (#273). Each layer counts its courses up to its wall's top
+ * at the corner (cornerTop), so on the courses above a lower wall the higher wall's leaf runs through the corner.
  *
  * A member with `draw: false` is a reference (#250): it still gives the regions inside it their top, but it is not
  * drawn, so regions that draw the same build-up with a local variation are not drawn over.
@@ -83,7 +85,7 @@
 import { evaluateCoordinate } from '../detail-editor/detailDocument.js';
 import { referenceLinesOf, clipOf, resolveMember } from '../detail-editor/referenceOps.js';
 import { buildMemberShapes, isStackedSlab } from '../detail-editor/memberShapes.js';
-import { detailCornerBonds } from '../detail-editor/cornerBond.js';
+import { detailCornerBonds, plainMemberTop } from '../detail-editor/cornerBond.js';
 import { signedArea } from '../detail/regionGeometry.js';
 import { checkRepeat, expandUnit } from '../detail/regionRepeat.js';
 import { clipBelowLine } from '../detail/memberTops.js';
@@ -294,6 +296,19 @@ function boundsOf(polys) {
 }
 
 /**
+ * A plan member's top at its insertion point, where it meets the corner (#273): the lowest of its top's planes that
+ * apply there, the profile's height where none does, else plainMemberTop.
+ */
+export function cornerTop(detail, member, profile, elementTop) {
+  const planes = elementTop?.planes;
+  if (!planes?.length) return plainMemberTop(detail, profile, elementTop);
+  const p = { x: member.placement?.offset_x_m ?? 0, y: member.placement?.offset_y_m ?? 0 };
+  const active = planes.filter((pl) => !pl.boundary || insidePolygon(pl.boundary.map((q) => [q.x, q.y]), p.x, p.y));
+  if (!active.length) return profile?.height_limit_m ?? detail?.geometry?.extrusion_m ?? Infinity;
+  return Math.min(...active.map((pl) => planeAt(pl, p)));
+}
+
+/**
  * @param {object} detail - Detail entity
  * @param {{ profiles: Map<string, object>|Object<string, object>,
  *   memberTops?: Map<string, { heightM?: number, planes?: Array<{c0, cx, cy, boundary?}>, lines?: Array<{c0, c1}> }>,
@@ -334,7 +349,8 @@ export function buildAxoModel(detail, ctx = {}) {
   });
   const rb = boundsOf(regionPolys.filter(Boolean));
   const feet = [];   // every plan member's footprint and top, for the regions inside them (#266)
-  const bonds = detailCornerBonds(detail, profileOf);   // coursed layers bonded at the corner of a plan (#267)
+  // coursed layers bonded at the corner of a plan (#267), each counting its courses up to its wall's top there (#273)
+  const bonds = detailCornerBonds(detail, profileOf, { topOf: (m, profile) => (isStackedSlab(profile) ? undefined : cornerTop(detail, m, profile, ctx.memberTops?.get(m.role))) });
 
   for (const member of detail.members ?? []) {
     const profile = profileOf(member.profile_id);

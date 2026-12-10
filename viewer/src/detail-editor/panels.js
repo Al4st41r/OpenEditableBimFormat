@@ -205,8 +205,13 @@ function detailTab(pm, bundle, a) {
       ? 'Plan: regions rise from the level by the extrusion. A solid the cut height passes through is drawn cut; one wholly below it is drawn seen; one wholly above it is left out.'
       : 'Section: regions run along the primary member, centred.'),
     hd.plane === 'plan' ? row('Corner bond', select(CORNER_BONDS, hd.corner_bond, a.setCornerBond, { id: 'corner-bond', title: 'bonded: coursed leaves of the same units meeting at a right-angle corner interlock, alternate courses running through. butt: every layer ends straight (a movement joint, a cavity barrier).' })) : null,
-    hd.plane === 'plan' ? h('div', { class: 'note', id: 'corner-bond-note' }, hd.bondedPairs > 0
-      ? `${hd.bondedPairs} pair${hd.bondedPairs === 1 ? '' : 's'} of coursed layers meet at the corner: ${hd.corner_bond === 'butt' ? 'each ends straight' : 'alternate courses run through'}.`
+    ...(hd.plane === 'plan' ? hd.bondPairs.map((p, i) => h('div', { class: 'row', id: `corner-bond-pair-${i}`, style: 'flex-wrap:wrap;gap:4px' },
+      ...[p.a, p.b].flatMap((s) => [
+        h('span', { class: 'note', style: 'margin:0' }, `${s.role} layer ${s.layer}`),
+        select(CORNER_BONDS, s.corner_bond, (v) => a.setLayerCornerBond(s.role, s.layer, v), { title: 'This layer: bonded or butt. A pair bonds only when both layers are bonded.' }),
+      ]))) : []),
+    hd.plane === 'plan' ? h('div', { class: 'note', id: 'corner-bond-note' }, hd.bondPairs.length > 0
+      ? `${hd.bondPairs.length} pair${hd.bondPairs.length === 1 ? '' : 's'} of coursed layers meet at the corner: ${hd.bondedPairs} bond${hd.bondedPairs === 1 ? 's' : ''} (alternate courses run through), ${hd.straightPairs} end${hd.straightPairs === 1 ? 's' : ''} straight. A pair bonds only when both layers are bonded.`
       : 'No coursed layers meet at a right-angle corner. To bond two leaves, select each member and draw the leaf as brick or block units (Properties).') : null,
     ...referenceEditor(pm, a), ...clipEditor(pm, a),
     h('h3', {}, 'Parameters'),

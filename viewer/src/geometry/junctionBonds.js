@@ -21,13 +21,27 @@
  * else nested L shapes on a butt and a diagonal per layer on a mitre. sweep.js cuts each layer there and leaves the
  * trim plane and the outer-corner fill to the layers that have no end (no matching layer in the other wall).
  *
- * A junction whose detail has corner_bond 'butt' (#267) is not bonded: each bond carries courseBond: false, and its
- * coursed layers are cut straight at their layer ends like the other layers.
+ * Corner bond per layer (#267, #273). When the junction's plan detail fits the corner (cornerLayers.js, detailPlanMap),
+ * each wall takes the detail member mapped onto it, and each coursed layer of the wall its own corner bond from that
+ * member (layerCornerBond: the member's layer_bonds entry for the layer, else the detail's corner_bond). A layer and its
+ * partner in the other wall (pairLayer) bond only when both are 'bonded'; when either is 'butt', both are listed in
+ * their bonds' `buttLayers` (layer numbers in the profile) and sweep.js cuts them straight at their layer ends like the
+ * other layers. When the detail does not fit the corner, the detail's own corner_bond holds for the whole junction: a
+ * 'butt' detail sets courseBond: false on both bonds, as before #273.
+ *
+ * Bands built as units (#273). A detail member's layer_units entry with height_m and course_m draws a band layer as
+ * units in courses in the detail. A wall at a corner whose plan detail fits, whose mapped member has such an entry for
+ * one of the wall's band layers, has that band built as coursed units in the model too: its bonds carry `bandUnits`,
+ * the entry per layer of the wall (null for a layer left as it is), and sweep.js (bondedShapes, courseBond.bandUnits)
+ * sweeps the band as units that bond at the corner like a coursed region layer. Each wall has one set: when it has
+ * two such corners, the first junction (in the order given) whose detail gives it any units wins, and both its bonds
+ * carry that set. The partner's `shapes` in each bond are the partner's shapes as swept, units included, so that the
+ * two walls pair their layers and count their courses on the same shapes.
  */
 import { offsetPolyline } from './sweep.js';
-import { isRightAngle } from './courseBond.js';
-import { cornerLayerEnds, detailLayerEnds } from './cornerLayers.js';
-import { cornerBondOf } from '../detail-editor/cornerBond.js';
+import { isRightAngle, pairLayer, bandUnits } from './courseBond.js';
+import { cornerLayerEnds, detailPlanMap } from './cornerLayers.js';
+import { cornerBondOf, layerCornerBond } from '../detail-editor/cornerBond.js';
 
 /** How near (metres) the ends of two paths must be to be one corner. */
 export const CORNER_TOLERANCE = 0.01;
@@ -96,19 +110,48 @@ export function junctionBonds(items, junctions, ctx = {}) {
   const byId = new Map(items.map(i => [i.id, i]));
   const details = ctx.details instanceof Map ? ctx.details : new Map((ctx.details ?? []).filter(Boolean).map(d => [d.id, d]));
   const profiles = new Map([...(ctx.profiles ?? []), ...items.filter(i => i.profile?.id).map(i => [i.profile.id, i.profile])]);
-  const out = new Map();
+
+  // the corners, one per path end, and how each junction's plan detail sits there
+  const corners = [];
   const taken = new Set();                                    // 'id:end', one corner per path end
   for (const j of junctions ?? []) {
     if (!j || !Array.isArray(j.elements) || j.elements.length !== 2) continue;
     const [A, B] = j.elements.map(id => byId.get(id));
     const best = junctionCorner(A, B, j);
     if (!best) continue;
-    const { throughA } = best;
     if (taken.has(`${A.id}:${best.ea}`) || taken.has(`${B.id}:${best.eb}`)) continue;
-
     taken.add(`${A.id}:${best.ea}`); taken.add(`${B.id}:${best.eb}`);
+    const detail = j.detail_id ? details.get(j.detail_id) : undefined;
+    // a CSG junction (junction-csg.js) is cut by the other wall's solid, so its detail is not placed
+    const map = detail && j.trim_method !== 'csg' ? detailPlanMap(detail, best.walls, profiles) : null;
+    corners.push({ j, A, B, best, detail, map });
+  }
+
+  // bands built as units (#273): one set per wall, from the first corner whose detail gives it any
+  const units = new Map();                                    // element id -> layer_units entry per shape (or null)
+  for (const { A, B, best, map } of corners) {
+    if (!map) continue;
+    const [T, O] = best.throughA ? [A, B] : [B, A];
+    for (const [item, member] of [[T, map.members?.a], [O, map.members?.b]]) {
+      if (units.has(item.id) || !Array.isArray(member?.layer_units)) continue;
+      const list = item.shapes.map((s) => {
+        const u = member.layer_units.find((e) => e?.layer === s.layer);
+        return u && bandUnits(s, u) ? u : null;
+      });
+      if (list.some(Boolean)) units.set(item.id, list);
+    }
+  }
+  const shapesOf = (item) => {
+    const list = units.get(item.id);
+    return list ? item.shapes.map((s, i) => (list[i] ? bandUnits(s, list[i]) : s)) : item.shapes;
+  };
+
+  const out = new Map();
+  for (const { j, A, B, best, detail, map } of corners) {
+    const { throughA } = best;
     if (!out.has(A.id)) out.set(A.id, {});
     if (!out.has(B.id)) out.set(B.id, {});
+    const shapesA = shapesOf(A), shapesB = shapesOf(B);
     // the outer corner (#199): a butt is covered by the wall that runs through; a mitre by both, cut on the diagonal by
     // the trim planes, so it needs a trim plane for each wall
     const mitred = j.rule === 'mitre';
@@ -116,19 +159,55 @@ export function junctionBonds(items, junctions, ctx = {}) {
     const extendA = mitred ? (trimmed(A.id) && trimmed(B.id) ? 'mitre' : false) : throughA;
     const extendB = mitred ? extendA : !throughA;
     // each layer to its own layer (#206): T is the wall that runs through on a butt
-    const [T, O] = throughA ? [A, B] : [B, A];
-    const ends = cornerLayerEnds(best.walls[0], best.walls[1], mitred ? 'mitre' : 'butt');
-    // a CSG junction (junction-csg.js) is cut by the other wall's solid, so its layers are left whole
+    const [shapesT, shapesO] = throughA ? [shapesA, shapesB] : [shapesB, shapesA];
+    const walls = [{ ...best.walls[0], shapes: shapesT }, { ...best.walls[1], shapes: shapesO }];
+    const ends = cornerLayerEnds(walls[0], walls[1], mitred ? 'mitre' : 'butt');
     if (j.trim_method === 'csg') ends.a.fill(null), ends.b.fill(null);
-    const fromDetail = j.detail_id && j.trim_method !== 'csg' ? detailLayerEnds(details.get(j.detail_id), best.walls, profiles) : null;
-    const layerEnds = (item, own, byKey) => item.shapes.map((s, i) => byKey?.get(s.layer) ?? own[i]);
-    const endsT = layerEnds(T, ends.a, fromDetail?.a), endsO = layerEnds(O, ends.b, fromDetail?.b);
+    // the detail's layer ends, when its members have any
+    const hasEnds = map && detail.members.some((m) => Array.isArray(m.layer_ends) && m.layer_ends.length);
+    const fromDetail = hasEnds ? map.ends : null;
+    const layerEnds = (shapes, own, byKey) => shapes.map((s, i) => byKey?.get(s.layer) ?? own[i]);
+    const endsT = layerEnds(shapesT, ends.a, fromDetail?.a), endsO = layerEnds(shapesO, ends.b, fromDetail?.b);
     const [endsA, endsB] = throughA ? [endsT, endsO] : [endsO, endsT];
 
-    // a detail with corner_bond 'butt' (#267): the coursed layers end straight at their layer ends instead of bonding
-    const butt = j.detail_id && cornerBondOf(details.get(j.detail_id)) === 'butt' ? { courseBond: false } : {};
-    out.get(A.id)[best.ea] = { dir: best.b.dir, binormal: best.b.binormal, shapes: B.shapes, throughFirst: throughA, extend: extendA, layerEnds: endsA, ...butt };
-    out.get(B.id)[best.eb] = { dir: best.a.dir, binormal: best.a.binormal, shapes: A.shapes, throughFirst: !throughA, extend: extendB, layerEnds: endsB, ...butt };
+    // the corner bond (#267, #273): per layer from the detail's members when the detail fits, else the detail's own
+    let extraA = {}, extraB = {};
+    if (map) {
+      const [memberA, memberB] = throughA ? [map.members.a, map.members.b] : [map.members.b, map.members.a];
+      const [buttA, buttB] = buttLayers(detail, shapesA, memberA, shapesB, memberB);
+      if (buttA.length) extraA = { buttLayers: buttA };
+      if (buttB.length) extraB = { buttLayers: buttB };
+    } else if (detail && cornerBondOf(detail) === 'butt') {
+      extraA = extraB = { courseBond: false };
+    }
+    // a wall's units are the same at both its ends (units is complete before this loop), so either bond gives them
+    const unitsA = units.get(A.id), unitsB = units.get(B.id);
+    out.get(A.id)[best.ea] = { dir: best.b.dir, binormal: best.b.binormal, shapes: shapesB, throughFirst: throughA, extend: extendA, layerEnds: endsA, ...extraA, ...(unitsA ? { bandUnits: unitsA } : {}) };
+    out.get(B.id)[best.eb] = { dir: best.a.dir, binormal: best.a.binormal, shapes: shapesA, throughFirst: !throughA, extend: extendB, layerEnds: endsB, ...extraB, ...(unitsB ? { bandUnits: unitsB } : {}) };
   }
   return out;
+}
+
+/**
+ * The coursed layers of each wall that end straight at the corner (#273): a layer whose own corner bond (layerCornerBond
+ * with the detail member mapped onto its wall) is 'butt', and the layer it pairs with in the other wall (pairLayer, in
+ * either direction), since a pair bonds only when both layers are 'bonded'.
+ * @returns {[number[], number[]]} layer numbers of A's shapes and of B's
+ */
+export function buttLayers(detail, shapesA, memberA, shapesB, memberB) {
+  const butt = [new Set(), new Set()];
+  const sides = [[shapesA, memberA], [shapesB, memberB]];
+  for (const [k, l] of [[0, 1], [1, 0]]) {
+    const [own, memOwn] = sides[k], [other, memOther] = sides[l];
+    own.forEach((s, i) => {
+      if (!s?.repeat) return;
+      const p = pairLayer(s, i, other);
+      const ownButt = layerCornerBond(detail, memOwn, s.layer) === 'butt';
+      const partnerButt = !!p && layerCornerBond(detail, memOther, p.layer) === 'butt';
+      if (!ownButt && !partnerButt) return;
+      butt[k].add(s.layer);
+      if (p) butt[l].add(p.layer);
+    });
+  }
+  return [[...butt[0]], [...butt[1]]];
 }

@@ -80,6 +80,19 @@
               }
             }
           },
+          "layer_bonds": {
+            "type": "array",
+            "description": "Plan details only: how particular coursed layers of the member meet at a right-angle corner, for this use only (the profile is not changed). Without an entry a layer takes the detail's corner_bond. A pair of coursed layers bonds only when both are bonded, so the brick outer leaf can bond while the block inner leaf butts (wall ties, movement). Unlike corner_bond it can set a layer bonded in a detail whose corner_bond is butt. It applies to band layers drawn with layer_units (height_m and course_m) and to profile region layers that repeat along and up the wall.",
+            "items": {
+              "type": "object",
+              "required": ["layer", "corner_bond"],
+              "additionalProperties": false,
+              "properties": {
+                "layer":       { "type": "integer", "minimum": 1, "description": "The layer's number in the profile's assembly." },
+                "corner_bond": { "type": "string", "enum": ["bonded", "butt"], "description": "bonded: the layer interlocks with a bonded layer of the other member at the corner. butt: it ends straight." }
+              }
+            }
+          },
           "layer_starts": {
             "type": "array",
             "description": "Where particular layers of the member's profile start across its width, for this use only (the profile is not changed). Without an entry a layer starts where the layers before it end. The start is a distance from the profile's left face; a region layer moves so its left edge is there.",
@@ -127,7 +140,7 @@
     },
     "plane": { "type": "string", "enum": ["section", "plan"], "default": "section" },
     "cut_height_m": { "type": "number", "minimum": 0, "description": "Plan details only: the height above the datum at which the plan is cut, in metres (1.0 is usual). A solid the cut passes through is drawn cut; one wholly below it is seen and drawn as an outline at the seen weight; one wholly above it is left out. Without it the plan shows the first course cut and leaves out the courses above." },
-    "corner_bond": { "type": "string", "enum": ["bonded", "butt"], "default": "bonded", "description": "Plan details only: how coursed layers of two members that meet at a right-angle corner are built there. bonded (the default): where two coursed layers of the same material and course height meet at the corner (layer_units with height_m and course_m, or a profile region layer that repeats along and up the wall), alternate courses run through the corner, one leaf on one course and the other on the next, in a stretcher bond. butt: every layer ends straight at its own end, as for a movement joint or a cavity barrier. A junction that uses the detail builds its coursed walls the same way in the model." },
+    "corner_bond": { "type": "string", "enum": ["bonded", "butt"], "default": "bonded", "description": "Plan details only: how coursed layers of two members that meet at a right-angle corner are built there. bonded (the default): where two coursed layers of the same material and course height meet at the corner (layer_units with height_m and course_m, or a profile region layer that repeats along and up the wall), alternate courses run through the corner, one leaf on one course and the other on the next, in a stretcher bond. butt: every layer ends straight at its own end, as for a movement joint or a cavity barrier. A member's layer_bonds can override this for single layers (a pair bonds only when both layers are bonded). A junction that uses the detail builds its coursed walls the same way in the model." },
     "view_direction": { "type": "string", "enum": ["along_path", "across_path"] },
     "geometry": {
       "type": "object",
