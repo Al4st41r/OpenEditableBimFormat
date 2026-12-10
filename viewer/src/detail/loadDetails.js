@@ -153,16 +153,19 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
       // The other elements and their paths, so the regions can follow the walls' tops (#253). One that cannot be read
       // is left out: the regions near it are then extruded as before.
       const elements = new Map();
+      const profiles = new Map();   // the walls' profiles: a region stands at its height outside a bounded top (#278)
       for (const id of junction.elements ?? []) {
         try {
-          elements.set(id, await withProfileTop(await elementFor(id)));
+          const element = await elementFor(id);
+          elements.set(id, await withProfileTop(element));
           if (!elementPaths.has(id)) elementPaths.set(id, await pointsFor(id));
+          if (element?.profile_id) profiles.set(element.profile_id, await profileFor(element.profile_id).catch(() => null));
         } catch { /* not matched to a top */ }
       }
 
       const corner = await cornerFor(detail, junction);
 
-      const { geometry, warnings } = detailToGeometry(detail, junction, { model: levelModel, grids, elementPaths, elements, slabs, corner });
+      const { geometry, warnings } = detailToGeometry(detail, junction, { model: levelModel, grids, elementPaths, elements, profiles, slabs, corner });
       if (geometry) junction.detailGeometry = geometry;
       if (warnings.length) junction.detailWarnings = warnings;
     } catch (err) {

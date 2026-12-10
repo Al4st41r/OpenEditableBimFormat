@@ -14,14 +14,16 @@
  * the junction along the mitre, where the walls' own sweeps and the IFC export's clips meet; a mitre needs no priority
  * and no wall thickness (geometry/mitreSectors.js, shared with the workspace's detail 3D, #274). A unit that lies in one
  * wall's sectors only is not split. In a section detail (v up), and in
- * a plan detail at a single wall, a region is matched to the element whose path runs nearest its centroid (a repeating
- * region unit by unit, each by its own centroid, #257); a section is not split, as its extrusion runs horizontally
+ * a plan detail at a single wall, a region is matched to the element whose path runs nearest its centroid at the junction (w = 0; a repeating
+ * region unit by unit, each by its own centroid, #257; nearestWall in regionWalls.js, shared with the detail 3D, #278),
+ * as is a plan detail at two or more walls where no mitre split can be made (one wall has no horizontal run); a section is not split, as its extrusion runs horizontally
  * and a split in plan would not give upright prisms.
  *
  * In a plan detail the region's top is set to the wall's top, raising or lowering it in place of extrusion_m: the
  * region is split exactly where a different plane is the lowest (a ridge) and along a bounded plane's boundary
  * (topPieces in detail-axo/detailAxo.js, as the plan detail's 3D view does, #257), so each piece is a prism with a
- * planar top and upright planar sides; where no plane applies it keeps extrusion_m. The part of a piece where its top
+ * planar top and upright planar sides; where no plane applies it stands at the wall's profile height_limit_m, as the wall
+ * does, else at extrusion_m (wallStanding in regionWalls.js, #278; ctx.profiles gives the walls' profiles). The part of a piece where its top
  * is at or below the region's base is left out, with a warning. In a section detail any vertex above the top is
  * brought down onto it, as the sweep does for a wall (clampMeshToTop). With no top, or a frame that is not upright,
  * the regions are extruded as before.
@@ -34,21 +36,10 @@ import { checkRepeat, expandUnit } from './regionRepeat.js';
 import { topPlanes, topZ } from '../geometry/wallTop.js';
 import { topPieces } from '../detail-axo/detailAxo.js';
 import { mitreSectors, splitOnSectors } from '../geometry/mitreSectors.js';
+import { nearestWall, centroidOf, wallStanding } from './regionWalls.js';
 
 const get = (src, id) => (src instanceof Map ? src.get(id) : src?.[id]);
 const UPRIGHT = 1 - 1e-6;
-
-/** Plan distance from (x, y) to a polyline. */
-function distanceToPath(points, x, y) {
-  let best = Infinity;
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i], b = points[Math.min(i + 1, points.length - 1)];
-    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
-    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2)) : 0;
-    best = Math.min(best, Math.hypot(a.x + t * dx - x, a.y + t * dy - y));
-  }
-  return best;
-}
 
 /** Keep the part of a polygon {x, y}[] where f(p) >= 0, f linear; [] when less than a sliver is left. */
 function clipHalf(points, f) {
@@ -79,9 +70,10 @@ function evalCoordinate(c, values, where) {
 /**
  * @param {object} detail - Detail entity
  * @param {object} junction - Junction entity (needs location; detail_overrides optional)
- * @param {{ model, grids, elementPaths, elements? }} ctx
+ * @param {{ model, grids, elementPaths, elements?, profiles? }} ctx
  *   elements: id -> element JSON (Map or object); with it, and the paths of the junction's elements in elementPaths,
- *   the regions follow the walls' tops (see above)
+ *   the regions follow the walls' tops (see above). profiles: id -> profile (Map or object), for the height a plan
+ *   region stands at where its wall's top sets none
  * @returns {{ geometry: object|null, warnings: string[] }}
  */
 export function detailToGeometry(detail, junction, ctx) {
@@ -125,19 +117,17 @@ export function detailToGeometry(detail, junction, ctx) {
     const points = get(ctx.elementPaths, id);
     if (!points?.length) return [];
     const planes = topPlanes(get(ctx.elements, id)?.top, points);
-    return [{ id, points, planes, inDetail: plan && Math.abs(det) > 1e-12 ? local(planes) : null }];
+    const element = get(ctx.elements, id);
+    // where its top sets no height, a plan region stands at the wall's profile height, else extrusion_m (#278)
+    const standing = wallStanding(get(ctx.profiles, element?.profile_id), extrusion);
+    return [{ id, points, planes, standing, inDetail: plan && Math.abs(det) > 1e-12 ? local(planes) : null }];
   });
   const anyTop = topped.some((t) => t.planes.length);
-  /** The element nearest a placed point in plan, of those of the junction with a path (null when none is). */
-  const nearest = (p) => {
-    let best = null, d = Infinity;
-    for (const t of topped) {
-      const dt = distanceToPath(t.points, p.x, p.y);
-      if (dt < d) { d = dt; best = t; }
-    }
-    return best;
-  };
-  const centroid = (pts) => pts.reduce((s, p) => ({ x: s.x + p.x / pts.length, y: s.y + p.y / pts.length }), { x: 0, y: 0 });
+  /**
+   * The element whose path runs nearest a polygon's centroid at the junction (w = 0) in plan, of those of the junction
+   * with a path (null when none is): regionWalls.js, shared with the detail 3D (#278).
+   */
+  const nearestTo = (pts) => nearestWall(topped, place(centroidOf(pts), 0));
 
   // A plan detail at two or more walls is split on the mitres between them, each part taking its own wall's top (#268)
   const sectors = plan && anyTop && topped.length >= 2 ? mitreSectors(topped, origin) : null;
@@ -146,7 +136,7 @@ export function detailToGeometry(detail, junction, ctx) {
     // the sectors are in world plan: a detail-space point is placed there (geometry/mitreSectors.js)
     const parts = splitOnSectors(points, sectors, (p) => place(p, w0));
     if (new Set(parts.map((q) => q.wall)).size > 1) return parts;
-    return [{ points, wall: parts[0]?.wall ?? nearest(place(centroid(points), w0)) }];
+    return [{ points, wall: parts[0]?.wall ?? nearestTo(points) }];
   };
   /**
    * The solids of a unit, or a piece of one, under a wall's top, with the plan area kept (plan) and whether all of it
@@ -159,7 +149,7 @@ export function detailToGeometry(detail, junction, ctx) {
     if (plan) {
       // split where a different plane is the lowest and along each boundary; each piece's top follows its plane,
       // a piece no plane covers keeps extrusion_m; the part of a piece at or below the base is left out
-      const pieces = wall.inDetail ? topPieces(points, wall.inDetail, w1) : [];
+      const pieces = wall.inDetail ? topPieces(points, wall.inDetail, wall.standing ?? w1) : [];
       const solids = [];
       let area = 0;
       for (const piece of pieces) {
@@ -167,7 +157,7 @@ export function detailToGeometry(detail, junction, ctx) {
         if (pp.length < 3) continue;
         if (signedArea(pp) < 0) pp = [...pp].reverse();
         area += signedArea(pp);
-        solids.push({ points: pp, bottom: pp.map((p) => place(p, w0)), top: pp.map((p) => place(p, piece.plane ? planeAt(piece.plane, p) : w1)) });
+        solids.push({ points: pp, bottom: pp.map((p) => place(p, w0)), top: pp.map((p) => place(p, piece.plane ? planeAt(piece.plane, p) : piece.high)) });
       }
       return { solids, area, gone: false };
     }
@@ -202,11 +192,11 @@ export function detailToGeometry(detail, junction, ctx) {
     const units = expandUnit(pts, region);
     // The wall top the region meets: in a plan detail at two or more walls, each wall's top in its sectors (#268);
     // otherwise that of the element nearest the region's centroid (a repeating region's: each unit's, #257)
-    const regionWall = anyTop && !sectors ? nearest(place(centroid(pts), w0)) : null;
+    const regionWall = anyTop && !sectors ? nearestTo(pts) : null;
     let lost = false;
     const placedUnits = units.flatMap((unit) => {
       const parts = sectors ? splitOnMitres(unit.points)
-        : [{ points: unit.points, wall: anyTop && units.length > 1 ? nearest(place(centroid(unit.points), w0)) : regionWall }];
+        : [{ points: unit.points, wall: anyTop && units.length > 1 ? nearestTo(unit.points) : regionWall }];
       const out = [];
       let kept = 0;
       for (const { points, wall } of parts) {

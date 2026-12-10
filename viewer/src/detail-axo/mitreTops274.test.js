@@ -116,10 +116,10 @@ describe('detail 3D: a region across two walls is split on the mitre (#274)', ()
 });
 
 describe('detail 3D: unchanged where the model does not split (#274)', () => {
-  test('a section detail has no mitres and is drawn as before', () => {
+  test('a section detail is not split on the mitres; below the walls\' tops it is drawn as before (#278)', () => {
     const c = corner({ plane: 'section' });
     const at = memberTops(c.detail, c.junction, c.ctx);
-    expect(at.mitres).toBeNull();
+    expect(at.mitres.list).toEqual([]);   // its regions take the nearest wall's top, which none reaches here
     const before = buildAxoModel(c.detail, { profiles: c.profiles, memberTops: at.tops });
     const after = buildAxoModel(c.detail, { profiles: c.profiles, memberTops: at.tops, mitres: at.mitres });
     expect(after).toEqual(before);

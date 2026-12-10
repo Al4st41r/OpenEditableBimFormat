@@ -27,15 +27,20 @@
  * level), also with a warning. Nothing is returned when the junction cannot be placed (no location, a datum that
  * needs a slab the context lacks): the views then behave as before.
  *
- * Mitres (#274). In a plan detail at two or more walls, `mitres` gives the sectors about the junction that each
- * wall's top applies in (mitreSectors in geometry/mitreSectors.js, as the model's placed detail splits its regions,
- * #268), in detail space: { J, list: [{ wall, d0, d1 }], walls: { [elementId]: { heightM, planes, standing } } },
- * `wall` being the element id. A wall with no top of its own takes its profile's height_limit_m as a level top, as
- * the model does (withProfileTop in loadDetails.js); `standing` is that height, where no plane applies. The detail
- * 3D (detailAxo.js) splits a region on them, whether or not it overlaps a member (#275). At a single wall, `mitres` is
- * { J: null, list: [], sole: elementId, walls }: every region takes that wall's top, as in the model. Null for a
- * section, or when the frame cannot be placed. In a plan, a junction whose walls have no top of their own but a
- * profile height still gives `mitres` (the walls standing at those heights), with no member tops (#275).
+ * Mitres (#274). `mitres` gives the walls whose tops the detail's regions take (the rules in regionWalls.js, shared with
+ * the model's placed detail, detailToGeometry.js): { J, list, walls, sole?, paths? }, `walls` being
+ * { [elementId]: { heightM, planes, standing } } in a plan, { [elementId]: { lines, standing } } in a section. In a
+ * plan detail at two or more walls, `list` gives the sectors about the junction that each wall's top applies in
+ * (mitreSectors in geometry/mitreSectors.js, as the model splits its regions, #268), in detail space:
+ * [{ wall, d0, d1 }], `wall` being the element id. The detail 3D (detailAxo.js) splits a region on them, whether or not
+ * it overlaps a member (#275). Where no split can be made (a single wall, #275; one of the walls has no horizontal
+ * run, #278) and in a section (#278), `list` is empty and `paths` gives each wall's path in planAxes' coordinates
+ * (regionWalls.js): each region takes the top of the wall nearest its centroid, as in the model; `sole` names the wall
+ * when there is only one. A wall with no top of its own takes its profile's height_limit_m as a level top, as the
+ * model does (withProfileTop in loadDetails.js). `standing` is how high a plan region stands where no plane of the
+ * wall's top applies: its profile's height_limit_m, else extrusion_m (wallStanding, #278). Null when the frame cannot
+ * be placed or is not upright. A junction whose walls have no top of their own but a profile height still gives
+ * `mitres` (the walls standing at those heights), with no member tops (#275).
  */
 
 import { topPlanes, topZ } from '../geometry/wallTop.js';
@@ -43,9 +48,11 @@ import { buildDetailFrame } from './detailFrame.js';
 import { cornerContext } from './cornerContext.js';
 import { mitreSectors, wallArms } from '../geometry/mitreSectors.js';
 import { resolveMember } from '../detail-editor/referenceOps.js';
+import { planAxes } from './regionWalls.js';
 
 const get = (src, id) => (src instanceof Map ? src.get(id) : src?.[id]);
 const EPS = 1e-6;
+const UPRIGHT = 1 - 1e-6;
 /** A member's arm and an element's arm agree when they are within about 20 degrees of each other (#274). */
 const ARM_COS = Math.cos((20 * Math.PI) / 180);
 
@@ -93,9 +100,9 @@ export function memberTops(detail, junction, ctx = {}) {
     const h = get(ctx.profiles, get(ctx.elements, id)?.profile_id)?.height_limit_m;
     return typeof h === 'number' && h > 0 ? h : null;
   };
-  // nothing to do unless an element of the junction has a top, or (a plan's regions, #275) its profile gives it one
+  // nothing to do unless an element of the junction has a top, or (the regions, #275, #278) its profile gives it one
   const ownTop = elementIds.some((id) => planesOf(id).length);
-  if (!ownTop && !(plane === 'plan' && elementIds.some((id) => profileHeight(id) !== null))) return out;
+  if (!ownTop && !elementIds.some((id) => profileHeight(id) !== null)) return out;
 
   let frame;
   try {
@@ -173,24 +180,29 @@ export function memberTops(detail, junction, ctx = {}) {
     tops.set(m.role, { elementId: ids[0], ...found[0] });
   }
 
-  // the mitres between the walls, in detail space, for the regions that span them (#274, as the model splits them, #268);
-  // at a single wall, that wall alone, whose top every region takes (#275, as the model gives it)
-  if (plane === 'plan' && Math.abs(det) > 1e-12) {
-    const walls = elementIds.filter((id) => pathOf(id)?.length).map((id) => ({ id, points: pathOf(id).map((p) => toDetail([p.x, p.y])) }));
-    const sectors = walls.length >= 2 ? mitreSectors(walls, { x: 0, y: 0 }) : null;
-    if (sectors || walls.length === 1) {
+  // The walls whose tops the regions take (detail/regionWalls.js): in a plan at two or more walls, split on the mitres
+  // between them (#274, as the model splits them, #268); otherwise (a single wall, #275; a split that cannot be made,
+  // #278; a section, #278) the wall nearest each region. Only when the frame is upright, as the model requires.
+  const upright = plane === 'plan' ? frame.w.z > UPRIGHT : frame.v.z > UPRIGHT;
+  const toPlan = upright ? planAxes(frame, plane) : null;
+  if (toPlan) {
+    const walls = elementIds.filter((id) => pathOf(id)?.length).map((id) => ({ id, points: pathOf(id).map((p) => toPlan([p.x, p.y])) }));
+    const sectors = plane === 'plan' && walls.length >= 2 ? mitreSectors(walls, { x: 0, y: 0 }) : null;
+    if (walls.length) {
+      const extrusion = detail.geometry?.extrusion_m;
       const byWall = {};
       for (const { id } of walls) {
         const h = profileHeight(id);
-        const standing = h !== null ? { standing: h } : {};
+        // where its top sets no height, a plan region stands at the wall's profile height, else at extrusion_m (#278)
+        const standing = h ?? (extrusion > 0 ? extrusion : null);
         const own = topOf(id);
         // a wall with no top stands at its profile's height, as the model gives it (withProfileTop in loadDetails.js)
         const top = own ?? (h !== null ? topOf(id, topPlanes({ height_at_start_m: h, height_at_end_m: h }, pathOf(id))) : null);
-        if (top) byWall[id] = { ...top, ...standing };
+        if (top) byWall[id] = { ...top, ...(standing !== null ? { standing } : {}) };
       }
       out.mitres = sectors
         ? { J: sectors.J, list: sectors.list.map(({ wall, d0, d1 }) => ({ wall: wall.id, d0, d1 })), walls: byWall }
-        : { J: null, list: [], sole: walls[0].id, walls: byWall };
+        : { J: null, list: [], ...(walls.length === 1 ? { sole: walls[0].id } : {}), paths: Object.fromEntries(walls.map((w) => [w.id, w.points])), walls: byWall };
     }
   }
   return out;

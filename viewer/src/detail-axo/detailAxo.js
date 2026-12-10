@@ -59,8 +59,14 @@
  * mitre, not cut at the lower. A region in no member is split and topped the same way (#275): a cavity closer that
  * only touches the walls along an edge takes the top of the wall whose sector it lies in, as in the model, not
  * extrusion_m. A plan at a single wall (mitres with an empty list and `sole`) gives every region that wall's top
- * (#275, as the model does). A part whose wall has no top in mitres falls back to the lowest top above, or keeps
- * extrusion_m in no member. A section detail keeps the lowest top. A region (or unit) split by a sloping top or a mitre
+ * (#275, as the model does), and so does a junction of two or more walls where no split can be made, eg one element
+ * has no horizontal run (mitres with an empty list and the walls' `paths`): each region (or unit) takes the top of the
+ * wall nearest its centroid (#278, nearestWall in detail/regionWalls.js, as the model). Where that wall's top sets no
+ * height (outside a bounded plane) the region stands at the wall's `standing` height, its profile's height_limit_m or
+ * else extrusion_m, as in the model (#278). A part whose wall has no top in mitres falls back to the lowest top above,
+ * or keeps extrusion_m in no member. A section region (ctx.mitres from memberTops, with the walls' `lines`) is cut
+ * below the top of the wall nearest its centroid at the junction, never raised, and left out when nothing is below it
+ * (#278, as the model's placed detail cuts it). A region (or unit) split by a sloping top or a mitre
  * gives several prisms, numbered as a member shape's pieces are. The 2D plan reads w1 from these prisms
  * (drawRole in detailSvg.js), so a region cut below the cut height is drawn seen there, as its wall is.
  *
@@ -84,6 +90,7 @@ import { clipBelowLine } from '../detail/memberTops.js';
 import { insidePolygon } from '../geometry/wallTop.js';
 import { convexParts } from '../geometry/convexParts.js';
 import { splitOnSectors } from '../geometry/mitreSectors.js';
+import { nearestWall, centroidOf, regionPlanPoint } from '../detail/regionWalls.js';
 
 export { convexParts };
 
@@ -252,14 +259,24 @@ function regionTop(points, feet) {
 }
 
 /**
+ * The wall whose path runs nearest a region's centroid at the junction (#278, regionWalls.js, as the model picks it):
+ * the element id, `sole` when there is only one wall, or null.
+ */
+function nearestOf(points, mitres, plane) {
+  if (mitres.sole) return mitres.sole;
+  const walls = Object.entries(mitres.paths ?? {}).map(([id, pts]) => ({ id, points: pts }));
+  return nearestWall(walls, regionPlanPoint(plane, centroidOf(points)))?.id ?? null;
+}
+
+/**
  * A plan region's parts on the mitres between the walls (#274): one per wall sector it reaches, each { points, wall }
- * (the element id); the whole region with its one wall when it lies in one wall's sectors only, or when the detail is
- * at a single wall (#275); with no mitres, the whole region and wall null (the lowest top of the members it lies in
- * applies).
+ * (the element id); the whole region with its one wall when it lies in one wall's sectors only. Where no split can be
+ * made (a single wall, #275; a wall with no horizontal run, #278), the whole region with the wall nearest it. With no
+ * mitres, the whole region and wall null (the lowest top of the members it lies in applies).
  */
 function mitreParts(points, mitres) {
   if (!mitres) return [{ points, wall: null }];
-  if (!mitres.list.length) return [{ points, wall: mitres.sole ?? null }];
+  if (!mitres.list.length) return [{ points, wall: nearestOf(points, mitres, 'plan') }];
   const parts = splitOnSectors(points, mitres);
   if (new Set(parts.map((q) => q.wall)).size > 1) return parts.map((q) => ({ points: ccw(q.points), wall: q.wall }));
   return [{ points, wall: parts[0]?.wall ?? null }];
@@ -280,8 +297,9 @@ function boundsOf(polys) {
  * @param {object} detail - Detail entity
  * @param {{ profiles: Map<string, object>|Object<string, object>,
  *   memberTops?: Map<string, { heightM?: number, planes?: Array<{c0, cx, cy, boundary?}>, lines?: Array<{c0, c1}> }>,
- *   mitres?: { J, list: Array<{ wall, d0, d1 }>, walls: Object<string, { heightM, planes?, standing? }> }|null }} ctx
- *   mitres: the sectors of the junction's walls in detail space (memberTops), for a plan's regions (#274)
+ *   mitres?: { J, list: Array<{ wall, d0, d1 }>, sole?, paths?, walls: Object<string, { heightM?, planes?, lines?, standing? }> }|null }} ctx
+ *   mitres: the walls whose tops the regions take (memberTops): the sectors of the junction's walls in detail space
+ *   for a plan's regions (#274), or the walls' paths for the nearest-wall rule (#275, #278)
  * @returns {{ plane: 'plan'|'section', extrusion: number, prisms: Array<object>, skipped: string[],
  *             warnings: string[], bounds: object|null }}
  *   prism: { id, kind: 'region'|'member', role, materialId, points, w0, w1, profileId?, layer?, function?, regionIndex?, unit?,
@@ -390,7 +408,8 @@ export function buildAxoModel(detail, ctx = {}) {
     });
   }
 
-  const mitres = plane === 'plan' && (ctx.mitres?.list?.length || ctx.mitres?.sole) ? { ...ctx.mitres, list: ctx.mitres.list ?? [] } : null;
+  const m = ctx.mitres;
+  const mitres = m && (m.list?.length || m.sole || Object.keys(m.paths ?? {}).length) ? { ...m, list: m.list ?? [] } : null;
   regions.forEach((r, i) => {
     if (!regionPolys[i]) return;
     const problems = checkRepeat(r, regionPolys[i]);
@@ -403,6 +422,17 @@ export function buildAxoModel(detail, ctx = {}) {
         materialId: r.material_id, ...(r.outline_mm !== undefined ? { outlineMm: r.outline_mm } : {}),
         ...(Number.isInteger(r.priority) && r.priority !== 0 ? { priority: r.priority } : {}),
       };
+      if (plane === 'section') {
+        // cut down to the top of the wall nearest it, never raised (#278, as the model's placed detail cuts it)
+        const lines = mitres ? mitres.walls?.[nearestOf(u.points, mitres, 'section')]?.lines ?? [] : [];
+        const pts = lines.reduce((acc, l) => (acc.length ? clipBelowLine(acc, l) : acc), u.points);
+        if (pts.length >= 3) prisms.push({ ...base, points: ccw(pts), w0, w1 });
+        else {
+          const gone = `Region ${i}: the wall's top is at or below it here, so it is not drawn`;
+          if (!warnings.includes(gone)) warnings.push(gone);
+        }
+        continue;
+      }
       const top = plane === 'plan' && feet.length ? regionTop(u.points, feet) : null;
       if (!top && !mitres) { prisms.push({ ...base, points: u.points, w0, w1 }); continue; }
       // under a wall's top (#266): cut, split and sloped as a member shape is, up to the top however high (#257); at

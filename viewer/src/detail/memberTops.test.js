@@ -123,8 +123,12 @@ describe('memberTops', () => {
     expect(walls['element-a'].standing).toBe(2.5);
     // a wall with no top stands at its profile's height, as the model gives it
     expect(walls['element-b'].heightM).toBeCloseTo(2.2, 9);
-    // none for a section detail
-    expect(memberTops(makeDetail({ plane: 'section' }), makeJunction(), ctxWith({ 'element-a': { profile_id: 'p1', top: level(3) } })).mitres).toBeNull();
+    // a section detail is not split: its regions take the nearest wall's top, the walls' paths given for that (#278)
+    const sec = memberTops(makeDetail({ plane: 'section' }), makeJunction(), ctxWith({ 'element-a': { profile_id: 'p1', top: level(3) } })).mitres;
+    expect(sec.list).toEqual([]);
+    expect(Object.keys(sec.paths).sort()).toEqual(['element-a', 'element-b']);
+    expect(sec.walls['element-a'].lines[0].c0).toBeCloseTo(3, 9);
+    expect(sec.walls['element-b']).toBeUndefined();   // no top and no profile height
   });
 
   test('a junction that cannot be placed gives no tops and a warning', () => {
