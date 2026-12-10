@@ -148,3 +148,103 @@ export function typedValue(psetName, propName, value) {
   const [t, k] = inferredType(raw);
   return { type: t, kind: k, value: k === 's' ? pyStr(raw) : raw };
 }
+
+// ── Import (#281) ─────────────────────────────────────────────────────────
+
+const OEBF_ID = /^[a-z0-9][a-z0-9-]*$/;
+const isCommon = pset => pset.startsWith('Pset_') && pset.endsWith('Common');
+
+/** An IFC property name as an OEBF property key: FireRating -> fire_rating (ifc_reconstruct._key). */
+export function propertyKey(name) {
+  return String(name).replace(/(?<=[a-z0-9])(?=[A-Z])/g, '_').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+/** A parsed IfcPropertySingleValue nominal value as JSON: .T./.F. as booleans; .U., lists and refs as undefined. */
+function plainValue(v) {
+  if (v?.type === 'enum') return v.value === 'T' ? true : v.value === 'F' ? false : undefined;
+  if (typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) return v;
+  return undefined;
+}
+
+/**
+ * Map(product entity id -> { pset name: { property: value } }) from the parsed STEP entities: each
+ * IFCRELDEFINESBYPROPERTIES followed to its IFCPROPERTYSET of IFCPROPERTYSINGLEVALUEs. Quantity sets, type property
+ * sets and complex properties are not read.
+ */
+export function readPropertySets(entities) {
+  const out = new Map();
+  for (const [, rel] of entities) {
+    if (rel.type !== 'IFCRELDEFINESBYPROPERTIES') continue;
+    const pset = rel.attrs[5]?.id != null ? entities.get(rel.attrs[5].id) : null;
+    if (pset?.type !== 'IFCPROPERTYSET' || typeof pset.attrs[2] !== 'string') continue;
+    const props = {};
+    for (const ref of Array.isArray(pset.attrs[4]) ? pset.attrs[4] : []) {
+      const p = ref?.id != null ? entities.get(ref.id) : null;
+      if (p?.type !== 'IFCPROPERTYSINGLEVALUE' || typeof p.attrs[0] !== 'string') continue;
+      const value = plainValue(p.attrs[2]);
+      if (value !== undefined) props[p.attrs[0]] = value;
+    }
+    for (const product of Array.isArray(rel.attrs[4]) ? rel.attrs[4] : []) {
+      if (product?.id == null) continue;
+      const sets = out.get(product.id) ?? {};
+      sets[pset.attrs[2]] = { ...(sets[pset.attrs[2]] ?? {}), ...props };
+      out.set(product.id, sets);
+    }
+  }
+  return out;
+}
+
+/** The OEBF id an OEBF export recorded in OEBF_Element.OebfId, when it is a valid id (ifc_importer._oebf_id). */
+export function oebfIdOf(psets) {
+  const v = psets?.OEBF_Element?.OebfId;
+  return typeof v === 'string' && OEBF_ID.test(v) ? v : null;
+}
+
+/**
+ * Rebuilds OEBF properties from imported property sets, as the Python importer (Rebuilt.properties): a property in a
+ * standard or other tool's set becomes a key of its own (FireRating -> fire_rating; the set's name in front when two
+ * sets on one entity share a name, or the key is already mapped to another set), recorded so ifc/mapping.json can
+ * send it back to the same set on export. A property the bundle's mapping already places keeps that key. OEBF_Properties
+ * comes back under its own OEBF keys; the other OEBF_ sets (identity, junctions, bundle) are not properties.
+ */
+export class PropertyRebuilder {
+  constructor(mapping = EMPTY_MAPPING) {
+    this.mapping = { ...(mapping?.property_sets ?? {}) };   // key -> { pset, name }
+    this.added = {};
+    this.reverse = new Map(Object.entries(this.mapping).map(([k, t]) => [`${t.pset}\u0000${t.name}`, k]));
+    // a property mapped to one common set that export moved to the entity's own (fitCommonPsets): name -> key
+    this.commonByName = new Map();
+    for (const [k, t] of Object.entries(this.mapping)) {
+      if (isCommon(t.pset) && !this.commonByName.has(t.name)) this.commonByName.set(t.name, k);
+    }
+  }
+
+  /** { key: value } for one product's property sets (from readPropertySets). */
+  properties(psets) {
+    if (!psets) return {};
+    const entries = [];
+    for (const [pset, props] of Object.entries(psets)) {
+      if (pset.startsWith('OEBF_')) continue;
+      for (const [name, value] of Object.entries(props)) if (name !== 'id') entries.push([pset, name, value]);
+    }
+    const counts = {};
+    for (const [, name] of entries) counts[propertyKey(name)] = (counts[propertyKey(name)] ?? 0) + 1;
+    const own = psets.OEBF_Properties ?? {};   // OEBF's own keys keep the bare key; a common set's goes under its set
+    const out = {};
+    for (const [pset, name, value] of entries) {
+      let key = this.reverse.get(`${pset}\u0000${name}`) ?? (isCommon(pset) ? this.commonByName.get(name) : undefined);
+      if (!key) {
+        key = counts[propertyKey(name)] === 1 ? propertyKey(name) : `${propertyKey(pset)}_${propertyKey(name)}`;
+        const known = this.mapping[key];
+        if ((known && (known.pset !== pset || known.name !== name)) || Object.hasOwn(own, key)) key = `${propertyKey(pset)}_${key}`;
+        if (!key || key in out) continue;
+        if (!this.mapping[key]) {
+          this.mapping[key] = this.added[key] = { pset, name };
+          this.reverse.set(`${pset}\u0000${name}`, key);
+        }
+      }
+      if (!(key in out)) out[key] = value;
+    }
+    return { ...out, ...own };
+  }
+}

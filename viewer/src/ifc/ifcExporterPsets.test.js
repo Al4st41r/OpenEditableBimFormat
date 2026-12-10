@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { exportBundleToIfc } from './ifcExporter.js';
 import { parseStep } from './stepParser.js';
 import { importIfcText } from './ifcImporter.js';
-import { propertySets, commonPsetFor, isA, typedValue } from './ifcPsets.js';
+import { propertySets, commonPsetFor, isA, typedValue, PropertyRebuilder } from './ifcPsets.js';
 
 function memoryAdapter(files = {}) {
   const store = new Map(Object.entries(files).map(([k, v]) => [k, JSON.stringify(v)]));
@@ -173,14 +173,72 @@ describe('ifcPsets helpers', () => {
 });
 
 describe('round trip through the browser importer', () => {
-  // Known gap (#281): the browser importer does not read property sets yet. An imported entity's id comes from the
-  // IFC GlobalId and its properties are only { imported_from_ifc: true }. Remove `.fails` when #281 is fixed.
-  it.fails('brings back the OEBF ids and properties', async () => {
+  // #281: the importer reads OEBF_Element.OebfId, the mapped common sets and OEBF_Properties
+  it('brings back the OEBF ids and properties', async () => {
     const text = await exportBundleToIfc(bundle({ wallProps: { fire_rating: 'REI 60', nmb_wall_type: 'NMB-EW-01' } }));
     const target = memoryAdapter({});
     const { elementIds } = await importIfcText(text, target);
     expect(elementIds).toContain('w1');
     const wall = JSON.parse(target.store.get('elements/w1.json'));
     expect(wall.properties).toMatchObject({ fire_rating: 'REI 60', nmb_wall_type: 'NMB-EW-01' });
+  });
+
+  it('maps a common set back through the bundle mapping and keeps the rest under their OEBF keys', async () => {
+    const text = await exportBundleToIfc(bundle({
+      wallProps: { fire_rating: 'REI 60', load_bearing: true, count: 3, note: 'x' },
+      slabProps: { fire_rating: 'REI 30' },
+    }));
+    const target = memoryAdapter({ 'ifc/mapping.json': MAPPING });
+    const { elementIds, slabIds } = await importIfcText(text, target);
+    expect(elementIds).toEqual(['w1']);
+    expect(slabIds).toEqual(['s1']);
+    const wall = JSON.parse(target.store.get('elements/w1.json'));
+    expect(wall.properties).toEqual({ imported_from_ifc: true, fire_rating: 'REI 60', load_bearing: true, count: 3, note: 'x' });
+    const slab = JSON.parse(target.store.get('slabs/s1.json'));
+    expect(slab.properties).toMatchObject({ fire_rating: 'REI 30' });
+    expect(JSON.parse(target.store.get('ifc/mapping.json'))).toEqual(MAPPING);   // nothing new to record
+  });
+
+  it('records a property from a common set the bundle does not map', async () => {
+    const text = await exportBundleToIfc(bundle({ wallProps: { fire_rating: 'REI 60' } }));
+    const target = memoryAdapter({});
+    await importIfcText(text, target);
+    expect(JSON.parse(target.store.get('elements/w1.json')).properties.fire_rating).toBe('REI 60');
+    expect(JSON.parse(target.store.get('ifc/mapping.json')).property_sets)
+      .toEqual({ fire_rating: { pset: 'Pset_WallCommon', name: 'FireRating' } });
+  });
+
+  it('brings a membrane slab back from its IfcCovering', async () => {
+    const text = await exportBundleToIfc(bundle({ slab: { material_id: 'mat-dpm' }, slabProps: { note: 'DPM' } }));
+    expect(text).toMatch(/IFCCOVERING\(.*\.MEMBRANE\.\)/);
+    const target = memoryAdapter({});
+    const { slabIds } = await importIfcText(text, target);
+    expect(slabIds).toEqual(['s1']);
+    const slab = JSON.parse(target.store.get('slabs/s1.json'));
+    expect(slab).toMatchObject({ ifc_type: 'IfcSlab', function: 'membrane', properties: { note: 'DPM' } });
+    expect(slab.thickness_m).toBeCloseTo(0.15);
+  });
+
+  it('does not overwrite an entity of the same id already in the bundle', async () => {
+    const text = await exportBundleToIfc(bundle());
+    const target = memoryAdapter({ 'elements/w1.json': { id: 'w1', keep: true } });
+    const { elementIds, warnings } = await importIfcText(text, target);
+    expect(elementIds).toHaveLength(1);
+    expect(elementIds[0]).toMatch(/^imp-/);
+    expect(JSON.parse(target.store.get('elements/w1.json')).keep).toBe(true);
+    expect(warnings.some(w => w.includes('elements/w1.json'))).toBe(true);
+  });
+});
+
+describe('PropertyRebuilder', () => {
+  it('gives an OEBF_Properties key the bare key and moves a common set value of the same key under its set', () => {
+    const r = new PropertyRebuilder();
+    expect(r.properties({ Pset_WallCommon: { FireRating: 'REI 60' }, OEBF_Properties: { fire_rating: 'own' } }))
+      .toEqual({ fire_rating: 'own', pset_wall_common_fire_rating: 'REI 60' });
+    expect(r.added).toEqual({ pset_wall_common_fire_rating: { pset: 'Pset_WallCommon', name: 'FireRating' } });
+  });
+
+  it('keeps OEBF identity and junction sets out of the properties', () => {
+    expect(new PropertyRebuilder().properties({ OEBF_Element: { OebfId: 'w1' }, OEBF_Junction_j1: { JunctionId: 'j1' } })).toEqual({});
   });
 });

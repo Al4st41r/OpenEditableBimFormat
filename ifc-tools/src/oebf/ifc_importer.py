@@ -22,6 +22,7 @@ IFC_TO_OEBF = {
     "IfcBeam": "IfcBeam",
     "IfcColumn": "IfcColumn",
     "IfcRoof": "IfcRoof",
+    "IfcCovering": "IfcSlab",   # only MEMBRANE coverings, see _is_membrane_covering
 }
 
 
@@ -49,6 +50,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     cut_boxes = {}        # element id -> world points of the solids a boolean cut out of it
     for ifc_type, oebf_type in IFC_TO_OEBF.items():
         for entity in model.by_type(ifc_type):
+            if ifc_type == "IfcCovering" and not _is_membrane_covering(entity):
+                continue
             element_id = _oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4()))
             restored = _restore_entity(bundle, element_id, out_dir)
             if restored:
@@ -237,7 +240,10 @@ class Rebuilt:
         values, mapping = rebuild.properties(entity)
         out = {}
         for key, value in values.items():
-            target = mapping[key]
+            target = mapping.get(key)
+            if target is None:   # from OEBF_Properties: kept verbatim, not part of the mapping
+                out[key] = value
+                continue
             if key in self.mapping and self.mapping[key] != target:
                 key = f"{rebuild._key(target['pset'])}_{key}"
             self.mapping[key] = target
@@ -507,6 +513,11 @@ def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, 
         return None
 
 
+def _is_membrane_covering(entity) -> bool:
+    """An IfcCovering of type MEMBRANE: how the exporters write a membrane slab (#127)."""
+    return entity.is_a("IfcCovering") and getattr(entity, "PredefinedType", None) == "MEMBRANE"
+
+
 def _process_slab(entity, slab_id, group_id, out_dir, rebuilt) -> bool:
     """A foreign IfcSlab with a polyline outline becomes a Slab with a closed boundary path."""
     outline = _slab_outline(entity)
@@ -534,6 +545,7 @@ def _process_slab(entity, slab_id, group_id, out_dir, rebuilt) -> bool:
         "type": "Slab",
         "description": getattr(entity, "Name", None) or "IfcSlab",
         "ifc_type": "IfcSlab",
+        **({"function": "membrane"} if _is_membrane_covering(entity) else {}),
         "boundary_path_id": path_id,
         "thickness_m": round(thickness, 4),
         "material_id": _slab_material(entity, rebuilt),

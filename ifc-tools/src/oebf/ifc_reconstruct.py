@@ -390,13 +390,19 @@ def _key(name: str) -> str:
 
 
 def properties(entity):
-    """({key: value}, {key: {pset, name}}) from the entity's property sets, leaving out OEBF's own.
+    """({key: value}, {key: {pset, name}}) from the entity's property sets, leaving out OEBF's own, except
+    OEBF_Properties: the exporters keep unmapped OEBF properties there under their own keys, so they come back
+    verbatim and have no entry in the mapping.
 
-    A name used in two sets keeps its set in the key (pset_wallcommon_reference), so nothing is overwritten."""
+    A name used in two sets keeps its set in the key (pset_wallcommon_reference), so nothing is overwritten. When an
+    OEBF_Properties key equals a key from another set, OEBF_Properties keeps the bare key and the other value moves
+    to its set-prefixed key."""
     try:
         psets = ifc_element.get_psets(entity, psets_only=True) or {}
     except Exception:
         return {}, {}
+    own = {name: value for name, value in (psets.get("OEBF_Properties") or {}).items()
+           if name != "id" and isinstance(value, (bool, int, float, str))}
     entries = [(pset, name, value) for pset, props in psets.items() if not pset.startswith("OEBF_")
                for name, value in props.items() if name != "id" and isinstance(value, (bool, int, float, str))]
     counts: dict[str, int] = {}
@@ -408,6 +414,13 @@ def properties(entity):
         if key and key not in values:
             values[key] = value
             mapping[key] = {"pset": pset, "name": name}
+    for key in own:
+        if key in values:
+            moved = f"{_key(mapping[key]['pset'])}_{key}"
+            if moved not in values and moved not in own:
+                values[moved], mapping[moved] = values[key], mapping[key]
+            del values[key], mapping[key]
+    values.update(own)
     return values, mapping
 
 

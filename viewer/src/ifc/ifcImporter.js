@@ -23,6 +23,7 @@ import {
   slabOutline, bodyPoints, placeOnPath,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
+import { loadMapping, readPropertySets, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 
 const IFC_TO_OEBF_TYPE = {
   IFCWALL:              'IfcWall',
@@ -31,10 +32,11 @@ const IFC_TO_OEBF_TYPE = {
   IFCROOF:             'IfcRoof',
   IFCBEAM:             'IfcBeam',
   IFCCOLUMN:           'IfcColumn',
+  IFCCOVERING:         'IfcCovering',   // only of type MEMBRANE: a membrane slab (#281)
 };
 
 const HOST_GAP = 0.05;   // how far a door or window that is in no opening may stand off its wall's face, metres
-const SLAB_TYPES = new Set(['IFCSLAB', 'IFCROOF']);
+const SLAB_TYPES = new Set(['IFCSLAB', 'IFCROOF', 'IFCCOVERING']);
 
 const PLACEHOLDER_PROFILE  = 'profile-imported-placeholder';
 const PLACEHOLDER_MATERIAL = 'mat-imported';
@@ -78,6 +80,23 @@ export async function importIfcText(text, adapter) {
   }
 
   const profiles = new Profiles(adapter);
+  // property sets (#281): the OEBF id an export recorded, and the properties, mapped back through ifc/mapping.json
+  const psets = readPropertySets(entities);
+  const mapping = await loadMapping(adapter);
+  const rebuilt = new PropertyRebuilder(mapping);
+  const usedIds = new Set();
+  const properties = e => ({ imported_from_ifc: true, ...rebuilt.properties(psets.get(e.id)) });
+  /** The entity's recorded OEBF id, unless this import or the bundle already has it (`dir`); else `fallback`. */
+  const idFor = async (e, dir, fallback, label) => {
+    const want = oebfIdOf(psets.get(e.id));
+    let id = fallback;
+    if (want && !usedIds.has(want)) {
+      if (await _exists(adapter, `${dir}/${want}.json`)) warnings.push(`${label}: ${dir}/${want}.json is already in the bundle; imported as ${fallback}`);
+      else id = want;
+    }
+    usedIds.add(id);
+    return id;
+  };
   const walls = new Map();   // IFC entity id -> {elemId, path segments}, for openings
   const cuts = [];           // [{elemId, boxes}] solids a boolean cut out of a wall
 
@@ -85,6 +104,9 @@ export async function importIfcText(text, adapter) {
   for (const [, e] of entities) {
     const oebfType = IFC_TO_OEBF_TYPE[e.type];
     if (!oebfType) continue;
+    // an IfcCovering is read only when it is a membrane, as both exporters write a membrane slab (#127)
+    const membrane = e.type === 'IFCCOVERING';
+    if (membrane && e.attrs[8]?.value !== 'MEMBRANE') continue;
 
     const globalId = typeof e.attrs[0] === 'string' ? e.attrs[0] : _makeId();
     const name     = typeof e.attrs[2] === 'string' ? e.attrs[2] : e.type;
@@ -94,8 +116,9 @@ export async function importIfcText(text, adapter) {
     const repRef = e.attrs[6] || e.attrs[5];
 
     const baseId = `imp-${_slugify(globalId).slice(0, 22)}`;
-    const elemId = baseId;
-    const pathId = `path-${baseId}`;
+    const elemId = await idFor(e, SLAB_TYPES.has(e.type) ? 'slabs' : 'elements', baseId, label);
+    // a recorded id may meet a path of the bundle's; the GlobalId one replaces its own earlier import, as before
+    const pathId = elemId === baseId ? `path-${baseId}` : await _freePathId(adapter, `path-${elemId}`, usedIds);
 
     if (SLAB_TYPES.has(e.type)) {
       let outline = null;
@@ -111,13 +134,14 @@ export async function importIfcText(text, adapter) {
         id:               elemId,
         type:             'Slab',
         description:      name,
-        ifc_type:         oebfType,
+        ifc_type:         membrane ? 'IfcSlab' : oebfType,
+        ...(membrane ? { function: 'membrane' } : {}),
         boundary_path_id: pathId,
         thickness_m:      outline ? _r4(outline.thickness) : 0.2,
         material_id:      outline ? _slabMaterial(reader, e, addMaterial) : '',
         ...(outline ? { elevation_m: _r4(outline.elevation) } : {}),
         parent_group_id:  '',
-        properties:       { imported_from_ifc: true },
+        properties:       properties(e),
       });
       slabIds.push(elemId);
       continue;
@@ -163,7 +187,7 @@ export async function importIfcText(text, adapter) {
       start_offset:   0.0,
       end_offset:     0.0,
       parent_group_id: '',
-      properties:     { imported_from_ifc: true },
+      properties:     properties(e),
     });
     elementIds.push(elemId);
     if (segments) walls.set(e.id, { elemId, pathId, segments, name, thickness: shape?.thickness ?? 0.2 });
@@ -171,6 +195,10 @@ export async function importIfcText(text, adapter) {
 
   const objectIds = [], symbolIds = [];
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds);
+  // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json)
+  if (Object.keys(rebuilt.added).length) {
+    await adapter.writeJson('ifc/mapping.json', { ...mapping, property_sets: { ...mapping.property_sets, ...rebuilt.added } });
+  }
   return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, materials, warnings };
 }
 
@@ -583,5 +611,17 @@ function _extractPathSegment(entities, repRef) {
 }
 
 function _r4(n)       { return Math.round(n * 10000) / 10000; }
+async function _exists(adapter, path) {
+  try { await adapter.readJson(path); return true; } catch { return false; }
+}
+
+/** `id`, or `id-2`, `id-3`… when this import or the bundle already has a path of that id. */
+async function _freePathId(adapter, id, used) {
+  let out = id;
+  for (let n = 2; used.has(out) || await _exists(adapter, `paths/${out}.json`); n++) out = `${id}-${n}`;
+  used.add(out);
+  return out;
+}
+
 function _makeId()    { return Math.random().toString(36).slice(2, 10); }
 function _slugify(s)  { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); }
