@@ -756,6 +756,15 @@ Detail fields:
   order, primary member first** (the junction's `priority[0]`, else its first
   element). `extent` (`centred`, `forward`, `backward`) only changes how the
   editor draws the member in plan; it never changes geometry.
+- `members[].length_m` — optional: how far the member is drawn in this detail,
+  in metres. In a plan it is the member's length along its run (default 0.6).
+  In a section it applies to a slab or roof whose profile is aligned to a face:
+  the strip runs that far across the drawing from the insertion point, as
+  `extent` says (`forward` runs away from it), instead of the profile's whole
+  `width` about its origin. A floor that stops at 0.9 m, starting at a wall
+  face at x = 0.293, is `"extent": "forward", "length_m": 0.607` with the
+  placement at 0.293. `layer_ends` then trims or extends single bands at either
+  end, eg a ceiling lining that stops at a downstand beam. A drawing aid only.
 - `plane` — `plan` (seen from above; regions rise from the level by
   `geometry.extrusion_m`) or `section` (regions run along the primary member,
   centred on the location).
@@ -787,7 +796,7 @@ Detail fields:
 - `members[].layer_ends[]` — optional `{ "layer": 1, "near_m": 0.1, "far_m": -0.05 }`: let that
   layer start or finish at a different point along the run (positive extends past the
   member's end, negative shortens), so a cavity wall's leaves can stop at different
-  places. For this use only. At a butt or mitre corner of two walls the 3D view cuts
+  places. On a slab with `length_m` in a section, the run is across the drawing. For this use only. At a butt or mitre corner of two walls the 3D view cuts
   each layer at its `near_m` end when the detail's members fit the walls; without
   them each layer meets the same layer of the other wall in nested L shapes.
 - `members[].insertion` — optional `{ "layer": 3, "at": "left-face" }`: put the member's

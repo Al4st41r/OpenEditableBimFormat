@@ -32,7 +32,8 @@
           "role":       { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Label, unique within the detail (eg through-wall)." },
           "kind":       { "$ref": "#/definitions/kind" },
           "profile_id": { "type": "string" },
-          "extent": { "type": "string", "enum": ["centred", "forward", "backward"], "description": "Drawing aid for the editor canvas, not geometry. How a plan view draws this member relative to its origin along its local x (the direction of travel): centred on it, forward (runs away from it) or backward (arrives at it). Default centred." },
+          "extent": { "type": "string", "enum": ["centred", "forward", "backward"], "description": "Drawing aid for the editor canvas, not geometry. How a plan view draws this member relative to its origin along its local x (the direction of travel): centred on it, forward (runs away from it) or backward (arrives at it). Default centred. In a section it also places a slab or roof strip that has length_m." },
+          "length_m": { "type": "number", "exclusiveMinimum": 0, "description": "How far the member is drawn in this detail, in metres; a drawing aid only. In a plan, its length along the run (default 0.6). In a section, for a slab or roof profile aligned to a face: the strip's length across the drawing, laid from the insertion point as extent says, in place of the profile's width about its origin (eg a floor that starts at a wall face and stops where the detail does). Ignored for other members in a section." },
           "draw": { "type": "boolean", "default": true, "description": "false: the member is a reference in this detail. It still stands for its element (matching, placement, the tops it gives the regions), but its profile layers are not drawn, in 2D or 3D; the detail's regions draw that build-up instead, eg where they vary it locally (a step, a packer, a gap at a wall). Default true: the member draws its profile." },
           "insertion": {
             "type": "object",
@@ -46,7 +47,7 @@
           },
           "layer_ends": {
             "type": "array",
-            "description": "Let particular layers of the member's profile start or finish at different points along the run, for this use only: a cavity wall's brick leaf running on past its blockwork, say. near_m moves the layer's end at the member's origin end and far_m its other end. Positive extends the layer past the member's end, negative shortens it.",
+            "description": "Let particular layers of the member's profile start or finish at different points along the run, for this use only: a cavity wall's brick leaf running on past its blockwork, say. near_m moves the layer's end at the member's origin end and far_m its other end. Positive extends the layer past the member's end, negative shortens it. On a slab or roof with length_m in a section, the run is across the drawing.",
             "items": {
               "type": "object",
               "required": ["layer"],

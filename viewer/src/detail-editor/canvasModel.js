@@ -12,6 +12,7 @@
  *   member:<role>:origin      member:<role>:rotate
  */
 
+import { clipOutline, isWholeRing } from './clipOutline.js';
 import { buildMemberShapes, placePoint, effectiveOriginX, isStackedSlab, runPositionFromPoint } from './memberShapes.js';
 import { clipBelowLine } from '../detail/memberTops.js';
 import { detailCornerBonds } from './cornerBond.js';
@@ -195,6 +196,34 @@ export function buildCanvasModel(doc, ctx = {}) {
       warnings.push(`Region ${r} not drawn: ${err.message}`);
     }
   });
+
+  // A reference member's dashed outline stops where it passes inside another drawn member (#279), eg a floor drawn
+  // on both sides of a wall. In a section the 2D drawing starts a wall at the datum, but the 3D view runs it through
+  // the regions' height (0.15 m beyond them, as buildAxoModel does), so the cutters do too.
+  const refs = primitives.filter((p) => p.reference);
+  if (refs.length) {
+    const ys = [...evaluated.values()].flat().map((p) => p.y);
+    const lo = ys.length ? Math.min(...ys) - 0.15 : -1, hi = ys.length ? Math.max(...ys) + 0.15 : 1;
+    const cutters = new Map();   // role -> polygons
+    for (const m0 of doc.members ?? []) {
+      if (m0.draw === false) continue;
+      const m = resolveMember(doc, m0);
+      const profile = profiles[m.profile_id];
+      let opts = optsFor(m);
+      if (plane === 'section' && profile && !isStackedSlab(profile)) {
+        const baseY = m.placement?.offset_y_m ?? 0;
+        const flipped = Math.cos(((m.placement?.rotation_deg ?? 0) * Math.PI) / 180) < 0;
+        opts = { ...opts, heightM: hi - lo, runFromM: flipped ? baseY - hi : lo - baseY };
+      }
+      cutters.set(m.role, buildMemberShapes(m, profile, opts).shapes.map((sh) => sh.points));
+    }
+    for (const p of refs) {
+      const own = [...cutters].filter(([role]) => role !== p.ref.role).flatMap(([, polys]) => polys);
+      if (!own.length) continue;
+      const outline = clipOutline(p.points, own);
+      if (!isWholeRing(outline)) p.outline = outline;
+    }
+  }
 
   // Handles exist only for the selection, to keep the canvas uncluttered.
   const member = selMember ? (doc.members ?? []).map((m) => resolveMember(doc, m)).find((m) => m.role === selMember) : null;

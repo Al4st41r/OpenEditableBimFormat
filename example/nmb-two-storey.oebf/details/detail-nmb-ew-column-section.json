@@ -28,7 +28,7 @@
       "kind": "column",
       "profile_id": "profile-nmb-glulam-column",
       "placement": {
-        "offset_x_m": 0.436,
+        "offset_x_m": 0.434,
         "offset_y_m": 0.0,
         "rotation_deg": 0
       }
@@ -38,10 +38,30 @@
       "kind": "slab",
       "profile_id": "profile-nmb-fl-01",
       "placement": {
-        "offset_x_m": 1.114,
+        "offset_x_m": 0.614,
         "offset_y_m": 0.0,
         "rotation_deg": 0
-      }
+      },
+      "extent": "forward",
+      "length_m": 0.436,
+      "layer_ends": [
+        {
+          "layer": 1,
+          "near_m": -0.01
+        },
+        {
+          "layer": 2,
+          "near_m": -0.01
+        },
+        {
+          "layer": 3,
+          "near_m": -0.01
+        },
+        {
+          "layer": 4,
+          "near_m": -0.01
+        }
+      ]
     }
   ],
   "datum": {

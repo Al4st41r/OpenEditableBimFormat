@@ -31,6 +31,7 @@
         "offset_y_m": 0.0,
         "rotation_deg": 0
       },
+      "length_m": 1.2,
       "draw": false
     }
   ],

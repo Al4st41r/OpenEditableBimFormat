@@ -66,7 +66,7 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
     const m = (doc.members ?? []).find((x) => x.role === selection.role);
     if (m) {
       selectedMember = {
-        role: m.role, kind: m.kind, profileId: m.profile_id, extent: m.extent ?? 'centred', draw: m.draw !== false,
+        role: m.role, kind: m.kind, profileId: m.profile_id, extent: m.extent ?? 'centred', draw: m.draw !== false, length_m: m.length_m ?? null,
         offset_x_m: m.placement?.offset_x_m ?? 0, offset_y_m: m.placement?.offset_y_m ?? 0, rotation_deg: m.placement?.rotation_deg ?? 0,
         reference: m.placement?.reference ?? {},
         insertion: m.insertion ?? null,

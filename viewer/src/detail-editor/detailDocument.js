@@ -278,6 +278,19 @@ export function setMemberDraw(doc, role, draw) {
   return d;
 }
 
+/**
+ * How far the member is drawn in this detail (#279): its length along the run in a plan, or a face-aligned slab's
+ * strip across a section. null clears it (the drawing's default length, or the slab profile's width).
+ */
+export function setMemberLength(doc, role, length) {
+  if (length !== null && !(Number.isFinite(length) && length > 0)) throw new DetailEditError('A member length must be above 0');
+  const d = clone(doc);
+  const m = d.members[memberIndex(d, role)];
+  if (length === null) delete m.length_m;
+  else m.length_m = length;
+  return d;
+}
+
 /** How the plan view draws the member along its direction of travel; null clears it (default centred). */
 export function setMemberExtent(doc, role, extent) {
   if (extent !== null && !EXTENTS.includes(extent)) throw new DetailEditError(`Unknown extent "${extent}"`);

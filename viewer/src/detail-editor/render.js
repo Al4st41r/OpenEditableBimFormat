@@ -65,10 +65,18 @@ export function renderCanvas(svg, model, view, size, { draft = null, hint = null
     const s = styles[i];
     const pts = pointsAttr(p.points, view, size);
     if (p.reference) {
-      svg.appendChild(el('polygon', {
-        points: pts, fill: 'none', stroke: p.selected ? '#0a6cff' : '#8a8a85', 'stroke-width': p.selected ? 2 : 1,
-        'stroke-dasharray': '6 4', 'data-id': p.id, 'stroke-linejoin': 'round', class: 'member-reference',
-      }));
+      const dash = { fill: 'none', stroke: p.selected ? '#0a6cff' : '#8a8a85', 'stroke-width': p.selected ? 2 : 1, 'stroke-dasharray': '6 4', 'stroke-linejoin': 'round' };
+      if (p.outline) {
+        // clipped (#279): an invisible polygon keeps selection and hit-testing, the visible dashes are a path
+        svg.appendChild(el('polygon', { points: pts, fill: 'none', stroke: 'transparent', 'stroke-width': dash['stroke-width'], 'pointer-events': 'stroke', 'data-id': p.id, class: 'member-reference' }));
+        const d = p.outline.map((line) => line.map((pt, k) => {
+          const s2 = toScreen(view, size, pt);
+          return `${k ? 'L' : 'M'}${s2.x} ${s2.y}`;
+        }).join(' ')).join(' ');
+        svg.appendChild(el('path', { ...dash, d, 'pointer-events': 'none', class: 'member-reference-outline' }));
+        return;
+      }
+      svg.appendChild(el('polygon', { points: pts, ...dash, 'data-id': p.id, class: 'member-reference' }));
       return;
     }
     const stroke = p.selected ? '#0a6cff' : s ? '#000' : p.kind === 'region' ? '#222' : '#666';

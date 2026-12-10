@@ -290,3 +290,40 @@ describe('view box with a clip box', () => {
     expect(v.y).toBeLessThan(-0.673);
   });
 });
+
+describe('reference member outline (#279)', () => {
+  const wallProfile = {
+    id: 'profile-wall', type: 'Profile', width: 0.2, origin: { x: 0.1, y: 0 }, height_limit_m: 2.5,
+    assembly: [
+      { layer: 1, name: 'outer', material_id: 'mat-a', thickness: 0.1, function: 'finish' },
+      { layer: 2, name: 'inner', material_id: 'mat-b', thickness: 0.1, function: 'structure' },
+    ],
+  };
+  const doc = (draw) => ({
+    id: 'detail-p', type: 'Detail', plane: 'plan', datum: { kind: 'storey', reference: 'elevation' },
+    members: [
+      { role: 'wall', kind: 'wall', profile_id: 'profile-wall', placement: { offset_x_m: 0, offset_y_m: 0, rotation_deg: 0 }, ...(draw === undefined ? {} : { draw }) },
+      { role: 'cross', kind: 'wall', profile_id: 'profile-wall', placement: { offset_x_m: 0.1, offset_y_m: 0, rotation_deg: 90 } },
+    ],
+  });
+  const build = (d) => buildCanvasModel(d, { profiles: { 'profile-wall': wallProfile }, materials: {} });
+
+  test('the dashed outline of a reference member stops inside a drawn member', () => {
+    const m = build(doc(false));
+    const refs = m.primitives.filter((p) => p.reference);
+    expect(refs.length).toBeGreaterThan(0);
+    const cross = m.primitives.filter((p) => p.ref.role === 'cross');
+    const xs = cross.flatMap((p) => p.points.map((q) => q.x)), ys = cross.flatMap((p) => p.points.map((q) => q.y));
+    const [cx0, cx1, cy0, cy1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    expect(refs.some((p) => p.outline)).toBe(true);
+    for (const p of refs) for (const pt of (p.outline ?? []).flat()) {
+      expect(pt.x > cx0 + 1e-6 && pt.x < cx1 - 1e-6 && pt.y > cy0 + 1e-6 && pt.y < cy1 - 1e-6).toBe(false);
+    }
+  });
+
+  test('a drawn member has no outline, and a reference alone is unclipped', () => {
+    expect(build(doc()).primitives.every((p) => p.outline === undefined)).toBe(true);
+    const d = doc(false); d.members = d.members.slice(0, 1);
+    expect(build(d).primitives.every((p) => p.outline === undefined)).toBe(true);
+  });
+});

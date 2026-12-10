@@ -68,6 +68,8 @@ export function isStackedSlab(profile) {
  * not applied on a slab (#221; see geometry/slabProfile.js).
  *
  *   section  each band across the width, stacked from the origin face (down from a top face, up from a bottom face);
+ *            with member.length_m the bands run that length from the insertion point as member.extent says, and
+ *            member.layer_ends trims or extends each band at its near and far end (#279);
  *            each region from its vertices: x from the left edge of the width, y from the origin face into the slab.
  *   plan     from above only what reaches the top surface shows: the top band (the first on a top-face profile, the
  *            last on a bottom-face one) as a footprint, and on top of it the footprint of each region that touches the
@@ -77,7 +79,7 @@ export function isStackedSlab(profile) {
  * (w0, w1): the origin face lies at w = 0, the detail's datum, and the layers stack away from it in the same direction
  * as in section (a top-face slab hangs below the datum, where the walls of the plan stand; a bottom-face one rises).
  */
-function stackedSlabShapes(member, profile, { plane, x0, x1, origin, originX, courses = false }) {
+function stackedSlabShapes(member, profile, { plane, x0, x1, mode, origin, originX, courses = false }) {
   const placement = member.placement ?? {};
   const width = profile.width > 0 ? profile.width : 1;
   const down = profile.alignment === 'top-face' ? -1 : 1;
@@ -106,9 +108,18 @@ function stackedSlabShapes(member, profile, { plane, x0, x1, origin, originX, co
   const shapes = [];
   const push = (points, { layer, i }, extra = {}) => shapes.push({ points, materialId: layer.material_id, function: layer.function, layer: i, key: key(layer, i), startPoint: null, ...extra });
   if (plane === 'section') {
+    // The strip across the drawing: the profile's width about its origin, or with length_m (#279) that length laid
+    // from the insertion point as extent says (forward: away from it, backward: arriving at it, centred: about it).
+    // Each band's layer_ends then move its near (origin) end and far end, eg a ceiling lining stopping at a beam.
+    const [s0, s1] = member.length_m > 0 ? [x0, x1] : [-originX, width - originX];
+    const back = member.length_m > 0 && mode === 'backward';
     for (const b of bands) {
+      const ends = (member.layer_ends ?? []).find((e) => e.layer === key(b.layer, b.i)) ?? {};
+      const near = ends.near_m ?? 0, far = ends.far_m ?? 0;
+      const [e0, e1] = back ? [s0 - far, s1 + near] : [s0 - near, s1 + far];
+      if (!(e1 > e0)) continue;
       const a = down * b.d0, c = down * b.d1;
-      push(place([{ x: -originX, y: a }, { x: width - originX, y: a }, { x: width - originX, y: c }, { x: -originX, y: c }]), b);
+      push(place([{ x: e0, y: a }, { x: e1, y: a }, { x: e1, y: c }, { x: e0, y: c }]), b);
     }
     for (const r of regions) push(place(r.layer.vertices.map((v) => ({ x: v.x - originX, y: down * v.y }))), r);
   } else {
@@ -294,7 +305,10 @@ export function startFromPoint(frame, point) {
  * @returns {{ shapes: Array<{ points, materialId, function, layer }>, origin: {x, y}, bounds: object|null, warnings: string[] }}
  */
 export function buildMemberShapes(member, profile, opts = {}) {
-  const { plane, length = DEFAULT_LENGTH_M } = opts;
+  const { plane } = opts;
+  // the member's own length_m (#279) wins over the drawing's: along the run in a plan, across a stacked slab in a section
+  const ownLength = member.length_m > 0 && (plane === 'plan' || isStackedSlab(profile));
+  const length = ownLength ? member.length_m : opts.length ?? DEFAULT_LENGTH_M;
   if (plane !== 'plan' && plane !== 'section') throw new Error(`Unknown plane "${plane}" (expected "plan" or "section")`);
 
   const placement = member.placement ?? {};
@@ -310,7 +324,7 @@ export function buildMemberShapes(member, profile, opts = {}) {
   const mode = opts.extent ?? member.extent ?? 'centred';
   const [x0, x1] = mode === 'forward' ? [0, length] : mode === 'backward' ? [-length, 0] : [-length / 2, length / 2];
 
-  if (isStackedSlab(profile)) return stackedSlabShapes(member, profile, { plane, x0, x1, origin, originX, courses: !!opts.courses });
+  if (isStackedSlab(profile)) return stackedSlabShapes(member, profile, { plane, x0, x1, mode, origin, originX, courses: !!opts.courses });
 
   const shapes = [];
   const warnings = [];

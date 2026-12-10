@@ -27,10 +27,12 @@
       "kind": "slab",
       "profile_id": "profile-nmb-fl-01",
       "placement": {
-        "offset_x_m": 0.673,
+        "offset_x_m": 0.173,
         "offset_y_m": 0.0,
         "rotation_deg": 0
-      }
+      },
+      "extent": "forward",
+      "length_m": 0.727
     }
   ],
   "datum": {

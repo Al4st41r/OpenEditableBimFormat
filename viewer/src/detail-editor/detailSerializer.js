@@ -72,6 +72,7 @@ export function serializeDetail(doc) {
     };
     if (m.placement?.reference && Object.keys(m.placement.reference).length) o.placement.reference = structuredClone(m.placement.reference);
     if (m.extent !== undefined) o.extent = m.extent;
+    if (m.length_m !== undefined) o.length_m = m.length_m;
     if (m.draw === false) o.draw = false;   // true is the default
     if (m.layer_ends?.length) o.layer_ends = structuredClone(m.layer_ends);
     if (m.insertion) o.insertion = { layer: m.insertion.layer, at: m.insertion.at };

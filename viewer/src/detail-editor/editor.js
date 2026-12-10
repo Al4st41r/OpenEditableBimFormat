@@ -346,6 +346,7 @@ export function startDetailEditor(hooks = {}) {
     editProfile: (id) => openProfileEditor(id),
     setMemberExtent: (role, v) => apply((d) => D.setMemberExtent(d, role, v)),
     setMemberDraw: (role, v) => apply((d) => D.setMemberDraw(d, role, v)),
+    setMemberLength: (role, v) => apply((d) => D.setMemberLength(d, role, v)),
     moveMember: (role, o) => apply((d) => D.moveMember(d, role, o)),
     rotateMember: (role, v) => apply((d) => D.rotateMember(d, role, v)),
     setRegionMaterial: (i, v) => apply((d) => D.setRegionMaterial(d, i, v)),

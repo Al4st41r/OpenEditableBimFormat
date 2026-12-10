@@ -309,6 +309,10 @@ function memberEditor(m, bundle, a) {
     row('Profile', select(bundle.profileIds.includes(m.profileId) ? bundle.profileIds : [m.profileId, ...bundle.profileIds], m.profileId, (v) => a.setMemberProfile(role, v))),
     h('button', { class: 'edit-profile-btn', disabled: !bundle.profileIds.includes(m.profileId), title: 'Open this member\'s profile in the workspace', onclick: () => a.editProfile(m.profileId) }, 'Edit profile'),
     row('Plan extent', select(EXTENTS, m.extent, (v) => a.setMemberExtent(role, v))),
+    row(`Length (${unitLabel()})`, optNum(m.length_m, (v) => a.setMemberLength(role, v), {
+      class: 'member-length', placeholder: 'default',
+      title: 'How far the member is drawn here: along the run in a plan, or across a section for a slab or roof aligned to a face (from the insertion point, as the extent says). Blank for the default.',
+    })),
     row('Draw layers', h('input', { type: 'checkbox', class: 'member-draw', checked: m.draw !== false, title: 'Untick to make the member a reference: it still stands for its element, but its profile layers are not drawn (the regions draw the build-up)', onchange: (e) => a.setMemberDraw(role, e.target.checked) })),
     insertionPointRow(m, role, a),
     insertionRow('x', m, role, a),
