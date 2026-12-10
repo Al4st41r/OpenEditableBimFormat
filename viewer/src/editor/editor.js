@@ -163,6 +163,7 @@ storeyManager.onWritten = async () => {
 };
 
 document.getElementById('add-storey-btn').addEventListener('click', () => {
+  if (!adapter) return;   // no bundle yet: the button is disabled until one has loaded
   journal.track(storeyManager.createStorey());   // the group file and model.json are one undo step (#230)
 });
 
@@ -1320,6 +1321,7 @@ function _enableEditorTools() {
   document.getElementById('tool-grid').disabled  = false;
   document.getElementById('tool-guide').disabled     = false;
   document.getElementById('tool-path-edit').disabled = false;
+  document.getElementById('add-storey-btn').disabled = false;   // after the bundle's storeys are registered (was enabled from page load, before any bundle)
   document.getElementById('add-grid-btn').disabled  = false;
   document.getElementById('add-gridset-btn').disabled = false;
   document.getElementById('add-guide-btn').disabled = false;
