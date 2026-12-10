@@ -26,3 +26,6 @@ CLAUDE.md
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Local research notes, not published
+docs/research/2026-12-09-video-apps-review.md
