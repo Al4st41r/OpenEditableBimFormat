@@ -876,6 +876,10 @@ to `details[]`.
   declared parameter and every value inside its `min`..`max`.
 - `detail_mirrored` — `true` uses the detail mirrored across the primary
   member's axis, so one detail serves both hands of a corner. Omit it when false.
+  It has no effect where a plan detail's members fit the two walls of a butt or
+  mitre corner: the walls place the detail there, turned or reflected as the
+  corner needs, so one detail already serves both hands. The detail editor
+  disables the Mirrored checkbox at such a corner.
 - These four fields are the only link between a junction and a detail. `rule`,
   `priority` and trim planes keep their usual meaning.
 

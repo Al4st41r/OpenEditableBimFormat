@@ -44,6 +44,8 @@
     btn(c[0], 'Assign…').click(); await until(() => dlg.open);
     const sel = [...dlg.querySelectorAll('select')].map((s) => s.value);
     note(dlg.open && sel.join() === 'grid-structural,1,A,storey-gf', 'picker: opens pre-filled from the suggestion', sel);
+    const dcb = dlg.querySelector('input[type=checkbox]');
+    note(dcb.disabled && /Mirrored has no effect here/.test(dlg.textContent), 'picker: Mirrored disabled with a note at a corner the detail fits (#276)');
     btn(dlg, 'Assign').click(); await until(() => J('junction-sw-corner').detail_id === 'detail-corner-cavity-butt' && boxes().length === 4);
     const sw2 = J('junction-sw-corner');
     note(sw2.detail_id === 'detail-corner-cavity-butt' && JSON.stringify(sw2.location.axes) === '["1","A"]' && sw2.location.level_id === 'storey-gf', 'assign: junction file has the detail and location', sw2.location);
@@ -58,10 +60,11 @@
     btn(box('junction-se-corner'), 'Reset').click(); await until(() => !('detail_overrides' in J('junction-se-corner')));
     note(!('detail_overrides' in J('junction-se-corner')), 'override: Reset removes the override (empty map not stored)');
 
-    // mirror
+    // mirror: the detail fits the corner, so the checkbox is off with a note (#276); a flag already set can be cleared
     const cb = () => box('junction-nw-corner').querySelector('input[type=checkbox]');
+    note(cb().disabled && !!box('junction-nw-corner').querySelector('[data-role=mirror-fitted]'), 'mirror: disabled with a note at a fitted corner');
     cb().checked = true; cb().dispatchEvent(new Event('change', { bubbles: true })); await until(() => J('junction-nw-corner').detail_mirrored === true);
-    note(J('junction-nw-corner').detail_mirrored === true, 'mirror: flag written');
+    note(J('junction-nw-corner').detail_mirrored === true && !cb().disabled, 'mirror: flag written; the checkbox stays enabled so it can be cleared');
     cb().checked = false; cb().dispatchEvent(new Event('change', { bubbles: true })); await until(() => !('detail_mirrored' in J('junction-nw-corner')));
     note(!('detail_mirrored' in J('junction-nw-corner')), 'mirror: cleared flag is omitted');
 

@@ -45,6 +45,7 @@
     const candidate = () => [...d.querySelectorAll('#right-panel .item')].find((i) => i.querySelector('button') && i.textContent.includes('junction-sw-corner'));
     await until(candidate);
     pbtn(candidate(), 'Assign…').click(); await until(() => d.getElementById('loc-dialog').open);
+    note(d.getElementById('loc-dialog').querySelector('input[type=checkbox]').disabled, 'assign: Mirrored is disabled at a corner the detail fits (#276)');
     pbtn(d.getElementById('loc-dialog'), 'Assign').click();
     await until(() => E.detailGroups(id).length === 4);
     note(!!groupOf('junction-sw-corner') && J('junction-sw-corner').detail_id === id, 'assign: SW group is back in the 3D view; file has the link');
@@ -54,7 +55,9 @@
 
     // mirror NE. The detail's members fit the two walls, so since #207 it is placed by the walls (cornerFrame in
     // detailFrame.js) and detail_mirrored does not move it: the trim block stays on the outer face of the east wall
-    // (centreline x = 5.4, outer face x = 5.545). The flag is still saved and the groups are rebuilt.
+    // (centreline x = 5.4, outer face x = 5.545). So the checkbox is disabled with a note (#276); a flag set by hand is
+    // still saved and the groups rebuilt, and nothing moves.
+    note(pbox('junction-ne-corner').querySelector('input[type=checkbox]').disabled && !!pbox('junction-ne-corner').querySelector('[data-role=mirror-fitted]'), 'mirror: disabled with a note at a fitted corner');
     const g0 = groupOf('junction-ne-corner');
     const ne0 = box3(g0); const cx0 = (ne0.min.x + ne0.max.x) / 2;
     const cb = pbox('junction-ne-corner').querySelector('input[type=checkbox]'); cb.checked = true; cb.dispatchEvent(new P.Event('change', { bubbles: true }));

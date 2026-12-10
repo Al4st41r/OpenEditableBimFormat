@@ -7,6 +7,7 @@
 import { buildProfileShape } from '../loader/loadProfile.js';
 import { sweepOptionsFromElement } from '../geometry/sweep.js';
 import { junctionCorner } from '../geometry/junctionBonds.js';
+import { cornerFrame } from './detailFrame.js';
 
 /**
  * @param {object} detail
@@ -40,4 +41,24 @@ export function cornerContext(detail, junction, { elementOf, pointsOf, profileOf
   } catch {
     return null;
   }
+}
+
+const get = (src, id) => (src instanceof Map ? src.get(id) : src?.[id]);
+
+/**
+ * True when the detail is placed at this junction by the corner's walls (#207): a plan detail whose members fit the
+ * two walls. There detail_mirrored does not change the placement (#276), so the editors disable the Mirrored checkbox.
+ * @param {object} detail
+ * @param {object} junction
+ * @param {{ elements: Map|object, elementPaths: Map|object, profiles: Map|object }} ctx
+ * @returns {boolean}
+ */
+export function fitsCorner(detail, junction, ctx) {
+  if (!detail || !junction) return false;
+  const corner = cornerContext(detail, junction, {
+    elementOf: (id) => get(ctx?.elements, id),
+    pointsOf: (id) => get(ctx?.elementPaths, id),
+    profileOf: (id) => get(ctx?.profiles, id),
+  });
+  return !!corner && cornerFrame(detail, corner) !== null;
 }

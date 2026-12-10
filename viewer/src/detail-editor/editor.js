@@ -51,7 +51,8 @@ import { translateRegions, transformRegions, selectionCentre, moveSelection } fr
 import { renderCanvas } from './render.js';
 import { primitiveStyle } from './drawStyle.js';
 import { parseTypedPoint } from './typedPoint.js';
-import { renderPanels } from './panels.js';
+import { renderPanels, MIRROR_FITTED_NOTE } from './panels.js';
+import { fitsCorner } from '../detail/cornerContext.js';
 import { snapPoint, SNAP_KINDS } from '../snap/snapEngine.js';
 import { buildTooltip } from '../snap/tooltip.js';
 import { buildSnapScene } from './snapScene.js';
@@ -1085,7 +1086,9 @@ export function startDetailEditor(hooks = {}) {
     const ns = mk('select'); const ew = mk('select');
     const level = mk('select'); levels.forEach((l) => level.append(opt(l.id, `${l.id} (${l.elevation} m)`)));  level.value = start.level_id;
     const offset = mk('input', { type: 'number', step: getUnit() === 'mm' ? 1 : 0.001, value: toDisplay(start.level_offset_m ?? 0) });
-    const mirrored = mk('input', { type: 'checkbox' });
+    // at a corner the detail fits, the walls place it and Mirrored does nothing (#276)
+    const fitted = mode === 'assign' && fitsCorner(st.doc, live, bundle.ctx);
+    const mirrored = mk('input', { type: 'checkbox', disabled: fitted, title: fitted ? MIRROR_FITTED_NOTE : '' });
     const msg = mk('div', { className: 'note' });
     const ok = mk('button', { className: 'primary', textContent: mode === 'assign' ? 'Assign' : 'Move' });
     const cancel = mk('button', { textContent: 'Cancel' });
@@ -1118,6 +1121,7 @@ export function startDetailEditor(hooks = {}) {
       mk('div', { className: 'note', textContent: start.exact === false ? 'Suggested from where the walls meet; the nearest grid point is more than 300 mm away, so check it.' : 'The grid point and level the junction sits at.' }),
       row('Grid', grid), row('N-S axis', ns), row('E-W axis', ew), row('Level', level), row(`Offset (${getUnit()})`, offset),
       ...(mode === 'assign' ? [row('Mirrored', mirrored)] : []),
+      ...(fitted ? [mk('div', { className: 'note', textContent: MIRROR_FITTED_NOTE })] : []),
       msg, ok, cancel);
     dlg.showModal();
   }

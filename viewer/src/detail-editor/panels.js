@@ -23,6 +23,9 @@ import { NEW_MATERIAL, NEW_MATERIAL_LABEL, IMPORT_MATERIAL, IMPORT_MATERIAL_LABE
 import { opacityPercent, opacityProblem } from '../editor/materialForm.js';
 import { h, tabBar, rememberFolds } from '../ui/panelTabs.js';
 
+/** Why Mirrored is off at a corner the detail fits (#276). */
+export const MIRROR_FITTED_NOTE = 'Mirrored has no effect here: the detail fits the two walls of this corner, so the walls place it either way round.';
+
 const options = (values, current) => values.map((v) => h('option', { value: v, selected: v === current }, v));
 const select = (values, current, onChange, attrs = {}) => h('select', { ...attrs, onchange: (e) => onChange(e.target.value) }, options(values, current));
 /**
@@ -266,8 +269,10 @@ function usageSection(pm, highlight, a) {
       h('div', { class: 'row' },
         h('button', { disabled: locked, onclick: () => a.junctionLocation(j.id) }, 'Change location'),
         h('button', { disabled: locked, onclick: () => a.junctionUnassign(j.id) }, 'Unassign'),
-        h('label', { style: 'flex:1;display:flex;gap:4px;align-items:center;font-size:12px;opacity:1' },
-          h('input', { type: 'checkbox', checked: j.mirrored, disabled: locked, onchange: (e) => a.junctionMirror(j.id, e.target.checked) }), 'Mirrored')),
+        h('label', { style: 'flex:1;display:flex;gap:4px;align-items:center;font-size:12px;opacity:1', title: j.fitsCorner ? MIRROR_FITTED_NOTE : '' },
+          // at a corner the detail fits, the walls place it and the flag does nothing (#276); a flag already set can be cleared
+          h('input', { type: 'checkbox', checked: j.mirrored, disabled: locked || (j.fitsCorner && !j.mirrored), onchange: (e) => a.junctionMirror(j.id, e.target.checked) }), 'Mirrored')),
+      ...(j.fitsCorner ? [h('div', { class: 'note', 'data-role': 'mirror-fitted' }, j.mirrored ? `${MIRROR_FITTED_NOTE} Untick it to clear the flag.` : MIRROR_FITTED_NOTE)] : []),
       ...j.parameters.map((p) => h('div', { class: 'row' },
         h('label', { title: `${p.min ?? ''} to ${p.max ?? ''}` }, p.name),
         h('input', { type: 'number', step: 'any', value: p.value, min: p.min, max: p.max, disabled: locked,

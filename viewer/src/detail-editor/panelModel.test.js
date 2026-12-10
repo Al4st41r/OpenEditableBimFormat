@@ -70,6 +70,14 @@ describe('usage', () => {
     expect(ne.location).toBe('2 / B @ storey-gf');
   });
 
+  test('fitsCorner is true for every junction when the paths and profiles are given, false without them (#276)', async () => {
+    const c = await load();
+    const withCtx = await model({ elementPaths: c.elementPaths, profiles: c.profiles });
+    expect(withCtx.usage.junctions).toHaveLength(4);
+    expect(withCtx.usage.junctions.every((j) => j.fitsCorner === true)).toBe(true);
+    expect((await model()).usage.junctions.every((j) => j.fitsCorner === false)).toBe(true);
+  });
+
   test('overridden parameters are shown per junction', async () => {
     const se = (await model()).usage.junctions.find((j) => j.id === 'junction-se-corner');
     expect(se.overrides).toEqual({ cavity_closer_width_m: 0.075 });

@@ -10,6 +10,7 @@ import { findUsages, findCandidates } from '../detail/detailUsage.js';
 import { evaluateCoordinate } from './detailDocument.js';
 import { edgeLengths, regionAsRect } from './dimensionOps.js';
 import { applyOverrides } from '../detail/detailParams.js';
+import { fitsCorner } from '../detail/cornerContext.js';
 import { detailFit, suggestLocation } from './junctionAssign.js';
 import { referenceLinesOf, clipOf, resolvePlacement } from './referenceOps.js';
 import { describeLayers, isStackedSlab as stackedSlab } from './memberShapes.js';
@@ -146,6 +147,8 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
         const { values } = applyOverrides(doc, j.detail_overrides);
         return {
           id: j.id, location: describeLocation(j.location), overrides: j.detail_overrides ?? {}, mirrored: j.detail_mirrored === true,
+          // placed by the corner's walls, so Mirrored does nothing here (#276)
+          fitsCorner: fitsCorner(doc, j, { elements, elementPaths, profiles }),
           parameters: Object.entries(doc.parameters ?? {}).map(([name, p]) => ({
             name, value: values[name], overridden: name in (j.detail_overrides ?? {}), min: p.min, max: p.max,
           })),
