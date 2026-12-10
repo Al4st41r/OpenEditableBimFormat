@@ -15,15 +15,16 @@ import { HttpAdapter, BUNDLE_NAME } from '../detail-editor/httpAdapter.js';
 import { FsaAdapter, readJsonOr, isNotFound } from '../editor/storageAdapter.js';
 import { hostSession, joinSession, joinRetryText, sessionIdFromUrl, onRemoteChange, SAVED_IN_WINDOWS } from '../store/session.js';
 import { createJoinTimer, afterNextFrame } from '../store/joinTiming.js';
-import { loadDetailContext } from '../detail-editor/detailStore.js';
+import { loadDetailContext, saveMaterialEdit } from '../detail-editor/detailStore.js';
 import { initCanvas, renderCanvas, setOriginSnap, setView, fitBox, contentSize, visibleBox } from './profileCanvas.js';
 import { snapTargets, snapToTargets } from './profileSnap.js';
-import { initForm, setLayers, getLayers, highlightRow, addBlankLayer } from './profileForm.js';
+import { initForm, refreshMaterialOpacity, setLayers, getLayers, highlightRow, addBlankLayer } from './profileForm.js';
 import { buildJson, buildSvg, isStackedProfile, editorStateFromJson, ALIGNMENTS } from './profileSerializer.js';
 import { addGuide, getGuides, clearGuides, renderGuidelines, setupGuideDrag } from './profileGuidelines.js';
 import { activateRectTool, activatePolygonTool, deactivateTool } from './canvasDrawTools.js';
 import { findUses, renameRefs, matchesSearch } from './profileRefs.js';
 import { initialProfileId, emptyCanvasPrompt } from './profileChoice.js';
+import { withOpacityPercent, opacityPercent } from '../editor/materialForm.js';
 import { PEN_SERIES, HAIRLINE_MM, resolveLineweight } from '../lineweights.js';
 import { membranePenMm } from '../membrane.js';
 import { PX_PER_MM } from '../detail-editor/drawStyle.js';
@@ -115,6 +116,28 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     await adapter.writeJson('materials/library.json', lib);
     _noteWrite('materials/library.json');
   }
+
+  /** Change a material's opacity (#269): in the library when there is a bundle, else in memory (and in the exported new materials). */
+  async function _onMaterialOpacity(id, percent) {
+    if (!matMap[id]) throw new Error(`${id} is not in the materials library`);
+    let material;
+    try {
+      if (adapter && !memoryMode) {
+        material = await saveMaterialEdit(adapter, id, (m) => withOpacityPercent(m, percent));
+        _noteWrite('materials/library.json');
+      } else {
+        material = withOpacityPercent(matMap[id], percent);
+        if (_newMaterials[id]) _newMaterials[id] = withOpacityPercent(_newMaterials[id], percent);
+      }
+    } catch (err) {
+      _setError(`Opacity not changed: ${err.message}`);
+      throw err;
+    }
+    matMap[id] = material;
+    _setStatus(`${material.name ?? id}: opacity ${opacityPercent(material)} %.`);
+    return material;
+  }
+  layerList.addEventListener('form-status', (e) => (e.detail.error ? _setError(e.detail.message) : _setStatus(e.detail.message)));
 
   /** Tell the host which files this editor wrote (a moment after the last), so its other views re-read them. */
   let _written = new Set();
@@ -410,7 +433,7 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     const materials = await readJsonOr(adapter, 'materials/library.json', { materials: [] });
     let added = false;
     for (const m of materials.materials ?? []) { if (!matIds.includes(m.id)) { matIds.push(m.id); added = true; } matMap[m.id] = m; }
-    if (added) initForm(layerList, matIds, matMap, { onNewMaterial: _onNewMaterial });
+    if (added) initForm(layerList, matIds, matMap, { onNewMaterial: _onNewMaterial, onMaterialOpacity: _onMaterialOpacity });
     await _listProfiles();
     profileSelect.value = currentId ?? '';
   }
@@ -453,7 +476,7 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
       matIds.push(m.id);
     }
 
-    initForm(layerList, matIds, matMap, { onNewMaterial: _onNewMaterial });
+    initForm(layerList, matIds, matMap, { onNewMaterial: _onNewMaterial, onMaterialOpacity: _onMaterialOpacity });
     await _listProfiles();
 
     profileSelect.disabled = false;
@@ -473,8 +496,9 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
       if (paths.includes('materials/library.json')) {
         const lib = await readJsonOr(adapter, 'materials/library.json', { materials: [] });
         for (const m of lib.materials ?? []) { matMap[m.id] = m; if (!matIds.includes(m.id)) matIds.push(m.id); }
-        initForm(layerList, matIds, matMap, { onNewMaterial: _onNewMaterial });
+        initForm(layerList, matIds, matMap, { onNewMaterial: _onNewMaterial, onMaterialOpacity: _onMaterialOpacity });
         if (currentId) setLayers(layerList, getLayers(layerList));
+        refreshMaterialOpacity(layerList);
       }
       if (paths.some((p) => p.startsWith('profiles/'))) {
         const keep = currentId;
@@ -912,7 +936,7 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     matIds  = Object.keys(matMap);
 
     if (pName) projectName.textContent = pName;
-    initForm(layerList, matIds, matMap, { onNewMaterial: _onNewMaterial });
+    initForm(layerList, matIds, matMap, { onNewMaterial: _onNewMaterial, onMaterialOpacity: _onMaterialOpacity });
     _listProfilesFromMemory(_memoryProfiles);
 
     profileSelect.disabled = false;

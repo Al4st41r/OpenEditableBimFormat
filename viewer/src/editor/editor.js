@@ -83,7 +83,10 @@ import { snapPoint } from '../snap/snapEngine.js';
 import { loadSettings, saveSettings, enabledKinds, TOGGLE_KINDS, KIND_LABELS, ANGLE_STEPS } from '../snap/snapSettings.js';
 import { buildPlanSnapScene, setPathSegmentLength, setPathNodeWithFollowers } from './planSnap.js';
 import { parseDimension } from '../snap/dimension.js';
-import { withUnsetMaterial } from './materialForm.js';
+import { withUnsetMaterial, withOpacityPercent, opacityPercent, normaliseColour } from './materialForm.js';
+import { saveMaterialEdit } from '../detail-editor/detailStore.js';
+import { elementMaterialIds } from './elementMaterials.js';
+import { buildMaterialOpacityInput } from './materialOpacityInput.js';
 import { askNewMaterial } from '../detail-editor/newMaterial.js';
 import { importIfcText } from '../ifc/ifcImporter.js';
 import { exportBundleToIfc } from '../ifc/ifcExporter.js';
@@ -1918,6 +1921,17 @@ async function _showElementProps(id) {
     }
   }
 
+  // Materials it uses, each with its opacity (#269): a library edit, so every use of the material changes
+  const profileId = reg.kind === 'slab' ? entity?.profile_id : reg.profileId;
+  let profile = profileId ? await readEntity(adapter, `profiles/${profileId}.json`).catch(() => null) : null;
+  if (gen !== _propsGen) return;
+  if (reg.kind === 'slab' && !usesStackedProfile(entity, profile)) profile = null;   // drawn as a plain slab
+  const materialIds = elementMaterialIds(reg.kind, entity, profile);
+  if (materialIds.length) {
+    const mats = view.fold('properties', 'element.materials', 'Materials', { open: true });
+    for (const mid of materialIds) _materialOpacityRow(mats, mid, { label: true });
+  }
+
   // Segment lengths: type a new length, 2400, 2.4m or 1200+300 (issue #105)
   _addLengthRows(view, id, reg);
   _addPathRows(view, id, reg);
@@ -2075,6 +2089,83 @@ async function _applySegmentLength(elementId, segIndex, inp, previous) {
     inp.value = previous;
   }
 }
+
+/**
+ * A material's Opacity (%) row (#269). With `label`, the row is labelled with the material's swatch and name (the
+ * element panel's list); else "Opacity (%)" (the material's own panel). A material not in the library shows its id.
+ */
+function _materialOpacityRow(panel, id, { label = false } = {}) {
+  const mat = activeProfileMap[id];
+  const row = document.createElement('div');
+  row.className = 'prop-row';
+  const lbl = document.createElement('label');
+  if (label) {
+    lbl.style.cssText = 'display:flex;align-items:center;gap:6px';
+    const swatch = document.createElement('span');
+    swatch.className = 'mat-swatch';
+    swatch.style.background = normaliseColour(mat?.colour_hex);
+    const name = document.createElement('span');
+    name.textContent = materialLabel(id, activeProfileMap);
+    lbl.append(swatch, name);
+    if (mat) lbl.title = `${id}: opacity (%)`;
+  } else {
+    lbl.textContent = 'Opacity (%)';
+  }
+  row.append(lbl);
+  if (!mat) {
+    const note = document.createElement('span');
+    note.textContent = 'Not in the materials library';
+    note.style.cssText = 'font-size:11px;opacity:0.6';
+    row.append(note);
+  } else {
+    const input = buildMaterialOpacityInput(id, mat, {
+      onChange: (percent) => _setMaterialOpacity(id, percent, { reshowMaterial: !label }),
+      onProblem: (msg) => { statusBar.textContent = msg; },
+    });
+    input.style.cssText = FIELD_CSS;
+    row.append(input);
+  }
+  panel.appendChild(row);
+}
+
+/**
+ * Write a material's opacity to materials/library.json (#269), as the workspace does, then reload the scene so every
+ * mesh that uses it (walls, slabs, junction details, objects) is drawn with it. The write goes through the journalled
+ * adapter, so it is one undo step; other windows on the bundle see the change through the store and reload.
+ */
+async function _setMaterialOpacity(id, percent, { reshowMaterial = false } = {}) {
+  if (!adapter || !activeProfileMap[id]) return;
+  let material;
+  try { material = await journal.track(saveMaterialEdit(adapter, id, (m) => withOpacityPercent(m, percent))); }
+  catch (err) { _reportError(`Opacity not changed: ${err.message}`); return; }
+  activeProfileMap[id] = material;
+  await _reloadKeepingView();   // reads the library again, so every material map and mesh agrees with the file
+  if (reshowMaterial) _showMaterialProps(id);
+  statusBar.textContent = `${material.name ?? id}: opacity ${opacityPercent(material)} %.`;
+}
+
+/** A material from the scene tree (#269): its id, name and colour, and its opacity, which can be changed. */
+function _showMaterialProps(id) {
+  _clearProfileShown();
+  if (_selectedElementId) { _setElementEdgeHighlight(_selectedElementId, false); _selectedElementId = null; }
+  document.querySelectorAll('#elements-list .tree-item').forEach((item) => item.classList.remove('active'));
+  document.querySelectorAll('#materials-list .tree-item').forEach((item) => item.classList.toggle('active', item.dataset.id === id));
+  ++_propsGen;
+  const mat = activeProfileMap[id];
+  if (!mat) { props.empty('Material not found.'); return; }
+  const panel = props.begin('Material').fold('properties', 'material.main', 'General', { open: true });
+  _propRow(panel, 'ID', id, true);
+  _propRow(panel, 'Name', mat.name ?? '', true);
+  _propRow(panel, 'Colour', mat.colour_hex ?? '', true);
+  _materialOpacityRow(panel, id);
+}
+
+// Clicking a material in the scene tree shows its panel (#269). The list is refilled on each load, so the click is
+// taken on the list itself.
+document.getElementById('materials-list').addEventListener('click', (e) => {
+  const item = e.target.closest?.('.tree-item');
+  if (item?.dataset.id) _showMaterialProps(item.dataset.id);
+});
 
 function _propRow(panel, label, value, readOnly = false) {
   const row = document.createElement('div');

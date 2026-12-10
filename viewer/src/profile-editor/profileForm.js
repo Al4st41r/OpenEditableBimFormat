@@ -20,6 +20,7 @@ import { withTag, tagsToSave } from './layerTags.js';
 import { PEN_SERIES } from '../lineweights.js';
 import { toDisplay, fromDisplay, unitLabel } from '../editor/units.js';
 import { icon } from '../ui/icons.js';
+import { opacityPercent, opacityProblem } from '../editor/materialForm.js';
 import { repeatLabel } from './profileCanvas.js';
 
 const ICON_BASE = import.meta.env.BASE_URL + 'icons/';
@@ -29,10 +30,11 @@ const ICON_BASE = import.meta.env.BASE_URL + 'icons/';
  * @param {string[]}    matIds  — ordered list of material ids for the dropdown
  * @param {object}      matMap  — id → { name }
  */
-export function initForm(formEl, matIds, matMap, { onNewMaterial } = {}) {
+export function initForm(formEl, matIds, matMap, { onNewMaterial, onMaterialOpacity } = {}) {
   formEl._matIds = matIds;
   formEl._matMap = matMap;
   formEl._onNewMaterial = onNewMaterial ?? null;
+  formEl._onMaterialOpacity = onMaterialOpacity ?? null;
 }
 
 /**
@@ -174,6 +176,18 @@ function _appendRow(formEl, layer, index) {
   swatch.style.cssText = `display:inline-block;width:20px;height:20px;box-sizing:border-box;background:${matMap[matSelect.value]?.colour_hex ?? '#888888'};border:1px solid #666;border-radius:2px;flex-shrink:0;`;
   swatch.title = matMap[matSelect.value]?.name ?? '';
 
+  // the material's opacity (#269): a property of the library material, not of the layer, so it is never in getLayers
+  const opacityInput = document.createElement('input');
+  opacityInput.type = 'number';
+  opacityInput.className = 'layer-opacity';
+  opacityInput.min = '0';
+  opacityInput.max = '100';
+  opacityInput.step = '1';
+  opacityInput.style.width = '52px';
+  opacityInput.title = 'Opacity (%) of this material. Changes the material in the library, wherever it is used: 100 is solid, 0 draws only the outline.';
+  opacityInput.value = String(opacityPercent(matMap[matSelect.value]));
+  opacityInput.addEventListener('change', () => _setOpacity(formEl, matSelect.value, opacityInput));
+
   const fnIcon = document.createElement('img');
   fnIcon.src = ICON_BASE + (FUNCTION_META[layer.function]?.icon ?? 'layer-structure.svg');
   fnIcon.width  = 16;
@@ -203,6 +217,7 @@ function _appendRow(formEl, layer, index) {
     matSelect.dataset.prev = id;
     swatch.style.background = m?.colour_hex ?? '#888888';
     swatch.title = m?.name ?? '';
+    opacityInput.value = String(opacityPercent(m));
     fnSelect.value = functionForMaterial(m, fnSelect.value);
     _emit(formEl);
   };
@@ -221,7 +236,7 @@ function _appendRow(formEl, layer, index) {
     el.addEventListener('change', () => _emit(formEl));
   });
 
-  row.append(nameInput, thickInput, swatch, matSelect, fnIcon, fnSelect, upBtn, downBtn, insBtn, delBtn, _tagsFold(formEl, row));
+  row.append(nameInput, thickInput, swatch, matSelect, opacityInput, fnIcon, fnSelect, upBtn, downBtn, insBtn, delBtn, _tagsFold(formEl, row));
   formEl.appendChild(row);
 
   if (isRegion) {
@@ -287,6 +302,32 @@ function _jointField(formEl, current) {
   sel.addEventListener('change', () => _emit(formEl));
   wrap.append(lbl, sel);
   return wrap;
+}
+
+/** Show every row's opacity from the material map (after the library changed). */
+export function refreshMaterialOpacity(formEl) {
+  for (const row of formEl.querySelectorAll('.layer-row')) {
+    const input = row.querySelector('.layer-opacity');
+    const id = row.querySelector('.layer-mat')?.value;
+    if (input) input.value = String(opacityPercent(formEl._matMap[id]));
+  }
+}
+
+/** An opacity typed on a row: check it, save it on the material, and show it on every row using that material. */
+async function _setOpacity(formEl, id, input) {
+  const typed = input.value;
+  const shown = String(opacityPercent(formEl._matMap[id]));
+  const problem = opacityProblem(typed);
+  if (problem) {
+    input.value = shown;
+    formEl.dispatchEvent(new CustomEvent('form-status', { detail: { message: `Opacity: ${problem}`, error: true } }));
+    return;
+  }
+  try {
+    const material = await formEl._onMaterialOpacity?.(id, typed.trim() === '' ? 100 : typed);
+    if (material) formEl._matMap[id] = material;
+  } catch { /* already reported by the callback */ }
+  refreshMaterialOpacity(formEl);
 }
 
 /** Add a material to the form's maps and to every row's select (before the two actions), then select it on the row that asked. */
