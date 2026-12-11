@@ -1,0 +1,7 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    { "type": "Feature", "properties": { "id": "sl-1", "base_offset": 0 },
+      "geometry": { "type": "Polygon", "coordinates": [[[0, 0], [5.4, 0], [5.4, 8.5], [0, 8.5], [0, 0]]] } }
+  ]
+}

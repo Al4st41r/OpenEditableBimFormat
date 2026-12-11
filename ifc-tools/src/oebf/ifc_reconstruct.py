@@ -276,7 +276,7 @@ def layer_profile(entity):
         thickness = float(layer.LayerThickness or 0) * scale
         if thickness <= 0 or layer.Material is None:
             continue
-        name = layer.Name or layer.Material.Name or "Layer"
+        name = getattr(layer, "Name", None) or layer.Material.Name or "Layer"  # IFC2X3 layers have no Name
         layers.append({"name": name, "material_name": layer.Material.Name, "thickness": round(thickness, 6)})
     if not layers:
         return None

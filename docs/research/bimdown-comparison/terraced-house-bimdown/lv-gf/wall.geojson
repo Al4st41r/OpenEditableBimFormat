@@ -1,0 +1,13 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    { "type": "Feature", "properties": { "id": "w-1", "top_offset": 2.7 },
+      "geometry": { "type": "LineString", "coordinates": [[5.4, 0], [0, 0]] } },
+    { "type": "Feature", "properties": { "id": "w-2", "top_offset": 2.7 },
+      "geometry": { "type": "LineString", "coordinates": [[0, 8.5], [5.4, 8.5]] } },
+    { "type": "Feature", "properties": { "id": "w-3", "top_offset": 2.7 },
+      "geometry": { "type": "LineString", "coordinates": [[5.4, 8.5], [5.4, 0]] } },
+    { "type": "Feature", "properties": { "id": "w-4", "top_offset": 2.7 },
+      "geometry": { "type": "LineString", "coordinates": [[0, 0], [0, 8.5]] } }
+  ]
+}
