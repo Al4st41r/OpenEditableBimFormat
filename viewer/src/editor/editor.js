@@ -1857,6 +1857,16 @@ async function _stackedSlabProfile(slab, read) {
 
 let _propsGen = 0;   // a slower, earlier call must not overwrite the panel of a later selection
 
+/**
+ * Show an element's panel again after an edit made from it, but only while it is still the selection: an edit that
+ * re-renders many elements (a node move, a slab profile) can end after another element, a storey or a material has
+ * been chosen, and must not replace that panel.
+ */
+async function _reshowElementProps(id) {
+  if (_selectedElementId !== id) return;
+  await _showElementProps(id);
+}
+
 async function _showElementProps(id) {
   const gen = ++_propsGen;
   const reg = _elementRegistry.get(id);
@@ -2016,7 +2026,7 @@ async function _commitSlabEdit(id, reg, edit, message) {
     await writeEntity(adapter, rel, edit(await readEntity(adapter, rel)));
     await _reRenderElement(id, reg.pathData);
     statusBar.textContent = message;
-    await _showElementProps(id);
+    await _reshowElementProps(id);
   } catch (e) {
     statusBar.textContent = `Not saved: ${e.message}`;
   }
@@ -2087,7 +2097,7 @@ async function _applySegmentLength(elementId, segIndex, inp, previous) {
     }
     statusBar.textContent = `Length set to ${inp.value}${changedPathIds.length > 1 ? ` (${changedPathIds.length - 1} attached path${changedPathIds.length > 2 ? 's' : ''} followed)` : ''}`;
     await _syncJunctionMarkers();
-    await _showElementProps(elementId);
+    await _reshowElementProps(elementId);
   } catch (e) {
     statusBar.textContent = `Length not changed: ${e.message}`;
     inp.value = previous;
@@ -3235,7 +3245,7 @@ async function _removeOpeningNow(id, hostId) {
   await _recutWall(hostId);
   await _reloadObjects();
   statusBar.textContent = `Removed ${id}`;
-  await _showElementProps(hostId);
+  await _reshowElementProps(hostId);
 }
 
 async function _commitOpeningField(id, key, value) {
@@ -3248,7 +3258,7 @@ async function _commitOpeningField(id, key, value) {
     const reg = _elementRegistry.get(entity.host_element_id);
     const problems = openingProblems(entity, reg?.pathData ? pathSummary(reg.pathData).length : undefined);
     statusBar.textContent = problems.length ? `${id}: ${problems[0]}` : `${key.replace(/_/g, ' ')} set to ${value}`;
-    if (key === 'path_position' || key === 'width_m') await _showElementProps(entity.host_element_id);
+    if (key === 'path_position' || key === 'width_m') await _reshowElementProps(entity.host_element_id);
   } catch (e) {
     statusBar.textContent = `Not saved: ${e.message}`;
   }
@@ -3351,7 +3361,7 @@ async function _removeObjectNow(id, hostId) {
   await _updateModelJson((m) => withObjectUnregistered(m, id));
   await _reloadObjects();
   statusBar.textContent = `Removed ${id}`;
-  await _showElementProps(hostId);
+  await _reshowElementProps(hostId);
 }
 
 async function _openPlaceObject(hostId) {
@@ -3494,7 +3504,7 @@ async function _commitEntityField(id, reg, entityPath, key, value) {
     }
     statusBar.textContent = key === 'material_id' ? `Material set to ${materialLabel(value, activeProfileMap)}`
       : value === null ? `${key.replace(/_/g, ' ')} cleared` : `${key.replace(/_/g, ' ')} set to ${value}`;
-    if (key === 'sweep_mode') await _showElementProps(id);   // the twist rate row appears or goes
+    if (key === 'sweep_mode') await _reshowElementProps(id);   // the twist rate row appears or goes
   } catch (e) {
     statusBar.textContent = `Not saved: ${e.message}`;
   }
@@ -3550,7 +3560,7 @@ async function _applyNodeAxis(elementId, node, axis, inp, previous, unit) {
     await _syncJunctionMarkers();
     const followed = changedPathIds.length - 1;
     statusBar.textContent = `Node ${axis.toUpperCase()} set to ${inp.value}${followed ? ` (${followed} attached path${followed > 1 ? 's' : ''} followed)` : ''}`;
-    await _showElementProps(elementId);
+    await _reshowElementProps(elementId);
   } catch (e) {
     statusBar.textContent = `Node not changed: ${e.message}`;
     inp.value = previous;

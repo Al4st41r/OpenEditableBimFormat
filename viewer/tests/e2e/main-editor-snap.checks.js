@@ -55,7 +55,7 @@
     const sel = [...document.querySelectorAll('#props-content select')].find((s) => [...s.options].some((o) => o.value === 'centre'));
     sel.value = 'end'; sel.dispatchEvent(new Event('change', { bubbles: true }));
     inp.value = '5000'; inp.dispatchEvent(new Event('change', { bubbles: true }));
-    await wait(() => JSON.parse(E.adapter()._map.get('paths/path-wall-east-gf.json')).segments[0].end.x === 5 && /followed/.test(E.status()));
+    await wait(() => JSON.parse(E.adapter()._map.get('paths/path-wall-east-gf.json')).segments[0].end.x === 5 && /followed/.test(E.status()), 30000);   // the followers are re-rendered first: slow on a Pi
     const south = path('path-wall-south-gf').segments[0], east = path('path-wall-east-gf').segments[0];
     note(Math.abs(south.start.x - 5) < 1e-6 && south.end.x === 0, 'typed 5000: south wall is 5 m, end held', south);
     note(Math.abs(east.end.x - 5) < 1e-6 && Math.abs(east.end.y) < 1e-6, 'attached east wall followed the moved end', east.end);
