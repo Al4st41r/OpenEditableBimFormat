@@ -121,3 +121,28 @@ def test_the_cli_applies_and_reports(bundle, tmp_path):
     bad.write_text(json.dumps({"commands": [{"command": "nope"}]}))
     out = CliRunner().invoke(cli, ["apply", str(bundle), str(bad)])
     assert out.exit_code == 1 and "Not applied" in out.output
+
+
+def test_dry_run_lists_the_files_it_would_write(bundle):
+    before = snapshot(bundle)
+    result = apply_commands(bundle, GARDEN, dry_run=True)
+    files = dict((rel, status) for status, rel in result.files)
+    assert files["paths/path-wall-garden.json"] == "added"
+    assert files["model.json"] == "changed"
+    assert result.files == sorted(result.files, key=lambda t: (t[1], t[0]))
+    assert snapshot(bundle) == before
+
+
+def test_real_run_fills_files_too(bundle):
+    result = apply_commands(bundle, GARDEN)
+    assert result.written and ("added", "paths/path-wall-garden.json") in result.files
+
+
+def test_cli_dry_run_prints_would_write(bundle, tmp_path):
+    f = tmp_path / "c.json"
+    f.write_text(json.dumps({"commands": GARDEN}))
+    out = CliRunner().invoke(cli, ["apply", str(bundle), str(f), "--dry-run"])
+    assert out.exit_code == 0 and "Would write:" in out.output
+    assert "  added    paths/path-wall-garden.json" in out.output
+    out = CliRunner().invoke(cli, ["apply", str(bundle), str(f)])
+    assert out.exit_code == 0 and "Wrote:" in out.output

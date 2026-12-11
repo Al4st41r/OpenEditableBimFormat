@@ -29,6 +29,7 @@ class Result:
     applied: list = field(default_factory=list)      # one line per command that ran
     problems: list = field(default_factory=list)     # problems the commands introduced
     written: bool = False
+    files: list = field(default_factory=list)        # (status, posix relpath): added / changed / deleted
 
 
 def catalogue() -> dict:
@@ -196,6 +197,22 @@ def _sync_back(src: Path, dst: Path):
             f.unlink()
 
 
+def _diff_files(src: Path, dst: Path) -> list:
+    """The files _sync_back would add, change or delete, as sorted (status, relpath) pairs."""
+    out = []
+    for f in src.rglob("*"):
+        if f.is_file():
+            rel = f.relative_to(src)
+            if not (dst / rel).exists():
+                out.append(("added", rel.as_posix()))
+            elif not filecmp.cmp(f, dst / rel, shallow=False):
+                out.append(("changed", rel.as_posix()))
+    for f in dst.rglob("*"):
+        if f.is_file() and not (src / f.relative_to(dst)).exists():
+            out.append(("deleted", f.relative_to(dst).as_posix()))
+    return sorted(out, key=lambda t: (t[1], t[0]))
+
+
 def apply_commands(bundle_dir, doc, dry_run: bool = False) -> Result:
     """Run a command document ({"commands": [...]} or a bare list) on a bundle. Raises CommandError, writing nothing."""
     bundle = Path(bundle_dir)
@@ -218,6 +235,7 @@ def apply_commands(bundle_dir, doc, dry_run: bool = False) -> Result:
                 result.applied.append(HANDLERS[cmd["command"]](work, cmd))
             except CommandError as exc:
                 raise CommandError(f"command {i} ({cmd['command']}): {exc}") from None
+        result.files = _diff_files(work, bundle)
         result.problems = [p for p in validate_bundle(work) if (p.code, p.path, p.message) not in before]
         if not result.problems and not dry_run:
             _sync_back(work, bundle)

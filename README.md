@@ -30,6 +30,7 @@ The core modelling principle is path-first geometry: every building element is d
 - Reusable construction details placed at junctions by grid location and level
 - IFC 4x3 import and export, both in the browser editor and through the Python CLI (IfcOpenShell)
 - `oebf validate` checks a bundle (folder or `.oebfz`) against its schemas and cross-references, and `oebf pack` and `oebf unpack` convert between the two; `oebf apply` runs a validated batch of commands (`spec/commands.json`)
+- `oebf mcp` serves a bundle folder to MCP clients such as Claude Code: the AI palette's tools, staged and validated, written by `commit` as one undo step (see `docs/mcp.md`)
 - Browser apps: a 3D viewer, and two editing windows on one bundle — the 3D model editor and the workspace (profiles, details and their 3D views, with analytical review overlays as a mode)
 - Desktop wrapper: Tauri v2 with live file watching (planned, Issue #10)
 - JSON Schema draft-07 validation for all entity types, schemas embedded in every bundle
@@ -115,6 +116,7 @@ uv run oebf unpack ../viewer/public/terraced-house.oebfz ./unpacked.oebf
 uv run oebf pack ../example/terraced-house.oebf ./terraced-house.oebfz
 uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/
 uv run oebf ifc-export ../example/terraced-house.oebf --output ./model.ifc
+uv run oebf mcp ../example/terraced-house.oebf               # MCP server on stdio (docs/mcp.md)
 ```
 
 `oebf apply` writes nothing if the commands would leave a new validation problem.

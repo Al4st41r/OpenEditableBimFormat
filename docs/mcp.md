@@ -1,0 +1,62 @@
+# oebf mcp: an MCP Server Over a Bundle Folder
+
+`oebf mcp` lets any MCP client, eg Claude Code, read and edit an OEBF bundle folder on disk (#283). It uses the stdio transport. It offers the same tools as the in-editor AI palette, so an agent works on the bundle as the palette does: every change is validated and staged, and nothing reaches the disk until `commit`.
+
+## Starting the Server
+
+The server is JavaScript and needs `viewer/node_modules` (`cd viewer && npm install`). Start it in either of these ways:
+
+```bash
+# through the Python CLI
+cd ifc-tools && uv run oebf mcp ../example/terraced-house.oebf
+
+# or directly with node
+node viewer/scripts/mcp/oebf-mcp.mjs example/terraced-house.oebf
+```
+
+To register it with Claude Code:
+
+```bash
+claude mcp add oebf -- node /path/to/OpenEditableBimFormat/viewer/scripts/mcp/oebf-mcp.mjs /path/to/project.oebf
+```
+
+Stdout carries only protocol messages. Warnings, eg ajv's note about the `date` format, go to stderr.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `list_entities` | Lists the files in one folder, staged files included. |
+| `read_entity` | Reads one file (`.json`, `.md` or `.svg`), staged changes included. |
+| `write_entity` | Stages a whole JSON file. Refused if it is invalid or would add a problem the bundle did not have. |
+| `delete_entity` | Stages a deletion, on the same terms. |
+| `apply` | Runs commands from `spec/commands.json` and keeps `model.json` in step. All commands stage, or none do. |
+| `validate` | Without `path`: lists the staged files, problems the changes add or fix, and problems the bundle already had. With `path`: checks one staged file. |
+| `commit` | Writes every staged change to disk as one undo step and replies with the files written and the problems found on disk afterwards. |
+| `undo`, `redo` | Undo or redo the last commit made in this server session. |
+| `discard` | Drops every staged change. |
+
+The first five are the palette's tools (`viewer/src/editor/aiTools.js`). The descriptions differ only where the palette says the user confirms a diff.
+
+## Behaviour
+
+- **Staging.** Writes go to the palette's staging store (`createStagingStore`). Reads see them, the disk does not.
+- **Conflicts.** Before writing, `commit` reads each staged file again from disk. If a file has changed since the server read it, eg it was saved in the editor, nothing is written and the reply names the files. `undo` and `redo` make the same check.
+- **One step.** A commit is recorded in the editor's undo journal (`editJournal.js`) as one step. If a write fails partway through, the files already written are put back and the changes stay staged.
+- **Outside edits.** With nothing staged, the server reads the bundle afresh on each call, so edits made elsewhere are seen.
+- **Undo history.** The history lives in the server process and ends when it stops. Undo restores JSON as equal content in 2-space layout, so a file that was laid out differently can come back reformatted.
+
+## Command Line Equivalent
+
+`oebf apply <bundle> <commands.json> --dry-run` checks a batch of commands and lists the files it would write (`Would write:`) and any problems, without writing. Without `--dry-run` it lists the files it wrote (`Wrote:`).
+
+## Code
+
+| Part | Where |
+|---|---|
+| Stdio entry | `viewer/scripts/mcp/oebf-mcp.mjs` (loads the modules through Vite, as `aiValidate.js` uses `import.meta.glob`) |
+| Tools, staging, commit and journal | `viewer/src/mcp/bundleMcp.js` |
+| JSON-RPC handling | `viewer/src/mcp/mcpProtocol.js`, shared with the AI evaluation server `viewer/scripts/ai-eval/mcpServer.js` |
+| Folder adapter | `viewer/src/mcp/nodeFolderAdapter.js` |
+| Python launcher | `oebf mcp` in `ifc-tools/src/oebf/cli.py` |
+| Tests | `viewer/src/mcp/*.test.js`, `ifc-tools/tests/test_cli.py` |

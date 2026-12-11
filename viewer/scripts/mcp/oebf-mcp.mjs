@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+/**
+ * oebf-mcp.mjs — `oebf mcp`: an MCP server over one bundle folder, on stdio (#283).
+ *
+ *   node viewer/scripts/mcp/oebf-mcp.mjs <bundle-folder>
+ *   npm run mcp -- <bundle-folder>          (from viewer/)
+ *
+ * For Claude Code:  claude mcp add oebf -- node /path/to/viewer/scripts/mcp/oebf-mcp.mjs /path/to/model.oebf
+ *
+ * Messages are newline-delimited JSON-RPC on stdin and stdout; stdout carries nothing else, so console output goes
+ * to stderr. The tools (src/mcp/bundleMcp.js) need Vite's transforms, so they are loaded through a Vite server in
+ * middleware mode with nothing served.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const VIEWER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+const USAGE = `Usage: oebf-mcp <bundle-folder>
+
+Runs an MCP server (stdio transport) over an OEBF bundle folder, so an MCP client can read and edit it.
+Writes are staged and validated; the client calls the commit tool to write them to disk.
+
+  <bundle-folder>  a folder holding model.json or manifest.json, eg example/terraced-house.oebf
+  --help           show this message
+`;
+
+// stdout is the protocol channel only
+for (const level of ['log', 'info', 'warn', 'debug']) console[level] = (...args) => console.error(...args);
+
+const args = process.argv.slice(2);
+if (args.includes('--help') || args.includes('-h')) {
+  process.stdout.write(USAGE);
+  process.exit(0);
+}
+if (args.length !== 1) {
+  process.stderr.write(USAGE);
+  process.exit(2);
+}
+
+const bundleDir = path.resolve(args[0]);
+const isBundle = fs.existsSync(bundleDir) && fs.statSync(bundleDir).isDirectory()
+  && ['model.json', 'manifest.json'].some((f) => fs.existsSync(path.join(bundleDir, f)));
+if (!isBundle) {
+  process.stderr.write(`oebf-mcp: ${bundleDir} is not a bundle folder (no model.json or manifest.json).\n`);
+  process.exit(2);
+}
+
+const { createServer } = await import('vite');
+const vite = await createServer({
+  root: VIEWER_DIR,
+  configFile: false,
+  logLevel: 'silent',
+  appType: 'custom',
+  server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+
+let closing = false;
+async function shutdown(code = 0) {
+  if (closing) return;
+  closing = true;
+  try { await vite.close(); } catch { /* exiting anyway */ }
+  process.exit(code);
+}
+process.on('SIGINT', () => shutdown(0));
+process.on('SIGTERM', () => shutdown(0));
+
+let server;
+try {
+  const { createBundleMcp } = await vite.ssrLoadModule('/src/mcp/bundleMcp.js');
+  const { createNodeFolderAdapter } = await vite.ssrLoadModule('/src/mcp/nodeFolderAdapter.js');
+  const { parseErrorReply } = await vite.ssrLoadModule('/src/mcp/mcpProtocol.js');
+  const adapter = createNodeFolderAdapter(bundleDir);
+  server = { mcp: createBundleMcp({ adapter, name: adapter.name }), parseErrorReply };
+} catch (err) {
+  process.stderr.write(`oebf-mcp: could not load the server: ${err?.stack ?? err}\n`);
+  await shutdown(1);
+}
+
+const send = (msg) => { process.stdout.write(`${JSON.stringify(msg)}\n`); };
+const pending = new Set();
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  let msg;
+  try { msg = JSON.parse(line); }
+  catch { send(server.parseErrorReply()); return; }
+  const p = server.mcp.handle(msg)
+    .then((reply) => { if (reply !== null) send(reply); })
+    .catch((err) => send({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32603, message: err?.message ?? String(err) } }))
+    .finally(() => pending.delete(p));
+  pending.add(p);
+});
+rl.on('close', async () => {
+  await Promise.allSettled([...pending]);
+  await shutdown(0);
+});
+
+process.stderr.write(`oebf-mcp: serving ${bundleDir}\n`);

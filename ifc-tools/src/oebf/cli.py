@@ -102,7 +102,40 @@ def apply(oebf_dir, commands_file, dry_run):
             click.echo(str(p))
         click.echo(f"Not applied: the commands would leave {len(result.problems)} new problem(s) in {oebf_dir}")
         raise SystemExit(1)
+    if result.files:
+        click.echo("Would write:" if dry_run else "Wrote:")
+        for status, rel in result.files:
+            click.echo(f"  {status:<8} {rel}")
     click.echo("Checked, nothing written (dry run)" if dry_run else f"Applied {len(result.applied)} command(s) to {oebf_dir}")
+
+
+@cli.command()
+@click.argument("bundle_dir", type=click.Path(exists=True, file_okay=False))
+def mcp(bundle_dir):
+    """Serve a bundle folder to an MCP client over stdio (needs Node and viewer/node_modules).
+
+    Meant to be started by an MCP client, not by hand, eg
+    claude mcp add oebf -- uv run --project /path/ifc-tools oebf mcp /path/bundle.oebf
+
+    Nothing but the protocol is written to stdout.
+    """
+    import shutil
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parents[3]
+    script = root / "viewer" / "scripts" / "mcp" / "oebf-mcp.mjs"
+    node = shutil.which("node")
+    if not node:
+        click.echo("oebf mcp: node is not on PATH; install Node.js 20 or later", err=True)
+        raise SystemExit(1)
+    if not script.is_file():
+        click.echo(f"oebf mcp: server script not found: {script}", err=True)
+        raise SystemExit(1)
+    if not (root / "viewer" / "node_modules").is_dir():
+        click.echo(f"oebf mcp: dependencies missing; run 'npm install' in {root / 'viewer'}", err=True)
+        raise SystemExit(1)
+    sys.stdout.flush()
+    raise SystemExit(subprocess.run([node, str(script), str(Path(bundle_dir).resolve())]).returncode)
 
 
 if __name__ == "__main__":

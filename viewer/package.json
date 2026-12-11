@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "ai-eval": "vitest run --config vitest.ai-eval.config.js"
+    "ai-eval": "vitest run --config vitest.ai-eval.config.js",
+    "mcp": "node scripts/mcp/oebf-mcp.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

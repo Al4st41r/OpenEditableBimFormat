@@ -1,0 +1,315 @@
+/**
+ * bundleMcp.js — the OEBF bundle MCP server's tools, over any storage adapter (#283).
+ *
+ * The palette's five tools (aiTools.js) work on a staging store over the bundle: writes are validated and held in
+ * memory. `commit` writes them all to the bundle as one undo step, after checking that no staged file has changed on
+ * disk since it was read. `undo` and `redo` act on the commits of this server session; `discard` drops what is
+ * staged; `validate` reports on one file or the whole staged bundle.
+ *
+ * No node: imports, so the tests can run it over a MemoryAdapter as well as a folder. aiValidate.js needs Vite
+ * (import.meta.glob), so this module is loaded through Vite: Vitest, or ssrLoadModule in scripts/mcp/oebf-mcp.mjs.
+ */
+
+import pkg from '../../package.json';
+import { AI_TOOLS, createStagingStore, createToolExecutor, safeBundlePath } from '../editor/aiTools.js';
+import { validateEntity, validateBundle, newProblems, problemKey } from '../editor/aiValidate.js';
+import { applyCommands } from '../editor/aiCommands.js';
+import { createJournal, journalled } from '../editor/editJournal.js';
+import { isNotFound } from '../editor/storageAdapter.js';
+import { createMcpHandler } from './mcpProtocol.js';
+
+// ── Tool definitions ─────────────────────────────────────────────────────────
+
+/** The palette's wording assumes a person confirms a diff; here the client calls commit. */
+const REWORDINGS = [
+  ['including files you have staged in this conversation', 'including files staged and not yet committed'],
+  ['Reads include changes you have staged but the user has not yet saved.', 'Reads include staged changes that are not yet committed.'],
+  ['The write is staged only: the user confirms the diff before anything is saved.', 'The write is staged only: nothing is written to disk until you call commit.'],
+  ['(staged until the user confirms)', '(staged until you call commit)'],
+  ['if any fails or the result has a new problem, none is staged.', 'if any fails or the result has a new problem, none is staged. What is staged is written by commit.'],
+];
+
+function reword(text) {
+  let out = text;
+  for (const [from, to] of REWORDINGS) out = out.replace(from, to);
+  return out;
+}
+
+const PALETTE_TOOLS = AI_TOOLS.map((t) => ({ name: t.name, description: reword(t.description), inputSchema: t.input_schema }));
+
+const OWN_TOOLS = [
+  {
+    name: 'validate',
+    description: 'Check the bundle as staged. With path, check that one file against its schema. Without path, validate the '
+      + 'whole staged bundle (schemas and cross-references) and list the staged files, the problems the staged changes '
+      + 'introduce (there should be none) and the problems the bundle already had.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Relative path, for example "elements/element-wall-south-gf.json". Omit for the whole bundle.' } },
+      required: [],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'commit',
+    description: 'Write every staged change to the bundle on disk, as one step that undo can reverse. Refused, with nothing '
+      + 'written, if a staged file has been changed on disk since it was read. Replies with the files written and the '
+      + 'problems found by validating the bundle afterwards.',
+    inputSchema: {
+      type: 'object',
+      properties: { message: { type: 'string', description: 'A short note of what the change does.' } },
+      required: [],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'undo',
+    description: 'Reverse the last commit made through this server, putting back the files it wrote. Refused while '
+      + 'changes are staged (commit or discard them first), or if those files have been changed on disk since.',
+    inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  {
+    name: 'redo',
+    description: 'Write again the commit that undo last reversed. Refused while changes are staged.',
+    inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  {
+    name: 'discard',
+    description: 'Drop every staged change. Nothing on disk is touched.',
+    inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+];
+
+/** Every tool the server offers, as MCP tool definitions. */
+export const BUNDLE_MCP_TOOLS = [...PALETTE_TOOLS, ...OWN_TOOLS];
+
+export const INSTRUCTIONS = [
+  'This server edits one OEBF bundle (Open Editable BIM Format): a folder of JSON entities and SVG profiles.',
+  'Read OEBF-GUIDE.md first (read_entity "OEBF-GUIDE.md"): it explains the entities, ids and units (metres).',
+  'write_entity, delete_entity and apply only stage changes. Each is validated against the schemas and the bundle\'s '
+    + 'cross-references, and refused if it would introduce a problem. Call validate to review what is staged, then '
+    + 'commit to write it to disk (one undo step), or discard to drop it. undo and redo act on this session\'s commits.',
+].join('\n');
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+const ok = (content) => ({ content, isError: false });
+const fail = (content) => ({ content, isError: true });
+const isJsonPath = (p) => /\.json$/i.test(p);
+const MAX_LINES = 50;
+
+/** JSON in the one format the staging store diffs in; other text as it is. */
+function canonical(path, text) {
+  if (text == null || !isJsonPath(path)) return text;
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+
+const kindOf = ({ before, after }) => (before === null ? 'added' : after === null ? 'deleted' : 'changed');
+const fileLines = (changes) => changes.map((c) => `- ${c.path} (${kindOf(c)})`).join('\n');
+
+function problemLines(ps, max = MAX_LINES) {
+  const lines = ps.slice(0, max).map((p) => `- ${p.code}  ${p.path}: ${p.message}`);
+  if (ps.length > max) lines.push(`- ... and ${ps.length - max} more`);
+  return lines.join('\n');
+}
+
+const STAGED_NOTE = 'Not written to disk until commit.';
+
+/** The executor's palette wording, for a client that commits rather than a user who confirms. */
+function rewordResult(toolName, r) {
+  let text = String(r.content).replaceAll('Not saved until the user confirms.', STAGED_NOTE);
+  if (toolName === 'apply' && !r.isError && !text.includes(STAGED_NOTE)) text += `\nStaged. ${STAGED_NOTE}`;
+  return { content: text, isError: !!r.isError };
+}
+
+// ── Server ───────────────────────────────────────────────────────────────────
+
+/**
+ * @param {object} o
+ * @param {object} o.adapter - the bundle: readJson, readRaw, writeJson, writeRaw, deleteFile, listDir
+ * @param {string} [o.name] - shown in serverInfo
+ */
+export function createBundleMcp({ adapter, name }) {
+  const store = createStagingStore(adapter);
+  const journal = createJournal();
+  const writer = journalled(adapter, journal);
+
+  // Problems the bundle on disk has, worked out when first needed after each change on disk.
+  let baselinePromise = null;
+  const baseline = () => {
+    baselinePromise ??= validateBundle(adapter).catch((err) => { baselinePromise = null; throw err; });
+    return baselinePromise;
+  };
+  // a thenable, so the executor (which awaits deps.baseline on each check) always gets the current baseline
+  const baselineThenable = { then: (res, rej) => baseline().then(res, rej) };
+  const executor = createToolExecutor({ store, validateEntity, validateBundle, applyCommands, newProblems, baseline: baselineThenable });
+
+  /** Forget what was read from disk (files and baseline): the bundle has changed, or may have. */
+  function diskChanged() {
+    store.clearCache();
+    baselinePromise = null;
+  }
+
+  /** Text of a file on disk now, bypassing the store's cache, canonical for JSON; null when missing. */
+  async function diskText(path) {
+    try { return canonical(path, await adapter.readRaw(path)); }
+    catch (err) { if (isNotFound(err)) return null; throw err; }
+  }
+
+  const stagedCount = () => store.snapshot().size;
+
+  async function validate(input) {
+    if (input.path !== undefined && typeof input.path !== 'string') return fail('path must be a string');
+    if (input.path) {
+      const path = safeBundlePath(input.path);
+      const changes = await store.changes();
+      const staged = changes.find((c) => c.path === path);
+      const status = staged ? ` (staged: ${kindOf(staged)})` : '';
+      let text;
+      try { text = await store.readRaw(path); }
+      catch (err) {
+        if (isNotFound(err)) return ok(`${path}: no such file${status}.`);
+        throw err;
+      }
+      if (!isJsonPath(path)) return ok(`${path}: exists${status}. Only .json files are checked against a schema.`);
+      let data;
+      try { data = JSON.parse(text); }
+      catch (err) { return ok(`${path}: exists${status} but is not valid JSON: ${err.message}`); }
+      const problems = validateEntity(path, data);
+      return ok(problems.length
+        ? `${path}: exists${status}, ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problems.map((p) => `- ${p}`).join('\n')}`
+        : `${path}: exists${status}, valid against its schema.`);
+    }
+
+    const changes = await store.changes();
+    const before = await baseline();
+    const after = await validateBundle(store);
+    const introduced = newProblems(before, after);
+    const afterKeys = new Set(after.map(problemKey));
+    const had = after.filter((p) => !introduced.includes(p));
+    const fixed = before.filter((p) => !afterKeys.has(problemKey(p)));
+    const parts = [];
+    parts.push(changes.length ? `Staged files (${changes.length}):\n${fileLines(changes)}` : 'Nothing is staged.');
+    parts.push(introduced.length
+      ? `Problems the staged changes introduce (${introduced.length}):\n${problemLines(introduced)}`
+      : 'The staged changes introduce no problems.');
+    parts.push(had.length
+      ? `Problems the bundle already had (${had.length}):\n${problemLines(had)}`
+      : 'The bundle had no problems before these changes.');
+    if (fixed.length) parts.push(`Problems the staged changes fix (${fixed.length}):\n${problemLines(fixed)}`);
+    return ok(parts.join('\n\n'));
+  }
+
+  async function commit(input) {
+    if (input.message !== undefined && typeof input.message !== 'string') return fail('message must be a string');
+    const changes = await store.changes();
+    if (!changes.length) {
+      store.restore(new Map());
+      return ok('Nothing is staged; nothing was written.');
+    }
+    const conflicts = [];
+    for (const c of changes) if ((await diskText(c.path)) !== c.before) conflicts.push(c.path);
+    if (conflicts.length) {
+      return fail('These files have changed on disk since they were read, so nothing was written:\n'
+        + `${conflicts.map((p) => `- ${p}`).join('\n')}\nCall discard, read the files again and stage the change again.`);
+    }
+
+    journal.begin();
+    let recorded = 0;
+    const stopCounting = journal.onChange((change) => { if (change?.path) recorded++; });
+    try {
+      for (const c of changes) {
+        if (c.after === null) await writer.deleteFile(c.path);
+        else if (isJsonPath(c.path)) await writer.writeJson(c.path, JSON.parse(c.after));
+        else await writer.writeRaw(c.path, c.after);
+      }
+    } catch (err) {
+      // put back what was written, and forget the half step (redo must not write it again); the changes stay staged
+      let rollback = '';
+      const ops = recorded ? journal.undo() : null;
+      if (ops) {
+        try { await writer.restore(ops); }
+        catch (e) { rollback = ` Putting back the files already written also failed (${e.message}); check the bundle.`; }
+        journal.clear();
+        rollback += ' The undo history of this session was cleared.';
+      }
+      diskChanged();
+      return fail(`The commit failed and the files written were put back: ${err.message}.${rollback} The changes are still staged.`);
+    } finally {
+      stopCounting();
+    }
+    const label = journal.undoLabel();
+    store.restore(new Map());
+    diskChanged();
+
+    const problems = await baseline();
+    const lines = [`Committed ${changes.length} file${changes.length === 1 ? '' : 's'}${input.message ? ` ("${input.message}")` : ''}:`, fileLines(changes), `Undo step: ${label}.`];
+    lines.push(problems.length
+      ? `The bundle on disk has ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problemLines(problems, Infinity)}`
+      : 'The bundle on disk has no problems.');
+    return ok(lines.join('\n'));
+  }
+
+  /** undo or redo: restore a journal step, if the files still hold what that step left. */
+  async function step(which) {
+    if ((await store.changes()).length) return fail(`Changes are staged. Commit or discard them before ${which}.`);
+    const label = which === 'undo' ? journal.undoLabel() : journal.redoLabel();
+    const ops = which === 'undo' ? journal.undo() : journal.redo();
+    if (!ops) return ok(`Nothing to ${which}.`);
+    const changed = [];
+    for (const op of ops) {
+      const expected = op.expected === undefined ? undefined : canonical(op.path, op.expected);
+      if (expected !== undefined && (await diskText(op.path)) !== expected) changed.push(op.path);
+    }
+    if (changed.length) {
+      if (which === 'undo') journal.redo(); else journal.undo();   // put the step back where it was
+      return fail(`These files have changed on disk since that commit, so nothing was ${which === 'undo' ? 'undone' : 'redone'}:\n`
+        + changed.map((p) => `- ${p}`).join('\n'));
+    }
+    try { await writer.restore(ops); }
+    finally { diskChanged(); }
+    const files = ops.map((op) => `- ${op.path} (${op.content === null ? 'removed' : op.expected === null ? 'added' : 'rewritten'})`);
+    return ok(`${which === 'undo' ? 'Undid' : 'Redid'} "${label}". Files ${which === 'undo' ? 'restored' : 'written'}:\n${files.join('\n')}`);
+  }
+
+  async function discard() {
+    const changes = await store.changes();
+    store.restore(new Map());
+    diskChanged();
+    return ok(changes.length ? `Dropped ${changes.length} staged change${changes.length === 1 ? '' : 's'}:\n${fileLines(changes)}` : 'Nothing was staged.');
+  }
+
+  const own = { validate, commit, undo: () => step('undo'), redo: () => step('redo'), discard };
+
+  async function run(toolName, args) {
+    // nothing staged: read the disk afresh, so edits made outside this server are seen
+    if (stagedCount() === 0) diskChanged();
+    if (Object.hasOwn(own, toolName)) {
+      if (args !== undefined && (args === null || typeof args !== 'object' || Array.isArray(args))) return fail('Tool input must be an object');
+      return own[toolName](args ?? {});
+    }
+    if (!PALETTE_TOOLS.some((t) => t.name === toolName)) return fail(`Unknown tool: ${toolName}`);
+    return rewordResult(toolName, await executor.execute(toolName, args ?? {}));
+  }
+
+  // one call at a time: the executor's snapshot/restore and the commit's checks assume it
+  let queue = Promise.resolve();
+  function call(toolName, args) {
+    const go = async () => {
+      try { return await run(toolName, args); }
+      catch (err) { return fail(`The tool failed: ${err?.message ?? err}`); }
+    };
+    const p = queue.then(go, go);
+    queue = p.catch(() => {});
+    return p;
+  }
+
+  const rpc = createMcpHandler({
+    tools: BUNDLE_MCP_TOOLS,
+    call,
+    serverInfo: { name: name ? `oebf (${name})` : 'oebf', version: pkg.version },
+    instructions: INSTRUCTIONS,
+  });
+
+  return { tools: BUNDLE_MCP_TOOLS, call, handle: rpc.handle, store, journal };
+}

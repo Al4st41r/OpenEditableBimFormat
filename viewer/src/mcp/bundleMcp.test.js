@@ -1,0 +1,254 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createBundleMcp, BUNDLE_MCP_TOOLS } from './bundleMcp.js';
+import { createNodeFolderAdapter } from './nodeFolderAdapter.js';
+import { MemoryAdapter } from '../editor/storageAdapter.js';
+
+const EXAMPLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../example/terraced-house.oebf');
+
+/** Every file under a folder as relative path -> text. */
+function tree(root) {
+  const out = new Map();
+  const walk = (rel) => {
+    for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(r); else out.set(r, fs.readFileSync(path.join(root, r), 'utf8'));
+    }
+  };
+  walk('');
+  return out;
+}
+
+/** Files equal as JSON (for .json) or as text; the paths must match too. */
+function expectSameBundle(actual, expected) {
+  expect([...actual.keys()].sort()).toEqual([...expected.keys()].sort());
+  for (const [p, text] of expected) {
+    if (p.endsWith('.json')) expect(JSON.parse(actual.get(p)), p).toEqual(JSON.parse(text));
+    else expect(actual.get(p), p).toBe(text);
+  }
+}
+
+let dir;
+let original;
+let mcp;
+const call = async (name, args = {}) => mcp.call(name, args);
+const onDisk = (rel) => fs.existsSync(path.join(dir, rel));
+const readDisk = (rel) => JSON.parse(fs.readFileSync(path.join(dir, rel), 'utf8'));
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oebf-mcp-'));
+  fs.cpSync(EXAMPLE, dir, { recursive: true });
+  original = tree(dir);
+  mcp = createBundleMcp({ adapter: createNodeFolderAdapter(dir) });
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+/** A valid new path entity, copied from one in the bundle. */
+function newPath(id = 'path-wall-garden') {
+  return { ...readDisk('paths/path-wall-south-gf.json'), id, description: 'Garden wall centreline' };
+}
+
+const ADD_GARDEN_WALL = [
+  { command: 'add_path', id: 'path-wall-garden', points: [[0, 8.5], [5.4, 8.5]] },
+  { command: 'add_element', id: 'element-wall-garden', path_id: 'path-wall-garden', profile_id: 'profile-cavity-250', description: 'Garden wall' },
+];
+
+describe('bundleMcp tools', () => {
+  it('offers the palette tools and its own, with no wording about a user confirming', () => {
+    expect(BUNDLE_MCP_TOOLS.map((t) => t.name)).toEqual([
+      'list_entities', 'read_entity', 'write_entity', 'delete_entity', 'apply', 'validate', 'commit', 'undo', 'redo', 'discard',
+    ]);
+    for (const t of BUNDLE_MCP_TOOLS) {
+      expect(t.description, t.name).not.toMatch(/the user/i);
+      expect(t.inputSchema.type).toBe('object');
+    }
+    expect(BUNDLE_MCP_TOOLS.find((t) => t.name === 'write_entity').description).toMatch(/until you call commit/);
+  });
+
+  it('answers initialize with instructions that mention the guide and commit', async () => {
+    const r = await mcp.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    expect(r.result.instructions).toMatch(/OEBF-GUIDE\.md/);
+    expect(r.result.instructions).toMatch(/commit/);
+    const list = await mcp.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    expect(list.result.tools).toHaveLength(10);
+  });
+});
+
+describe('bundleMcp staging and commit', () => {
+  it('stages a write without touching the disk, and commit writes it as one undo step', async () => {
+    const w = await call('write_entity', { path: 'paths/path-wall-garden.json', content: newPath() });
+    expect(w.isError).toBe(false);
+    expect(w.content).toMatch(/Not written to disk until commit/);
+    expect(onDisk('paths/path-wall-garden.json')).toBe(false);
+    expect((await call('read_entity', { path: 'paths/path-wall-garden.json' })).content).toMatch(/Garden wall centreline/);
+    expect((await call('list_entities', { dir: 'paths' })).content).toMatch(/paths\/path-wall-garden\.json/);
+
+    const c = await call('commit', { message: 'garden wall' });
+    expect(c.isError).toBe(false);
+    expect(c.content).toMatch(/paths\/path-wall-garden\.json \(added\)/);
+    expect(c.content).toMatch(/Undo step: add path-wall-garden/);
+    expect(c.content).toMatch(/no problems/);
+    expect(readDisk('paths/path-wall-garden.json').description).toBe('Garden wall centreline');
+    expect(fs.readFileSync(path.join(dir, 'paths/path-wall-garden.json'), 'utf8')).toMatch(/^\{\n {2}"/);
+    expect(fs.readFileSync(path.join(dir, 'paths/path-wall-garden.json'), 'utf8').endsWith('}\n')).toBe(true);
+    expect(mcp.journal.canUndo()).toBe(true);
+
+    expect((await call('commit')).content).toBe('Nothing is staged; nothing was written.');
+  });
+
+  it('runs apply, and commit updates model.json; undo restores the bundle and redo writes it again', async () => {
+    const a = await call('apply', { commands: ADD_GARDEN_WALL });
+    expect(a.isError).toBe(false);
+    expect(a.content).toMatch(/Not written to disk until commit/);
+    expect(onDisk('elements/element-wall-garden.json')).toBe(false);
+
+    const c = await call('commit');
+    expect(c.isError).toBe(false);
+    expect(c.content).toMatch(/model\.json \(changed\)/);
+    expect(JSON.stringify(readDisk('model.json'))).toMatch(/element-wall-garden/);
+    expect(onDisk('elements/element-wall-garden.json')).toBe(true);
+    expect(onDisk('paths/path-wall-garden.json')).toBe(true);
+    const committed = tree(dir);
+
+    const u = await call('undo');
+    expect(u.isError).toBe(false);
+    expect(u.content).toMatch(/elements\/element-wall-garden\.json \(removed\)/);
+    expectSameBundle(tree(dir), original);
+    // files the commit did not touch are byte for byte as they were
+    for (const [p, text] of tree(dir)) if (p !== 'model.json') expect(text, p).toBe(original.get(p));
+    expect((await call('undo')).content).toBe('Nothing to undo.');
+
+    const r = await call('redo');
+    expect(r.isError).toBe(false);
+    expectSameBundle(tree(dir), committed);
+    expect((await call('redo')).content).toBe('Nothing to redo.');
+  });
+
+  it('refuses to commit when a staged file changed on disk after it was read, and writes nothing', async () => {
+    const rel = 'elements/element-wall-south-gf.json';
+    const el = readDisk(rel);
+    expect((await call('write_entity', { path: rel, content: { ...el, description: 'Staged edit' } })).isError).toBe(false);
+    expect((await call('write_entity', { path: 'paths/path-wall-garden.json', content: newPath() })).isError).toBe(false);
+    fs.writeFileSync(path.join(dir, rel), `${JSON.stringify({ ...el, description: 'Edited elsewhere' }, null, 2)}\n`);
+
+    const c = await call('commit');
+    expect(c.isError).toBe(true);
+    expect(c.content).toMatch(/changed on disk/);
+    expect(c.content).toContain(rel);
+    expect(c.content).not.toContain('paths/path-wall-garden.json');
+    expect(readDisk(rel).description).toBe('Edited elsewhere');
+    expect(onDisk('paths/path-wall-garden.json')).toBe(false);
+    expect(mcp.journal.canUndo()).toBe(false);
+    // still staged until discarded
+    expect((await call('validate')).content).toMatch(/Staged files \(2\)/);
+  });
+
+  it('commits when a file was changed on disk with the same content in another layout', async () => {
+    const rel = 'elements/element-wall-south-gf.json';
+    const el = readDisk(rel);
+    await call('write_entity', { path: rel, content: { ...el, description: 'Staged edit' } });
+    fs.writeFileSync(path.join(dir, rel), JSON.stringify(el));   // same JSON, no indent
+    expect((await call('commit')).isError).toBe(false);
+    expect(readDisk(rel).description).toBe('Staged edit');
+  });
+
+  it('discards staged changes without touching the disk', async () => {
+    await call('apply', { commands: ADD_GARDEN_WALL });
+    const d = await call('discard');
+    expect(d.isError).toBe(false);
+    expect(d.content).toMatch(/Dropped 3 staged changes/);
+    expect(d.content).toMatch(/model\.json \(changed\)/);
+    expect((await call('read_entity', { path: 'elements/element-wall-garden.json' })).isError).toBe(true);
+    expect((await call('commit')).content).toMatch(/Nothing is staged/);
+    expect((await call('discard')).content).toBe('Nothing was staged.');
+    expectSameBundle(tree(dir), original);
+  });
+
+  it('rejects an invalid write and stages nothing', async () => {
+    const { $schema, ...noSchema } = newPath();
+    const w = await call('write_entity', { path: 'paths/path-wall-garden.json', content: noSchema });
+    expect(w.isError).toBe(true);
+    expect(w.content).toMatch(/nothing was staged/);
+    // a reference to a path that does not exist
+    const el = readDisk('elements/element-wall-south-gf.json');
+    const w2 = await call('write_entity', { path: 'elements/element-wall-south-gf.json', content: { ...el, path_id: 'path-missing' } });
+    expect(w2.isError).toBe(true);
+    expect((await call('validate')).content).toMatch(/Nothing is staged/);
+  });
+
+  it('refuses undo and redo while changes are staged', async () => {
+    await call('write_entity', { path: 'paths/path-wall-garden.json', content: newPath() });
+    await call('commit');
+    await call('write_entity', { path: 'paths/path-wall-other.json', content: newPath('path-wall-other') });
+    const u = await call('undo');
+    expect(u.isError).toBe(true);
+    expect(u.content).toMatch(/Commit or discard/);
+    expect(onDisk('paths/path-wall-garden.json')).toBe(true);
+    expect((await call('redo')).isError).toBe(true);
+  });
+
+  it('refuses undo when a committed file has changed on disk since, and keeps the step', async () => {
+    await call('write_entity', { path: 'paths/path-wall-garden.json', content: newPath() });
+    await call('commit');
+    fs.writeFileSync(path.join(dir, 'paths/path-wall-garden.json'), JSON.stringify({ ...newPath(), description: 'Later edit' }));
+    const u = await call('undo');
+    expect(u.isError).toBe(true);
+    expect(u.content).toContain('paths/path-wall-garden.json');
+    expect(readDisk('paths/path-wall-garden.json').description).toBe('Later edit');
+    expect(mcp.journal.canUndo()).toBe(true);
+    expect(mcp.journal.canRedo()).toBe(false);
+  });
+
+  it('sees edits made on disk while nothing is staged', async () => {
+    const rel = 'elements/element-wall-south-gf.json';
+    await call('read_entity', { path: rel });
+    fs.writeFileSync(path.join(dir, rel), JSON.stringify({ ...readDisk(rel), description: 'Edited elsewhere' }));
+    expect((await call('read_entity', { path: rel })).content).toMatch(/Edited elsewhere/);
+  });
+});
+
+describe('bundleMcp validate', () => {
+  it('reports the staged files and the problems they introduce or the bundle had', async () => {
+    let v = await call('validate');
+    expect(v.isError).toBe(false);
+    expect(v.content).toMatch(/Nothing is staged/);
+    expect(v.content).toMatch(/introduce no problems/);
+    await call('apply', { commands: ADD_GARDEN_WALL });
+    v = await call('validate');
+    expect(v.content).toMatch(/Staged files \(3\):/);
+    expect(v.content).toMatch(/- elements\/element-wall-garden\.json \(added\)/);
+    expect(v.content).toMatch(/introduce no problems/);
+  });
+
+  it('lists problems the bundle already had', async () => {
+    const rel = 'elements/element-wall-south-gf.json';
+    const { $schema, ...el } = readDisk(rel);
+    fs.writeFileSync(path.join(dir, rel), JSON.stringify(el));
+    const v = await call('validate');
+    expect(v.content).toMatch(/Problems the bundle already had \(1\):\n- schema-field {2}elements\/element-wall-south-gf\.json/);
+  });
+
+  it('checks one file, staged or on disk', async () => {
+    expect((await call('validate', { path: 'elements/element-wall-south-gf.json' })).content).toMatch(/exists, valid against its schema/);
+    expect((await call('validate', { path: 'paths/nope.json' })).content).toMatch(/no such file/);
+    await call('write_entity', { path: 'paths/path-wall-garden.json', content: newPath() });
+    expect((await call('validate', { path: 'paths/path-wall-garden.json' })).content).toMatch(/staged: added/);
+    expect((await call('validate', { path: '../x.json' })).isError).toBe(true);
+    expect((await call('validate', { path: 3 })).isError).toBe(true);
+  });
+});
+
+describe('bundleMcp over a MemoryAdapter', () => {
+  it('commits into the adapter', async () => {
+    const files = tree(EXAMPLE);
+    const adapter = new MemoryAdapter(files, 'mem');
+    const m = createBundleMcp({ adapter, name: 'mem' });
+    expect((await m.call('apply', { commands: ADD_GARDEN_WALL })).isError).toBe(false);
+    expect(files.has('elements/element-wall-garden.json')).toBe(false);
+    expect((await m.call('commit')).isError).toBe(false);
+    expect(files.has('elements/element-wall-garden.json')).toBe(true);
+  });
+});
