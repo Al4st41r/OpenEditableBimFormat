@@ -6,6 +6,7 @@
 import { test, expect } from '@playwright/test';
 
 test.describe.configure({ timeout: 90_000 });
+const RELOAD_MS = 30_000;   // a full reload of the demo bundle after a write or an undo
 
 const WALL = 'element-wall-south-gf';
 
@@ -93,12 +94,14 @@ test('an AI edit is staged, shown as a diff, written on Confirm and undone by on
   // nothing is written before Confirm
   expect(await page.evaluate((id) => window.__editor.adapter().readJson(`elements/${id}.json`), WALL)).toEqual(before);
   await palette.getByRole('button', { name: /^Confirm/ }).click();
-  await expect(palette).toBeHidden();
-  await expect(page.locator('#status-bar')).toContainText('AI edit written');
+  // Confirm and the undo each reload the whole bundle before the status changes: allow a reload's time, as the
+  // first load does above (the 5 s default failed on the Pi every time and on a busy CI runner sometimes, #297)
+  await expect(palette).toBeHidden({ timeout: RELOAD_MS });
+  await expect(page.locator('#status-bar')).toContainText('AI edit written', { timeout: RELOAD_MS });
   expect((await page.evaluate((id) => window.__editor.adapter().readJson(`elements/${id}.json`), WALL)).description).toBe('South wall (AI)');
 
   await page.keyboard.press('Control+z');
-  await expect(page.locator('#status-bar')).toContainText('Undone');
+  await expect(page.locator('#status-bar')).toContainText('Undone', { timeout: RELOAD_MS });
   expect(await page.evaluate((id) => window.__editor.adapter().readJson(`elements/${id}.json`), WALL)).toEqual(before);
   expect(errors).toEqual([]);
 });
