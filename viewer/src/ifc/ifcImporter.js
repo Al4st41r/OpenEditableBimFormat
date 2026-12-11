@@ -35,6 +35,22 @@ const IFC_TO_OEBF_TYPE = {
   IFCCOVERING:         'IfcCovering',   // only of type MEMBRANE: a membrane slab (#281)
 };
 
+// IFC class names in IFC casing, for provenance.ifc_class (the STEP parser upper-cases them)
+const IFC_CASE = {
+  IFCWALL: 'IfcWall', IFCWALLSTANDARDCASE: 'IfcWallStandardCase', IFCSLAB: 'IfcSlab', IFCROOF: 'IfcRoof',
+  IFCBEAM: 'IfcBeam', IFCCOLUMN: 'IfcColumn', IFCCOVERING: 'IfcCovering', IFCOPENINGELEMENT: 'IfcOpeningElement',
+  IFCDOOR: 'IfcDoor', IFCWINDOW: 'IfcWindow',
+};
+const GLOBAL_ID = /^[0-9A-Za-z_$]{22}$/;
+
+/** Where an entity came from (#287): format, file, then the product's GlobalId and class when it has them. `e` may be null (a boolean cut). */
+function _provenance(sourceFile, e) {
+  const p = { format: 'ifc', file: sourceFile };
+  if (e && typeof e.attrs[0] === 'string' && GLOBAL_ID.test(e.attrs[0])) p.global_id = e.attrs[0];
+  if (e && IFC_CASE[e.type]) p.ifc_class = IFC_CASE[e.type];
+  return p;
+}
+
 const HOST_GAP = 0.05;   // how far a door or window that is in no opening may stand off its wall's face, metres
 const SLAB_TYPES = new Set(['IFCSLAB', 'IFCROOF', 'IFCCOVERING']);
 
@@ -47,9 +63,10 @@ const GREYS = ['#8a8a8a', '#b4b4b4', '#6e6e6e', '#c8c8c8'];
  *
  * @param {string} text  — IFC STEP file content
  * @param {object} adapter  — FsaAdapter or MemoryAdapter
+ * @param {{sourceFile?: string}} [options]  — `sourceFile`: the IFC file's name, recorded in each entity's `provenance` (#287)
  * @returns {Promise<{projectName:string, elementIds:string[], slabIds:string[], openingIds:string[], materials:object[], warnings:string[]}>}
  */
-export async function importIfcText(text, adapter) {
+export async function importIfcText(text, adapter, { sourceFile = 'imported.ifc' } = {}) {
   const entities = parseStep(text);
   const reader = makeReader(entities);
 
@@ -142,6 +159,7 @@ export async function importIfcText(text, adapter) {
         ...(outline ? { elevation_m: _r4(outline.elevation) } : {}),
         parent_group_id:  '',
         properties:       properties(e),
+        provenance:       _provenance(sourceFile, e),
       });
       slabIds.push(elemId);
       continue;
@@ -188,13 +206,14 @@ export async function importIfcText(text, adapter) {
       end_offset:     0.0,
       parent_group_id: '',
       properties:     properties(e),
+      provenance:     _provenance(sourceFile, e),
     });
     elementIds.push(elemId);
     if (segments) walls.set(e.id, { elemId, pathId, segments, name, thickness: shape?.thickness ?? 0.2 });
   }
 
   const objectIds = [], symbolIds = [];
-  await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds);
+  await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds, { idFor, properties, sourceFile });
   // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json)
   if (Object.keys(rebuilt.added).length) {
     await adapter.writeJson('ifc/mapping.json', { ...mapping, property_sets: { ...mapping.property_sets, ...rebuilt.added } });
@@ -206,7 +225,7 @@ export async function importIfcText(text, adapter) {
  * Openings: each IfcRelVoidsElement whose wall was imported, placed along the wall's path from the opening's box
  * (the filler's class, a door or window, is kept as its ifc_type), and each box a boolean cut out of a wall.
  */
-async function _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds = [], symbolIds = []) {
+async function _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds = [], symbolIds = [], ctx) {
   const fillers = new Map();   // opening entity id -> IFC class of what fills it
   const fillerEntities = new Map();   // opening entity id -> the doors and windows that fill it
   const symbols = new Map();   // size key -> symbol id
@@ -219,13 +238,14 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
       fillerEntities.set(e.attrs[4]?.id, [...(fillerEntities.get(e.attrs[4]?.id) ?? []), filler]);
     }
   }
-  const write = async (id, name, wall, placed, ifcType) => {
+  const write = async (id, name, wall, placed, ifcType, product) => {
     const doc = {
       $schema: 'oebf://schema/0.1/opening', id, type: 'Opening', description: name || 'Opening',
       host_element_id: wall.elemId, path_id: wall.pathId,
       path_position: _r4(placed.position), width_m: _r4(placed.width), height_m: _r4(placed.height), sill_height_m: _r4(Math.max(placed.sill, 0)),
     };
     if (ifcType) doc.ifc_type = ifcType;
+    doc.provenance = _provenance(ctx.sourceFile, product);
     await adapter.writeJson(`openings/${id}.json`, doc);
     openingIds.push(id);
   };
@@ -241,10 +261,11 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
       warnings.push(`skipped opening ${label ?? opening.attrs[0]}: its shape is not a box the importer can place`);
       continue;
     }
-    const id = `opening-${_slugify(typeof opening.attrs[0] === 'string' ? opening.attrs[0] : _makeId())}`;
-    await write(id, label, wall, placed, fillers.get(opening.id));
+    const baseId = `opening-${_slugify(typeof opening.attrs[0] === 'string' ? opening.attrs[0] : _makeId())}`;
+    const id = await ctx.idFor(opening, 'openings', baseId, `IFCOPENINGELEMENT ${label ?? ''}`);
+    await write(id, label, wall, placed, fillers.get(opening.id), opening);
     for (const filler of fillerEntities.get(opening.id) ?? []) {
-      if (await _writeFiller(reader, adapter, filler, id, placed, wall, symbols, objectIds, symbolIds)) placedFillers.add(filler.id);
+      if (await _writeFiller(reader, adapter, filler, id, placed, wall, symbols, objectIds, symbolIds, ctx)) placedFillers.add(filler.id);
     }
   }
   for (const { elemId, boxes } of cuts) {
@@ -275,7 +296,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
       warnings.push(`skipped ${filler.type} ${typeof filler.attrs[2] === 'string' ? filler.attrs[2] : ''}: it is in no opening and stands in no imported wall, so it has no host`);
       continue;
     }
-    await _writeFiller(reader, adapter, filler, null, host.placed, host.wall, symbols, objectIds, symbolIds);
+    await _writeFiller(reader, adapter, filler, null, host.placed, host.wall, symbols, objectIds, symbolIds, ctx);
   }
 }
 
@@ -284,7 +305,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
  * _import_filler). Without an opening, `box` is where the filler itself stands and its height above the path is kept.
  * Returns true when written.
  */
-async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbols, objectIds, symbolIds) {
+async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbols, objectIds, symbolIds, ctx) {
   let own = null;
   try { const pts = bodyPoints(reader, filler); own = pts && placeOnPath(pts, wall.segments); } catch { /* the sizes below */ }
   const attr = (n) => (typeof filler.attrs[n] === 'number' ? filler.attrs[n] * (reader.scale ?? 1) : 0);
@@ -311,7 +332,8 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
     symbolIds.push(symbolId);
   }
   const name = typeof filler.attrs[2] === 'string' && filler.attrs[2] ? filler.attrs[2] : ifcClass;
-  const objectId = `object-${_slugify(typeof filler.attrs[0] === 'string' ? filler.attrs[0] : _makeId())}`;
+  const baseObjectId = `object-${_slugify(typeof filler.attrs[0] === 'string' ? filler.attrs[0] : _makeId())}`;
+  const objectId = await ctx.idFor(filler, 'objects', baseObjectId, `${filler.type} ${name}`);
   await adapter.writeJson(`objects/${objectId}.json`, {
     $schema: 'oebf://schema/0.1/object', id: objectId, type: 'Object',
     description: name, ifc_type: ifcClass,
@@ -319,7 +341,8 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
     path_position: _r4(box.position + box.width / 2),
     ...(openingId ? { opening_id: openingId } : { base_height_m: _r4(Math.max(box.sill, 0)) }),
     parameter_overrides: {}, parent_group_id: '',
-    properties: { imported_from_ifc: true },
+    properties: ctx.properties(filler),
+    provenance: _provenance(ctx.sourceFile, filler),
   });
   objectIds.push(objectId);
   return true;

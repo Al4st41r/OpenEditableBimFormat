@@ -89,6 +89,33 @@
           "default": 0
         }
       }
+    },
+    "provenance": {
+      "type": "object",
+      "description": "Where an imported entity came from (#287), written by the IFC importers. format is the source format; file is the name of the file it was read from; global_id is the IFC GlobalId of the product it reproduces (absent for an opening cut by a boolean, which has none of its own); ifc_class is that product's IFC class. Editing the entity does not change it.",
+      "required": [
+        "format",
+        "file"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": [
+            "ifc"
+          ]
+        },
+        "file": {
+          "type": "string"
+        },
+        "global_id": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z_$]{22}$"
+        },
+        "ifc_class": {
+          "type": "string"
+        }
+      }
     }
   }
 }

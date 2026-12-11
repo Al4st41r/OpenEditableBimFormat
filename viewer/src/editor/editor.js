@@ -314,7 +314,7 @@ _ifcInput.addEventListener('change', async () => {
   statusBar.textContent = 'Importing IFC…';
   try {
     const text = await file.text();
-    const { projectName, elementIds, slabIds, openingIds, objectIds = [], materials } = await importIfcText(text, adapter);
+    const { projectName, elementIds, slabIds, openingIds, objectIds = [], materials } = await importIfcText(text, adapter, { sourceFile: file.name });
 
     // Merge imported materials into library
     if (materials.length > 0) {

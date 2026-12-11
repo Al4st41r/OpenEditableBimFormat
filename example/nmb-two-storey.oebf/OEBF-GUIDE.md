@@ -970,6 +970,17 @@ skipped with a warning. A clip bounded by a prism that is not upright, a sloping
 removes the bottom, and shapes the import cannot read, are left out with a warning. Geometry edited in another tool is not read back when the OEBF record is present; the
 import says when an element was moved there.
 
+Each imported element, slab, opening and object records where it came from in
+`provenance`: the source file name, and the GlobalId and class of the IFC product it
+reproduces. Use it to find the entity again in the IFC; do not write or change it by hand.
+
+```json
+"provenance": { "format": "ifc", "file": "house.ifc", "global_id": "2O2Fr$t4X7Zf8NOew3FLOH", "ifc_class": "IfcWall" }
+```
+
+An opening cut out of a wall by a boolean has no IFC product of its own, so its
+`provenance` holds the format and file only.
+
 ### Mapping to IFC classes and property sets (`ifc/mapping.json`)
 
 `ifc/mapping.json` is optional. It says how this bundle's entities are written to IFC. Without it every entity is written with its own `ifc_type`, materials keep their library names, and all properties go into one property set called `OEBF_Properties`.

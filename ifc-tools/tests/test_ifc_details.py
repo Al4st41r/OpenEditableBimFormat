@@ -50,6 +50,11 @@ def psets(entity):
     return ifc_element.get_psets(entity)
 
 
+def _no_provenance(doc):
+    """An import records where each entity came from (#287); the example does not carry that."""
+    return {k: v for k, v in doc.items() if k != "provenance"}
+
+
 def load(p):
     return json.loads(pathlib.Path(p).read_text())
 
@@ -250,12 +255,12 @@ def test_materials_come_back_with_their_properties(round_trip):
 
 def test_elements_keep_their_profile_group_and_properties(round_trip):
     for name in ("element-wall-south-gf", "element-wall-east-gf"):
-        assert load(round_trip / "elements" / f"{name}.json") == load(EXAMPLE / "elements" / f"{name}.json")
+        assert _no_provenance(load(round_trip / "elements" / f"{name}.json")) == load(EXAMPLE / "elements" / f"{name}.json")
         assert load(round_trip / "paths" / f"path-{name[len('element-'):]}.json") == load(EXAMPLE / "paths" / f"path-{name[len('element-'):]}.json")
 
 
 def test_the_slab_comes_back_as_a_slab_not_an_element(round_trip):
-    assert load(round_trip / "slabs" / "slab-gf.json") == load(EXAMPLE / "slabs" / "slab-gf.json")
+    assert _no_provenance(load(round_trip / "slabs" / "slab-gf.json")) == load(EXAMPLE / "slabs" / "slab-gf.json")
     assert load(round_trip / "paths" / "path-slab-gf.json") == load(EXAMPLE / "paths" / "path-slab-gf.json")
     m = load(round_trip / "model.json")
     assert m["slabs"] == ["slab-gf"] and "slab-gf" not in m["elements"]

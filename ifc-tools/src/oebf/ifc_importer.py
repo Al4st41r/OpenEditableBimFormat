@@ -38,6 +38,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     project = projects[0] if projects else None
     project_name = project.Name if project and project.Name else ifc_path.stem
 
+    source_file = Path(ifc_path).name
     bundle = _bundle_props(project)
     details, grids, levels = _restore_bundle_extensions(bundle, out_dir)
     group_id = (levels[0]["id"] if levels and isinstance(levels[0], dict) and "id" in levels[0] else DEFAULT_GROUP)
@@ -53,13 +54,13 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             if ifc_type == "IfcCovering" and not _is_membrane_covering(entity):
                 continue
             element_id = _oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4()))
-            restored = _restore_entity(bundle, element_id, out_dir)
+            restored = _restore_entity(bundle, element_id, out_dir, _provenance(entity, source_file))
             if restored:
                 kind, parent = restored
                 _warn_if_moved(entity, element_id, out_dir, kind)
-            elif oebf_type == "IfcSlab" and _process_slab(entity, element_id, group_id, out_dir, rebuilt):
+            elif oebf_type == "IfcSlab" and _process_slab(entity, element_id, group_id, out_dir, rebuilt, source_file):
                 kind, parent = "slab", group_id
-            elif _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, cut_boxes):
+            elif _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, cut_boxes, source_file):
                 kind, parent = "element", group_id
             else:
                 continue
@@ -68,7 +69,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             imported[element_id] = entity
 
     junctions = _restore_junctions(imported, out_dir)
-    openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes)
+    openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file)
 
     _write_manifest(out_dir, project_name)
     _write_model(out_dir, elements, junctions, details, grids, levels, slabs=slabs, groups=groups, openings=openings, objects=objects)
@@ -81,6 +82,20 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
 
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+_GLOBAL_ID = re.compile(r"^[0-9A-Za-z_$]{22}$")
+
+
+def _provenance(entity, source_file) -> dict:
+    """Where an imported entity came from (#287). `entity` is None for an opening made from a boolean cut."""
+    doc = {"format": "ifc", "file": source_file}
+    if entity is not None:
+        gid = getattr(entity, "GlobalId", None)
+        if isinstance(gid, str) and _GLOBAL_ID.match(gid):
+            doc["global_id"] = gid
+        doc["ifc_class"] = entity.is_a()
+    return doc
 
 
 def _psets(entity) -> dict:
@@ -136,7 +151,7 @@ def _bundle_props(project) -> dict:
     return out
 
 
-def _restore_entity(bundle: dict, entity_id: str, out_dir: Path):
+def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None):
     """Write the element or slab (and its path) an OEBF export recorded. Returns (kind, parent group) or None."""
     for key, folder, kind, path_key in (("Elements", "elements", "element", "path_id"), ("Slabs", "slabs", "slab", "boundary_path_id")):
         doc = (bundle.get(key) or {}).get(entity_id)
@@ -149,6 +164,8 @@ def _restore_entity(bundle: dict, entity_id: str, out_dir: Path):
         if not _SLUG.match(str(path.get("id", ""))) or path["id"] != doc.get(path_key):
             return None
         (out_dir / folder).mkdir(exist_ok=True)
+        if provenance:
+            doc = {**doc, "provenance": provenance}   # the record may come from an earlier import
         (out_dir / folder / f"{entity_id}.json").write_text(json.dumps(doc, indent=2))
         (out_dir / "paths" / f"{path['id']}.json").write_text(json.dumps(path, indent=2))
         return kind, doc.get("parent_group_id") or DEFAULT_GROUP
@@ -455,7 +472,7 @@ def _format_segment(seg) -> dict:
     return {"type": seg["type"], **{k: _pt(seg[k]) for k in keys}}
 
 
-def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, cut_boxes=None):
+def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, cut_boxes=None, source_file=None):
     """Write path + element JSON for one IFC entity. Returns element_id on success."""
     try:
         path_id = f"path-{element_id}"
@@ -499,6 +516,7 @@ def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, 
             "end_offset": 0.0,
             "parent_group_id": group_id,
             "properties": {"imported_from_ifc": True, **rebuilt.properties(entity)},
+            **({"provenance": _provenance(entity, source_file)} if source_file else {}),
         }
         for end in ("start", "end"):
             if end in angled:
@@ -518,7 +536,7 @@ def _is_membrane_covering(entity) -> bool:
     return entity.is_a("IfcCovering") and getattr(entity, "PredefinedType", None) == "MEMBRANE"
 
 
-def _process_slab(entity, slab_id, group_id, out_dir, rebuilt) -> bool:
+def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None) -> bool:
     """A foreign IfcSlab with a polyline outline becomes a Slab with a closed boundary path."""
     outline = _slab_outline(entity)
     if outline is None:
@@ -552,6 +570,7 @@ def _process_slab(entity, slab_id, group_id, out_dir, rebuilt) -> bool:
         "elevation_m": round(elevation, 4),
         "parent_group_id": group_id,
         "properties": {"imported_from_ifc": True, **rebuilt.properties(entity)},
+        **({"provenance": _provenance(entity, source_file)} if source_file else {}),
     }
     (out_dir / "slabs").mkdir(exist_ok=True)
     (out_dir / "paths" / f"{path_id}.json").write_text(json.dumps(path_data, indent=2))
@@ -764,7 +783,17 @@ def _read_wall(out_dir, wall_id):
         return None, None
 
 
-def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=None):
+def _unused_id(oebf_id, fallback, used, entity):
+    """The recorded OEBF id, or the GlobalId-based one when an earlier entity of this import took it
+    (an arrayed object exports several IFC instances under one OebfId). Adds the id returned to `used`."""
+    if oebf_id and oebf_id in used:
+        print(f"  Warning: {_label(entity)}: id {oebf_id} is already used in this import; using {fallback}")
+    chosen = oebf_id if oebf_id and oebf_id not in used else fallback
+    used.add(chosen)
+    return chosen
+
+
+def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=None, provenance=None):
     doc = {
         "$schema": "oebf://schema/0.1/opening", "id": opening_id, "type": "Opening",
         "description": name or "Opening",
@@ -774,17 +803,19 @@ def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=No
     }
     if ifc_type:
         doc["ifc_type"] = ifc_type
+    if provenance:
+        doc["provenance"] = provenance
     (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
 
 
-def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None):
+def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None, source_file=None):
     """Openings cut in imported walls become Opening entities; the doors and windows that fill them become Objects.
 
     An opening is read from an IfcRelVoidsElement or from a box a boolean cut out of the wall's body. A door or
     window that is in no opening is hung on the wall it stands in, without an opening; one that stands in no
     imported wall has no host and is skipped with a warning. Returns (opening ids, object ids)."""
     host_id = {e.id(): eid for eid, e in imported.items()}
-    openings, objects, symbols, placed_fillers = [], [], {}, set()
+    openings, objects, symbols, placed_fillers, used_ids = [], [], {}, set(), set()
     for rel in model.by_type("IfcRelVoidsElement"):
         wall_id = host_id.get(rel.RelatingBuildingElement.id())
         if wall_id is None:
@@ -799,11 +830,12 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
             print(f"  Warning: skipped opening {opening.Name or opening.GlobalId}: its shape is not a box the importer can place")
             continue
         fillers = [f.RelatedBuildingElement for f in (getattr(opening, "HasFillings", None) or []) if f.RelatedBuildingElement.is_a() in _FILLERS]
-        opening_id = _oebf_id(opening) or f"opening-{_slugify(opening.GlobalId or str(uuid.uuid4()))}"
-        _write_opening(out_dir, opening_id, opening.Name, wall_id, wall, placed, fillers[0].is_a() if fillers else None)
+        opening_id = _unused_id(_oebf_id(opening), f"opening-{_slugify(opening.GlobalId or str(uuid.uuid4()))}", used_ids, opening)
+        _write_opening(out_dir, opening_id, opening.Name, wall_id, wall, placed, fillers[0].is_a() if fillers else None,
+                       _provenance(opening, source_file) if source_file else None)
         openings.append(opening_id)
         for filler in fillers:
-            object_id = _import_filler(filler, opening_id, placed, wall_id, wall, path, symbols, out_dir)
+            object_id = _import_filler(filler, opening_id, placed, wall_id, wall, path, symbols, out_dir, source_file, used_ids, rebuilt)
             if object_id:
                 placed_fillers.add(filler.id())
                 objects.append(object_id)
@@ -819,7 +851,8 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
                 print(f"  Warning: skipped a cut in {wall_id}: it is not a box on the wall the importer can place")
                 continue
             opening_id = f"opening-{wall_id}-cut-{n}"[:120]
-            _write_opening(out_dir, opening_id, f"Cut {n} in {wall.get('description', wall_id)}", wall_id, wall, placed)
+            _write_opening(out_dir, opening_id, f"Cut {n} in {wall.get('description', wall_id)}", wall_id, wall, placed,
+                           provenance=_provenance(None, source_file) if source_file else None)
             openings.append(opening_id)
 
     walls = {eid: _read_wall(out_dir, eid) for eid, e in imported.items() if e.is_a("IfcWall")}
@@ -831,7 +864,7 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
             continue
         wall_id, placed = host
         wall, path = walls[wall_id]
-        object_id = _import_filler(filler, None, placed, wall_id, wall, path, symbols, out_dir)
+        object_id = _import_filler(filler, None, placed, wall_id, wall, path, symbols, out_dir, source_file, used_ids, rebuilt)
         if object_id:
             objects.append(object_id)
             groups.setdefault(wall.get("parent_group_id", group_id), []).append(object_id)
@@ -866,7 +899,7 @@ def _host_wall(points, walls, rebuilt, out_dir):
     return best
 
 
-def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols, out_dir):
+def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols, out_dir, source_file=None, used_ids=None, rebuilt=None):
     """A door or window as an Object on its wall, with a box Symbol of its own size. Returns the object id.
     Without an opening, `opening_box` is where the filler itself stands, and its height above the path is kept."""
     scale = rebuild.unit_scale(filler)
@@ -895,7 +928,7 @@ def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols
             sym["ifc_predefined_type"] = predefined
         (out_dir / "symbols").mkdir(exist_ok=True)
         (out_dir / "symbols" / f"{symbol_id}.json").write_text(json.dumps(sym, indent=2))
-    object_id = _oebf_id(filler) or f"object-{_slugify(filler.GlobalId or str(uuid.uuid4()))}"
+    object_id = _unused_id(_oebf_id(filler), f"object-{_slugify(filler.GlobalId or str(uuid.uuid4()))}", used_ids if used_ids is not None else set(), filler)
     doc = {
         "$schema": "oebf://schema/0.1/object", "id": object_id, "type": "Object",
         "description": filler.Name or ifc_class, "ifc_type": ifc_class,
@@ -903,7 +936,8 @@ def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols
         "path_position": round(opening_box["position"] + opening_box["width"] / 2, 4),
         "parameter_overrides": {},
         "parent_group_id": wall.get("parent_group_id", DEFAULT_GROUP),
-        "properties": {"imported_from_ifc": True},
+        "properties": {"imported_from_ifc": True, **(rebuilt.properties(filler) if rebuilt else {})},
+        **({"provenance": _provenance(filler, source_file)} if source_file else {}),
     }
     if opening_id:
         doc["opening_id"] = opening_id
