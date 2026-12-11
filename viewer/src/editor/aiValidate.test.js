@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NotFoundError } from './storageAdapter.js';
-import { schemaFor, validateEntity, validateBundle, problemKey, newProblems } from './aiValidate.js';
+import { schemaFor, validateEntity, validateBundle, problemKey, newProblems, toJsonReport, isError, formatProblem, pointerToken } from './aiValidate.js';
+import CODES from '../../../spec/validation-codes.json';
 
 const BUNDLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../example/terraced-house.oebf');
 
@@ -101,8 +102,9 @@ describe('validateBundle', () => {
     });
     const problems = await validateBundle(reader);
     expect(problems).toContainEqual({
-      code: 'profile-missing', path: 'elements/element-wall-south-gf.json',
+      code: 'profile-missing', path: 'elements/element-wall-south-gf.json', pointer: '/profile_id',
       message: 'profile "profile-nope" does not exist',
+      hint: CODES.codes['profile-missing'].hint, severity: 'error',
     });
   });
 
@@ -113,7 +115,7 @@ describe('validateBundle', () => {
       setJson(map, 'slabs/slab-gf.json', sl);
     });
     let problems = await validateBundle(withSlab(sl => { sl.profile_id = 'profile-nope'; }));
-    expect(problems).toContainEqual({ code: 'profile-missing', path: 'slabs/slab-gf.json', message: 'profile "profile-nope" does not exist' });
+    expect(problems).toContainEqual(expect.objectContaining({ code: 'profile-missing', path: 'slabs/slab-gf.json', pointer: '/profile_id', message: 'profile "profile-nope" does not exist' }));
     // a wall profile is not a slab profile aligned to a face
     problems = await validateBundle(withSlab(sl => { sl.profile_id = 'profile-cavity-250'; }));
     expect(problems.map(p => p.code)).toContain('slab-profile-invalid');
@@ -148,7 +150,7 @@ describe('validateBundle', () => {
     expect(codes).toContain('unlisted-file');
 
     const noModel = editedBundle(map => map.delete('model.json'));
-    expect(await validateBundle(noModel)).toEqual([{ code: 'missing-file', path: 'model.json', message: 'required file is missing' }]);
+    expect(await validateBundle(noModel)).toEqual([expect.objectContaining({ code: 'missing-file', path: 'model.json', pointer: '', message: 'required file is missing' })]);
   });
 
   test('invalid JSON is json-invalid', async () => {
@@ -173,5 +175,161 @@ describe('newProblems', () => {
     expect(problemKey(a)).toBe('x|p|m');
     expect(newProblems([a], [a, b])).toEqual([b]);
     expect(newProblems([a, b], [a])).toEqual([]);
+  });
+});
+
+// ── problem shape, pointers, catalogue ───────────────────────────────────────
+
+const KEYS = ['code', 'path', 'pointer', 'message', 'hint', 'severity'];
+const find = (problems, code, p) => problems.find(x => x.code === code && (!p || x.path === p));
+const edit = (file, fn) => editedBundle(map => { const d = readMap(map, file); fn(d, map); setJson(map, file, d); });
+
+describe('problem shape and pointers', () => {
+  test('every problem has the six keys in order, with hint and severity from the catalogue', async () => {
+    const reader = editedBundle(map => {
+      map.set('paths/path-wall-south-gf.json', '{ nope');
+      const e = readMap(map, 'elements/element-wall-south-gf.json');
+      e.profile_id = 'profile-nope'; e.path_id = 'path-nope';
+      setJson(map, 'elements/element-wall-south-gf.json', e);
+      setJson(map, 'elements/element-copy.json', e);
+    });
+    const problems = await validateBundle(reader);
+    expect(problems.length).toBeGreaterThan(3);
+    for (const p of problems) {
+      expect(Object.keys(p)).toEqual(KEYS);
+      expect(typeof p.pointer).toBe('string');
+      expect(p.hint).toBe(CODES.codes[p.code].hint);
+      expect(p.severity).toBe(CODES.codes[p.code].severity);
+    }
+  });
+
+  test('schema problems take the pointer from the failing instance', async () => {
+    const problems = await validateBundle(edit('paths/path-wall-south-gf.json', (d) => { delete d.segments; }));
+    expect(find(problems, 'schema', 'paths/path-wall-south-gf.json')).toMatchObject({ pointer: '', message: expect.stringContaining('(root)') });
+    const deep = await validateBundle(edit('profiles/profile-cavity-250.json', (d) => { d.assembly[1].thickness = 'thick'; }));
+    expect(deep.find(p => p.code === 'schema' && p.pointer === '/assembly/1/thickness')).toBeTruthy();
+  });
+
+  test('file-level pointers', async () => {
+    const copy = editedBundle(map => {
+      const e = readMap(map, 'elements/element-wall-south-gf.json');
+      setJson(map, 'elements/element-copy.json', e);
+      const { $schema, ...bare } = e;
+      setJson(map, 'elements/element-bare.json', { ...bare, id: 'element-bare' });
+    });
+    const problems = await validateBundle(copy);
+    expect(find(problems, 'id-filename', 'elements/element-copy.json').pointer).toBe('/id');
+    expect(find(problems, 'unlisted-file', 'elements/element-copy.json').pointer).toBe('');
+    expect(find(problems, 'schema-field', 'elements/element-bare.json').pointer).toBe('/$schema');
+    expect(find(await validateBundle(editedBundle(m => m.set('paths/path-wall-south-gf.json', '{ nope'))), 'json-invalid').pointer).toBe('');
+  });
+
+  test('model.json listing gives the index of the id in the list', async () => {
+    const reader = editedBundle(map => {
+      const m = readMap(map, 'model.json');
+      m.elements.splice(1, 0, 'element-ghost');
+      setJson(map, 'model.json', m);
+    });
+    const p = find(await validateBundle(reader), 'missing-file', 'model.json');
+    expect(p.pointer).toBe('/elements/1');
+    expect(p.message).toContain('element-ghost');
+  });
+
+  test('references point at the field', async () => {
+    const problems = await validateBundle(edit('elements/element-wall-south-gf.json', (d) => { d.path_id = 'nope'; d.profile_id = 'nope'; }));
+    expect(find(problems, 'path-missing').pointer).toBe('/path_id');
+    expect(find(problems, 'profile-missing').pointer).toBe('/profile_id');
+  });
+
+  test('junction pointers: element, axis and level', async () => {
+    const problems = await validateBundle(edit('junctions/junction-ne-corner.json', (d) => {
+      d.elements[1] = 'element-ghost';
+      d.location.axes[1] = 'ZZ';
+      d.location.level_id = 'storey-nope';
+    }));
+    expect(find(problems, 'element-missing').pointer).toBe('/elements/1');
+    expect(find(problems, 'location-axis').pointer).toBe('/location/axes/1');
+    expect(find(problems, 'location-level').pointer).toBe('/location/level_id');
+  });
+
+  test('detail region vertex parameter and region material', async () => {
+    const problems = await validateBundle(edit('details/detail-wall-cavity-section.json', (d) => {
+      d.geometry.regions[0].vertices[2].y = { param: 'height' };
+      d.geometry.regions[0].material_id = 'mat-nope';
+    }));
+    expect(find(problems, 'param-undeclared').pointer).toBe('/geometry/regions/0/vertices/2/y/param');
+    expect(find(problems, 'material-missing', 'details/detail-wall-cavity-section.json').pointer).toBe('/geometry/regions/0/material_id');
+  });
+
+  test('layer repeat checks point at the layer, and a band layer repeat is a warning', async () => {
+    const band = await validateBundle(edit('profiles/profile-cavity-250.json', (d) => { d.assembly[2].repeat_x_m = 0.5; }));
+    const w = find(band, 'layer-repeat-band');
+    expect(w).toMatchObject({ pointer: '/assembly/2', severity: 'warning' });
+    expect(isError(w)).toBe(false);
+
+    const unit = [{ x: 0, y: 0 }, { x: 0.2, y: 0 }, { x: 0.2, y: 0.1 }, { x: 0, y: 0.1 }];
+    const region = (extra) => ({ layer: 9, name: 'u', type: 'region', material_id: 'mat-brick-common', function: 'finish', vertices: unit, ...extra });
+    let problems = await validateBundle(edit('profiles/profile-cavity-250.json', (d) => { d.assembly.push(region({ depth_m: 0.2 })); }));
+    const n = readMap(loadFiles(), 'profiles/profile-cavity-250.json').assembly.length;
+    expect(find(problems, 'layer-repeat-incomplete').pointer).toBe(`/assembly/${n}/repeat_x_m`);
+    problems = await validateBundle(edit('profiles/profile-cavity-250.json', (d) => { d.assembly.push(region({ repeat_x_m: 0.2 })); }));
+    expect(find(problems, 'layer-repeat-incomplete').pointer).toBe(`/assembly/${n}/depth_m`);
+    problems = await validateBundle(edit('profiles/profile-cavity-250.json', (d) => { d.assembly.push(region({ depth_m: 0.2, repeat_x_m: 0.1, repeat_y_m: 0.05 })); }));
+    expect(problems.filter(p => p.code === 'layer-repeat-overlap').map(p => p.pointer))
+      .toEqual([`/assembly/${n}/repeat_x_m`, `/assembly/${n}/repeat_y_m`]);
+  });
+
+  test('a layer joint material missing from the library is material-missing', async () => {
+    const problems = await validateBundle(edit('profiles/profile-cavity-250.json', (d) => { d.assembly[0].joint_material_id = 'mat-no-mortar'; }));
+    const p = find(problems, 'material-missing', 'profiles/profile-cavity-250.json');
+    expect(p.pointer).toBe('/assembly/0/joint_material_id');
+    expect(p.message).toBe('layer joint material "mat-no-mortar" is not in the materials library');
+  });
+
+
+
+
+
+  test('problems are sorted by path, code and pointer', async () => {
+    const problems = await validateBundle(edit('junctions/junction-ne-corner.json', (d) => { d.elements = ['x2', 'x1']; d.priority = []; }));
+    const els = problems.filter(p => p.code === 'element-missing');
+    expect(els.map(p => p.pointer)).toEqual(['/elements/0', '/elements/1']);
+    const keys = problems.map(p => `${p.path}\u0000${p.code}\u0000${p.pointer}`);
+    expect(keys).toEqual([...keys].sort());
+  });
+
+  test('pointerToken escapes ~ and /', () => {
+    expect(pointerToken('a/b~c')).toBe('a~1b~0c');
+  });
+});
+
+describe('catalogue and report', () => {
+  const source = fs.readFileSync(fileURLToPath(new URL('./aiValidate.js', import.meta.url)), 'utf8');
+  const emitted = new Set([...source.matchAll(/\badd\('([a-z-]+)'/g)].map(m => m[1]));
+
+  test('every code the source emits is in the catalogue', () => {
+    expect(emitted.size).toBeGreaterThan(30);
+    for (const c of emitted) expect(CODES.codes, c).toHaveProperty(c);
+  });
+
+  test('every catalogue code except archive-invalid is emitted by the source', () => {
+    for (const c of Object.keys(CODES.codes)) {
+      if (c !== 'archive-invalid') expect(emitted.has(c), c).toBe(true);
+    }
+  });
+
+  test('toJsonReport counts errors and warnings; ok means no errors', () => {
+    const mk = (code) => ({ code, path: 'a', pointer: '', message: 'm', hint: 'h', severity: CODES.codes[code].severity });
+    const warn = mk('layer-repeat-band');
+    expect(toJsonReport([warn], 'b')).toEqual({ bundle: 'b', ok: true, errors: 0, warnings: 1, problems: [warn] });
+    const both = [warn, mk('schema')];
+    expect(toJsonReport(both, 'b')).toMatchObject({ ok: false, errors: 1, warnings: 1 });
+    expect(toJsonReport([], 'b')).toEqual({ bundle: 'b', ok: true, errors: 0, warnings: 0, problems: [] });
+  });
+
+  test('formatProblem is compact and marks warnings', () => {
+    const p = { code: 'schema', path: 'a.json', pointer: '/x', message: 'bad', hint: 'fix it', severity: 'error' };
+    expect(formatProblem(p)).toBe('- schema  a.json#/x: bad (fix: fix it)');
+    expect(formatProblem({ ...p, pointer: '', severity: 'warning' })).toBe('- schema  a.json: bad (warning; fix: fix it)');
   });
 });

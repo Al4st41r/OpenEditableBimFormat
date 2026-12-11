@@ -32,23 +32,36 @@ def ifc_export(oebf_dir, output, parts_per_piece):
 
 @cli.command()
 @click.argument("oebf_dir", type=click.Path(exists=True))
-def validate(oebf_dir):
-    """Check a bundle (a folder, or a .oebfz / .oebf.zip archive) against its schemas and cross-references (exit code 1 if anything is wrong)."""
+@click.option("--json", "as_json", is_flag=True,
+              help="Print one JSON document: bundle, ok, errors, warnings and problems (code, path, pointer, message, hint, severity)")
+def validate(oebf_dir, as_json):
+    """Check a bundle (a folder, or a .oebfz / .oebf.zip archive) against its schemas and cross-references (exit code 1 if any problem is an error; warnings alone exit 0)."""
+    import json
     from .archive import open_bundle, ArchiveError
-    from .validate import validate_bundle
+    from .validate import validate_bundle, Problem, has_errors
     try:
         with open_bundle(Path(oebf_dir)) as folder:
             problems = validate_bundle(folder)
     except ArchiveError as exc:
-        click.echo(f"Cannot read {oebf_dir}: {exc}")
-        raise SystemExit(1)
-    if not problems:
+        if not as_json:
+            click.echo(f"Cannot read {oebf_dir}: {exc}")
+            raise SystemExit(1)
+        problems = [Problem("archive-invalid", "", str(exc))]
+    errors = sum(p.severity == "error" for p in problems)
+    warnings = len(problems) - errors
+    if as_json:
+        click.echo(json.dumps({"bundle": oebf_dir, "ok": errors == 0, "errors": errors, "warnings": warnings,
+                               "problems": [p.to_dict() for p in problems]}, indent=2))
+    elif not problems:
         click.echo(f"No problems found in {oebf_dir}")
         return
-    for p in problems:
-        click.echo(str(p))
-    click.echo(f"{len(problems)} problem(s) in {oebf_dir}")
-    raise SystemExit(1)
+    else:
+        for p in problems:
+            click.echo(str(p) + (" [warning]" if p.severity == "warning" else ""))
+        counts = ", ".join(f"{n} {word}{'' if n == 1 else 's'}" for n, word in ((errors, "error"), (warnings, "warning")) if n)
+        click.echo(f"{len(problems)} problem(s) in {oebf_dir} ({counts})")
+    if has_errors(problems):
+        raise SystemExit(1)
 
 
 @cli.command()

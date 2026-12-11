@@ -565,3 +565,153 @@ def test_joint_material_missing(bundle):
 def test_joint_material_in_library_passes(bundle):
     _brick_profile_joint(bundle, "mat-brick-common")
     assert validate_bundle(bundle) == []
+
+
+# ── machine-readable output: pointer, hint, severity, --json ────────────────
+
+import re
+import subprocess
+
+from oebf.validate import Problem, has_errors
+
+CATALOGUE_SRC = REPO / "spec" / "validation-codes.json"
+PACKAGE_COPY = REPO / "ifc-tools" / "src" / "oebf" / "validation-codes.json"
+VALIDATE_SRC = REPO / "ifc-tools" / "src" / "oebf" / "validate.py"
+
+
+def find(bundle_dir, code, path=None):
+    return [p for p in validate_bundle(bundle_dir) if p.code == code and (path is None or p.path == path)]
+
+
+def test_problem_positional_and_fills_from_catalogue():
+    p = Problem("path-missing", "elements/e.json", "x")
+    assert p.pointer == "" and p.severity == "error" and p.hint
+    assert Problem("schemas-missing", "schema/", "x").severity == "warning"
+    assert list(p.to_dict()) == ["code", "path", "pointer", "message", "hint", "severity"]
+    assert str(Problem("path-missing", "elements/e.json", "m", "/path_id")) == f'{"path-missing":<20} elements/e.json#/path_id: m'
+    assert str(Problem("path-missing", "elements/e.json", "m")) == f'{"path-missing":<20} elements/e.json: m'
+
+
+def test_has_errors():
+    assert not has_errors([Problem("schemas-missing", "schema/", "x")])
+    assert has_errors([Problem("schemas-missing", "schema/", "x"), Problem("json-invalid", "a", "b")])
+
+
+def test_pointer_schema_error_deep_path(bundle):
+    edit(bundle / "profiles" / "profile-cavity-250.json",
+         lambda p: p["assembly"][1].update(thickness="thick"))
+    ps = find(bundle, "schema", "profiles/profile-cavity-250.json")
+    assert any(p.pointer == "/assembly/1/thickness" for p in ps), [p.pointer for p in ps]
+
+
+def test_pointer_id_filename_and_element_path(bundle):
+    edit(bundle / "elements" / "element-wall-south-gf.json", lambda e: e.update(id="other", path_id="ghost"))
+    assert find(bundle, "id-filename")[0].pointer == "/id"
+    assert find(bundle, "path-missing")[0].pointer == "/path_id"
+
+
+def test_pointer_model_listing_index(bundle):
+    edit(bundle / "model.json", lambda m: m["elements"].insert(1, "ghost"))
+    p = find(bundle, "missing-file", "model.json")[0]
+    assert p.pointer == "/elements/1"
+
+
+def test_pointer_junction_location_axis_index(bundle):
+    jp = bundle / "junctions" / "junction-se-corner.json"
+    j = load(jp)
+    if not j.get("location"):
+        pytest.skip("example junction has no location")
+    j["location"]["axes"].append("ghost-axis")
+    save(jp, j)
+    p = find(bundle, "location-axis")[0]
+    assert p.pointer == f"/location/axes/{len(j['location']['axes']) - 1}"
+
+
+def test_pointer_profile_layer_material_and_repeat(bundle):
+    pp = bundle / "profiles" / "profile-cavity-250.json"
+    edit(pp, lambda p: p["assembly"][0].update(material_id="ghost", joint_material_id="ghost2", repeat_x_m=0.2))
+    ps = {p.code: p.pointer for p in validate_bundle(bundle) if p.path.startswith("profiles/")}
+    mats = [p.pointer for p in find(bundle, "material-missing")]
+    assert "/assembly/0/material_id" in mats and "/assembly/0/joint_material_id" in mats
+    assert ps["layer-repeat-band"] == "/assembly/0"
+
+
+def test_pointer_layer_repeat_overlap_and_incomplete(bundle):
+    pp = bundle / "profiles" / "profile-cavity-250.json"
+
+    def region(p):
+        p["assembly"][0].update(type="region", depth_m=0.2, repeat_x_m=0.1,
+                                vertices=[{"x": 0, "y": 0}, {"x": 0.2, "y": 0}, {"x": 0.2, "y": 0.1}])
+    edit(pp, region)
+    assert "/assembly/0/repeat_x_m" in [p.pointer for p in find(bundle, "layer-repeat-overlap")]
+    edit(pp, lambda p: p["assembly"][0].pop("depth_m"))
+    assert find(bundle, "layer-repeat-incomplete")[0].pointer == "/assembly/0/depth_m"
+
+
+def test_pointer_detail_region_vertex_param(bundle):
+    dp = bundle / "details" / "detail-corner-cavity-butt.json"
+    d = load(dp)
+    regions = d.get("geometry", {}).get("regions", [])
+    if not regions:
+        pytest.skip("example detail has no regions")
+    regions[0]["vertices"][0]["x"] = {"param": "ghost"}
+    save(dp, d)
+    assert find(bundle, "param-undeclared")[0].pointer == "/geometry/regions/0/vertices/0/x/param"
+
+
+def test_pointer_escaping():
+    from oebf.validate import _pointer
+    assert _pointer("a/b", "c~d", 3) == "/a~1b/c~0d/3"
+
+
+def test_catalogue_matches_source_codes():
+    cat = json.loads(CATALOGUE_SRC.read_text())["codes"]
+    src = VALIDATE_SRC.read_text()
+    used = set(re.findall(r'\badd\(\s*"([a-z-]+)"', src))
+    assert used <= set(cat), used - set(cat)
+    assert set(cat) - used == {"archive-invalid"}
+    assert all(v["severity"] in ("error", "warning") and v["hint"] for v in cat.values())
+
+
+def test_package_catalogue_equals_spec():
+    assert PACKAGE_COPY.read_bytes() == CATALOGUE_SRC.read_bytes()
+
+
+def run_json(*args):
+    r = CliRunner().invoke(cli, ["validate", *args, "--json"])
+    return r, json.loads(r.output)
+
+
+def test_json_clean_bundle(bundle):
+    r, doc = run_json(str(bundle))
+    assert r.exit_code == 0
+    assert doc == {"bundle": str(bundle), "ok": True, "errors": 0, "warnings": 0, "problems": []}
+
+
+def test_json_broken_bundle(bundle):
+    edit(bundle / "junctions" / "junction-se-corner.json", lambda j: j.update(detail_id="detail-ghost"))
+    r, doc = run_json(str(bundle))
+    assert r.exit_code == 1 and doc["ok"] is False and doc["errors"] >= 1
+    for p in doc["problems"]:
+        assert list(p) == ["code", "path", "pointer", "message", "hint", "severity"]
+    hit = next(p for p in doc["problems"] if p["code"] == "detail-missing")
+    assert hit["pointer"] == "/detail_id" and hit["severity"] == "error" and hit["hint"]
+
+
+def test_json_warnings_only_exits_zero(bundle):
+    shutil.rmtree(bundle / "schema")
+    ps = validate_bundle(bundle)
+    assert [p.code for p in ps] == ["schemas-missing"]
+    r, doc = run_json(str(bundle))
+    assert r.exit_code == 0 and doc["ok"] is True and doc["warnings"] == 1 and doc["errors"] == 0
+    r = CliRunner().invoke(cli, ["validate", str(bundle)])
+    assert r.exit_code == 0 and "1 problem(s)" in r.output and "0 error" not in r.output
+
+
+def test_json_archive_invalid(tmp_path):
+    bogus = tmp_path / "bogus.oebfz"
+    bogus.write_bytes(b"not an archive")
+    r, doc = run_json(str(bogus))
+    assert r.exit_code == 1 and doc["ok"] is False and doc["errors"] == 1
+    p = doc["problems"][0]
+    assert p["code"] == "archive-invalid" and p["path"] == "" and p["pointer"] == "" and p["message"]

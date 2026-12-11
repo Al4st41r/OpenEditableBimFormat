@@ -114,6 +114,7 @@ Open the address Vite prints, then choose Open folder and select `example/terrac
 ```bash
 cd ifc-tools
 uv run oebf validate ../example/terraced-house.oebf
+uv run oebf validate --json ../example/terraced-house.oebf  # machine-readable: code, path, pointer, message, hint, severity
 uv run oebf apply ../example/terraced-house.oebf commands.json --dry-run
 uv run oebf validate ../viewer/public/terraced-house.oebfz   # archives are checked directly
 uv run oebf unpack ../viewer/public/terraced-house.oebfz ./unpacked.oebf

@@ -193,7 +193,7 @@ def apply_oebf(script: dict, work: Path) -> Outcome:
             p.unlink()
     except ScriptError as e:
         return Outcome(False, [str(e)], workdir=work)
-    problems = [str(p) for p in validate_bundle(bundle)]
+    problems = [str(p) for p in validate_bundle(bundle) if p.severity == "error"]
     if problems:
         return Outcome(False, problems, workdir=work)
     out = work / "export.ifc"

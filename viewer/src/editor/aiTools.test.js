@@ -222,6 +222,33 @@ describe('tool executor', () => {
     expect((await store.changes()).map((c) => c.path)).toEqual(['elements/ok.json']);
   });
 
+  test('a new warning does not block a write, delete or apply, and is reported', async () => {
+    let warn = false;
+    const w = { code: 'layer-repeat-band', path: 'profiles/p.json', pointer: '/assembly/0', message: 'ignored', hint: 'remove it', severity: 'warning' };
+    const { ex, store } = setup({ validateBundle: async () => (warn ? [w] : []) });
+    warn = true;
+    const r = await ex.execute('write_entity', { path: 'elements/n.json', content: { id: 'n' } });
+    expect(r.isError).toBe(false);
+    expect(r.content).toContain('Staged elements/n.json');
+    expect(r.content).toContain('- layer-repeat-band  profiles/p.json#/assembly/0: ignored (warning; fix: remove it)');
+    expect((await ex.execute('delete_entity', { path: 'elements/a.json' })).isError).toBe(false);
+    const a = await ex.execute('apply', { commands: [{ command: 'add_path' }] });
+    expect(a.isError).toBe(false);
+    expect(a.content).toContain('layer-repeat-band');
+    expect((await store.changes()).length).toBe(3);
+  });
+
+  test('an error beside a warning still blocks, and lists both', async () => {
+    const { ex, store } = setup({ validateBundle: async () => [
+      { code: 'layer-repeat-band', path: 'p', pointer: '', message: 'w', hint: 'h', severity: 'warning' },
+      { code: 'schema', path: 'q', pointer: '/id', message: 'e', hint: 'h', severity: 'error' },
+    ] });
+    const r = await ex.execute('write_entity', { path: 'elements/n.json', content: { id: 'n' } });
+    expect(r.isError).toBe(true);
+    expect(r.content).toContain('- schema  q#/id: e (fix: h)');
+    expect(await store.hasChanges()).toBe(false);
+  });
+
   test('delete_entity stages, and rolls back on new problems', async () => {
     let bad = false;
     const { ex, store } = setup({ validateBundle: async () => (bad ? [{ code: 'missing-file', path: 'model.json', message: 'lists a.json' }] : []) });

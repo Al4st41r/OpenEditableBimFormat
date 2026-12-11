@@ -9,6 +9,10 @@
 
 import Ajv from 'ajv';
 import { isNotFound } from './storageAdapter.js';
+import CODES from '../../../spec/validation-codes.json';
+import { isError, formatProblem, pointerToken } from './aiProblems.js';
+
+export { isError, formatProblem, pointerToken };
 
 const SCHEMA_FILES = import.meta.glob('../../../spec/schema/*.schema.json', { eager: true, import: 'default' });
 
@@ -52,13 +56,18 @@ function getValidator(schemaId) {
   return fn;
 }
 
-/** The schema problems of `doc` against a schema id, as "where: message" strings (at most five). */
-function schemaProblems(schemaId, doc) {
+/** The schema problems of `doc` against a schema id, as { pointer, text } (at most five); null if no such schema. */
+function schemaProblemList(schemaId, doc) {
   const validate = getValidator(schemaId);
   if (!validate) return null;
   if (validate(doc)) return [];
   return (validate.errors ?? []).slice(0, MAX_SCHEMA_ERRORS)
-    .map(err => `${err.instancePath || '(root)'}: ${err.message}`);
+    .map(err => ({ pointer: err.instancePath || '', text: `${err.instancePath || '(root)'}: ${err.message}` }));
+}
+
+/** The schema problems of `doc` against a schema id, as "where: message" strings (at most five). */
+function schemaProblems(schemaId, doc) {
+  return schemaProblemList(schemaId, doc)?.map(p => p.text) ?? null;
 }
 
 /** The schema `$id` for a bundle path, or null when no schema applies. */
@@ -119,6 +128,7 @@ function outOfRange(value, spec) {
 }
 
 function checkRegionRepeat(region, ri, rel, add) {
+  const at = `/geometry/regions/${ri}`;
   const verts = region.vertices ?? [];
   if (!verts.length || !verts.every(v => isNum(v?.x) && isNum(v?.y))) return;
   const size = {};
@@ -131,40 +141,41 @@ function checkRegionRepeat(region, ri, rel, add) {
     const countKey = `count_${axis}`;
     const count = region[countKey] ?? 1;
     if ((pitch === undefined || pitch === null) && countKey in region) {
-      add('repeat-pitch-missing', rel, `region ${ri}: count_${axis} needs repeat_${axis}_m`);
+      add('repeat-pitch-missing', rel, `region ${ri}: count_${axis} needs repeat_${axis}_m`, `${at}/count_${axis}`);
     } else if (pitch !== undefined && pitch !== null && count > 1 && pitch < size[axis] - 1e-9) {
-      add('repeat-overlap', rel, `region ${ri}: repeat_${axis}_m (${pitch}) is smaller than the unit (${round4(size[axis])} m), so the units overlap`);
+      add('repeat-overlap', rel, `region ${ri}: repeat_${axis}_m (${pitch}) is smaller than the unit (${round4(size[axis])} m), so the units overlap`, `${at}/repeat_${axis}_m`);
     }
   }
   const axis = 'repeat_x_m' in region ? 'x' : 'repeat_y_m' in region ? 'y' : null;
   if (axis && 'depth_m' in region && Math.abs(size[axis] - region.depth_m) > 0.001) {
-    add('repeat-depth-mismatch', rel, `region ${ri}: depth_m (${region.depth_m}) does not match the drawn unit size along ${axis} (${round4(size[axis])} m)`);
+    add('repeat-depth-mismatch', rel, `region ${ri}: depth_m (${region.depth_m}) does not match the drawn unit size along ${axis} (${round4(size[axis])} m)`, `${at}/depth_m`);
   }
 }
 
 const LAYER_REPEAT_FIELDS = ['depth_m', 'repeat_x_m', 'repeat_y_m', 'offset_x_m', 'offset_y_m'];
 
-function checkLayerRepeat(layer, rel, add) {
+function checkLayerRepeat(layer, li, rel, add) {
+  const at = `/assembly/${li}`;
   const name = `layer ${py(layer.layer)}`;
   const fields = LAYER_REPEAT_FIELDS.filter(k => k in layer);
   if (!fields.length) return;
   if (layer.type !== 'region') {
-    add('layer-repeat-band', rel, `${name}: ${fields.join(', ')} only apply to a region layer (type region); a band layer ignores them`);
+    add('layer-repeat-band', rel, `${name}: ${fields.join(', ')} only apply to a region layer (type region); a band layer ignores them`, at);
     return;
   }
   const depth = layer.depth_m ?? null;
   const pitch = layer.repeat_x_m ?? null;
   if ((depth === null) !== (pitch === null)) {
-    add('layer-repeat-incomplete', rel, `${name}: units along the run need both depth_m (the unit's length) and repeat_x_m (the pitch)`);
+    add('layer-repeat-incomplete', rel, `${name}: units along the run need both depth_m (the unit's length) and repeat_x_m (the pitch)`, `${at}/${depth === null ? 'depth_m' : 'repeat_x_m'}`);
   } else if (depth !== null && pitch < depth - 1e-9) {
-    add('layer-repeat-overlap', rel, `${name}: repeat_x_m (${pitch}) is smaller than the unit's length depth_m (${depth}), so the units overlap`);
+    add('layer-repeat-overlap', rel, `${name}: repeat_x_m (${pitch}) is smaller than the unit's length depth_m (${depth}), so the units overlap`, `${at}/repeat_x_m`);
   }
   const rows = layer.repeat_y_m;
   const ys = (layer.vertices ?? []).map(v => v?.y);
   if (rows !== undefined && rows !== null && ys.length && ys.every(isNum)) {
     const height = Math.max(...ys) - Math.min(...ys);
     if (rows < height - 1e-9) {
-      add('layer-repeat-overlap', rel, `${name}: repeat_y_m (${rows}) is smaller than the unit's height (${round4(height)} m), so the rows overlap`);
+      add('layer-repeat-overlap', rel, `${name}: repeat_y_m (${rows}) is smaller than the unit's height (${round4(height)} m), so the rows overlap`, `${at}/repeat_y_m`);
     }
   }
 }
@@ -190,11 +201,17 @@ async function load(reader, path) {
 
 /**
  * Validate a whole bundle. `reader` is { readJson(path), readRaw(path), listDir(dir) } (a storage adapter will do).
- * Returns Problem[] ({ code, path, message }) sorted by path then code, like validate.py.
+ * Returns Problem[] ({ code, path, pointer, message, hint, severity }) sorted by path, code and pointer, like
+ * `oebf validate --json`. hint and severity come from spec/validation-codes.json; pointer is an RFC 6901 pointer into
+ * the file ('' for the whole file).
  */
 export async function validateBundle(reader) {
   const problems = [];
-  const add = (code, path, message) => problems.push({ code, path: String(path), message });
+  const add = (code, path, message, pointer = '') => {
+    const entry = CODES.codes[code];
+    if (!entry) throw new Error(`problem code "${code}" is not in spec/validation-codes.json`);
+    problems.push({ code, path: String(path), pointer, message, hint: entry.hint, severity: entry.severity });
+  };
 
   // ── required top-level files ──
   const docs = {};
@@ -208,11 +225,12 @@ export async function validateBundle(reader) {
   const model = docs['model.json'] ?? {};
 
   const checkSchema = (rel, doc, schemaId) => {
-    const found = schemaProblems(schemaId, doc);
-    if (found === null) { add('schema-unknown', rel, `no schema "${schemaId}" in this build`); return; }
-    for (const m of found) add('schema', rel, m);
+    const found = schemaProblemList(schemaId, doc);
+    if (found === null) { add('schema-unknown', rel, `no schema "${schemaId}" in this build`, '/$schema'); return; }
+    for (const m of found) add('schema', rel, m.text, m.pointer);
   };
 
+  if (Object.keys(SCHEMA_FILES).length === 0) add('schemas-missing', 'schema/', 'no schemas are embedded in this build, so files cannot be checked against them');
   if ('manifest.json' in docs) checkSchema('manifest.json', docs['manifest.json'], `${ID_PREFIX}manifest`);
 
   // ── entities ──
@@ -232,12 +250,12 @@ export async function validateBundle(reader) {
       const doc = r.doc;
       const sid = isObj(doc) ? doc.$schema : null;
       if (!(typeof sid === 'string' && sid.startsWith('oebf://'))) {
-        add('schema-field', rel, 'missing "$schema" (expected an oebf:// schema id)');
+        add('schema-field', rel, 'missing "$schema" (expected an oebf:// schema id)', '/$schema');
       } else {
         checkSchema(rel, doc, sid);
       }
       const docId = isObj(doc) ? doc.id : undefined;
-      if (docId !== id) add('id-filename', rel, `id "${py(docId)}" does not match the file name "${id}"`);
+      if (docId !== id) add('id-filename', rel, `id "${py(docId)}" does not match the file name "${id}"`, '/id');
       if (isObj(doc) && doc.type === 'JunctionGeometry') payloads[folder].add(id);
       entities[folder][id] = isObj(doc) ? doc : {};
     }
@@ -264,7 +282,7 @@ export async function validateBundle(reader) {
       checkSchema('ifc/mapping.json', r.doc, `${ID_PREFIX}ifc-mapping`);
       for (const mid of Object.keys(r.doc.materials ?? {}).sort()) {
         if (hasMaterials && !(mid in materials)) {
-          add('material-missing', 'ifc/mapping.json', `mapped material "${mid}" is not in the materials library`);
+          add('material-missing', 'ifc/mapping.json', `mapped material "${mid}" is not in the materials library`, `/materials/${pointerToken(mid)}`);
         }
       }
     }
@@ -273,10 +291,11 @@ export async function validateBundle(reader) {
   // ── model.json registration ──
   for (const [folder, key] of Object.entries(ENTITY_FOLDERS)) {
     if (key === null) continue;
-    const listed = new Set(model[key] ?? []);
+    const listedArr = Array.isArray(model[key]) ? model[key] : [];
+    const listed = new Set(listedArr);
     const files = new Set(Object.keys(entities[folder]).filter(f => !payloads[folder].has(f)));
     for (const missing of [...listed].filter(x => !files.has(x)).sort()) {
-      add('missing-file', 'model.json', `${key} lists "${missing}" but ${folder}/${missing}.json does not exist`);
+      add('missing-file', 'model.json', `${key} lists "${missing}" but ${folder}/${missing}.json does not exist`, `/${key}/${listedArr.indexOf(missing)}`);
     }
     for (const extra of [...files].filter(x => !listed.has(x)).sort()) {
       add('unlisted-file', `${folder}/${extra}.json`, `not listed in model.json "${key}"`);
@@ -294,71 +313,74 @@ export async function validateBundle(reader) {
 
   // ── profiles, elements, slabs ──
   for (const [pid, p] of Object.entries(profiles)) {
-    for (const layer of p.assembly ?? []) {
-      checkLayerRepeat(layer, `profiles/${pid}.json`, add);
+    (p.assembly ?? []).forEach((layer, li) => {
+      const rel = `profiles/${pid}.json`;
+      checkLayerRepeat(layer, li, rel, add);
       const mid = layer.material_id;
-      if (mid && matMissing(mid)) add('material-missing', `profiles/${pid}.json`, `layer material "${mid}" is not in the materials library`);
-    }
+      if (mid && matMissing(mid)) add('material-missing', rel, `layer material "${mid}" is not in the materials library`, `/assembly/${li}/material_id`);
+      const jid = layer.joint_material_id;
+      if (jid && matMissing(jid)) add('material-missing', rel, `layer joint material "${jid}" is not in the materials library`, `/assembly/${li}/joint_material_id`);
+    });
   }
   for (const [eid, e] of Object.entries(elements)) {
-    if (!has(paths, e.path_id)) add('path-missing', `elements/${eid}.json`, `path "${py(e.path_id)}" does not exist`);
-    if (!has(profiles, e.profile_id)) add('profile-missing', `elements/${eid}.json`, `profile "${py(e.profile_id)}" does not exist`);
+    if (!has(paths, e.path_id)) add('path-missing', `elements/${eid}.json`, `path "${py(e.path_id)}" does not exist`, '/path_id');
+    if (!has(profiles, e.profile_id)) add('profile-missing', `elements/${eid}.json`, `profile "${py(e.profile_id)}" does not exist`, '/profile_id');
   }
   for (const [sid, s] of Object.entries(entities.slabs)) {
-    if (!has(paths, s.boundary_path_id)) add('path-missing', `slabs/${sid}.json`, `boundary path "${py(s.boundary_path_id)}" does not exist`);
-    if (matMissing(s.material_id)) add('material-missing', `slabs/${sid}.json`, `material "${py(s.material_id)}" is not in the materials library`);
+    if (!has(paths, s.boundary_path_id)) add('path-missing', `slabs/${sid}.json`, `boundary path "${py(s.boundary_path_id)}" does not exist`, '/boundary_path_id');
+    if (matMissing(s.material_id)) add('material-missing', `slabs/${sid}.json`, `material "${py(s.material_id)}" is not in the materials library`, '/material_id');
     if (s.profile_id !== undefined) {
       const sp = profiles[s.profile_id];
-      if (!has(profiles, s.profile_id)) add('profile-missing', `slabs/${sid}.json`, `profile "${py(s.profile_id)}" does not exist`);
-      else if (sp?.profile_type !== 'slab' || !['top-face', 'bottom-face'].includes(sp?.alignment)) add('slab-profile-invalid', `slabs/${sid}.json`, `profile "${py(s.profile_id)}" is not a slab profile aligned to a face (top-face or bottom-face)`);
+      if (!has(profiles, s.profile_id)) add('profile-missing', `slabs/${sid}.json`, `profile "${py(s.profile_id)}" does not exist`, '/profile_id');
+      else if (sp?.profile_type !== 'slab' || !['top-face', 'bottom-face'].includes(sp?.alignment)) add('slab-profile-invalid', `slabs/${sid}.json`, `profile "${py(s.profile_id)}" is not a slab profile aligned to a face (top-face or bottom-face)`, '/profile_id');
       else {
         const total = (sp.assembly ?? []).filter((l) => l?.type !== 'region').reduce((n, l) => n + (l?.thickness ?? 0), 0);
-        if (Math.abs(total - (s.thickness_m ?? 0)) > 0.001) add('slab-thickness-mismatch', `slabs/${sid}.json`, `thickness_m ${s.thickness_m} differs from the band total ${Math.round(total * 1e6) / 1e6} of profile "${py(s.profile_id)}"`);
+        if (Math.abs(total - (s.thickness_m ?? 0)) > 0.001) add('slab-thickness-mismatch', `slabs/${sid}.json`, `thickness_m ${s.thickness_m} differs from the band total ${Math.round(total * 1e6) / 1e6} of profile "${py(s.profile_id)}"`, '/thickness_m');
       }
     }
   }
   for (const [aid, a] of Object.entries(entities.arrays)) {
-    if (!has(paths, a.path_id)) add('path-missing', `arrays/${aid}.json`, `path "${py(a.path_id)}" does not exist`);
+    if (!has(paths, a.path_id)) add('path-missing', `arrays/${aid}.json`, `path "${py(a.path_id)}" does not exist`, '/path_id');
     if (!(has(entities.symbols, a.source_id) || has(elements, a.source_id) || has(entities.objects, a.source_id))) {
-      add('source-missing', `arrays/${aid}.json`, `source "${py(a.source_id)}" does not exist`);
+      add('source-missing', `arrays/${aid}.json`, `source "${py(a.source_id)}" does not exist`, '/source_id');
     }
   }
   for (const [sid, sym] of Object.entries(entities.symbols)) {
     const parts = sym.parts ?? [];
     parts.forEach((part, i) => {
       if (part.material_id && matMissing(part.material_id)) {
-        add('material-missing', `symbols/${sid}.json`, `part ${i + 1} uses material "${part.material_id}", which is not in the materials library`);
+        add('material-missing', `symbols/${sid}.json`, `part ${i + 1} uses material "${part.material_id}", which is not in the materials library`, `/parts/${i}/material_id`);
       }
-      if (part.shape === 'box' && !('size_m' in part)) add('part-incomplete', `symbols/${sid}.json`, `part ${i + 1} is a box with no size_m`);
+      if (part.shape === 'box' && !('size_m' in part)) add('part-incomplete', `symbols/${sid}.json`, `part ${i + 1} is a box with no size_m`, `/parts/${i}/size_m`);
       if (part.shape === 'cylinder' && !(part.radius_m && part.length_m)) {
-        add('part-incomplete', `symbols/${sid}.json`, `part ${i + 1} is a cylinder and needs radius_m and length_m`);
+        add('part-incomplete', `symbols/${sid}.json`, `part ${i + 1} is a cylinder and needs radius_m and length_m`, `/parts/${i}`);
       }
     });
     if (sym.geometry_definition === 'parts' && !parts.length) {
-      add('part-incomplete', `symbols/${sid}.json`, 'geometry_definition is "parts" but there is no parts list');
+      add('part-incomplete', `symbols/${sid}.json`, 'geometry_definition is "parts" but there is no parts list', '/parts');
     }
   }
   for (const [oid, o] of Object.entries(entities.objects)) {
     const rel = `objects/${oid}.json`;
     const arr = o.array || {};
     if ((arr.count_along ?? 1) * (arr.count_up ?? 1) > 500) {
-      add('array-too-large', rel, 'an array of more than 500 instances; use a smaller grid or an Array along a path');
+      add('array-too-large', rel, 'an array of more than 500 instances; use a smaller grid or an Array along a path', '/array');
     }
-    if (!has(entities.symbols, o.symbol_id)) add('symbol-missing', rel, `symbol "${py(o.symbol_id)}" does not exist`);
-    if (!has(elements, o.host_element_id)) add('element-missing', rel, `host element "${py(o.host_element_id)}" does not exist`);
-    if (!has(paths, o.path_id)) add('path-missing', rel, `path "${py(o.path_id)}" does not exist`);
-    if (o.opening_id && !has(entities.openings, o.opening_id)) add('opening-missing', rel, `opening "${o.opening_id}" does not exist`);
+    if (!has(entities.symbols, o.symbol_id)) add('symbol-missing', rel, `symbol "${py(o.symbol_id)}" does not exist`, '/symbol_id');
+    if (!has(elements, o.host_element_id)) add('element-missing', rel, `host element "${py(o.host_element_id)}" does not exist`, '/host_element_id');
+    if (!has(paths, o.path_id)) add('path-missing', rel, `path "${py(o.path_id)}" does not exist`, '/path_id');
+    if (o.opening_id && !has(entities.openings, o.opening_id)) add('opening-missing', rel, `opening "${o.opening_id}" does not exist`, '/opening_id');
   }
   for (const [gid, g] of Object.entries(entities.groups)) {
-    for (const child of g.children ?? []) {
+    (g.children ?? []).forEach((child, ci) => {
       if (!(has(elements, child) || has(entities.slabs, child) || has(entities.objects, child) || has(entities.groups, child))) {
-        add('child-missing', `groups/${gid}.json`, `child "${child}" does not exist`);
+        add('child-missing', `groups/${gid}.json`, `child "${child}" does not exist`, `/children/${ci}`);
       }
-    }
+    });
   }
   for (const [oid, o] of Object.entries(entities.openings)) {
-    if (!has(elements, o.host_element_id)) add('element-missing', `openings/${oid}.json`, `host element "${py(o.host_element_id)}" does not exist`);
-    if (!has(paths, o.path_id)) add('path-missing', `openings/${oid}.json`, `path "${py(o.path_id)}" does not exist`);
+    if (!has(elements, o.host_element_id)) add('element-missing', `openings/${oid}.json`, `host element "${py(o.host_element_id)}" does not exist`, '/host_element_id');
+    if (!has(paths, o.path_id)) add('path-missing', `openings/${oid}.json`, `path "${py(o.path_id)}" does not exist`, '/path_id');
   }
 
   // ── details ──
@@ -367,25 +389,25 @@ export async function validateBundle(reader) {
     const members = d.members ?? [];
     const roles = members.map(m => m.role);
     const dupes = [...new Set(roles.filter(r => roles.filter(x => x === r).length > 1))].sort();
-    for (const r of dupes) add('role-duplicate', rel, `role "${py(r)}" is used more than once`);
-    for (const m of members) {
+    for (const r of dupes) add('role-duplicate', rel, `role "${py(r)}" is used more than once`, `/members/${roles.indexOf(r, roles.indexOf(r) + 1)}`);
+    members.forEach((m, mi) => {
       if (!has(profiles, m.profile_id)) {
-        add('profile-missing', rel, `member "${py(m.role)}" uses profile "${py(m.profile_id)}", which does not exist`);
+        add('profile-missing', rel, `member "${py(m.role)}" uses profile "${py(m.profile_id)}", which does not exist`, `/members/${mi}/profile_id`);
       }
-    }
+    });
     const params = d.parameters ?? {};
     for (const [name, spec] of Object.entries(params)) {
-      if ('min' in spec && 'max' in spec && spec.min > spec.max) add('param-min-max', rel, `parameter "${name}": min ${spec.min} is above max ${spec.max}`);
-      if ('default' in spec && outOfRange(spec.default, spec)) add('param-default-range', rel, `parameter "${name}": default ${spec.default} is outside its range`);
+      if ('min' in spec && 'max' in spec && spec.min > spec.max) add('param-min-max', rel, `parameter "${name}": min ${spec.min} is above max ${spec.max}`, `/parameters/${pointerToken(name)}`);
+      if ('default' in spec && outOfRange(spec.default, spec)) add('param-default-range', rel, `parameter "${name}": default ${spec.default} is outside its range`, `/parameters/${pointerToken(name)}/default`);
     }
     (d.geometry?.regions ?? []).forEach((region, ri) => {
-      if (matMissing(region.material_id)) add('material-missing', rel, `region ${ri} material "${py(region.material_id)}" is not in the materials library`);
+      if (matMissing(region.material_id)) add('material-missing', rel, `region ${ri} material "${py(region.material_id)}" is not in the materials library`, `/geometry/regions/${ri}/material_id`);
       checkRegionRepeat(region, ri, rel, add);
       (region.vertices ?? []).forEach((v, vi) => {
         for (const axis of ['x', 'y']) {
           const c = v?.[axis];
           if (isObj(c) && !has(params, c.param)) {
-            add('param-undeclared', rel, `region ${ri} vertex ${vi} ${axis} uses undeclared parameter "${py(c.param)}"`);
+            add('param-undeclared', rel, `region ${ri} vertex ${vi} ${axis} uses undeclared parameter "${py(c.param)}"`, `/geometry/regions/${ri}/vertices/${vi}/${axis}/param`);
           }
         }
       });
@@ -394,23 +416,23 @@ export async function validateBundle(reader) {
     if (isNum(cut)) {
       const extrusion = d.geometry?.extrusion_m;
       if ((d.plane ?? 'section') !== 'plan') {
-        add('cut-height-plane', rel, 'cut_height_m applies to plan details only; a section is cut on its own plane');
+        add('cut-height-plane', rel, 'cut_height_m applies to plan details only; a section is cut on its own plane', '/cut_height_m');
       } else if (isNum(extrusion) && cut > extrusion) {
-        add('cut-height-range', rel, `cut_height_m (${cut}) is above the top of the detail (extrusion_m ${extrusion}), so nothing is cut`);
+        add('cut-height-range', rel, `cut_height_m (${cut}) is above the top of the detail (extrusion_m ${extrusion}), so nothing is cut`, '/cut_height_m');
       }
     }
     const datum = d.datum ?? {};
     if (datum.kind === 'grid_elevation' && (datum.reference === 'top' || datum.reference === 'bottom')) {
-      add('datum-combination', rel, 'datum kind "grid_elevation" only supports reference "elevation"');
+      add('datum-combination', rel, 'datum kind "grid_elevation" only supports reference "elevation"', '/datum/reference');
     }
     const cond = d.condition ?? {};
     if ('member_count' in cond && cond.member_count !== members.length) {
-      add('condition-count', rel, `condition member_count is ${cond.member_count} but the detail has ${members.length} members`);
+      add('condition-count', rel, `condition member_count is ${cond.member_count} but the detail has ${members.length} members`, '/condition/member_count');
     }
     if ('member_kinds' in cond) {
       const a = [...cond.member_kinds].sort().join('\u0000');
       const b = members.map(m => m.kind).sort().join('\u0000');
-      if (a !== b) add('condition-kinds', rel, 'condition member_kinds does not match the kinds of the members');
+      if (a !== b) add('condition-kinds', rel, 'condition member_kinds does not match the kinds of the members', '/condition/member_kinds');
     }
   }
 
@@ -419,22 +441,22 @@ export async function validateBundle(reader) {
     if (j.type !== 'Junction') continue;
     const rel = `junctions/${jid}.json`;
     const els = j.elements ?? [];
-    for (const eid of els) if (!has(elements, eid)) add('element-missing', rel, `element "${eid}" does not exist`);
+    els.forEach((eid, i) => { if (!has(elements, eid)) add('element-missing', rel, `element "${eid}" does not exist`, `/elements/${i}`); });
     if (!(j.priority ?? []).every(x => els.includes(x))) {
-      add('priority-subset', rel, "priority lists an element that is not one of the junction's elements");
+      add('priority-subset', rel, "priority lists an element that is not one of the junction's elements", '/priority');
     }
 
     const detailId = j.detail_id ?? null;
-    if (detailId !== null && !has(details, detailId)) add('detail-missing', rel, `detail "${detailId}" does not exist`);
+    if (detailId !== null && !has(details, detailId)) add('detail-missing', rel, `detail "${detailId}" does not exist`, '/detail_id');
     const overrides = j.detail_overrides ?? {};
     const hasOverrides = Object.keys(overrides).length > 0;
     if (hasOverrides && detailId === null) {
-      add('override-no-detail', rel, 'detail_overrides is set but the junction has no detail_id');
+      add('override-no-detail', rel, 'detail_overrides is set but the junction has no detail_id', '/detail_overrides');
     } else if (hasOverrides && has(details, detailId)) {
       const params = details[detailId].parameters ?? {};
       for (const [name, value] of Object.entries(overrides)) {
-        if (!(name in params)) add('override-undeclared', rel, `override "${name}" is not a parameter of detail "${detailId}"`);
-        else if (outOfRange(value, params[name])) add('override-range', rel, `override "${name}" = ${value} is outside the range of detail "${detailId}"`);
+        if (!(name in params)) add('override-undeclared', rel, `override "${name}" is not a parameter of detail "${detailId}"`, `/detail_overrides/${pointerToken(name)}`);
+        else if (outOfRange(value, params[name])) add('override-range', rel, `override "${name}" = ${value} is outside the range of detail "${detailId}"`, `/detail_overrides/${pointerToken(name)}`);
       }
     }
 
@@ -442,24 +464,25 @@ export async function validateBundle(reader) {
     if (loc) {
       const grid = has(grids, loc.grid_id) ? grids[loc.grid_id] : null;
       if (grid === null) {
-        add('location-grid', rel, `grid "${py(loc.grid_id)}" does not exist`);
+        add('location-grid', rel, `grid "${py(loc.grid_id)}" does not exist`, '/location/grid_id');
       } else {
         const axes = {};
         for (const a of grid.axes ?? []) axes[a.id] = a;
         const found = [];
-        for (const aid of loc.axes ?? []) {
-          if (!has(axes, aid)) add('location-axis', rel, `axis "${aid}" is not in grid "${loc.grid_id}"`);
+        (loc.axes ?? []).forEach((aid, i) => {
+          if (!has(axes, aid)) add('location-axis', rel, `axis "${aid}" is not in grid "${loc.grid_id}"`, `/location/axes/${i}`);
           else found.push(axes[aid]);
-        }
+        });
         if (found.length === 2 && found[0].direction === found[1].direction) {
-          add('location-parallel', rel, `axes "${found[0].id}" and "${found[1].id}" are parallel and do not intersect`);
+          add('location-parallel', rel, `axes "${found[0].id}" and "${found[1].id}" are parallel and do not intersect`, '/location/axes');
         }
       }
-      if (!storeys.has(loc.level_id)) add('location-level', rel, `level "${py(loc.level_id)}" is not a storey in model.json`);
+      if (!storeys.has(loc.level_id)) add('location-level', rel, `level "${py(loc.level_id)}" is not a storey in model.json`, '/location/level_id');
     }
   }
 
-  return problems.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+  return problems.sort((a, b) => cmp(a.path, b.path) || cmp(a.code, b.code) || cmp(a.pointer, b.pointer));
 }
 
 /** A stable identity for a problem, to compare before and after an edit. */
@@ -471,4 +494,10 @@ export function problemKey(p) {
 export function newProblems(before, after) {
   const seen = new Set(before.map(problemKey));
   return after.filter(p => !seen.has(problemKey(p)));
+}
+
+/** The report `oebf validate --json` prints: counts by severity, and the problems. */
+export function toJsonReport(problems, bundle = '') {
+  const errors = problems.filter(isError).length;
+  return { bundle, ok: errors === 0, errors, warnings: problems.length - errors, problems };
 }

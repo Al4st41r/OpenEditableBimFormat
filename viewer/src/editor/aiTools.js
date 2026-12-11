@@ -9,6 +9,7 @@
 import commandSpec from '../../../spec/commands.json';
 import { isNotFound, NotFoundError } from './storageAdapter.js';
 import { ENTITY_DIRS } from './aiContext.js';
+import { isError, formatProblem } from './aiProblems.js';
 
 // ── Tool definitions ─────────────────────────────────────────────────────────
 
@@ -255,7 +256,12 @@ export function createStagingStore(base) {
 const ok = (content) => ({ content, isError: false });
 const fail = (content) => ({ content, isError: true });
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const listProblems = (ps) => ps.map((p) => `- ${p.code}  ${p.path}: ${p.message}`).join('\n');
+const listProblems = (ps) => ps.map(formatProblem).join('\n');
+/** A note on the warnings a staged change introduces (they do not block it), or ''. */
+const warningNote = (ps) => {
+  const w = ps.filter((p) => !isError(p));
+  return w.length ? `\nWarnings it introduces (${w.length}):\n${listProblems(w)}` : '';
+};
 
 /** Top-level names offered when list_entities has no dir. */
 const TOP_LEVEL = [...ENTITY_DIRS, 'materials', 'ifc', 'schema'];
@@ -264,7 +270,7 @@ const TOP_LEVEL = [...ENTITY_DIRS, 'materials', 'ifc', 'schema'];
  * @param {object} deps
  * @param {ReturnType<typeof createStagingStore>} deps.store
  * @param {(path: string, data: any) => string[]} deps.validateEntity
- * @param {(reader: object) => Promise<{code:string,path:string,message:string}[]>} deps.validateBundle
+ * @param {(reader: object) => Promise<{code:string,path:string,pointer:string,message:string,hint:string,severity:string}[]>} deps.validateBundle
  * @param {(store: object, commands: object[]) => Promise<{messages: string[]}>} deps.applyCommands
  * @param {(before: object[], after: object[]) => object[]} deps.newProblems
  * @param {Promise<object[]>|object[]} deps.baseline  problems the bundle already had
@@ -315,10 +321,11 @@ export function createToolExecutor({ store, validateEntity, validateBundle, appl
       if (problems.length) return fail(`${path} is not valid; nothing was staged:\n${problems.map((p) => `- ${p}`).join('\n')}`);
       const existed = await exists(path);
       const snap = store.snapshot();
+      let np = [];
       try {
         await store.writeJson(path, input.content);
-        const np = await introduced();
-        if (np.length) {
+        np = await introduced();
+        if (np.some(isError)) {
           store.restore(snap);
           return fail(`Writing ${path} would introduce problems in the bundle; nothing was staged:\n${listProblems(np)}`);
         }
@@ -326,7 +333,7 @@ export function createToolExecutor({ store, validateEntity, validateBundle, appl
         store.restore(snap);
         throw err;
       }
-      return ok(`Staged ${path} (${existed ? 'changed' : 'new'}). Not saved until the user confirms.`);
+      return ok(`Staged ${path} (${existed ? 'changed' : 'new'}). Not saved until the user confirms.${warningNote(np)}`);
     },
 
     async delete_entity(input) {
@@ -334,10 +341,11 @@ export function createToolExecutor({ store, validateEntity, validateBundle, appl
       const path = safeBundlePath(input.path, { write: true });
       if (!(await exists(path))) return fail(`No file at ${path}`);
       const snap = store.snapshot();
+      let np = [];
       try {
         await store.deleteFile(path);
-        const np = await introduced();
-        if (np.length) {
+        np = await introduced();
+        if (np.some(isError)) {
           store.restore(snap);
           return fail(`Deleting ${path} would introduce problems in the bundle; nothing was staged:\n${listProblems(np)}`);
         }
@@ -345,7 +353,7 @@ export function createToolExecutor({ store, validateEntity, validateBundle, appl
         store.restore(snap);
         throw err;
       }
-      return ok(`Staged deletion of ${path}. Not saved until the user confirms.`);
+      return ok(`Staged deletion of ${path}. Not saved until the user confirms.${warningNote(np)}`);
     },
 
     async apply(input) {
@@ -365,12 +373,12 @@ export function createToolExecutor({ store, validateEntity, validateBundle, appl
           }
         }
         const np = await introduced();
-        if (np.length) {
+        if (np.some(isError)) {
           store.restore(snap);
           return fail(`The commands would introduce problems in the bundle; nothing was staged:\n${listProblems(np)}`);
         }
         const messages = result?.messages ?? [];
-        return ok(messages.length ? messages.join('\n') : 'Commands applied (staged). Not saved until the user confirms.');
+        return ok((messages.length ? messages.join('\n') : 'Commands applied (staged). Not saved until the user confirms.') + warningNote(np));
       } catch (err) {
         store.restore(snap);
         return fail(`Commands failed; nothing was staged: ${err.message}`);

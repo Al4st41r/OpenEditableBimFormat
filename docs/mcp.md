@@ -28,7 +28,7 @@ Stdout carries only protocol messages. Warnings, eg ajv's note about the `date` 
 |---|---|
 | `list_entities` | Lists the files in one folder, staged files included. |
 | `read_entity` | Reads one file (`.json`, `.md` or `.svg`), staged changes included. |
-| `write_entity` | Stages a whole JSON file. Refused if it is invalid or would add a problem the bundle did not have. |
+| `write_entity` | Stages a whole JSON file. Refused if it is invalid or would add an error the bundle did not have; new warnings are listed in the reply. |
 | `delete_entity` | Stages a deletion, on the same terms. |
 | `apply` | Runs commands from `spec/commands.json` and keeps `model.json` in step. All commands stage, or none do. |
 | `validate` | Without `path`: lists the staged files, problems the changes add or fix, and problems the bundle already had. With `path`: checks one staged file. |
@@ -60,3 +60,7 @@ The first five are the palette's tools (`viewer/src/editor/aiTools.js`). The des
 | Folder adapter | `viewer/src/mcp/nodeFolderAdapter.js` |
 | Python launcher | `oebf mcp` in `ifc-tools/src/oebf/cli.py` |
 | Tests | `viewer/src/mcp/*.test.js`, `ifc-tools/tests/test_cli.py` |
+
+## Problem format
+
+Each problem is listed as `- code  path#pointer: message (fix: hint)`, with `warning; ` before the hint for a warning. The fields are those of `oebf validate --json`: `code`, `path`, `pointer` (JSON pointer to the faulty field), `message`, `hint` and `severity`. The codes are listed in `spec/validation-codes.json`.

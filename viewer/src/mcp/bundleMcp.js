@@ -12,7 +12,7 @@
 
 import pkg from '../../package.json';
 import { AI_TOOLS, createStagingStore, createToolExecutor, safeBundlePath } from '../editor/aiTools.js';
-import { validateEntity, validateBundle, newProblems, problemKey } from '../editor/aiValidate.js';
+import { validateEntity, validateBundle, newProblems, problemKey, formatProblem } from '../editor/aiValidate.js';
 import { applyCommands } from '../editor/aiCommands.js';
 import { createJournal, journalled } from '../editor/editJournal.js';
 import { isNotFound } from '../editor/storageAdapter.js';
@@ -108,7 +108,7 @@ const kindOf = ({ before, after }) => (before === null ? 'added' : after === nul
 const fileLines = (changes) => changes.map((c) => `- ${c.path} (${kindOf(c)})`).join('\n');
 
 function problemLines(ps, max = MAX_LINES) {
-  const lines = ps.slice(0, max).map((p) => `- ${p.code}  ${p.path}: ${p.message}`);
+  const lines = ps.slice(0, max).map(formatProblem);
   if (ps.length > max) lines.push(`- ... and ${ps.length - max} more`);
   return lines.join('\n');
 }

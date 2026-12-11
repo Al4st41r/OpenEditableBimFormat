@@ -11,8 +11,35 @@ overrides inside their range):
 oebf validate path/to/project.oebf
 ```
 
-It prints one line per problem (`code  path: message`) and exits 1 if there are
-any. Run it after every edit. Common codes: `schema`, `unlisted-file`,
+It prints one line per problem (`code  path#pointer: message`) and exits 1 if
+there is an error; warnings (a field the format ignores, or a check that could
+not run) are listed but do not fail. Run it after every edit.
+
+`oebf validate --json path/to/project.oebf` prints one JSON document instead, for
+an agent or CI to act on:
+
+```json
+{
+  "bundle": "path/to/project.oebf",
+  "ok": false,
+  "errors": 1,
+  "warnings": 0,
+  "problems": [
+    {
+      "code": "path-missing",
+      "path": "elements/element-wall-north-gf.json",
+      "pointer": "/path_id",
+      "message": "path \"path-wall-north\" does not exist",
+      "hint": "Use the id of a file in paths/, or create that path.",
+      "severity": "error"
+    }
+  ]
+}
+```
+
+`path` is the file, `pointer` the JSON pointer to the faulty field in it (empty
+for the whole file), and `hint` says how to fix it. The codes, their severities
+and hints are listed in `spec/validation-codes.json`. Common codes: `schema`, `unlisted-file`,
 `missing-file`, `detail-missing`, `location-grid`, `location-axis`,
 `location-parallel`, `location-level`, `override-undeclared`, `override-range`,
 `profile-missing`, `material-missing`, `param-undeclared`.

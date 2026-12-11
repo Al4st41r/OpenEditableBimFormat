@@ -236,7 +236,8 @@ def apply_commands(bundle_dir, doc, dry_run: bool = False) -> Result:
             except CommandError as exc:
                 raise CommandError(f"command {i} ({cmd['command']}): {exc}") from None
         result.files = _diff_files(work, bundle)
-        result.problems = [p for p in validate_bundle(work) if (p.code, p.path, p.message) not in before]
+        # only errors block; a warning the commands introduce does not stop the write
+        result.problems = [p for p in validate_bundle(work) if p.severity == "error" and (p.code, p.path, p.message) not in before]
         if not result.problems and not dry_run:
             _sync_back(work, bundle)
             result.written = True

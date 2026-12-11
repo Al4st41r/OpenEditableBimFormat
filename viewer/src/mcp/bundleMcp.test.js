@@ -231,6 +231,21 @@ describe('bundleMcp validate', () => {
     expect(v.content).toMatch(/Problems the bundle already had \(1\):\n- schema-field {2}elements\/element-wall-south-gf\.json/);
   });
 
+  it('lists a problem with its pointer and fix, and a warning does not block a write', async () => {
+    const rel = 'elements/element-wall-south-gf.json';
+    const { $schema, ...el } = readDisk(rel);
+    fs.writeFileSync(path.join(dir, rel), JSON.stringify(el));
+    const v = await call('validate');
+    expect(v.content).toMatch(/- schema-field {2}elements\/element-wall-south-gf\.json#\/\$schema: .*\(fix: Add "\$schema"/);
+
+    const prof = readDisk('profiles/profile-cavity-250.json');
+    prof.assembly[2].repeat_x_m = 0.5;   // a band layer ignores it: a warning
+    const w = await call('write_entity', { path: 'profiles/profile-cavity-250.json', content: prof });
+    expect(w.isError).toBe(false);
+    expect(w.content).toMatch(/layer-repeat-band {2}profiles\/profile-cavity-250\.json#\/assembly\/2: .*\(warning; fix:/);
+    expect((await call('validate')).content).toMatch(/Problems the staged changes introduce \(1\):/);
+  });
+
   it('checks one file, staged or on disk', async () => {
     expect((await call('validate', { path: 'elements/element-wall-south-gf.json' })).content).toMatch(/exists, valid against its schema/);
     expect((await call('validate', { path: 'paths/nope.json' })).content).toMatch(/no such file/);
