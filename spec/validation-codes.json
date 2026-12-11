@@ -1,5 +1,5 @@
 {
-  "$comment": "The problem codes of oebf validate (ifc-tools/src/oebf/validate.py) and its browser port (viewer/src/editor/aiValidate.js). Each code has a severity (error: the bundle is wrong and oebf validate exits 1; warning: a field is ignored or a check could not run) and a hint, one sentence on how to fix it. Source of truth: this file. scripts/sync-schemas.mjs copies it into the Python package.",
+  "$comment": "The problem codes of oebf validate (ifc-tools/src/oebf/validate.py) and its browser port (viewer/src/editor/aiValidate.js). Each code has a severity (error: the bundle is wrong and oebf validate exits 1; warning: a field is ignored or a check could not run) and a hint, one sentence on how to fix it. Codes with \"tier\": \"rules\" are design rules (ifc-tools/src/oebf/rules.py), reported by oebf check or oebf validate --rules only; the browser port does not run them yet. Source of truth: this file. scripts/sync-schemas.mjs copies it into the Python package.",
   "version": 1,
   "codes": {
     "archive-invalid":         { "severity": "error",   "hint": "Check the file is a .oebfz or .oebf.zip archive made by oebf pack, or pass the bundle folder instead." },
@@ -46,6 +46,14 @@
     "location-grid":           { "severity": "error",   "hint": "Use the id of a file in grids/." },
     "location-axis":           { "severity": "error",   "hint": "Use axis ids from the grid's axes." },
     "location-parallel":       { "severity": "error",   "hint": "Name one axis that runs north-south (direction y) and one that runs east-west (direction x)." },
-    "location-level":          { "severity": "error",   "hint": "Use the id of a storey in model.json's hierarchy, or of a group with ifc_type IfcBuildingStorey." }
+    "location-level":          { "severity": "error",   "hint": "Use the id of a storey in model.json's hierarchy, or of a group with ifc_type IfcBuildingStorey." },
+    "opening-too-wide":        { "severity": "error",   "tier": "rules", "hint": "Make width_m no more than the length of the host element's path, or host the opening in a longer wall." },
+    "opening-outside-host":    { "severity": "error",   "tier": "rules", "hint": "Set path_position (metres from the path's start to the opening's near edge) so that path_position + width_m lies within the host's path." },
+    "opening-path-host":       { "severity": "warning", "tier": "rules", "hint": "Set the opening's path_id to the path_id of its host element." },
+    "detail-kind-missing":     { "severity": "warning", "tier": "rules", "hint": "Add a member of that kind to the detail, or assign a detail drawn for the elements this junction joins." },
+    "detail-profile-mismatch": { "severity": "warning", "tier": "rules", "hint": "Assign a detail drawn for this build-up, or change the detail member's profile_id to a profile with the same layers." },
+    "detail-rule-mismatch":    { "severity": "warning", "tier": "rules", "hint": "Set the junction's rule to the detail's condition.rule, or assign a detail drawn for this rule." },
+    "membrane-discontinuous":  { "severity": "warning", "tier": "rules", "hint": "Give the other element a layer in the same membrane material, put the element in priority if it runs through, or draw a region in the membrane material in the junction's detail." },
+    "region-overlap":          { "severity": "warning", "tier": "rules", "hint": "Redraw one region so it stops at the other's edge, or remove the duplicate region." }
   }
 }

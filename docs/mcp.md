@@ -63,4 +63,4 @@ The first five are the palette's tools (`viewer/src/editor/aiTools.js`). The des
 
 ## Problem format
 
-Each problem is listed as `- code  path#pointer: message (fix: hint)`, with `warning; ` before the hint for a warning. The fields are those of `oebf validate --json`: `code`, `path`, `pointer` (JSON pointer to the faulty field), `message`, `hint` and `severity`. The codes are listed in `spec/validation-codes.json`.
+Each problem is listed as `- code  path#pointer: message (fix: hint)`, with `warning; ` before the hint for a warning. The fields are those of `oebf validate --json`: `code`, `path`, `pointer` (JSON pointer to the faulty field), `message`, `hint` and `severity`. The codes are listed in `spec/validation-codes.json`. The `validate` tool does not run the design rules of `oebf check` yet.

@@ -42,6 +42,12 @@ uv run oebf validate my-model.oebf
 
 Checks every file against the schemas in the bundle's `schema/` folder and the cross-references JSON Schema cannot express: ids that must exist, junction detail links, grid locations, parameter overrides inside their range. Prints one line per problem and exits 1 if there are any. Run it after editing a bundle by hand or with an LLM.
 
+```bash
+uv run oebf check my-model.oebf
+```
+
+`check` (the same as `validate --rules`) validates, then runs design rules: an opening longer than its host path or outside it (errors), and warnings for an opening on another path than its host, a junction whose detail has no member of an element's kind, a profile or rule that differs from the detail's, a membrane that stops at a junction, and overlapping detail regions. It takes `--json` and exits 1 only on an error.
+
 `validate` also accepts a saved archive (`.oebfz`, or the `.oebf.zip` older editor versions saved) and reports paths relative to the bundle.
 
 ### Pack and unpack archives

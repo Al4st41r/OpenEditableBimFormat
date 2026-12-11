@@ -30,18 +30,17 @@ def ifc_export(oebf_dir, output, parts_per_piece):
     click.echo(f"Exported {oebf_dir} → {output}")
 
 
-@cli.command()
-@click.argument("oebf_dir", type=click.Path(exists=True))
-@click.option("--json", "as_json", is_flag=True,
-              help="Print one JSON document: bundle, ok, errors, warnings and problems (code, path, pointer, message, hint, severity)")
-def validate(oebf_dir, as_json):
-    """Check a bundle (a folder, or a .oebfz / .oebf.zip archive) against its schemas and cross-references (exit code 1 if any problem is an error; warnings alone exit 0)."""
+JSON_HELP = "Print one JSON document: bundle, ok, errors, warnings and problems (code, path, pointer, message, hint, severity)"
+
+
+def _report(oebf_dir, as_json, rules):
     import json
     from .archive import open_bundle, ArchiveError
     from .validate import validate_bundle, Problem, has_errors
+    from .rules import check_bundle
     try:
         with open_bundle(Path(oebf_dir)) as folder:
-            problems = validate_bundle(folder)
+            problems = check_bundle(folder) if rules else validate_bundle(folder)
     except ArchiveError as exc:
         if not as_json:
             click.echo(f"Cannot read {oebf_dir}: {exc}")
@@ -62,6 +61,23 @@ def validate(oebf_dir, as_json):
         click.echo(f"{len(problems)} problem(s) in {oebf_dir} ({counts})")
     if has_errors(problems):
         raise SystemExit(1)
+
+
+@cli.command()
+@click.argument("oebf_dir", type=click.Path(exists=True))
+@click.option("--json", "as_json", is_flag=True, help=JSON_HELP)
+@click.option("--rules", is_flag=True, help="Also run the design-rule checks (the same as oebf check)")
+def validate(oebf_dir, as_json, rules):
+    """Check a bundle (a folder, or a .oebfz / .oebf.zip archive) against its schemas and cross-references (exit code 1 if any problem is an error; warnings alone exit 0)."""
+    _report(oebf_dir, as_json, rules)
+
+
+@cli.command()
+@click.argument("oebf_dir", type=click.Path(exists=True))
+@click.option("--json", "as_json", is_flag=True, help=JSON_HELP)
+def check(oebf_dir, as_json):
+    """Validate a bundle, then check it against design rules: openings that do not fit their wall, details that do not fit their junction, membranes that stop at a junction, overlapping detail regions (exit code 1 if any problem is an error)."""
+    _report(oebf_dir, as_json, True)
 
 
 @cli.command()

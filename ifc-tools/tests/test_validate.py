@@ -577,6 +577,7 @@ from oebf.validate import Problem, has_errors
 CATALOGUE_SRC = REPO / "spec" / "validation-codes.json"
 PACKAGE_COPY = REPO / "ifc-tools" / "src" / "oebf" / "validation-codes.json"
 VALIDATE_SRC = REPO / "ifc-tools" / "src" / "oebf" / "validate.py"
+RULES_SRC = REPO / "ifc-tools" / "src" / "oebf" / "rules.py"
 
 
 def find(bundle_dir, code, path=None):
@@ -666,10 +667,13 @@ def test_pointer_escaping():
 
 def test_catalogue_matches_source_codes():
     cat = json.loads(CATALOGUE_SRC.read_text())["codes"]
-    src = VALIDATE_SRC.read_text()
-    used = set(re.findall(r'\badd\(\s*"([a-z-]+)"', src))
-    assert used <= set(cat), used - set(cat)
-    assert set(cat) - used == {"archive-invalid"}
+    pattern = r'\badd\(\s*"([a-z-]+)"'
+    used = set(re.findall(pattern, VALIDATE_SRC.read_text()))
+    used_rules = set(re.findall(pattern, RULES_SRC.read_text()))
+    rule_codes = {c for c, v in cat.items() if v.get("tier") == "rules"}
+    assert used <= set(cat) - rule_codes, used - (set(cat) - rule_codes)
+    assert set(cat) - rule_codes - used == {"archive-invalid"}
+    assert used_rules == rule_codes, used_rules ^ rule_codes
     assert all(v["severity"] in ("error", "warning") and v["hint"] for v in cat.values())
 
 

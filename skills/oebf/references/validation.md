@@ -44,6 +44,28 @@ and hints are listed in `spec/validation-codes.json`. Common codes: `schema`, `u
 `location-parallel`, `location-level`, `override-undeclared`, `override-range`,
 `profile-missing`, `material-missing`, `param-undeclared`.
 
+`oebf check path/to/project.oebf` (the same as `oebf validate --rules`)
+validates the bundle, then runs design rules. It takes `--json` and prints the
+same format; it exits 1 only on an error. The rules are:
+
+- Errors: `opening-too-wide` (the opening's `width_m` is longer than the host
+  element's path) and `opening-outside-host` (`path_position` to
+  `path_position + width_m` is not within the host's path).
+- Warnings: `opening-path-host` (the opening's `path_id` is not the host's
+  `path_id`), `detail-kind-missing` (a junction joins an element of a kind for
+  which its detail has no member), `detail-profile-mismatch` (an element's
+  profile layers differ from every member of that kind in the detail; profiles
+  with identical band layers count as the same build-up), `detail-rule-mismatch`
+  (the junction's rule differs from the detail's `condition.rule`),
+  `membrane-discontinuous` (an element that is not in the junction's `priority`
+  ends there, and a membrane layer of its profile is in no other element of the
+  junction and is not drawn as a region in the junction's detail) and
+  `region-overlap` (two regions of one detail overlap by more than 0.01 mm²;
+  a region wholly inside another is drawn on top and is exempt, as are
+  regions of a membrane material, as membranes are drawn on top).
+
+The browser checks (AI palette, `oebf mcp`) do not run these rules yet.
+
 `oebf validate` also takes a saved archive (`.oebfz`, or the older `.oebf.zip`)
 and checks it without unpacking it by hand. `oebf unpack project.oebfz [folder]`
 unpacks an archive into a bundle folder, and `oebf pack project.oebf [file.oebfz]`

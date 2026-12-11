@@ -312,9 +312,10 @@ describe('catalogue and report', () => {
     for (const c of emitted) expect(CODES.codes, c).toHaveProperty(c);
   });
 
-  test('every catalogue code except archive-invalid is emitted by the source', () => {
-    for (const c of Object.keys(CODES.codes)) {
-      if (c !== 'archive-invalid') expect(emitted.has(c), c).toBe(true);
+  test('every catalogue code except archive-invalid and the design rules is emitted by the source', () => {
+    for (const [c, spec] of Object.entries(CODES.codes)) {
+      // the browser port does not run the design rules (tier "rules") yet
+      if (c !== 'archive-invalid' && spec.tier !== 'rules') expect(emitted.has(c), c).toBe(true);
     }
   });
 

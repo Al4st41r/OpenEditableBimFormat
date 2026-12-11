@@ -1,0 +1,348 @@
+"""
+test_rules.py — the design-rule tier of validation (`oebf check`, issue #286).
+
+Each negative test makes one minimal edit to a copy of the terraced-house example and expects the rule's code, with
+the right pointer and severity. Rules run on bundles that pass the first tier, so most edits here are schema-valid.
+"""
+
+import json
+import math
+import pathlib
+
+import pytest
+from click.testing import CliRunner
+
+from oebf.cli import cli
+from oebf.rules import check_bundle, check_rules, overlap_area, path_length
+from oebf.validate import validate_bundle
+
+from test_validate import EXAMPLE, REPO, bundle, edit, load, save  # noqa: F401  (bundle is a fixture)
+
+SOUTH_OPENING = "openings/opening-door-south-gf.json"
+CORNER = "junctions/junction-se-corner.json"
+DETAIL = "details/detail-corner-cavity-butt.json"
+SOUTH_WALL = "elements/element-wall-south-gf.json"
+EAST_WALL = "elements/element-wall-east-gf.json"
+EXAMPLES = ["terraced-house.oebf", "nmb-two-storey.oebf", "membrane-trial.oebf"]
+
+
+def find(bundle_dir, code, path=None):
+    return [p for p in check_rules(bundle_dir) if p.code == code and (path is None or p.path == path)]
+
+
+def severity(code):
+    cat = json.loads((REPO / "spec" / "validation-codes.json").read_text())["codes"]
+    return cat[code]["severity"]
+
+
+def new_profile(bundle_dir, pid, fn=None):
+    """Copy profile-cavity-250 as `pid`, change it with fn, and return its id."""
+    d = load(bundle_dir / "profiles" / "profile-cavity-250.json")
+    d["id"] = pid
+    if fn:
+        fn(d)
+    save(bundle_dir / "profiles" / f"{pid}.json", d)
+    return pid
+
+
+def use_profile(bundle_dir, element_file, pid):
+    edit(bundle_dir / element_file, lambda e: e.update(profile_id=pid))
+
+
+# ── the example bundles ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name", EXAMPLES)
+def test_examples_have_no_rule_errors(name):
+    ps = check_rules(REPO / "example" / name)
+    assert [p for p in ps if severity(p.code) == "error"] == []
+
+
+@pytest.mark.parametrize("name", ["terraced-house.oebf", "membrane-trial.oebf"])
+def test_examples_have_no_rule_problems(name):
+    assert check_rules(REPO / "example" / name) == []
+
+
+def test_check_bundle_is_both_tiers(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(width_m=9.0))
+    assert [p.code for p in check_bundle(bundle)] == ["opening-too-wide"]
+    assert validate_bundle(bundle) == []
+
+
+# ── openings ─────────────────────────────────────────────────────────────────
+
+def test_opening_wider_than_the_wall_path(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(width_m=5.5))
+    (p,) = find(bundle, "opening-too-wide")
+    assert p.path == SOUTH_OPENING and p.pointer == "/width_m" and severity(p.code) == "error"
+    assert find(bundle, "opening-outside-host") == []
+
+
+def test_opening_exactly_as_wide_as_the_wall_is_allowed(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(width_m=5.4, path_position=0))
+    assert check_rules(bundle) == []
+
+
+def test_opening_runs_past_the_end(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(path_position=4.8, width_m=0.9))
+    (p,) = find(bundle, "opening-outside-host")
+    assert p.path == SOUTH_OPENING and p.pointer == "/path_position" and severity(p.code) == "error"
+    assert find(bundle, "opening-too-wide") == []
+
+
+def test_opening_with_negative_position(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(path_position=-0.5))
+    (p,) = find(bundle, "opening-outside-host")
+    assert p.pointer == "/path_position"
+
+
+def test_opening_on_a_different_path_from_its_host(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(path_id="path-wall-north-gf"))
+    (p,) = find(bundle, "opening-path-host")
+    assert p.path == SOUTH_OPENING and p.pointer == "/path_id" and severity(p.code) == "warning"
+
+
+# ── junction details ─────────────────────────────────────────────────────────
+
+def test_detail_has_no_member_of_a_kind(bundle):
+    edit(bundle / EAST_WALL, lambda e: e.update(ifc_type="IfcColumn"))
+    ps = find(bundle, "detail-kind-missing", CORNER)
+    assert [(p.pointer, severity(p.code)) for p in ps] == [("/elements/1", "warning")]
+    assert "column" in ps[0].message
+
+
+def test_detail_drawn_for_a_different_build_up(bundle):
+    def thinner(d):
+        d["assembly"][1]["thickness"] = 0.1
+    use_profile(bundle, SOUTH_WALL, new_profile(bundle, "profile-cavity-275", thinner))
+    ps = find(bundle, "detail-profile-mismatch", CORNER)
+    assert [(p.pointer, severity(p.code)) for p in ps] == [("/elements/0", "warning")]
+
+
+def test_same_layers_under_another_id_do_not_mismatch(bundle):
+    use_profile(bundle, SOUTH_WALL, new_profile(bundle, "profile-cavity-250-copy"))
+    assert find(bundle, "detail-profile-mismatch") == []
+
+
+def test_junction_rule_differs_from_the_detail_condition(bundle):
+    edit(bundle / CORNER, lambda j: j.update(rule="mitre"))
+    (p,) = find(bundle, "detail-rule-mismatch")
+    assert p.path == CORNER and p.pointer == "/rule" and severity(p.code) == "warning"
+
+
+# ── membranes ────────────────────────────────────────────────────────────────
+
+def add_dpc_to_south_wall(bundle_dir):
+    def dpc(d):
+        d["assembly"].append({"layer": 5, "name": "Wall DPC", "material_id": "mat-dpc", "thickness": 0.001, "function": "membrane"})
+    use_profile(bundle_dir, SOUTH_WALL, new_profile(bundle_dir, "profile-cavity-250-dpc", dpc))
+
+
+def test_membrane_of_a_butting_element_stops_at_the_junction(bundle):
+    add_dpc_to_south_wall(bundle)
+    ps = find(bundle, "membrane-discontinuous", CORNER)
+    assert [(p.pointer, severity(p.code)) for p in ps] == [("/elements/0", "warning")]
+    assert "mat-dpc" in ps[0].message
+
+
+def test_membrane_of_an_element_in_the_priority_runs_through(bundle):
+    add_dpc_to_south_wall(bundle)
+    edit(bundle / CORNER, lambda j: j.update(priority=["element-wall-south-gf"]))
+    assert find(bundle, "membrane-discontinuous", CORNER) == []
+
+
+def test_membrane_continues_in_another_element(bundle):
+    add_dpc_to_south_wall(bundle)
+    def dpc(d):
+        d["assembly"].append({"layer": 5, "name": "Wall DPC", "material_id": "mat-dpc", "thickness": 0.001, "function": "membrane"})
+    use_profile(bundle, EAST_WALL, new_profile(bundle, "profile-cavity-250-dpc-east", dpc))
+    assert find(bundle, "membrane-discontinuous", CORNER) == []
+
+
+def test_detail_region_in_the_membrane_material_suppresses_it(bundle):
+    add_dpc_to_south_wall(bundle)
+    edit(bundle / DETAIL, lambda d: d["geometry"]["regions"].append(
+        {"material_id": "mat-dpc", "vertices": [{"x": 0, "y": 0}, {"x": 0.1, "y": 0}, {"x": 0.1, "y": 0.001}]}))
+    assert find(bundle, "membrane-discontinuous", CORNER) == []
+
+
+def test_membrane_trial_example_is_continuous():
+    assert [p for p in check_rules(REPO / "example" / "membrane-trial.oebf") if p.code == "membrane-discontinuous"] == []
+
+
+# ── region overlap ───────────────────────────────────────────────────────────
+
+def square(x, y, s=0.04, material="mat-mortar-general"):
+    return {"material_id": material, "vertices": [{"x": x, "y": y}, {"x": x + s, "y": y}, {"x": x + s, "y": y + s}, {"x": x, "y": y + s}]}
+
+
+def set_regions(bundle_dir, regions):
+    edit(bundle_dir / DETAIL, lambda d: d["geometry"].update(regions=regions))
+
+
+def test_overlapping_regions(bundle):
+    set_regions(bundle, [square(0, 0), square(0.02, 0.02)])
+    (p,) = find(bundle, "region-overlap")
+    assert p.path == DETAIL and p.pointer == "/geometry/regions/1" and severity(p.code) == "warning"
+    assert "0 (" in p.message and "1 (" in p.message
+
+
+def test_regions_sharing_an_edge_do_not_overlap(bundle):
+    set_regions(bundle, [square(0, 0), square(0.04, 0), square(0, 0.04)])
+    assert find(bundle, "region-overlap") == []
+
+
+def test_region_wholly_inside_another_is_exempt(bundle):
+    # #279: an item inside a layer (a bracket in insulation) is drawn on top and owns the shared area
+    set_regions(bundle, [square(0, 0, s=0.1), square(0.02, 0.02, s=0.03)])
+    assert find(bundle, "region-overlap") == []
+    set_regions(bundle, [square(0.02, 0.02, s=0.03), square(0, 0, s=0.1)])
+    assert find(bundle, "region-overlap") == []
+
+
+def test_membrane_region_is_exempt(bundle):
+    lib = bundle / "materials" / "library.json"
+    edit(lib, lambda d: d["materials"][0].update(category="membrane"))
+    mid = load(lib)["materials"][0]["id"]
+    set_regions(bundle, [square(0, 0, material="mat-mortar-general"), square(0.02, 0.02, material=mid)])
+    assert mid != "mat-mortar-general"
+    assert find(bundle, "region-overlap") == []
+
+
+def test_parametric_vertices_use_the_parameter_default(bundle):
+    def edit_detail(d):
+        d["parameters"] = {"w": {"default": 0.04, "min": 0.01, "max": 0.1}}
+        d["geometry"]["regions"] = [
+            square(0, 0),
+            {"material_id": "mat-mortar-general",
+             "vertices": [{"x": 0.02, "y": 0.02}, {"x": {"param": "w", "offset": 0.02}, "y": 0.02},
+                          {"x": {"param": "w", "offset": 0.02}, "y": {"param": "w", "offset": 0.02}}, {"x": 0.02, "y": {"param": "w", "offset": 0.02}}]},
+        ]
+    edit(bundle / DETAIL, edit_detail)
+    (hit,) = find(bundle, "region-overlap")
+    # the second square runs 0.02 to 0.06: it overlaps the first by 0.02 x 0.02 = 400 mm²
+    assert "400.0 mm²" in hit.message
+
+
+def test_parametric_vertex_scale_and_offset_are_applied(bundle):
+    def edit_detail(d):
+        d["parameters"] = {"w": {"default": 0.5}}
+        # x = 0.1 + 2 * 0.5 = 1.1: far from the unit square at the origin, so no overlap
+        d["geometry"]["regions"] = [
+            square(0, 0),
+            {"material_id": "mat-mortar-general",
+             "vertices": [{"x": 0, "y": 0}, {"x": {"param": "w", "offset": 0.1, "scale": 2}, "y": 0}, {"x": 0, "y": 0.04}]},
+        ]
+    edit(bundle / DETAIL, edit_detail)
+    (hit,) = find(bundle, "region-overlap")
+    assert "mm²" in hit.message and "1.1" not in hit.message
+
+
+# ── geometry helpers ─────────────────────────────────────────────────────────
+
+def line(x0, y0, x1, y1, z0=0.0, z1=0.0):
+    return {"type": "line", "start": {"x": x0, "y": y0, "z": z0}, "end": {"x": x1, "y": y1, "z": z1}}
+
+
+def test_path_length_of_lines():
+    assert path_length({"segments": [line(0, 0, 3, 0), line(3, 0, 3, 4)]}) == pytest.approx(7.0)
+
+
+def test_path_length_includes_a_rise():
+    assert path_length({"segments": [line(0, 0, 3, 0, 0, 4)]}) == pytest.approx(5.0)
+
+
+def test_path_length_of_a_semicircle_arc():
+    arc = {"type": "arc", "start": {"x": 1, "y": 0}, "mid": {"x": 0, "y": 1}, "end": {"x": -1, "y": 0}}
+    assert path_length({"segments": [arc]}) == pytest.approx(math.pi)
+
+
+def test_path_length_of_a_clockwise_arc():
+    arc = {"type": "arc", "start": {"x": -1, "y": 0}, "mid": {"x": 0, "y": 1}, "end": {"x": 1, "y": 0}}
+    assert path_length({"segments": [arc]}) == pytest.approx(math.pi)
+
+
+def test_path_length_of_an_unreadable_segment_is_none():
+    assert path_length({"segments": [{"type": "line", "start": {"x": 0, "y": 0}}]}) is None
+
+
+def sq(x, y, s=1.0):
+    return [(x, y), (x + s, y), (x + s, y + s), (x, y + s)]
+
+
+def test_overlap_area_of_offset_squares():
+    assert overlap_area(sq(0, 0), sq(0.5, 0)) == pytest.approx(0.5)
+    assert overlap_area(sq(0, 0), sq(0.5, 0.5)) == pytest.approx(0.25)
+
+
+def test_overlap_area_of_disjoint_and_touching_squares():
+    assert overlap_area(sq(0, 0), sq(2, 0)) == 0.0
+    assert overlap_area(sq(0, 0), sq(1, 0)) < 1e-12
+
+
+def test_overlap_area_of_an_l_shape_and_a_square():
+    ell = [(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]
+    assert overlap_area(ell, sq(0.5, 0.5, 1.0)) == pytest.approx(0.75)     # square minus the missing corner quarter
+    assert overlap_area(ell, sq(1, 1, 1.0)) < 1e-12                        # the notch
+    assert overlap_area(ell, sq(0, 0, 2.0)) == pytest.approx(3.0)
+
+
+# ── robustness ───────────────────────────────────────────────────────────────
+
+def test_malformed_opening_does_not_raise(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(width_m="wide", path_position=None))
+    assert find(bundle, "opening-too-wide") == []
+
+
+def test_malformed_entities_do_not_raise(bundle):
+    edit(bundle / "paths" / "path-wall-south-gf.json", lambda p: p.update(segments=[{"type": "line"}]))
+    edit(bundle / DETAIL, lambda d: d["geometry"].update(regions=[{"vertices": "nope"}, 7, {"material_id": "m", "vertices": [{"x": "a", "y": 1}] * 3}]))
+    edit(bundle / CORNER, lambda j: j.update(elements="x", priority=5))
+    (bundle / "elements" / "element-wall-east-gf.json").write_text("{not json")
+    check_rules(bundle)
+
+
+# ── the command line ─────────────────────────────────────────────────────────
+
+KEYS = ["code", "path", "pointer", "message", "hint", "severity"]
+
+
+def run(*args):
+    return CliRunner().invoke(cli, list(args))
+
+
+def test_check_json_on_an_oversized_opening(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(width_m=9.0))
+    r = run("check", str(bundle), "--json")
+    doc = json.loads(r.output)
+    assert r.exit_code == 1 and doc["ok"] is False and doc["errors"] == 1
+    assert all(list(p) == KEYS for p in doc["problems"])
+    hit = next(p for p in doc["problems"] if p["code"] == "opening-too-wide")
+    assert hit["pointer"] == "/width_m" and hit["severity"] == "error" and hit["hint"]
+
+
+def test_check_on_a_clean_bundle_exits_zero(bundle):
+    r = run("check", str(bundle), "--json")
+    assert r.exit_code == 0 and json.loads(r.output)["problems"] == []
+
+
+def test_validate_without_rules_reports_no_rule_codes(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(width_m=9.0))
+    r = run("validate", str(bundle), "--json")
+    assert r.exit_code == 0 and json.loads(r.output)["problems"] == []
+
+
+def test_validate_rules_equals_check(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(width_m=9.0))
+    edit(bundle / CORNER, lambda j: j.update(rule="mitre"))
+    a = run("validate", str(bundle), "--rules", "--json")
+    b = run("check", str(bundle), "--json")
+    assert a.exit_code == b.exit_code == 1
+    assert json.loads(a.output) == json.loads(b.output)
+
+
+def test_warnings_alone_exit_zero():
+    nmb = REPO / "example" / "nmb-two-storey.oebf"
+    r = run("check", str(nmb), "--json")
+    doc = json.loads(r.output)
+    assert r.exit_code == 0 and doc["ok"] is True and doc["errors"] == 0
+    assert doc["warnings"] >= 1

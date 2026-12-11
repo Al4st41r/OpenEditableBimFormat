@@ -1,0 +1,286 @@
+"""
+rules.py — the second tier of validation: design rules on a bundle that already passes its schemas and
+cross-references (#286).
+
+    oebf check path/to/project.oebf          (the same as oebf validate --rules)
+
+Each rule returns Problems in the format of validate.py, with codes catalogued in validation-codes.json under
+"tier": "rules". Errors are a model that cannot be built as drawn (an opening wider than its wall); warnings are a
+design question for a person (a membrane that stops at a junction). The rules only use answers the code already
+computes: path lengths (as ifc_openings.point_along), profile layer functions, detail members and region polygons.
+
+A rule skips any entity whose data it cannot read; the first tier reports those.
+"""
+
+import json
+import math
+from pathlib import Path
+
+from .validate import KIND_BY_IFC, Problem, _pointer
+from .wall_top import _area, _clip_half, _convex_parts
+
+TOL = 1e-6              # m: an opening may end this far past its wall's end
+OVERLAP_AREA = 1e-8     # m² (0.01 mm²): less than this is a shared edge, not an overlap
+
+
+def _load_folder(bundle: Path, folder: str) -> dict:
+    out = {}
+    d = bundle / folder
+    if d.is_dir():
+        for f in sorted(d.glob("*.json")):
+            try:
+                doc = json.loads(f.read_text())
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if isinstance(doc, dict):
+                out[f.stem] = doc
+    return out
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def path_length(path: dict):
+    """The length of a path along the straight chord of each segment, as ifc_openings.point_along measures an
+    opening's path_position; an arc segment is measured along its arc when it gives a centre or a mid point. None
+    when a segment cannot be read."""
+    total = 0.0
+    for seg in path.get("segments", []):
+        pts = [seg.get("start"), seg.get("end")] if "start" in seg else [(seg.get("points") or [None])[0], (seg.get("points") or [None])[-1]]
+        if not all(isinstance(p, dict) and _num(p.get("x")) and _num(p.get("y")) for p in pts):
+            return None
+        s, e = pts
+        dz = (e.get("z", 0.0) or 0.0) - (s.get("z", 0.0) or 0.0)
+        chord = math.sqrt((e["x"] - s["x"]) ** 2 + (e["y"] - s["y"]) ** 2 + dz ** 2)
+        mid = seg.get("mid")
+        if seg.get("type") == "arc" and isinstance(mid, dict) and _num(mid.get("x")) and _num(mid.get("y")):
+            total += _arc_length(s, mid, e) or chord
+        else:
+            total += chord
+    return total
+
+
+def _arc_length(s, m, e):
+    """The length of the circular arc through s, m and e in plan; None when the three points are in line."""
+    ax, ay, bx, by, cx, cy = s["x"], s["y"], m["x"], m["y"], e["x"], e["y"]
+    d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    if abs(d) < 1e-12:
+        return None
+    ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
+    uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d
+    r = math.hypot(ax - ux, ay - uy)
+    a0, a1, a2 = (math.atan2(p[1] - uy, p[0] - ux) for p in ((ax, ay), (bx, by), (cx, cy)))
+    sweep = (a2 - a0) % (2 * math.pi)
+    if (a1 - a0) % (2 * math.pi) > sweep:      # the mid point is on the other side: the arc runs clockwise
+        sweep = 2 * math.pi - sweep
+    return r * sweep
+
+
+# ── openings ────────────────────────────────────────────────────────────────
+
+def check_openings(b, add):
+    """An opening must fit along its host wall: no wider than the wall's path, and within it."""
+    for oid, o in b["openings"].items():
+        rel = f"openings/{oid}.json"
+        host = b["elements"].get(o.get("host_element_id"))
+        if host is None:
+            continue
+        if o.get("path_id") != host.get("path_id"):
+            add("opening-path-host", rel, f'path "{o.get("path_id")}" is not the path of host element "{o.get("host_element_id")}" '
+                f'("{host.get("path_id")}"), so the opening is placed along a different line from its wall', "/path_id")
+        path = b["paths"].get(host.get("path_id"))
+        width, pos = o.get("width_m"), o.get("path_position")
+        length = path_length(path) if path else None
+        if length is None or not _num(width) or not _num(pos):
+            continue
+        if width > length + TOL:
+            add("opening-too-wide", rel, f"width_m ({width}) is wider than host element "
+                f'"{o["host_element_id"]}", whose path is {round(length, 4)} m long', "/width_m")
+        elif pos < -TOL or pos + width > length + TOL:
+            add("opening-outside-host", rel, f"the opening runs from {round(pos, 4)} to {round(pos + width, 4)} m along the path, "
+                f'but host element "{o["host_element_id"]}" runs from 0 to {round(length, 4)} m', "/path_position")
+
+
+# ── junctions and their details ─────────────────────────────────────────────
+
+def _kind(element: dict) -> str:
+    return KIND_BY_IFC.get(element.get("ifc_type"), "other")
+
+
+def _build_up(profile) -> tuple | None:
+    """A profile's band layers as (material, thickness) in order: two profiles with the same build-up fit one detail."""
+    if not isinstance(profile, dict):
+        return None
+    return tuple((l.get("material_id"), round(l.get("thickness") or 0, 4))
+                 for l in profile.get("assembly", []) if isinstance(l, dict) and l.get("type") != "region")
+
+
+def check_detail_fit(b, add):
+    """A junction's detail must be drawn for what the junction joins: a member of each kind of element (a detail with
+    no wall member cannot be placed on a wall), drawn for the same build-up, and for the junction's rule. A detail may
+    have more members than the junction has elements (the column at a corner), and one member may stand for two
+    elements of the same kind (the walls above and below a floor), so only a kind with no member at all counts.
+    The detail's condition is advisory (detailUsage.js), so all three are warnings."""
+    for jid, j in b["junctions"].items():
+        detail = b["details"].get(j.get("detail_id"))
+        if j.get("type") != "Junction" or detail is None:
+            continue
+        rel, did = f"junctions/{jid}.json", j["detail_id"]
+        members = [m for m in detail.get("members", []) if isinstance(m, dict)]
+        for i, eid in enumerate(j.get("elements", [])):
+            e = b["elements"].get(eid)
+            if e is None:
+                continue
+            kind = _kind(e)
+            have = [m for m in members if m.get("kind") == kind]
+            if not have:
+                add("detail-kind-missing", rel, f'detail "{did}" has no {kind} member, so it is not drawn for "{eid}" '
+                    f'(members: {", ".join(sorted(str(m.get("kind")) for m in members)) or "none"})', f"/elements/{i}")
+                continue
+            mine = _build_up(b["profiles"].get(e.get("profile_id")))
+            ups = {_build_up(b["profiles"].get(m.get("profile_id"))) for m in have}
+            if mine is not None and None not in ups and mine not in ups:
+                names = ", ".join(sorted(str(m.get("profile_id")) for m in have))
+                add("detail-profile-mismatch", rel, f'element "{eid}" uses profile "{e.get("profile_id")}", whose layers differ from '
+                    f'every {kind} member of detail "{did}" ({names}), so the detail was drawn for a different build-up', f"/elements/{i}")
+        rule = detail.get("condition", {}).get("rule")
+        if rule and j.get("rule") and rule != j["rule"]:
+            add("detail-rule-mismatch", rel, f'the junction rule is "{j["rule"]}" but detail "{did}" is drawn for "{rule}"', "/rule")
+
+
+def _membranes(profile: dict, materials: dict) -> dict:
+    """material id -> layer name for each membrane layer of a profile (function membrane, or a membrane material)."""
+    out = {}
+    for layer in profile.get("assembly", []):
+        mid = layer.get("material_id")
+        if mid and (layer.get("function") == "membrane" or materials.get(mid, {}).get("category") == "membrane"):
+            out.setdefault(mid, layer.get("name") or mid)
+    return out
+
+
+def check_membrane_continuity(b, add):
+    """A membrane must not stop at a junction (#127). An element in the junction's priority runs through, so its
+    membrane does too. An element that ends at the junction (not in priority; every element when priority is empty)
+    must hand each membrane on: another element of the junction has a layer in the same material, or the junction's
+    detail draws a region in it to close the gap. Otherwise the membrane stops there."""
+    for jid, j in b["junctions"].items():
+        if j.get("type") != "Junction":
+            continue
+        els = [(i, eid, b["profiles"].get(b["elements"][eid].get("profile_id")))
+               for i, eid in enumerate(j.get("elements", [])) if eid in b["elements"]]
+        els = [(i, eid, _membranes(p, b["materials"])) for i, eid, p in els if isinstance(p, dict)]
+        if len(els) < 2:
+            continue
+        through = set(j.get("priority") or [])
+        detail = b["details"].get(j.get("detail_id")) or {}
+        drawn = {r.get("material_id") for r in detail.get("geometry", {}).get("regions", []) if isinstance(r, dict)}
+        for i, eid, mems in els:
+            if eid in through:
+                continue
+            for mid, name in sorted(mems.items()):
+                if mid in drawn or any(mid in other for _, oid, other in els if oid != eid):
+                    continue
+                how = f'detail "{j["detail_id"]}" draws no region in it' if detail else "the junction has no detail to draw it"
+                add("membrane-discontinuous", f"junctions/{jid}.json",
+                    f'membrane "{name}" ({mid}) of "{eid}" stops at this junction: no other element here has a layer in {mid} and {how}',
+                    f"/elements/{i}")
+
+
+# ── detail regions ──────────────────────────────────────────────────────────
+
+def _region_polygon(region: dict, params: dict):
+    pts = []
+    for v in region.get("vertices", []):
+        xy = []
+        for axis in ("x", "y"):
+            c = v.get(axis) if isinstance(v, dict) else None
+            if isinstance(c, dict):
+                spec = params.get(c.get("param"), {})
+                default = spec.get("default") if isinstance(spec, dict) else None
+                # value = offset + scale * parameter (detail.schema.json, "coordinate")
+                c = c.get("offset", 0) + c.get("scale", 1) * default if _num(default) else None
+            if not _num(c):
+                return None
+            xy.append(float(c))
+        pts.append(tuple(xy))
+    return pts if len(pts) >= 3 else None
+
+
+def overlap_area(a, b) -> float:
+    """The area two simple polygons [(x, y), ...] share: each is split into convex parts and each pair is clipped."""
+    pa, pb = _convex_parts(a), _convex_parts(b)
+    if not pa or not pb:
+        return 0.0
+    total = 0.0
+    for p in pa:
+        for q in pb:
+            out = p
+            for s, e in zip(q, q[1:] + q[:1]):
+                out = _clip_half(out, lambda x, y, s=s, e=e: (e[0] - s[0]) * (y - s[1]) - (e[1] - s[1]) * (x - s[0]))
+                if len(out) < 3:
+                    break
+            if len(out) >= 3:
+                total += abs(_area(out))
+    return total
+
+
+def _bbox(poly):
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def check_region_overlaps(b, add):
+    """Two regions of one detail should not cover the same area (#279): the drawing shows only the later one, and
+    quantities count the shared area twice. A region wholly inside another is exempt: it is drawn on top and owns
+    the shared area (the decision in #279, eg a bracket in insulation). A membrane region (a membrane material) is exempt: membranes are drawn on
+    top of what they lap (#127). Parameters take their defaults; a repeated unit is checked once."""
+    membrane = {mid for mid, m in b["materials"].items() if m.get("category") == "membrane"}
+    for did, d in b["details"].items():
+        params = d.get("parameters", {}) if isinstance(d.get("parameters"), dict) else {}
+        regions = d.get("geometry", {}).get("regions", [])
+        polys = [(ri, _region_polygon(r, params), r) for ri, r in enumerate(regions) if isinstance(r, dict)]
+        polys = [(ri, p, r, _bbox(p)) for ri, p, r in polys if p and r.get("material_id") not in membrane]
+        for n, (ri, p, r, bp) in enumerate(polys):
+            for rj, q, s, bq in polys[n + 1:]:
+                if bp[2] <= bq[0] or bq[2] <= bp[0] or bp[3] <= bq[1] or bq[3] <= bp[1]:
+                    continue
+                area = overlap_area(p, q)
+                inside = area >= min(abs(_area(p)), abs(_area(q))) - OVERLAP_AREA
+                if area > OVERLAP_AREA and not inside:
+                    add("region-overlap", f"details/{did}.json",
+                        f'regions {ri} ({r.get("material_id")}) and {rj} ({s.get("material_id")}) overlap by {round(area * 1e6, 1)} mm²',
+                        _pointer("geometry", "regions", rj))
+
+
+RULES = (check_openings, check_detail_fit, check_membrane_continuity, check_region_overlaps)
+
+
+def check_rules(bundle_dir) -> list:
+    """The design-rule problems of a bundle, sorted as validate_bundle sorts its own."""
+    bundle = Path(bundle_dir)
+    b = {f: _load_folder(bundle, f) for f in ("paths", "profiles", "elements", "junctions", "details", "openings")}
+    try:
+        lib = json.loads((bundle / "materials" / "library.json").read_text())
+        b["materials"] = {m["id"]: m for m in lib.get("materials", []) if isinstance(m, dict) and "id" in m}
+    except (FileNotFoundError, json.JSONDecodeError, AttributeError):
+        b["materials"] = {}
+    problems: list[Problem] = []
+
+    def add(code, path, message, pointer=""):
+        problems.append(Problem(code, str(path), message, pointer))
+
+    for rule in RULES:
+        try:
+            rule(b, add)
+        except (TypeError, KeyError, ValueError, AttributeError, ZeroDivisionError):
+            # malformed data the first tier reports; the rule cannot judge it
+            continue
+    return sorted(problems, key=lambda p: (p.path, p.code, p.pointer))
+
+
+def check_bundle(bundle_dir) -> list:
+    """Both tiers: validate_bundle's problems, then the design rules."""
+    from .validate import validate_bundle
+    problems = validate_bundle(bundle_dir) + check_rules(bundle_dir)
+    return sorted(problems, key=lambda p: (p.path, p.code, p.pointer))

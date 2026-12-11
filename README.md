@@ -29,7 +29,7 @@ The core modelling principle is path-first geometry: every building element is d
 - `OEBF-GUIDE.md` embedded in every bundle to provide LLM editing context without external documentation
 - Reusable construction details placed at junctions by grid location and level
 - IFC 4x3 import and export, both in the browser editor and through the Python CLI (IfcOpenShell)
-- `oebf validate` checks a bundle (folder or `.oebfz`) against its schemas and cross-references, and `oebf pack` and `oebf unpack` convert between the two; `oebf apply` runs a validated batch of commands (`spec/commands.json`)
+- `oebf validate` checks a bundle (folder or `.oebfz`) against its schemas and cross-references, `oebf check` adds design rules (openings, details, membranes), and `oebf pack` and `oebf unpack` convert between the two; `oebf apply` runs a validated batch of commands (`spec/commands.json`)
 - `oebf mcp` serves a bundle folder to MCP clients such as Claude Code: the AI palette's tools, staged and validated, written by `commit` as one undo step (see `docs/mcp.md`)
 - An Agent Skill (`skills/oebf`) and `llms.txt` give an AI agent the OEBF guide on demand, so it can edit a bundle and check it with `oebf validate` (see `docs/agent-skill.md`)
 - Browser apps: a 3D viewer, and two editing windows on one bundle — the 3D model editor and the workspace (profiles, details and their 3D views, with analytical review overlays as a mode)
@@ -115,6 +115,7 @@ Open the address Vite prints, then choose Open folder and select `example/terrac
 cd ifc-tools
 uv run oebf validate ../example/terraced-house.oebf
 uv run oebf validate --json ../example/terraced-house.oebf  # machine-readable: code, path, pointer, message, hint, severity
+uv run oebf check ../example/terraced-house.oebf          # validate, then design rules (also --json)
 uv run oebf apply ../example/terraced-house.oebf commands.json --dry-run
 uv run oebf validate ../viewer/public/terraced-house.oebfz   # archives are checked directly
 uv run oebf unpack ../viewer/public/terraced-house.oebfz ./unpacked.oebf
