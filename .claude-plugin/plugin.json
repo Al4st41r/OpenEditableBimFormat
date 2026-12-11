@@ -1,0 +1,11 @@
+{
+  "name": "oebf",
+  "version": "0.1.0",
+  "description": "Read, write and validate Open Editable BIM Format (OEBF) bundles: the OEBF format guide as an Agent Skill, with the worked examples as references loaded on demand.",
+  "author": { "name": "Alastair Ogle" },
+  "homepage": "https://architools.drawingtable.net/oebf/",
+  "repository": "https://github.com/Al4st41r/OpenEditableBimFormat",
+  "license": "Apache-2.0",
+  "keywords": ["bim", "ifc", "aec", "building", "oebf", "json-schema"],
+  "skills": "./skills/"
+}

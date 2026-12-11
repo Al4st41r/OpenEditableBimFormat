@@ -31,6 +31,7 @@ The core modelling principle is path-first geometry: every building element is d
 - IFC 4x3 import and export, both in the browser editor and through the Python CLI (IfcOpenShell)
 - `oebf validate` checks a bundle (folder or `.oebfz`) against its schemas and cross-references, and `oebf pack` and `oebf unpack` convert between the two; `oebf apply` runs a validated batch of commands (`spec/commands.json`)
 - `oebf mcp` serves a bundle folder to MCP clients such as Claude Code: the AI palette's tools, staged and validated, written by `commit` as one undo step (see `docs/mcp.md`)
+- An Agent Skill (`skills/oebf`) and `llms.txt` give an AI agent the OEBF guide on demand, so it can edit a bundle and check it with `oebf validate` (see `docs/agent-skill.md`)
 - Browser apps: a 3D viewer, and two editing windows on one bundle — the 3D model editor and the workspace (profiles, details and their 3D views, with analytical review overlays as a mode)
 - Desktop wrapper: Tauri v2 with live file watching (planned, Issue #10)
 - JSON Schema draft-07 validation for all entity types, schemas embedded in every bundle
@@ -79,7 +80,10 @@ viewer/                    # Three.js + Vite browser apps
 ifc-tools/                 # Python CLI: oebf ifc-import, ifc-export, validate, apply, pack, unpack
   src/oebf/
   tests/                   # pytest test suite
-scripts/                   # schema sync, library build, CarbonBench sync
+scripts/                   # schema sync, library build, CarbonBench sync, skill build
+skills/oebf/               # the guide as an Agent Skill (generated)
+.claude-plugin/            # Claude Code plugin and marketplace manifests
+llms.txt                   # the guide for web-reading agents (generated)
 docs/
   decisions/               # architecture decision records
   plans/                   # implementation plans
@@ -120,6 +124,15 @@ uv run oebf mcp ../example/terraced-house.oebf               # MCP server on std
 ```
 
 `oebf apply` writes nothing if the commands would leave a new validation problem.
+
+### Use with an AI agent
+
+```bash
+npx skills add Al4st41r/OpenEditableBimFormat                          # any agent that supports skills
+/plugin install oebf --marketplace Al4st41r/OpenEditableBimFormat      # Claude Code
+```
+
+The skill teaches the agent the bundle layout, the ID rules and the edit, validate and fix loop. See `docs/agent-skill.md`.
 
 ---
 

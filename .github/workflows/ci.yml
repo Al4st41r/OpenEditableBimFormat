@@ -20,6 +20,7 @@ jobs:
       - run: cd viewer && npm ci
       - run: node scripts/sync-schemas.mjs --check
       - run: node scripts/build-library.mjs --check
+      - run: node scripts/build-skill.mjs --check
       - run: cd viewer && npm test
 
   ifc-tools-tests:

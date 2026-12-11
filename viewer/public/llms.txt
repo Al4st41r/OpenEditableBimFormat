@@ -1,0 +1,39 @@
+# OEBF (Open Editable BIM Format)
+
+> A path-first building model format that people and language models can edit: a folder of JSON and SVG
+> files in which every element sweeps a profile along a path, with junctions and construction details as
+> entities of their own. Coordinates are metres, right-hand, Z up. Apache-2.0.
+
+Read the guide before editing a bundle, edit with one JSON file per entity, then run `oebf validate` and fix what it reports. The guide is also packaged as an Agent Skill (`skills/oebf`), installable with `npx skills add Al4st41r/OpenEditableBimFormat` or as a Claude Code plugin (`/plugin install oebf --marketplace Al4st41r/OpenEditableBimFormat`).
+
+## Guide
+
+- [OEBF Format Guide v0.1.0](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/spec/OEBF-GUIDE-template.md): the whole guide in one file; every bundle ships a copy as OEBF-GUIDE.md
+- [Agent Skill](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/SKILL.md): the short form of the guide (entity table, ID rules, coordinates, registration, the edit, validate and fix loop)
+
+## References
+
+- [Optional entity fields](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/entity-fields.md): line weights, profile height, slab profiles aligned to a face, repeating (coursed) units, classification tags, carbon factors and the quantities basis
+- [Worked example: add an internal wall](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/example-internal-wall.md): adding a wall: path, element, junction and model.json registration
+- [Worked example: add a door opening](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/example-door-opening.md): cutting an opening in a wall and placing a door or window in it
+- [Worked example: add wall ties (a multi-part symbol in a grid)](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/example-wall-ties.md): a symbol built from several parts, repeated in a grid
+- [Worked example: add a parametric array](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/example-parametric-array.md): repeating a symbol or element along a path (posts, joists, studs)
+- [Worked example: add a structural grid](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/example-structural-grid.md): adding grid axes; which way an axis runs
+- [Worked example: add a custom junction geometry](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/example-custom-junction.md): a junction that butt, mitre, lap, halving or notch cannot describe
+- [Worked example: add a junction detail and use it at several junctions](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/example-junction-detail.md): drawing a Detail (members, regions, datum, parameters) and assigning it to junctions
+- [IFC export and import](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/ifc.md): exporting to or importing from IFC, the OEBF property sets and ifc/mapping.json
+- [Commands](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/commands.md): changing a bundle with a command list and `oebf apply` instead of writing files
+- [Validation](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/skills/oebf/references/validation.md): every `oebf validate` code, archives (`.oebfz`), pack and unpack
+
+## Specification and tools
+
+- [JSON Schemas](https://github.com/Al4st41r/OpenEditableBimFormat/tree/main/spec/schema): one schema per entity type, the source of truth
+- [Command catalogue](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/spec/commands.json): the commands `oebf apply` accepts, with parameters and examples
+- [MCP server](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/docs/mcp.md): `oebf mcp <bundle>`, staged and validated writes over stdio
+- [Example bundle](https://github.com/Al4st41r/OpenEditableBimFormat/tree/main/example/terraced-house.oebf): a terraced house with walls, openings, junctions, details and a grid
+
+## Optional
+
+- [README](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/README.md): what OEBF is, the apps, and the command-line tools
+- [Roadmap](https://raw.githubusercontent.com/Al4st41r/OpenEditableBimFormat/main/docs/roadmap.md): milestones and planned work
+- [Live apps](https://architools.drawingtable.net/oebf/): the viewer, model editor and detail workspace in the browser

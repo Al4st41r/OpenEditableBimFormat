@@ -1,0 +1,15 @@
+{
+  "name": "oebf",
+  "owner": { "name": "Alastair Ogle" },
+  "metadata": {
+    "description": "Open Editable BIM Format tools for Claude Code"
+  },
+  "plugins": [
+    {
+      "name": "oebf",
+      "source": "./",
+      "description": "The OEBF format guide as an Agent Skill: entity reference, ID rules, coordinates and the edit, validate and fix loop, with worked examples loaded on demand.",
+      "category": "development"
+    }
+  ]
+}
