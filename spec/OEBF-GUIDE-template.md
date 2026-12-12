@@ -973,6 +973,11 @@ import says when an element was moved there.
 Each imported element, slab, opening and object records where it came from in
 `provenance`: the source file name, and the GlobalId and class of the IFC product it
 reproduces. Use it to find the entity again in the IFC; do not write or change it by hand.
+On IFC export the product is written with that GlobalId again, so a model that goes
+IFC to OEBF to IFC keeps its ids. Only the first product in an export may take a given
+GlobalId: a copied entity keeps its provenance, so drop `provenance` when you copy an
+entity to a new id, and an arrayed object (one IFC instance per copy) takes the id on
+its first instance only.
 
 ```json
 "provenance": { "format": "ifc", "file": "house.ifc", "global_id": "2O2Fr$t4X7Zf8NOew3FLOH", "ifc_class": "IfcWall" }

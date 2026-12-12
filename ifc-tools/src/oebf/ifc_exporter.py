@@ -72,18 +72,20 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     storey = next(iter(storeys.values()))
 
     exported = {}   # OEBF id -> IFC entity, for the property sets that refer back to elements
+    used_global_ids = set()   # provenance GlobalIds already written (#295): a copied entity must not reuse one
     for element_id in model_data.get("elements", []):
         entity = _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context,
-                                 parts_per_piece)
+                                 parts_per_piece, used_global_ids)
         if entity is not None:
             exported[element_id] = entity
 
     for slab_id in model_data.get("slabs", []):
-        entity = _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mapping)
+        entity = _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mapping, used_global_ids)
         if entity is not None:
             exported[slab_id] = entity
 
-    ifc_openings.export_openings_and_objects(ifc, oebf_dir, model_data, storey, body_context, exported, mapping, mat_by_id)
+    ifc_openings.export_openings_and_objects(ifc, oebf_dir, model_data, storey, body_context, exported, mapping, mat_by_id,
+                                             used_global_ids)
     _assign_storeys(ifc, oebf_dir, model_data, storeys, storey)
     _export_junctions(ifc, oebf_dir, model_data, exported)
     _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported)
@@ -95,7 +97,7 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
 
 
 def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context=None,
-                    parts_per_piece=False):
+                    parts_per_piece=False, used_global_ids=None):
     try:
         elem = json.loads((oebf_dir / "elements" / f"{element_id}.json").read_text())
         path_data = json.loads((oebf_dir / "paths" / f"{elem['path_id']}.json").read_text())
@@ -124,6 +126,9 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
     entity = ifcopenshell.api.root.create_entity(
         ifc, ifc_class=ifc_mapping.ifc_class(mapping, elem["ifc_type"]), name=elem["description"]
     )
+    global_id = ifc_mapping.provenance_global_id(elem, used_global_ids)   # the imported product's own id (#295)
+    if global_id:
+        entity.GlobalId = global_id
     _set_pset(ifc, entity, "OEBF_Element", {"OebfId": element_id})
 
     first = path_data["segments"][0]
@@ -1065,7 +1070,7 @@ def _assign_material_layers(ifc, entity, assembly, mat_by_id, mapping, origin_x=
     )
 
 
-def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mapping):
+def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mapping, used_global_ids=None):
     """Export one OEBF Slab as IfcSlab with IfcArbitraryClosedProfileDef geometry.
 
     A membrane slab (function "membrane", or a material of category "membrane": a DPM laid as its own sheet) is
@@ -1087,6 +1092,9 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
         entity = ifcopenshell.api.root.create_entity(
             ifc, ifc_class=ifc_mapping.ifc_class(mapping, slab["ifc_type"]), name=slab["description"]
         )
+    global_id = ifc_mapping.provenance_global_id(slab, used_global_ids)   # the imported product's own id (#295)
+    if global_id:
+        entity.GlobalId = global_id
     _set_pset(ifc, entity, "OEBF_Element", {"OebfId": slab_id})
 
     pts_2d = [
@@ -1202,7 +1210,7 @@ def _common_pset_for(entity):
     (IfcWallStandardCase -> Pset_WallCommon; IfcBuildingElementPart -> Pset_ElementComponentCommon). None when
     there is none."""
     template = _pset_template()
-    decl = entity.wrapped_data.declaration().as_entity()   # an entity declaration: a plain declaration has no supertype
+    decl = entity.declaration.as_entity()   # an entity declaration: a plain declaration has no supertype
     while decl is not None:
         pset = template.get_by_name(f"Pset_{decl.name()[3:]}Common")
         if pset is not None:
