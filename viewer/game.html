@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OEBF Detail game</title>
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/fonts/barlow.css">
+  <link rel="stylesheet" href="/src/ui/ui.css">
+  <link rel="stylesheet" href="/src/detail-game/game.css">
+  <script>
+    // Keep uncaught errors where headless checks and bug reports can read them.
+    window.__errors = [];
+    window.addEventListener('error', (e) => window.__errors.push(e.message));
+    window.addEventListener('unhandledrejection', (e) => window.__errors.push(String(e.reason)));
+  </script>
+</head>
+<body>
+  <div id="header">
+    <a href="launch.html" class="home-link" title="All OEBF applications" aria-label="All OEBF applications"><i data-icon="home"></i></a>
+    <h1>Detail game</h1>
+    <label>Bundle
+      <select id="bundle-select">
+        <option value="terraced-house.oebf">Terraced house</option>
+        <option value="nmb-two-storey.oebf">NMB two-storey</option>
+        <option value="membrane-trial.oebf">Membrane trial</option>
+      </select>
+    </label>
+    <label>Detail <select id="detail-select"></select></label>
+    <span class="sep"></span>
+    <button id="shuffle-btn" title="Shuffle the tray again and start over">New shuffle</button>
+    <button id="check-btn" class="primary" title="Score the board">Check</button>
+    <button id="reveal-btn" title="Show where every part belongs, as a dashed outline">Reveal</button>
+    <button id="remove-btn" disabled title="Return the selected part to the tray (or double-click it)">Remove</button>
+    <button id="reset-btn" title="Return every part to the tray, in the same order">Reset</button>
+  </div>
+  <div id="main">
+    <section id="board-wrap" aria-label="Board">
+      <svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
+      <p id="status" role="status"></p>
+    </section>
+    <aside id="side">
+      <section id="tray-wrap">
+        <h2>Tray <span id="tray-count"></span></h2>
+        <p class="hint">Drag a part onto the board, or click it and then click the board. Parts are numbered in the order you place them.</p>
+        <div id="tray"></div>
+      </section>
+      <section id="score-wrap">
+        <h2>Score</h2>
+        <div id="score"><p class="hint">Place the parts, then press Check.</p></div>
+      </section>
+    </aside>
+  </div>
+  <script type="module" src="/src/detail-game/game.js"></script>
+</body>
+</html>
