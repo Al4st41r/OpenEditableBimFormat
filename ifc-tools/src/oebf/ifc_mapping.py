@@ -5,9 +5,29 @@ mapping exports as it always did.
 """
 
 import json
+import re
 from pathlib import Path
 
 EMPTY = {"classes": {}, "property_sets": {}, "materials": {}}
+
+_GLOBAL_ID = re.compile(r"^[0-9A-Za-z_$]{22}$")
+
+
+def provenance_global_id(entity: dict | None, used_global_ids: set | None) -> str | None:
+    """The GlobalId an exported product should carry from `entity`'s provenance (#295), or None for a fresh one.
+
+    A bundle entity imported from IFC records the product's GlobalId in provenance.global_id (#287); writing it back
+    keeps the entity recognisable when the IFC comes back. A copy of the entity (in the editor or by an agent) carries
+    the same provenance, so `used_global_ids` -- the ids already written by this export -- guards against writing it
+    twice: only the first product to claim it gets it. An id that is not 22 characters is never written."""
+    global_id = ((entity or {}).get("provenance") or {}).get("global_id")
+    if not isinstance(global_id, str) or not _GLOBAL_ID.match(global_id):
+        return None
+    if used_global_ids is not None:
+        if global_id in used_global_ids:
+            return None
+        used_global_ids.add(global_id)
+    return global_id
 
 
 def load_mapping(oebf_dir: Path) -> dict:

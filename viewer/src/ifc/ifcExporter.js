@@ -208,6 +208,21 @@ class IfcGen {
     this._lines  = [];
     this._nextId = 1;
     this._types  = new Map();   // id -> entity type, for a part's representation type
+    this._usedGlobalIds = new Set();   // provenance GlobalIds already written (#295)
+  }
+
+  /**
+   * The GlobalId for a product written from `doc`: its provenance.global_id (#287) when it is a 22-character id no
+   * earlier product of this export has taken (#295) -- a copied entity carries the same provenance, so only the
+   * first may use it -- else a fresh one.
+   */
+  _productGuid(doc) {
+    const gid = doc?.provenance?.global_id;
+    if (typeof gid === 'string' && /^[0-9A-Za-z_$]{22}$/.test(gid) && !this._usedGlobalIds.has(gid)) {
+      this._usedGlobalIds.add(gid);
+      return gid;
+    }
+    return _guid();
   }
 
   _id()          { return this._nextId++; }
@@ -473,7 +488,7 @@ class IfcGen {
     const name     = elem.description || 'Wall';
     const stepType = (ifcClass || elem.ifc_type || 'IfcWall').toUpperCase();
     const wallId   = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
+      `'${this._productGuid(elem)}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), prodShape ? this._ref(prodShape) : '$', '$', '$.NOTDEFINED.$');
 
     // Parts: each body in the wall's own frame (a placement relative to the wall's), aggregated by the wall (#202)
@@ -770,7 +785,7 @@ class IfcGen {
     // Slab entity
     const stepType = (kind.ifcClass || slabData.ifc_type || 'IfcSlab').toUpperCase();
     const slabId   = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
+      `'${this._productGuid(slabData)}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
       this._ref(lp), this._ref(prodShape), '$', kind.predefined ?? '$.FLOOR.$');
 
     // Material
@@ -838,7 +853,7 @@ class IfcGen {
     const prodShape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(shapeRep)})`);
     const stepType = (kind.ifcClass || slabData.ifc_type || 'IfcSlab').toUpperCase();
     const slabId = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
+      `'${this._productGuid(slabData)}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
       this._ref(lp), this._ref(prodShape), '$', kind.predefined ?? '$.FLOOR.$');
 
     const mats = new Map();

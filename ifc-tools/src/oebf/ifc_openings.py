@@ -135,10 +135,13 @@ def _wall_across(oebf_dir: Path, element: dict):
     return total, -(origin_x - total / 2)
 
 
-def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, body_context, exported: dict, mapping, mat_by_id=None):
+def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, body_context, exported: dict, mapping, mat_by_id=None,
+                                used_global_ids=None):
     """Add the model's openings (as voids in their walls) and objects. `exported` maps OEBF ids
     to IFC entities and gains the openings and objects that were written."""
     mat_by_id = mat_by_id or {}
+    if used_global_ids is None:
+        used_global_ids = set()
     material_cache = {}
     openings = {}
     for opening_id in model_data.get("openings", []):
@@ -154,6 +157,9 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
         centre = point_along(path, op["path_position"] + op["width_m"] / 2)
         entity = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcOpeningElement",
                                                      name=op.get("description", opening_id))
+        global_id = ifc_mapping.provenance_global_id(op, used_global_ids)   # the imported product's own id (#295)
+        if global_id:
+            entity.GlobalId = global_id
         _box(ifc, entity, body_context, (centre[0], centre[1], centre[2] + op.get("sill_height_m", 0.0)),
              (centre[3], centre[4]), op["width_m"], thickness, op["height_m"], across)
         _set_pset(ifc, entity, "OEBF_Element", {"OebfId": opening_id})
@@ -188,6 +194,10 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
                 centre = point_along(path, along0 + i * step_along)
                 name = obj.get("description", object_id) + (f" ({n} of {n_along * n_up})" if many else "")
                 entity = ifcopenshell.api.root.create_entity(ifc, ifc_class=ifc_class, name=name)
+                if n == 1:   # an arrayed object exports one instance per copy: only the first may take the GlobalId (#295)
+                    global_id = ifc_mapping.provenance_global_id(obj, used_global_ids)
+                    if global_id:
+                        entity.GlobalId = global_id
                 predefined = symbol.get("ifc_predefined_type")
                 if predefined:
                     entity.PredefinedType = predefined
