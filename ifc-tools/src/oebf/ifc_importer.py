@@ -10,6 +10,7 @@ import ifcopenshell.geom
 import ifcopenshell.util.element as ifc_element
 import ifcopenshell.util.placement
 
+from . import archicad_import as archicad
 from . import ifc_reconstruct as rebuild
 from . import ifc_shapes as shapes
 from . import wall_top
@@ -38,7 +39,9 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     project = projects[0] if projects else None
     project_name = project.Name if project and project.Name else ifc_path.stem
 
-    source_file = Path(ifc_path).name
+    source_file = _Source(Path(ifc_path).name)
+    source_file.application = archicad.authoring_application(model)
+    from_archicad = archicad.is_archicad(model)
     bundle = _bundle_props(project)
     details, grids, levels = _restore_bundle_extensions(bundle, out_dir)
     group_id = (levels[0]["id"] if levels and isinstance(levels[0], dict) and "id" in levels[0] else DEFAULT_GROUP)
@@ -49,8 +52,13 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     placeholder_used = False
     rebuilt = Rebuilt()   # profiles and property mappings rebuilt from IFC made by other tools
     cut_boxes = {}        # element id -> world points of the solids a boolean cut out of it
-    for ifc_type, oebf_type in IFC_TO_OEBF.items():
-        for entity in model.by_type(ifc_type):
+    proxies = ([(p, archicad.proxy_type(p)) for p in model.by_type("IfcBuildingElementProxy")] if from_archicad else [])
+    proxies = [(p, t) for p, t in proxies if t]
+    groups_of_work = [(ifc_type, oebf_type, model.by_type(ifc_type)) for ifc_type, oebf_type in IFC_TO_OEBF.items()]
+    groups_of_work += [("IfcBuildingElementProxy", oebf_type, [p for p, t in proxies if t == oebf_type])
+                       for oebf_type in dict.fromkeys(t for _, t in proxies)]
+    for ifc_type, oebf_type, entities in groups_of_work:
+        for entity in entities:
             if ifc_type == "IfcCovering" and not _is_membrane_covering(entity):
                 continue
             element_id = _oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4()))
@@ -67,6 +75,10 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             (slabs if kind == "slab" else elements).append(element_id)
             groups.setdefault(parent, []).append(element_id)
             imported[element_id] = entity
+
+    if from_archicad:
+        done = sum(1 for p, _ in proxies if p in imported.values())
+        print(f"  Archicad IFC detected ({source_file.application or 'application not named'}): {done} proxies imported by classification")
 
     junctions = _restore_junctions(imported, out_dir)
     openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file)
@@ -87,9 +99,16 @@ _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _GLOBAL_ID = re.compile(r"^[0-9A-Za-z_$]{22}$")
 
 
+class _Source(str):
+    """The source file name, carrying the authoring application the file names (#132) to every _provenance call."""
+    application = None
+
+
 def _provenance(entity, source_file) -> dict:
     """Where an imported entity came from (#287). `entity` is None for an opening made from a boolean cut."""
-    doc = {"format": "ifc", "file": source_file}
+    doc = {"format": "ifc", "file": str(source_file)}
+    if getattr(source_file, "application", None):
+        doc["application"] = source_file.application
     if entity is not None:
         gid = getattr(entity, "GlobalId", None)
         if isinstance(gid, str) and _GLOBAL_ID.match(gid):
@@ -265,6 +284,9 @@ class Rebuilt:
                 key = f"{rebuild._key(target['pset'])}_{key}"
             self.mapping[key] = target
             out[key] = value
+        # presentation layer and classification (#132): a property set value of the same name wins
+        for key, value in archicad.extra_properties(entity).items():
+            out.setdefault(key, value)
         return out
 
     def profile_for(self, entity, thickness=None, height=None, centred=False) -> str:
@@ -505,7 +527,7 @@ def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, 
             "$schema": "oebf://schema/0.1/element",
             "id": element_id,
             "type": "Element",
-            "description": getattr(entity, "Name", None) or entity.is_a(),
+            "description": archicad.description(entity),
             "ifc_type": oebf_type,
             "path_id": path_id,
             "profile_id": profile_id,
@@ -561,7 +583,7 @@ def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None)
         "$schema": "oebf://schema/0.1/slab",
         "id": slab_id,
         "type": "Slab",
-        "description": getattr(entity, "Name", None) or "IfcSlab",
+        "description": archicad.description(entity, "IfcSlab"),
         "ifc_type": "IfcSlab",
         **({"function": "membrane"} if _is_membrane_covering(entity) else {}),
         "boundary_path_id": path_id,

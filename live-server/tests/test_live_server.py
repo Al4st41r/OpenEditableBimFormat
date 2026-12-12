@@ -21,13 +21,13 @@ def server(tmp_path):
     srv.shutdown()
 
 
-def call(url, method='GET', body=None):
-    req = urllib.request.Request(url, data=body, method=method)
+def call(url, method='GET', body=None, headers=None, full=False):
+    req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     try:
         with urllib.request.urlopen(req) as r:
-            return r.status, r.read()
+            return (r.status, r.read(), r.headers) if full else (r.status, r.read())
     except urllib.error.HTTPError as e:
-        return e.code, e.read()
+        return (e.code, e.read(), e.headers) if full else (e.code, e.read())
 
 
 def test_reads_a_file(server):
@@ -107,3 +107,91 @@ def test_responses_carry_nosniff_and_a_sandbox_csp(server):
     with urllib.request.urlopen(f'{base}/files/profiles/p1.svg') as r:
         assert r.headers['X-Content-Type-Options'] == 'nosniff'
         assert r.headers['Content-Security-Policy'].startswith('sandbox')
+
+
+ALLOWED = 'https://architools.drawingtable.net'
+
+
+@pytest.fixture
+def cors_server(tmp_path):
+    (tmp_path / 'model.json').write_text('{"elements": []}')
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), make_handler(tmp_path, [ALLOWED + '/']))   # trailing slash is normalised
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    yield f'http://127.0.0.1:{port}', f'127.0.0.1:{port}', tmp_path
+    srv.shutdown()
+
+
+def test_preflight_from_allowed_origin(cors_server):
+    base, _, _ = cors_server
+    code, _, h = call(f'{base}{PREFIX}/files/model.json', 'OPTIONS', headers={'Origin': ALLOWED}, full=True)
+    assert code == 204
+    assert h['Access-Control-Allow-Origin'] == ALLOWED
+    assert h['Access-Control-Allow-Credentials'] == 'true'
+    assert h['Access-Control-Allow-Methods'] == 'GET, HEAD, PUT, DELETE'
+    assert h['Access-Control-Allow-Headers'] == 'Content-Type'
+    assert h['Access-Control-Max-Age'] == '600'
+    assert h['Vary'] == 'Origin'
+    assert h['X-Content-Type-Options'] == 'nosniff'
+
+
+def test_preflight_from_other_origin_is_refused(cors_server):
+    base, _, _ = cors_server
+    for headers in ({'Origin': 'https://evil.example'}, {}):
+        code, body, h = call(f'{base}{PREFIX}/files/model.json', 'OPTIONS', headers=headers, full=True)
+        assert code == 403
+        assert body == b'bad origin'
+        assert not [k for k in h.keys() if k.lower().startswith('access-control-')]
+
+
+def test_get_from_allowed_origin_carries_cors_headers(cors_server):
+    base, _, _ = cors_server
+    _, _, h = call(f'{base}{PREFIX}/files/model.json', headers={'Origin': ALLOWED}, full=True)
+    assert h['Access-Control-Allow-Origin'] == ALLOWED
+    assert h['Access-Control-Allow-Credentials'] == 'true'
+    assert h['Vary'] == 'Origin'
+
+
+def test_get_from_other_origin_has_no_allow_origin(cors_server):
+    base, _, _ = cors_server
+    _, _, h = call(f'{base}{PREFIX}/files/model.json', headers={'Origin': 'https://evil.example'}, full=True)
+    assert 'Access-Control-Allow-Origin' not in h
+    assert h['Vary'] == 'Origin'
+
+
+def test_put_and_delete_from_foreign_origin_are_refused(cors_server):
+    base, _, root = cors_server
+    h = {'Origin': 'https://evil.example'}
+    assert call(f'{base}{PREFIX}/files/model.json', 'PUT', b'{"x": 1}', headers=h) == (403, b'bad origin')
+    assert call(f'{base}{PREFIX}/files/model.json', 'DELETE', headers=h) == (403, b'bad origin')
+    assert (root / 'model.json').read_text() == '{"elements": []}'
+
+
+def test_put_from_allowed_origin_succeeds(cors_server):
+    base, _, root = cors_server
+    assert call(f'{base}{PREFIX}/files/model.json', 'PUT', b'{"x": 1}', headers={'Origin': ALLOWED})[0] == 204
+    assert json.loads((root / 'model.json').read_text()) == {'x': 1}
+
+
+def test_put_from_own_origin_succeeds(cors_server):
+    base, host, root = cors_server
+    assert call(f'{base}{PREFIX}/files/model.json', 'PUT', b'{"x": 2}', headers={'Origin': f'http://{host}'})[0] == 204
+    assert json.loads((root / 'model.json').read_text()) == {'x': 2}
+
+
+def test_put_without_origin_succeeds(cors_server):
+    base, _, root = cors_server
+    assert call(f'{base}{PREFIX}/files/model.json', 'PUT', b'{"x": 3}')[0] == 204
+    assert json.loads((root / 'model.json').read_text()) == {'x': 3}
+
+def test_allow_origin_trailing_slash_is_normalised(tmp_path):
+    (tmp_path / 'model.json').write_text('{}')
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), make_handler(tmp_path, ['https://a.example/', 'https://b.example']))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f'http://127.0.0.1:{srv.server_address[1]}{PREFIX}/files/model.json'
+        for origin in ('https://a.example', 'https://b.example'):
+            _, _, h = call(url, headers={'Origin': origin}, full=True)
+            assert h['Access-Control-Allow-Origin'] == origin
+    finally:
+        srv.shutdown()

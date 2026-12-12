@@ -60,7 +60,7 @@ import { JunctionEditor } from './junctionEditor.js';
 import { createPropsLayout } from './propsLayout.js';
 import { DrawingTool } from './drawingTool.js';
 import { PathEditTool } from './pathEditTool.js';
-import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
+import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, liveRedirect, LIVE_ORIGIN, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
 import { ARCHIVE_ACCEPT } from '../loader/loadBundleZstd.js';
 import { icon } from '../ui/icons.js';
 import { materialLabel } from '../ui/materialNames.js';
@@ -409,14 +409,14 @@ function _showIfcMenu() {
   }));
 
   // parts per piece: a wall of several pieces as an IfcWall with one IfcBuildingElementPart per piece (#202)
-  const exportIfc = async (partsPerPiece) => {
+  const exportIfc = async (partsPerPiece, target = 'generic') => {
     if (!adapter) { statusBar.textContent = 'Open a bundle first.'; return; }
     statusBar.textContent = 'Exporting IFC…';
     try {
-      const ifcText = await exportBundleToIfc(adapter, { partsPerPiece });
+      const ifcText = await exportBundleToIfc(adapter, { partsPerPiece, target });
       let manifest = { project_name: 'model' };
       try { manifest = await adapter.readJson('manifest.json'); } catch { /* ok */ }
-      const filename = (manifest.project_name || 'model').replace(/[^a-z0-9_-]/gi, '_') + '.ifc';
+      const filename = (manifest.project_name || 'model').replace(/[^a-z0-9_-]/gi, '_') + (target === 'archicad' ? '-archicad' : '') + '.ifc';
       const blob = new Blob([ifcText], { type: 'application/x-step' });
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
@@ -433,6 +433,7 @@ function _showIfcMenu() {
   }));
   menu.appendChild(_menuItem('Export IFC', () => exportIfc(false)));
   menu.appendChild(_menuItem('Export IFC (parts per piece)', () => exportIfc(true)));
+  menu.appendChild(_menuItem('Export IFC for Archicad', () => exportIfc(false, 'archicad')));
 
   document.body.appendChild(menu);
 
@@ -2909,7 +2910,11 @@ for (const starter of STARTERS) {
 {
   const params = new URLSearchParams(window.location.search);
   if (sessionIdFromUrl()) _joinFromUrl(sessionIdFromUrl());
-  else if (params.has('live')) _openLive(params.get('live'));
+  else if (params.has('live')) {
+    // The live copy is served from its own origin once one is set (#150): go there, where the editor and API are same-origin.
+    const to = liveRedirect(LIVE_ORIGIN, location);
+    if (to) location.replace(to); else _openLive(params.get('live'));
+  }
   else if (params.has('demo')) _openStarter(starterFor(params.get('demo')));
 }
 

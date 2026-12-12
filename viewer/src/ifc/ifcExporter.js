@@ -11,6 +11,8 @@ import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, ru
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
 import { loadMapping, mappedClass, propertySets, typedValue } from './ifcPsets.js';
+import { parseStep } from './stepParser.js';
+import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITION, CLASSIFICATION_SOURCE } from './archicadProfile.js';
 
 const WALL_HEIGHT = 2.7; // default wall height (metres)
 // IfcMaterialLayer / IfcMaterialConstituent Category for each OEBF layer function (as ifc_exporter.LAYER_CATEGORY)
@@ -66,9 +68,13 @@ export function wallLayers(profile) {
  * @param {boolean} [options.partsPerPiece] — write a wall of several pieces (legs, curves, the runs of a sloping wall)
  *   as an IfcWall holding its Axis and layer set, with one IfcBuildingElementPart per piece aggregated under it,
  *   rather than one IfcWall with a multi-item body (#202)
+ * @param {'generic'|'archicad'} [options.target] — 'archicad' adds a presentation layer per layer name and the ARCHICAD
+ *   Classification to each product, as `oebf export-ifc --target archicad` (#132); an unknown target throws
  * @returns {Promise<string>} IFC STEP file content
  */
-export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {}) {
+export async function exportBundleToIfc(adapter, { partsPerPiece = false, target = 'generic' } = {}) {
+  if (target !== 'generic' && target !== 'archicad') throw new Error(`Unknown IFC export target: ${target}`);
+  const archicadItems = [];   // { id, ifcClass, props } of each product, for the Archicad profile
   const manifest = await adapter.readJson('manifest.json');
 
   let model = { elements: [], slabs: [] };
@@ -119,6 +125,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
       const id = gen.wall(elem, path, profile, matById, ctxId, { partsPerPiece, ifcClass });
       if (id) {
         gen.entityPsets(id, ifcClass, elemId, elem.properties, mapping);
+        archicadItems.push({ id, ifcClass, props: elem.properties });
         contained.get(storeyOf(elem, elemId)).push(id);
       }
     } catch (e) {
@@ -144,6 +151,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
       const id = gen.slab(slab, path, matById, ctxId, profile, kind);
       if (id) {
         gen.entityPsets(id, ifcClass, slabId, slab.properties, mapping);
+        archicadItems.push({ id, ifcClass, props: slab.properties });
         contained.get(storeyOf(slab, slabId)).push(id);
       }
     } catch (e) {
@@ -152,6 +160,8 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false } = {})
   }
 
   for (const [storeyId, ids] of contained) gen.contain(storeyId, ids);
+
+  if (target === 'archicad') gen.archicadProfile(archicadItems);
 
   return gen.toString(manifest.project_name || 'model');
 }
@@ -514,7 +524,7 @@ class IfcGen {
           `'${encodeStepString(layer.name)}'`, '$', '$', '$');
       });
       const layerSet = this._emit(this._id(), 'IFCMATERIALLAYERSET',
-        this._refs(layerIds), `'${encodeStepString(elem.description || 'Wall')}'`, '$');
+        this._refs(layerIds), `'${encodeStepString(profile?.description || profile?.id || elem.description || 'Wall')}'`, '$');
       // OEBF layers run from the left of the path to its right, the first one's left face originX from the path;
       // the wall's local Y points left, so the set's base sits originX along +Y and the layers stack towards -Y (#180).
       const usage = this._emit(this._id(), 'IFCMATERIALLAYERSETUSAGE',
@@ -866,7 +876,7 @@ class IfcGen {
         ? 'Membrane' : LAYER_CATEGORY[layer.function];
       return c ? `'${c}'` : '$';
     };
-    const setName = `'${encodeStepString(profile.name || profile.id || 'Slab')}'`;
+    const setName = `'${encodeStepString(profile.description || profile.id || 'Slab')}'`;
     let relating;
     if (!pieces.length) {
       const layerIds = layers.bands.map(b => {
@@ -921,6 +931,53 @@ class IfcGen {
   }
 
   // ── Output ───────────────────────────────────────────────────────────────
+
+  /**
+   * The Archicad profile (#132): one IFCPRESENTATIONLAYERASSIGNMENT per layer name, listing the Body shape
+   * representations of its products (and of the parts of a wall written with parts per piece), and the ARCHICAD
+   * Classification with one reference and one IFCRELASSOCIATESCLASSIFICATION per item.
+   * @param {{id:number, ifcClass:string, props:object}[]} items
+   */
+  archicadProfile(items) {
+    const byId = parseStep(`DATA;${this._lines.join('\n')}\nENDSEC;`);
+    const partsOf = new Map();   // product id -> ids of the parts aggregated under it
+    for (const e of byId.values()) {
+      if (e.type !== 'IFCRELAGGREGATES') continue;
+      const parent = e.attrs[4]?.id;
+      if (!items.some(i => i.id === parent)) continue;
+      partsOf.set(parent, (partsOf.get(parent) ?? []).concat(e.attrs[5].map(r => r.id)));
+    }
+    const bodies = pid => {
+      const prodShape = byId.get(byId.get(pid)?.attrs[6]?.id);
+      return (prodShape?.attrs[2] ?? []).filter(r => byId.get(r.id)?.attrs[1] === 'Body').map(r => r.id);
+    };
+    const layers = new Map();    // layer name -> [representation id]
+    const classes = new Map();   // item -> [product id]
+    const push = (map, key, ...ids) => map.set(key, (map.get(key) ?? []).concat(ids));
+    for (const { id, ifcClass, props } of items) {
+      const layer = layerFor(ifcClass, props);
+      for (const pid of [id, ...(partsOf.get(id) ?? [])]) {
+        push(layers, layer, ...bodies(pid));
+        const item = classificationFor(ifcClass, props);
+        if (item) push(classes, item, pid);
+      }
+    }
+    // IFC4 IfcPresentationLayerAssignment: Name, Description, AssignedItems, Identifier
+    for (const [name, reps] of layers) {
+      if (reps.length) this._emit(this._id(), 'IFCPRESENTATIONLAYERASSIGNMENT', `'${encodeStepString(name)}'`, '$', this._refs(reps), '$');
+    }
+    if (!classes.size) return;
+    // IFC4 IfcClassification: Source, Edition, EditionDate, Name, Description, Specification, ReferenceTokens
+    const system = this._emit(this._id(), 'IFCCLASSIFICATION', `'${CLASSIFICATION_SOURCE}'`, `'${CLASSIFICATION_EDITION}'`,
+      '$', `'${CLASSIFICATION_NAME}'`, '$', '$', '$');
+    for (const [item, ids] of classes) {
+      const text = `'${encodeStepString(item)}'`;
+      // IFC4 IfcClassificationReference: Location, Identification, Name, ReferencedSource, Description, Sort
+      const ref = this._emit(this._id(), 'IFCCLASSIFICATIONREFERENCE', '$', text, text, this._ref(system), '$', '$');
+      // IFC4 IfcRelAssociatesClassification: GlobalId, OwnerHistory, Name, Description, RelatedObjects, RelatingClassification
+      this._emit(this._id(), 'IFCRELASSOCIATESCLASSIFICATION', `'${_guid()}'`, '$', '$', '$', this._refs(ids), this._ref(ref));
+    }
+  }
 
   toString(projectName) {
     const now = new Date().toISOString().replace('T', 'T').slice(0, 19);

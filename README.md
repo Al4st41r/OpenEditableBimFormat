@@ -157,6 +157,7 @@ uv run oebf mcp ../example/terraced-house.oebf               # MCP server on std
 - [Bundle and repository layout](docs/bundle-layout.md) — entity directories, schemas and codebase map.
 - [Agent Skill and llms.txt](docs/agent-skill.md) — installing and updating the AI agent skill.
 - [MCP server](docs/mcp.md) — running `oebf mcp` with Claude Code or other MCP clients.
+- [Archicad workflow](docs/archicad.md) — IFC exchange with Archicad, Translator settings and limits.
 - [Project status](docs/project-status.md) — recent deliveries, known limitations and test counts.
 - [Roadmap](docs/roadmap.md) — release history and upcoming milestones.
 - [Contributing guide](CONTRIBUTING.md) — local setup, test suites, sync scripts and pull request workflow.

@@ -226,3 +226,23 @@ describe('liveCopyFor (#127: a second live copy for the membranes trial)', () =>
     expect(liveCopyFor('toString')).toBeNull();
   });
 });
+
+describe('liveRedirect (#150: the live copy on its own origin)', () => {
+  const here = { origin: 'https://architools.drawingtable.net', pathname: '/oebf/editor.html', search: '?live=membrane-trial', hash: '#x' };
+  test('an unset origin stays', async () => {
+    const { liveRedirect, LIVE_ORIGIN } = await import('./storageAdapter.js');
+    expect(LIVE_ORIGIN).toBe('');
+    expect(liveRedirect('', here)).toBeNull();
+    expect(liveRedirect(undefined, here)).toBeNull();
+  });
+  test('the same origin stays, also with a trailing slash on the setting', async () => {
+    const { liveRedirect } = await import('./storageAdapter.js');
+    expect(liveRedirect('https://architools.drawingtable.net', here)).toBeNull();
+    expect(liveRedirect('https://architools.drawingtable.net/', here)).toBeNull();
+  });
+  test('another origin gives the same path, query and hash there', async () => {
+    const { liveRedirect } = await import('./storageAdapter.js');
+    expect(liveRedirect('https://oebf-live.drawingtable.net/', here))
+      .toBe('https://oebf-live.drawingtable.net/oebf/editor.html?live=membrane-trial#x');
+  });
+});

@@ -23,6 +23,7 @@ import {
   slabOutline, bodyPoints, placeOnPath,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
+import { authoringApplication, ArchicadExtras } from './archicadImport.js';
 import { loadMapping, readPropertySets, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 
 const IFC_TO_OEBF_TYPE = {
@@ -45,7 +46,8 @@ const GLOBAL_ID = /^[0-9A-Za-z_$]{22}$/;
 
 /** Where an entity came from (#287): format, file, then the product's GlobalId and class when it has them. `e` may be null (a boolean cut). */
 function _provenance(sourceFile, e) {
-  const p = { format: 'ifc', file: sourceFile };
+  const p = { format: 'ifc', file: String(sourceFile) };
+  if (sourceFile.application) p.application = sourceFile.application;   // the authoring application (#132)
   if (e && typeof e.attrs[0] === 'string' && GLOBAL_ID.test(e.attrs[0])) p.global_id = e.attrs[0];
   if (e && IFC_CASE[e.type]) p.ifc_class = IFC_CASE[e.type];
   return p;
@@ -66,8 +68,11 @@ const GREYS = ['#8a8a8a', '#b4b4b4', '#6e6e6e', '#c8c8c8'];
  * @param {{sourceFile?: string}} [options]  — `sourceFile`: the IFC file's name, recorded in each entity's `provenance` (#287)
  * @returns {Promise<{projectName:string, elementIds:string[], slabIds:string[], openingIds:string[], materials:object[], warnings:string[]}>}
  */
-export async function importIfcText(text, adapter, { sourceFile = 'imported.ifc' } = {}) {
+export async function importIfcText(text, adapter, { sourceFile: fileName = 'imported.ifc' } = {}) {
   const entities = parseStep(text);
+  // the file name, carrying the authoring application the file names to every _provenance call (#132)
+  const sourceFile = Object.assign(new String(fileName), { application: authoringApplication(entities) });
+  const extras = new ArchicadExtras(entities);
   const reader = makeReader(entities);
 
   // Project name
@@ -102,7 +107,8 @@ export async function importIfcText(text, adapter, { sourceFile = 'imported.ifc'
   const mapping = await loadMapping(adapter);
   const rebuilt = new PropertyRebuilder(mapping);
   const usedIds = new Set();
-  const properties = e => ({ imported_from_ifc: true, ...rebuilt.properties(psets.get(e.id)) });
+  // presentation layer and classification (#132): a property set value of the same name wins
+  const properties = e => ({ imported_from_ifc: true, ...extras.properties(e, e.id), ...rebuilt.properties(psets.get(e.id)) });
   /** The entity's recorded OEBF id, unless this import or the bundle already has it (`dir`); else `fallback`. */
   const idFor = async (e, dir, fallback, label) => {
     const want = oebfIdOf(psets.get(e.id));
