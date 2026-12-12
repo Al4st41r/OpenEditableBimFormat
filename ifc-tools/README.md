@@ -39,6 +39,8 @@ uv run oebf ifc-export my-model.oebf --output model-out.ifc
 
 Converts an OEBF bundle directory back to IFC. The output opens in Revit, FreeCAD, BIMvision, or any IFC-compatible viewer.
 
+Add `--target archicad` to prepare the file for Archicad's IFC import. It writes one `IfcPresentationLayerAssignment` per layer (an element's `properties.layer`, else a default such as `OEBF - Walls`) and an `ARCHICAD Classification` item per element (`properties.archicad_classification`, else `Wall`, `Slab` and so on), so Archicad creates the layers and classifies each element on import. Everything the generic export writes is kept, so a round trip still works. Both targets name each layer set after its profile, which Archicad matches to its composites. The default tables are in `src/oebf/archicad.py`.
+
 A wall on a path of several pieces (legs, curves, or the runs of a sloping wall) is written as one `IfcWall` with a body of several items. Add `--parts-per-piece` to write it as an `IfcWall` that holds the path (its Axis) and the layer set, with one `IfcBuildingElementPart` per piece aggregated under it. The model editor's IFC menu has the same choice: Export IFC (parts per piece).
 
 ### Validate a bundle
@@ -65,6 +67,14 @@ uv run oebf pack my-model.oebf [my-model.oebfz]
 ```
 
 `unpack` writes the bundle folder (by default `NAME.oebf` beside the archive; the destination must be absent or empty). `pack` writes a Zstd-compressed tar with the folder's name as its leading component, the same layout the editor's Save produces, and the same bytes every time for the same folder. Unpacking refuses absolute paths, `..`, backslashes, links and special files, and an archive that holds more than 200 MB once decompressed (the viewer's limit); nothing is left behind when it refuses. `tools/pack_oebfz.py` is a thin wrapper around `oebf pack`.
+
+### Survey junctions and assign details
+
+```bash
+uv run oebf junctions my-model.oebf [--json] [--write] [--assign KEY=DETAIL_ID ...] [--overwrite]
+```
+
+After an IFC import a bundle has walls but few junctions. `junctions` surveys the junctions that exist and finds walls that meet without one (L corners, T junctions, crossings and straight joints, wall to wall on the same level), then groups them by type: topology, element kinds, profiles and angle. It prints one line per type with the number of junctions, how many already have a detail, and the type key. `--write` saves the junctions found to `junctions/` and lists them in `model.json`. `--assign KEY=DETAIL_ID` (repeatable; the key is split from the detail id at the last `=`) gives that detail to every junction of the type; junctions that already have a detail are kept unless `--overwrite` is set. The detail must be listed in `model.json`. The rules are pinned by `fixtures/junction-survey/` and shared with the viewer.
 
 ### Junction details in IFC
 

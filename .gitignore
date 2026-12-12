@@ -30,3 +30,7 @@ CLAUDE.md
 # Local research notes and prompt log, not published
 docs/research/2026-12-09-video-apps-review.md
 prompt-history.md
+
+# Local build settings (viewer/.env.example documents them)
+.env.local
+.env.*.local

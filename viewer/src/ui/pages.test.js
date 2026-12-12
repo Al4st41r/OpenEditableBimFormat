@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const root = new URL('../../', import.meta.url);
 const read = (f) => readFileSync(new URL(f, root), 'utf8');
-const APPS = ['viewer.html', 'editor.html', 'workspace.html'];
+const APPS = ['viewer.html', 'editor.html', 'workspace.html', 'game.html'];
 
 test('every page in viewer/ is a Vite input, so none is a 404 once deployed', () => {
   const config = read('vite.config.js');
@@ -37,11 +37,11 @@ test('pages link public files without the base, so Vite adds /oebf/ once in dev 
   }
 });
 
-test('the launch page has a card for the viewer, the model editor and the workspace, and a title of its own', () => {
+test('the launch page has a card for the viewer, the model editor, the workspace and the detail game (#131), and a title of its own', () => {
   const launch = read('launch.html');
-  expect(launch.match(/<a href="[^"]+" class="card">/g)).toHaveLength(3);
+  expect(launch.match(/<a href="[^"]+" class="card">/g)).toHaveLength(APPS.length);
   for (const app of APPS) expect(launch, app).toContain(`<a href="${app}" class="card">`);
-  for (const title of ['Viewer', 'Model editor', 'Workspace']) expect(launch, title).toContain(`<span class="card-title">${title}</span>`);
+  for (const title of ['Viewer', 'Model editor', 'Workspace', 'Detail game']) expect(launch, title).toContain(`<span class="card-title">${title}</span>`);
   const title = (html) => html.match(/<title>([^<]+)<\/title>/)[1];
   expect(title(launch)).not.toBe(title(read('index.html')));
 });

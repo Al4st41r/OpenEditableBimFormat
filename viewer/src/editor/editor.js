@@ -28,6 +28,8 @@ import {
 import { ensureDetailMaterials } from '../detail/detailMaterials.js';
 import { loadDetails, detailContext } from '../detail/loadDetails.js';
 import { junctionPoint } from '../detail/junctionPosition.js';
+import { detectJunctions, surveyJunctions, junctionKey, typeLabel, assignDetailToGroup, pathPolyline } from '../detail/junctionSurvey.js';
+import { surveySummary, addFoundLabel, distinctLevels, junctionsOfElement, formatDistance, createCycler } from './junctionSurveyView.js';
 import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
 import { refreshDetail, groupsForDetail } from './detailIntegration.js';
@@ -58,7 +60,7 @@ import { JunctionEditor } from './junctionEditor.js';
 import { createPropsLayout } from './propsLayout.js';
 import { DrawingTool } from './drawingTool.js';
 import { PathEditTool } from './pathEditTool.js';
-import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
+import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, liveRedirect, LIVE_ORIGIN, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
 import { ARCHIVE_ACCEPT } from '../loader/loadBundleZstd.js';
 import { icon } from '../ui/icons.js';
 import { materialLabel } from '../ui/materialNames.js';
@@ -341,7 +343,15 @@ _ifcInput.addEventListener('change', async () => {
     for (const id of slabIds)    if (!_modelState.slabs.includes(id))    _modelState.slabs.push(id);
 
     await _loadAndRenderBundle(adapter);
-    statusBar.textContent = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} doors and windows` : ''} from ${file.name}`;
+    const imported = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} doors and windows` : ''} from ${file.name}`;
+    statusBar.textContent = imported;
+    // Offer the junction survey when walls came in (#129): review the distinct junctions, then model their details
+    const imports = new Set(elementIds);
+    const walls = (await _surveyInputs()).elements.filter((e) => imports.has(e.id) && /^IfcWall/.test(e.ifc_type ?? '')).length;
+    if (walls > 0) {
+      await _openJunctionSurvey();
+      statusBar.textContent = `${imported}. Junction survey: review where the ${walls === 1 ? 'imported wall meets the others' : `${walls} imported walls meet`}, then model a detail for each type.`;
+    }
   } catch (e) {
     _reportError(`IFC import error: ${e.message}`);
   }
@@ -399,14 +409,14 @@ function _showIfcMenu() {
   }));
 
   // parts per piece: a wall of several pieces as an IfcWall with one IfcBuildingElementPart per piece (#202)
-  const exportIfc = async (partsPerPiece) => {
+  const exportIfc = async (partsPerPiece, target = 'generic') => {
     if (!adapter) { statusBar.textContent = 'Open a bundle first.'; return; }
     statusBar.textContent = 'Exporting IFC…';
     try {
-      const ifcText = await exportBundleToIfc(adapter, { partsPerPiece });
+      const ifcText = await exportBundleToIfc(adapter, { partsPerPiece, target });
       let manifest = { project_name: 'model' };
       try { manifest = await adapter.readJson('manifest.json'); } catch { /* ok */ }
-      const filename = (manifest.project_name || 'model').replace(/[^a-z0-9_-]/gi, '_') + '.ifc';
+      const filename = (manifest.project_name || 'model').replace(/[^a-z0-9_-]/gi, '_') + (target === 'archicad' ? '-archicad' : '') + '.ifc';
       const blob = new Blob([ifcText], { type: 'application/x-step' });
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
@@ -417,8 +427,13 @@ function _showIfcMenu() {
       _reportError(`IFC export error: ${e.message}`);
     }
   };
+  menu.appendChild(_menuItem('Survey junctions…', () => {
+    if (!adapter) { statusBar.textContent = 'Open a bundle first.'; return; }
+    _openJunctionSurvey();
+  }));
   menu.appendChild(_menuItem('Export IFC', () => exportIfc(false)));
   menu.appendChild(_menuItem('Export IFC (parts per piece)', () => exportIfc(true)));
+  menu.appendChild(_menuItem('Export IFC for Archicad', () => exportIfc(false, 'archicad')));
 
   document.body.appendChild(menu);
 
@@ -1330,6 +1345,7 @@ function _enableEditorTools() {
   document.getElementById('add-detail-btn').disabled = false;
   document.getElementById('workspace-btn').disabled = false;
   document.getElementById('add-junction-btn').disabled = false;
+  document.getElementById('survey-junctions-btn').disabled = false;
   document.getElementById('add-subassembly-btn').disabled = false;
   document.getElementById('add-material-btn').disabled = false;
   document.getElementById('default-wall-profile').disabled = false;
@@ -1566,7 +1582,7 @@ canvas.addEventListener('click', (e) => {
   if (hits.length > 0) {
     const elementId = hits[0].object.userData.elementId;
     if (_elementRegistry.has(elementId)) {
-      _selectElement(elementId);
+      _selectElement(elementId, { clickPoint: hits[0].point.clone() });   // the Junctions fold lists the nearest first (#129)
       return;
     }
   }
@@ -1625,7 +1641,11 @@ function _addMaterialToTree(mat) {
   document.getElementById('materials-list').appendChild(buildMaterialTreeItem(mat));
 }
 
-function _selectElement(id) {
+/** Where the selected element was clicked in 3D, for the element's Junctions fold (#129); null when picked otherwise. */
+let _clickPoint = null;   // { elementId, point: { x, y, z } }
+
+function _selectElement(id, { clickPoint = null } = {}) {
+  _clickPoint = clickPoint ? { elementId: id, point: { x: clickPoint.x, y: clickPoint.y, z: clickPoint.z } } : null;
   _clearProfileShown();
   // Clear edge highlight on previously selected element
   if (_selectedElementId && _selectedElementId !== id) {
@@ -1950,6 +1970,7 @@ async function _showElementProps(id) {
   _addLengthRows(view, id, reg);
   _addPathRows(view, id, reg);
   if (reg.kind === 'element') { _addOpeningRows(view, id, reg); _addObjectRows(view, id, reg); }
+  await _addJunctionRows(view, id, gen);
 }
 
 /** Every profile in the bundle, read (a profile that cannot be read is left out). */
@@ -2804,7 +2825,9 @@ window.__editor = {
   showJunction: (id) => { const j = junctionEditor?._junctions.find((x) => x.id === id); if (j) junctionEditor._showProps(j.id, j.elementIds, j.rule); return !!j; },
   status: () => statusBar.textContent,
   renderFrames: () => editorScene.renderFrames,
-  lookAt: (eye, target) => { editorScene.perspCamera.position.set(...eye); editorScene.controls.target.set(...target); editorScene.controls.update(); },   // for headless checks
+  // For headless checks. Rendering is on demand, so the camera's world matrix is only refreshed when a frame is
+  // drawn: update it here, or a worldToScreen or click straight after projects through the old view.
+  lookAt: (eye, target) => { editorScene.perspCamera.position.set(...eye); editorScene.controls.target.set(...target); editorScene.controls.update(); editorScene.perspCamera.updateMatrixWorld(); },
   registryPaths: () => [..._elementRegistry.values()].map((r) => r.pathData).filter(Boolean),
   planSnap: _planSnap,
   junctionMarkers2: () => (junctionEditor?._junctions ?? []).map((j) => ({ id: j.id, x: j.point.x, y: j.point.y })),
@@ -2813,6 +2836,7 @@ window.__editor = {
   meshInfo: (id) => editorScene.modelGroup.children.filter((c) => c.userData?.elementId === id).map((m) => ({ bondedEnds: m.userData.bondedEnds ?? [], vertices: m.geometry.attributes.position.count, planes: m.material.clippingPlanes?.length ?? 0 })),   // for headless checks (#199)
   setLength: (elementId, segIndex, text) => _applySegmentLength(elementId, segIndex, { value: text }, ''),   // for headless checks
   openJunctionDialog: _openJunctionDialog,
+  openJunctionSurvey: _openJunctionSurvey,
   openings: () => [..._openings.values()].map((o) => ({ ...o.entity, drawn: !!o.object })),
   /** X-ray state (#172): how many object parts and outlines sit inside walls, and how many draw through them. */
   xray: () => {
@@ -2822,7 +2846,9 @@ window.__editor = {
   },
   worldToScreen: (x, y, z = 0) => {
     const r = canvas.getBoundingClientRect();
-    const v = new THREE.Vector3(x, y, z).project(editorScene.getActiveCamera());
+    const camera = editorScene.getActiveCamera();
+    camera.updateMatrixWorld();   // as lookAt: no frame may have been drawn since the camera moved
+    const v = new THREE.Vector3(x, y, z).project(camera);
     return { clientX: r.left + ((v.x + 1) / 2) * r.width, clientY: r.top + ((1 - v.y) / 2) * r.height };
   },
 };
@@ -2884,7 +2910,11 @@ for (const starter of STARTERS) {
 {
   const params = new URLSearchParams(window.location.search);
   if (sessionIdFromUrl()) _joinFromUrl(sessionIdFromUrl());
-  else if (params.has('live')) _openLive(params.get('live'));
+  else if (params.has('live')) {
+    // The live copy is served from its own origin once one is set (#150): go there, where the editor and API are same-origin.
+    const to = liveRedirect(LIVE_ORIGIN, location);
+    if (to) location.replace(to); else _openLive(params.get('live'));
+  }
   else if (params.has('demo')) _openStarter(starterFor(params.get('demo')));
 }
 
@@ -3100,6 +3130,230 @@ async function _createJunctionNow(id, spec) {
   await _loadAndRenderBundle(adapter, { keepView: true });
   _focusJunction(id);
   statusBar.textContent = `Junction ${id} made${entity.detail_id ? ` with ${entity.detail_id}` : ''}.`;
+}
+
+// ── Junction survey: find where walls meet, group by type, apply a detail per type (#129) ──
+
+/**
+ * The survey's inputs: every element and slab as a polyline of its path's segment ends with its IFC type and profile,
+ * the profile widths, and the bundle's junctions. IFC types and widths are read once per load.
+ */
+async function _surveyInputs() {
+  const cache = (_bundleCtx._survey ??= { ifcTypes: new Map(), widths: new Map() });
+  const elements = [];
+  for (const [id, reg] of _elementRegistry) {
+    if (!reg.pathData || (reg.kind !== 'element' && reg.kind !== 'slab')) continue;
+    if (!cache.ifcTypes.has(id)) {
+      const entity = await readEntity(adapter, reg.kind === 'slab' ? `slabs/${id}.json` : `elements/${id}.json`).catch(() => null);
+      cache.ifcTypes.set(id, entity?.ifc_type ?? (reg.kind === 'slab' ? 'IfcSlab' : null));
+    }
+    elements.push({ id, ifc_type: cache.ifcTypes.get(id), profile_id: reg.profileId ?? null, points: pathPolyline(reg.pathData) });
+  }
+  const profiles = {};
+  for (const pid of new Set(elements.map((e) => e.profile_id).filter(Boolean))) {
+    if (!cache.widths.has(pid)) cache.widths.set(pid, (await readEntity(adapter, `profiles/${pid}.json`).catch(() => null))?.width ?? null);
+    const width = cache.widths.get(pid);
+    if (typeof width === 'number') profiles[pid] = { width };
+  }
+  const junctions = (_bundleCtx.junctions ?? []).filter((j) => Array.isArray(j.elements));
+  return { elements, profiles, junctions };
+}
+
+/** Element id -> half its profile width, for placing T junctions (junctionPoint's halfWidths). */
+function _halfWidths({ elements, profiles }) {
+  return new Map(elements.filter((e) => profiles[e.profile_id]).map((e) => [e.id, profiles[e.profile_id].width / 2]));
+}
+
+const _surveyCycler = createCycler();
+
+/** Write new junction entities, registered in model.json, as one undo step; then reload keeping the view. */
+function _writeSurveyJunctions(created, updated = []) { return journal.track(_writeSurveyJunctionsNow(created, updated)); }
+async function _writeSurveyJunctionsNow(created, updated) {
+  for (const e of [...created, ...updated]) await writeEntity(adapter, `junctions/${e.id}.json`, e);
+  if (created.length) await _updateModelJson((m) => created.reduce((acc, e) => withJunctionRegistered(acc, e.id), m));
+  await _writeModelJson();            // elements, grids and storeys added this session are in the files before the reload
+  await _loadAndRenderBundle(adapter, { keepView: true });
+}
+
+/** The Junction survey panel: counts, the junctions found where walls meet, and one row per type of junction. */
+async function _openJunctionSurvey() {
+  if (!adapter || !_bundleCtx) { statusBar.textContent = 'Open a bundle first.'; return; }
+  document.getElementById('junction-survey')?.remove();
+
+  const css = 'background:#2a2a2a;color:#ddd;border:1px solid #444;padding:3px 6px;border-radius:3px;font-size:12px';
+  const btnCss = 'padding:3px 10px;cursor:pointer;background:#333;color:#ddd;border:1px solid #555;border-radius:3px;font-size:12px';
+  const mk = (tag, props = {}, style) => { const n = Object.assign(document.createElement(tag), props); if (style) n.style.cssText = style; return n; };
+
+  // A floating panel, not a modal: Show pans the 3D view behind it
+  const panel = mk('div', { id: 'junction-survey' }, 'position:fixed;top:56px;right:16px;z-index:100;background:#1e1e1e;border:1px solid #444;border-radius:6px;padding:12px 14px;width:min(640px,calc(100vw - 32px));max-height:80vh;overflow:auto;color:#ddd;font-size:12px;box-shadow:0 4px 16px rgba(0,0,0,0.5)');
+  const head = mk('div', {}, 'display:flex;align-items:center;justify-content:space-between;margin-bottom:8px');
+  const close = mk('button', { id: 'js-close', textContent: 'Close', title: 'Close the junction survey' }, btnCss);
+  head.append(mk('h3', { textContent: 'Junction survey' }, 'margin:0;font-size:14px'), close);
+  const summary = mk('div', { id: 'js-summary' }, 'margin:0 0 8px');
+  const actions = mk('div', {}, 'display:flex;gap:10px;align-items:center;margin:0 0 8px;flex-wrap:wrap');
+  const addBtn = mk('button', { id: 'js-add-found' }, 'padding:4px 12px;cursor:pointer;background:#2a4a2a;color:#8f8;border:1px solid #555;border-radius:3px;font-size:12px');
+  const overwrite = mk('input', { id: 'js-overwrite', type: 'checkbox' });
+  const overwriteLabel = mk('label', { title: 'Apply to all also replaces a detail a junction already has' }, 'display:flex;gap:4px;align-items:center;cursor:pointer');
+  overwriteLabel.append(overwrite, document.createTextNode('Replace existing details'));
+  actions.append(addBtn, overwriteLabel);
+  const table = mk('table', { id: 'js-types' }, 'width:100%;border-collapse:collapse');
+  const note = mk('div', { id: 'js-note' }, 'opacity:0.6;margin-top:8px');
+  note.textContent = 'Model a detail for a type (New detail), come back and Apply it to all the junctions of that type. Apply to all also adds the found junctions of that type.';
+  panel.append(head, summary, actions, table, note);
+  document.body.append(panel);
+  close.addEventListener('click', () => panel.remove());
+
+  const busy = (on) => panel.querySelectorAll('button:not(#js-close), select').forEach((b) => { b.disabled = on; });
+
+  const render = async () => {
+    const inputs = await _surveyInputs();
+    const found = detectJunctions(inputs);
+    const all = [...inputs.junctions, ...found.map((f) => f.entity)];
+    const groups = surveyJunctions(all, inputs);
+    const foundById = new Map(found.map((f) => [f.id, f]));
+    const existingById = new Map(inputs.junctions.map((j) => [j.id, j]));
+    const posCtx = { ..._bundleCtx.positionCtx, followElements: true, halfWidths: _halfWidths(inputs) };
+    let detailIds = [];
+    try { detailIds = (await readEntity(adapter, 'model.json')).details ?? []; } catch { /* no model yet */ }
+    if (!panel.isConnected) return;
+
+    summary.textContent = surveySummary({ existing: inputs.junctions.length, found: found.length, types: groups.length });
+    const addLabel = addFoundLabel(found.length);
+    addBtn.textContent = addLabel ?? 'No junctions to add';
+    addBtn.disabled = !addLabel;
+    addBtn.onclick = async () => {
+      busy(true);
+      try {
+        await _writeSurveyJunctions(found.map((f) => f.entity));
+        statusBar.textContent = `Added ${found.length} junction${found.length === 1 ? '' : 's'} where walls meet.`;
+      } catch (err) { _reportError(`Junctions not added: ${err.message}`); }
+      await render();
+    };
+
+    table.replaceChildren();
+    const hr = mk('tr');
+    for (const h of ['Type', 'Count', 'With detail', 'Levels', 'Detail', '']) hr.append(mk('th', { textContent: h }, 'text-align:left;padding:3px 4px;border-bottom:1px solid #444;opacity:0.7;font-weight:normal'));
+    table.append(hr);
+    if (!groups.length) {
+      const tr = mk('tr');
+      tr.append(mk('td', { colSpan: 6, textContent: 'No junctions yet, and no walls that meet.' }, 'padding:6px 4px;opacity:0.7'));
+      table.append(tr);
+    }
+
+    for (const group of groups) {
+      const tr = mk('tr', { className: 'js-row' }, 'border-bottom:1px solid #333');
+      tr.dataset.key = group.key;
+      const cell = (content, style = '') => { const td = mk('td', {}, `padding:4px;vertical-align:middle;${style}`); td.append(content); tr.append(td); return td; };
+      const unadded = group.junction_ids.filter((id) => foundById.has(id)).length;
+
+      cell(mk('span', { className: 'js-label', textContent: typeLabel(group), title: group.key }));
+      cell(mk('span', { className: 'js-count', textContent: unadded ? `${group.junction_ids.length} (${unadded} found)` : String(group.junction_ids.length) }));
+      cell(mk('span', { className: 'js-with-detail', textContent: `${group.with_detail}${group.detail_ids.length ? ` (${group.detail_ids.join(', ')})` : ''}` }));
+      const points = group.junction_ids.map((id) => {
+        const f = foundById.get(id);
+        return f ? f.point : junctionPoint(existingById.get(id), posCtx);
+      });
+      cell(mk('span', { textContent: distinctLevels(points).map((z) => toDisplay(z)).join(', ') + ` ${unitLabel()}` }), 'white-space:nowrap');
+
+      const sel = mk('select', { className: 'js-detail' }, css);
+      for (const [value, text] of [['', '(none)'], ...detailIds.map((d) => [d, d])]) sel.append(mk('option', { value, textContent: text }));
+      if (group.detail_ids.length === 1 && detailIds.includes(group.detail_ids[0])) sel.value = group.detail_ids[0];
+      cell(sel);
+
+      const buttons = mk('div', {}, 'display:flex;gap:4px;flex-wrap:wrap');
+      const apply = mk('button', { className: 'js-apply', textContent: 'Apply to all', title: 'Use the chosen detail at every junction of this type (adds the found ones too)' }, btnCss);
+      const show = mk('button', { className: 'js-show', textContent: 'Show', title: 'Show the junctions of this type in turn' }, btnCss);
+      const newDetail = mk('button', { className: 'js-new-detail', textContent: 'New detail', title: 'Model a detail for this type in the workspace' }, btnCss);
+      buttons.append(apply, show, newDetail);
+      cell(buttons);
+      table.append(tr);
+
+      apply.addEventListener('click', async () => {
+        const detailId = sel.value;
+        if (!detailId) { statusBar.textContent = 'Choose a detail to apply first.'; return; }
+        busy(true);
+        try {
+          // The files as they are, not the loaded junctions (those carry computed geometry)
+          const raw = [];
+          for (const id of group.junction_ids) {
+            if (existingById.has(id)) raw.push(await readEntity(adapter, `junctions/${id}.json`));
+          }
+          const updated = assignDetailToGroup(raw, group, detailId, { overwrite: overwrite.checked });
+          const created = group.junction_ids.filter((id) => foundById.has(id)).map((id) => ({ ...foundById.get(id).entity, detail_id: detailId }));
+          if (!updated.length && !created.length) {
+            statusBar.textContent = `Every junction of this type already has a detail${overwrite.checked ? '' : '; tick Replace existing details to change them'}.`;
+          } else {
+            await _writeSurveyJunctions(created, updated);
+            const n = updated.length + created.length;
+            statusBar.textContent = `${detailId} applied at ${n} junction${n === 1 ? '' : 's'}.`;
+          }
+        } catch (err) { _reportError(`Detail not applied: ${err.message}`); }
+        await render();
+      });
+
+      show.addEventListener('click', () => {
+        const ids = group.junction_ids.filter((id) => existingById.has(id));
+        const id = _surveyCycler.next(group.key, ids);
+        if (!id) { statusBar.textContent = 'These junctions are only found, not yet in the bundle: add them first.'; return; }
+        _focusJunction(id);
+        statusBar.textContent = `Junction ${id} (${ids.indexOf(id) + 1} of ${ids.length}): ${typeLabel(group)}`;
+      });
+
+      newDetail.addEventListener('click', () => {
+        _openDetailEditor(null);
+        statusBar.textContent = `Model the detail for "${typeLabel(group)}" in the workspace, then come back to the junction survey and apply it.`;
+      });
+    }
+  };
+
+  try { await render(); } catch (err) { _reportError(`Junction survey failed: ${err.message}`); }
+}
+
+document.getElementById('survey-junctions-btn').addEventListener('click', () => _openJunctionSurvey());
+
+/** The element panel's Junctions fold: the junctions this element is in, nearest to where it was clicked first (#129). */
+async function _addJunctionRows(view, id, gen) {
+  if (!adapter || !_bundleCtx) return;
+  let inputs;
+  try { inputs = await _surveyInputs(); } catch { return; }
+  if (gen !== _propsGen) return;
+  const fold = view.fold('properties', 'element.junctions', 'Junctions', { open: true });
+  const btnCss = 'padding:2px 8px;cursor:pointer;background:#333;color:#ddd;border:1px solid #555;border-radius:3px;font-size:11px';
+  const mk = (tag, props = {}, style) => { const n = Object.assign(document.createElement(tag), props); if (style) n.style.cssText = style; return n; };
+
+  const posCtx = { ..._bundleCtx.positionCtx, followElements: true, halfWidths: _halfWidths(inputs) };
+  const click = _clickPoint?.elementId === id ? _clickPoint.point : null;
+  const rows = junctionsOfElement(inputs.junctions, id, (j) => junctionPoint(j, posCtx), click);
+  if (!rows.length) {
+    const empty = mk('div', { className: 'ej-empty' }, 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;opacity:0.85');
+    const survey = mk('button', { className: 'ej-survey', textContent: 'Survey junctions…' }, btnCss);
+    survey.addEventListener('click', () => _openJunctionSurvey());
+    empty.append(mk('span', { textContent: 'No junctions on this element.' }), survey);
+    fold.append(empty);
+    return;
+  }
+  const ctx = { elementsById: inputs.elements, profiles: inputs.profiles };
+  rows.forEach(({ junction: j, distance }, i) => {
+    const row = mk('div', { className: 'ej-row' }, 'padding:4px 0;border-bottom:1px solid #333');
+    row.dataset.junctionId = j.id;
+    const [topology, kinds, profs, angle] = junctionKey(j, ctx).split(':');
+    const label = typeLabel({ topology, kinds: kinds.split('+'), profiles: profs.split(topology === 'T' ? '>' : '+'), angle_deg: angle === '-' ? null : Number(angle) });
+    row.append(mk('div', { textContent: j.id }, 'font-weight:bold'));
+    row.append(mk('div', { className: 'ej-type', textContent: label }, 'opacity:0.8'));
+    row.append(mk('div', { className: 'ej-detail', textContent: j.detail_id ?? 'no detail' }, j.detail_id ? '' : 'opacity:0.6'));
+    if (i === 0 && distance != null) row.append(mk('div', { className: 'ej-distance', textContent: formatDistance(distance, toDisplay, unitLabel()) }, 'opacity:0.6'));
+    const buttons = mk('div', {}, 'display:flex;gap:4px;margin-top:3px');
+    const show = mk('button', { className: 'ej-show', textContent: 'Show' }, btnCss);
+    show.addEventListener('click', () => _focusJunction(j.id));
+    buttons.append(show);
+    if (j.detail_id) {
+      const edit = mk('button', { className: 'ej-edit-detail', textContent: 'Edit detail' }, btnCss);
+      edit.addEventListener('click', () => _openDetailEditor(j.detail_id));
+      buttons.append(edit);
+    }
+    row.append(buttons);
+    fold.append(row);
+  });
 }
 
 // ── Openings: doors and windows cut into a wall ───────────────────────────────
@@ -3493,6 +3747,7 @@ async function _commitEntityField(id, reg, entityPath, key, value) {
   try {
     const entity = applyFieldValue(await readEntity(adapter, entityPath), key, value);
     await writeEntity(adapter, entityPath, entity);
+    if (key === 'ifc_type') _bundleCtx?._survey?.ifcTypes.delete(id);   // the junction survey reads it again (#129)
     if (reg.kind === 'slab') {
       if (['material_id', 'thickness_m', 'elevation_m'].includes(key)) await _reRenderElement(id, reg.pathData);
     } else {

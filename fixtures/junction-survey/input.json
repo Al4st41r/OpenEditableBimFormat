@@ -1,0 +1,165 @@
+{
+  "description": "Shared input for junction detection and survey (#129). Used by viewer/src/detail/junctionSurvey.test.js and ifc-tools/tests/test_junction_survey.py.",
+  "profiles": {
+    "profile-ext-300": {
+      "width": 0.3
+    },
+    "profile-int-100": {
+      "width": 0.1
+    }
+  },
+  "elements": [
+    {
+      "id": "w-n",
+      "ifc_type": "IfcWall",
+      "profile_id": "profile-ext-300",
+      "points": [
+        {
+          "x": 0,
+          "y": 6,
+          "z": 0
+        },
+        {
+          "x": 8,
+          "y": 6,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "w-e",
+      "ifc_type": "IfcWall",
+      "profile_id": "profile-ext-300",
+      "points": [
+        {
+          "x": 8,
+          "y": 6,
+          "z": 0
+        },
+        {
+          "x": 8,
+          "y": 0,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "w-s",
+      "ifc_type": "IfcWall",
+      "profile_id": "profile-ext-300",
+      "points": [
+        {
+          "x": 8,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "w-w",
+      "ifc_type": "IfcWall",
+      "profile_id": "profile-ext-300",
+      "points": [
+        {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 0,
+          "y": 6,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "w-p1",
+      "ifc_type": "IfcWall",
+      "profile_id": "profile-int-100",
+      "points": [
+        {
+          "x": 4,
+          "y": 0.15,
+          "z": 0
+        },
+        {
+          "x": 4,
+          "y": 5.85,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "w-p2",
+      "ifc_type": "IfcWall",
+      "profile_id": "profile-int-100",
+      "points": [
+        {
+          "x": 0.15,
+          "y": 3,
+          "z": 0
+        },
+        {
+          "x": 3.95,
+          "y": 3,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "w-n-ff",
+      "ifc_type": "IfcWall",
+      "profile_id": "profile-ext-300",
+      "points": [
+        {
+          "x": 0,
+          "y": 6,
+          "z": 3
+        },
+        {
+          "x": 8,
+          "y": 6,
+          "z": 3
+        }
+      ]
+    },
+    {
+      "id": "w-e-ff",
+      "ifc_type": "IfcWall",
+      "profile_id": "profile-ext-300",
+      "points": [
+        {
+          "x": 8,
+          "y": 6,
+          "z": 3
+        },
+        {
+          "x": 8,
+          "y": 0,
+          "z": 3
+        }
+      ]
+    }
+  ],
+  "junctions": [
+    {
+      "$schema": "oebf://schema/0.1/junction",
+      "id": "junction-ne-gf",
+      "type": "Junction",
+      "elements": [
+        "w-n",
+        "w-e"
+      ],
+      "rule": "butt",
+      "priority": [
+        "w-e"
+      ],
+      "detail_id": "detail-corner"
+    }
+  ]
+}

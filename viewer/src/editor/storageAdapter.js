@@ -256,6 +256,25 @@ export class MemoryAdapter {
 
 // ── ServerAdapter ────────────────────────────────────────────────────────────
 
+/**
+ * The origin that serves the live editor and its API (#150), set at build time with VITE_OEBF_LIVE_ORIGIN, eg
+ * https://oebf-live.drawingtable.net. Empty (the default) keeps the live copy on the editor's own origin.
+ * The API paths stay relative: on that origin the editor and the API are same-origin.
+ */
+export const LIVE_ORIGIN = String(import.meta.env?.VITE_OEBF_LIVE_ORIGIN ?? '').trim().replace(/\/+$/, '');
+
+/**
+ * Where a page that opens a live copy should go instead, or null to stay: the same path, query and hash on the live
+ * origin, when one is set and this page is on another origin.
+ * @param {string} origin - LIVE_ORIGIN
+ * @param {{origin: string, pathname: string, search: string, hash: string}} location
+ */
+export function liveRedirect(origin, location) {
+  const o = String(origin ?? '').replace(/\/+$/, '');
+  if (!o || o === location.origin) return null;
+  return o + location.pathname + location.search + location.hash;
+}
+
 /** Where the live copy is served (nginx asks for its password). */
 export const LIVE_BASE = '/oebf-live/api/';
 

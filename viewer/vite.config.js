@@ -31,6 +31,7 @@ export default defineConfig({
         viewer:        resolve(__dirname2, 'viewer.html'),
         editor:        resolve(__dirname2, 'editor.html'),
         workspace:     resolve(__dirname2, 'workspace.html'),
+        game:          resolve(__dirname2, 'game.html'),
       },
     },
   },

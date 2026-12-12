@@ -11,8 +11,8 @@ export const BARRIERS = Object.freeze(['air', 'water', 'vapour', 'breathable']);
 export const FIRE_ROLES = Object.freeze(['firestop', 'cavity-barrier', 'fire-rated']);
 export const SHEARING_LAYERS = Object.freeze(['site', 'structure', 'skin', 'services', 'space-plan', 'stuff']);
 
-/** CI/SfB code in brackets: (21), (27), (43). One or two digits. */
-export const SFB_PATTERN = /^\(\d{1,2}\)$/;
+/** CI/SfB Table 1 code in brackets: (21), (27), (43), or a whole group with a dash, (5-). */
+export const SFB_PATTERN = /^\(\d[\d-]?\)$/;
 
 const FIELDS = ['package', 'barrier', 'fire_role', 'sequence', 'shearing_layer', 'sfb'];
 

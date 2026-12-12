@@ -9,13 +9,17 @@ The editor's ServerAdapter (viewer/src/editor/storageAdapter.js) calls:
     GET    <prefix>/list/<dir>     JSON array of the names in a folder ([] when it does not exist)
 
 It listens on 127.0.0.1 only. nginx puts it behind a password at /oebf-live/ (see docs/live-copy.md). Paths are
-checked so nothing outside the bundle folder can be read or written. Cross-site pages cannot write: PUT and DELETE
-need a CORS preflight, which this server never answers. Every response carries nosniff and a sandbox CSP, so a stored
-SVG opened directly cannot run script (#145). Writes go through a temporary file of their own and a lock per path, so
+checked so nothing outside the bundle folder can be read or written. CORS: only origins given with --allow-origin get
+a preflight answer (and Access-Control-Allow-Origin with credentials on other responses, never `*`); any other origin
+gets 403 on the preflight, so its pages cannot write. As defence in depth, a PUT or DELETE whose Origin header is
+neither allowlisted nor the server's own origin is refused with 403. Every response carries nosniff and a sandbox
+CSP, so a stored SVG opened directly cannot run script (#145). Writes go through a temporary file of their own and a lock per path, so
 two tabs writing one file at once cannot lose a request or mix their bodies (#144).
 
-The origin is shared with the other apps on the domain, so a script injected into any of them could use the browser's
-cached password: keep this to a private copy (see docs/live-copy.md).
+In production it runs behind its own host, https://oebf-live.drawingtable.net, which also serves the editor (#150):
+the editor and this server share that origin and no other app runs on it, so no other app's script can use the
+password the browser has cached. --allow-origin is for an editor hosted elsewhere; do not allow
+https://architools.drawingtable.net, as that origin is shared by every app there (see docs/live-copy.md).
 
 Run:  uv run live_server.py --root ../live/terraced-house.oebf --port 5080
 """
@@ -45,8 +49,9 @@ def resolve(root: Path, rel: str) -> Path | None:
     return target if target.is_relative_to(root) else None
 
 
-def make_handler(root: Path):
+def make_handler(root: Path, allow_origins=()):
     root = root.resolve()
+    allowed = frozenset(o.strip().rstrip('/') for o in allow_origins if o.strip())
     locks: dict[Path, threading.Lock] = {}
     locks_guard = threading.Lock()
 
@@ -65,8 +70,20 @@ def make_handler(root: Path):
             kind, _, rel = rest.partition('/')
             return kind, rel
 
-        def _send(self, code, body=b'', ctype='text/plain; charset=utf-8'):
+        def _origin(self):
+            """The request's Origin when it is allowlisted, else None."""
+            origin = self.headers.get('Origin')
+            return origin if origin in allowed else None
+
+        def _send(self, code, body=b'', ctype='text/plain; charset=utf-8', extra=()):
             self.send_response(code)
+            origin = self._origin()
+            if origin:
+                self.send_header('Access-Control-Allow-Origin', origin)
+                self.send_header('Access-Control-Allow-Credentials', 'true')
+            self.send_header('Vary', 'Origin')
+            for name, value in extra:
+                self.send_header(name, value)
             self.send_header('Content-Type', ctype)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
@@ -75,6 +92,23 @@ def make_handler(root: Path):
             self.end_headers()
             if self.command != 'HEAD':
                 self.wfile.write(body)
+
+        def _foreign_write(self):
+            """True when an Origin header names neither the allowlist nor this server's own origin."""
+            origin = self.headers.get('Origin')
+            if origin is None or origin in allowed:
+                return False
+            host = self.headers.get('Host', '')
+            return not host or origin not in (f'https://{host}', f'http://{host}')
+
+        def do_OPTIONS(self):
+            if not self._origin():
+                return self._send(403, b'bad origin')
+            return self._send(204, extra=(
+                ('Access-Control-Allow-Methods', 'GET, HEAD, PUT, DELETE'),
+                ('Access-Control-Allow-Headers', 'Content-Type'),
+                ('Access-Control-Max-Age', '600'),
+            ))
 
         def do_GET(self):
             kind, rel = self._route()
@@ -96,6 +130,8 @@ def make_handler(root: Path):
         do_HEAD = do_GET
 
         def do_PUT(self):
+            if self._foreign_write():
+                return self._send(403, b'bad origin')
             kind, rel = self._route()
             target = resolve(root, rel) if kind == 'files' else None
             if target is None:
@@ -123,6 +159,8 @@ def make_handler(root: Path):
             return self._send(204)
 
         def do_DELETE(self):
+            if self._foreign_write():
+                return self._send(403, b'bad origin')
             kind, rel = self._route()
             target = resolve(root, rel) if kind == 'files' else None
             if target is None:
@@ -143,10 +181,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--root', required=True, type=Path, help='the bundle folder to serve')
     ap.add_argument('--port', type=int, default=5080)
+    ap.add_argument('--allow-origin', action='append', default=[], metavar='ORIGIN',
+                    help='an origin allowed to call this server cross-origin, e.g. https://architools.drawingtable.net (repeatable)')
     args = ap.parse_args()
     if not (args.root / 'model.json').is_file():
         raise SystemExit(f'{args.root} has no model.json')
-    ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(args.root)).serve_forever()
+    ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(args.root, args.allow_origin)).serve_forever()
 
 
 if __name__ == '__main__':

@@ -466,7 +466,7 @@
         "package": "concrete",
         "sequence": 2,
         "shearing_layer": "structure",
-        "sfb": "(16)"
+        "sfb": "(13)"
       },
       "carbonbench_id": "concrete-rebar-90kgm3-25-ggbs",
       "carbon_match": "proxy",
@@ -494,7 +494,7 @@
         "package": "groundworks",
         "sequence": 1,
         "shearing_layer": "structure",
-        "sfb": "(16)"
+        "sfb": "(13)"
       },
       "carbonbench_id": "ground-insulation-xps",
       "carbon_match": "exact",
@@ -547,7 +547,7 @@
         "package": "timber-frame",
         "sequence": 4,
         "shearing_layer": "structure",
-        "sfb": "(21)"
+        "sfb": "(29)"
       },
       "carbonbench_id": "steel-structural",
       "carbon_match": "proxy",
@@ -624,7 +624,7 @@
         "fire_role": "firestop",
         "sequence": 5,
         "shearing_layer": "services",
-        "sfb": "(5)"
+        "sfb": "(59)"
       }
     },
     {
@@ -644,7 +644,7 @@
         "fire_role": "firestop",
         "sequence": 5,
         "shearing_layer": "services",
-        "sfb": "(5)"
+        "sfb": "(59)"
       }
     },
     {
@@ -664,7 +664,7 @@
         "fire_role": "fire-rated",
         "sequence": 5,
         "shearing_layer": "services",
-        "sfb": "(6)"
+        "sfb": "(57)"
       }
     },
     {
@@ -803,7 +803,7 @@
         "package": "groundworks",
         "sequence": 2,
         "shearing_layer": "skin",
-        "sfb": "(16)"
+        "sfb": "(13)"
       },
       "carbonbench_id": "ground-insulation-xps",
       "carbon_match": "proxy",
@@ -947,7 +947,7 @@
         "fire_role": "fire-rated",
         "sequence": 9,
         "shearing_layer": "skin",
-        "sfb": "(21)"
+        "sfb": "(48)"
       },
       "carbonbench_id": "cement-board",
       "carbon_match": "proxy",
@@ -1122,7 +1122,7 @@
         "package": "mep",
         "sequence": 5,
         "shearing_layer": "services",
-        "sfb": "(5)"
+        "sfb": "(5-)"
       },
       "carbonbench_id": "air-cavity",
       "carbon_match": "exact",
@@ -1183,7 +1183,7 @@
         ],
         "sequence": 2,
         "shearing_layer": "structure",
-        "sfb": "(16)"
+        "sfb": "(13)"
       },
       "carbonbench_id": "dpm",
       "carbon_match": "exact",
@@ -1277,7 +1277,7 @@
         ],
         "sequence": 7,
         "shearing_layer": "skin",
-        "sfb": "(47)"
+        "sfb": "(31)"
       },
       "carbonbench_id": "epdm-membrane",
       "carbon_match": "exact",
@@ -1380,7 +1380,7 @@
         "fire_role": "fire-rated",
         "sequence": 4,
         "shearing_layer": "structure",
-        "sfb": "(29)"
+        "sfb": "(28)"
       },
       "carbonbench_id": "steel-structural",
       "carbon_match": "proxy",
@@ -1399,7 +1399,7 @@
         "package": "other",
         "sequence": 5,
         "shearing_layer": "skin",
-        "sfb": "(21)"
+        "sfb": "(29)"
       }
     },
     {
@@ -1424,7 +1424,7 @@
         "package": "mep",
         "sequence": 5,
         "shearing_layer": "services",
-        "sfb": "(5)"
+        "sfb": "(52)"
       },
       "carbonbench_id": "plastic",
       "carbon_match": "proxy",
@@ -1445,7 +1445,7 @@
         "package": "timber-frame",
         "sequence": 5,
         "shearing_layer": "skin",
-        "sfb": "(28)"
+        "sfb": "(48)"
       }
     },
     {
@@ -1472,7 +1472,7 @@
         "fire_role": "fire-rated",
         "sequence": 4,
         "shearing_layer": "structure",
-        "sfb": "(29)"
+        "sfb": "(23)"
       },
       "carbonbench_id": "steel-structural",
       "carbon_match": "proxy",
@@ -1499,7 +1499,7 @@
         "package": "groundworks",
         "sequence": 1,
         "shearing_layer": "site",
-        "sfb": "(11)"
+        "sfb": "(13)"
       },
       "carbonbench_id": "granular-fill-uk-istructe",
       "carbon_match": "exact",

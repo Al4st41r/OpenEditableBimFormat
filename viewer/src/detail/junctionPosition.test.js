@@ -101,3 +101,49 @@ describe('junctionPoint: followElements', () => {
     close(p.x, 0);
   });
 });
+
+describe('junctionPoint: T junctions (#129)', () => {
+  // Through wall along y = 6 from x 0 to 8; branch from (4, 0.15) up to the through wall's face at y 5.85
+  const paths = new Map([
+    ['through', [{ x: 0, y: 6, z: 0 }, { x: 8, y: 6, z: 0 }]],
+    ['branch', [{ x: 4, y: 0.15, z: 0 }, { x: 4, y: 5.85, z: 0 }]],
+  ]);
+
+  test('the point is the branch end projected on the through wall, not the closest end points', () => {
+    const p = junctionPoint({ id: 'j', elements: ['through', 'branch'] }, { elementPaths: paths });
+    close(p.x, 4); close(p.y, 6); close(p.z, 0);
+  });
+
+  test('the element order does not matter', () => {
+    const p = junctionPoint({ id: 'j', elements: ['branch', 'through'] }, { elementPaths: paths });
+    close(p.x, 4); close(p.y, 6);
+  });
+
+  // A grid location that resolves to (0, 0): when the T does not count as meeting, followElements falls back to it
+  const located = () => ({ id: 'j', elements: ['through', 'branch'], location: rj('junctions/junction-sw-corner.json').location });
+
+  test('with followElements a T counts as meeting within the default half-width allowance', () => {
+    const p = junctionPoint(located(), { model, grids, elementPaths: paths, followElements: true });
+    close(p.x, 4); close(p.y, 6);
+  });
+
+  test('halfWidths sets the allowance per through element', () => {
+    const met = junctionPoint(located(), { model, grids, elementPaths: paths, followElements: true, halfWidths: new Map([['through', 0.15]]) });
+    close(met.x, 4); close(met.y, 6);
+    const tight = junctionPoint(located(), { model, grids, elementPaths: paths, followElements: true, halfWidths: new Map([['through', 0.05]]) });
+    close(tight.x, 0); close(tight.y, 0);
+  });
+
+  test('a branch stopping well short of the through wall does not count as meeting', () => {
+    const far = new Map(paths);
+    far.set('branch', [{ x: 4, y: 0.15, z: 0 }, { x: 4, y: 5, z: 0 }]);
+    const p = junctionPoint(located(), { model, grids, elementPaths: far, followElements: true });
+    close(p.x, 0); close(p.y, 0);
+  });
+
+  test('ends that meet still give the old midpoint', () => {
+    const l = new Map([['a', [{ x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }]], ['b', [{ x: 4.02, y: 0, z: 0 }, { x: 4.02, y: 3, z: 0 }]]]);
+    const p = junctionPoint({ id: 'j', elements: ['a', 'b'] }, { elementPaths: l });
+    close(p.x, 4.01); close(p.y, 0);
+  });
+});

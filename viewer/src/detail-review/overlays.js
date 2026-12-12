@@ -36,15 +36,17 @@ const SHEARING_COLOURS = {
 };
 
 /** CI/SfB table 1, by the first digit of the element code. */
+// Group titles as CI/SfB Table 1 (1976) words them; see docs/sfb-codes.md.
 export const SFB_GROUPS = {
   1: ['(1-) Ground, substructure', '#8c6d46'],
-  2: ['(2-) Structure, primary elements', '#3b6ea8'],
-  3: ['(3-) Secondary elements', '#4f8a8b'],
+  2: ['(2-) Primary elements, carcass', '#3b6ea8'],
+  3: ['(3-) Secondary elements, completion', '#4f8a8b'],
   4: ['(4-) Finishes', '#d9a441'],
-  5: ['(5-) Services, pipework', '#d1495b'],
-  6: ['(6-) Services, ductwork', '#e07a3f'],
+  5: ['(5-) Services, mainly piped and ducted', '#d1495b'],
+  6: ['(6-) Services, mainly electrical', '#e07a3f'],
   7: ['(7-) Fittings', '#9b6fb0'],
-  9: ['(9-) External elements', '#7a9a50'],
+  8: ['(8-) Loose furniture, equipment', '#b07a8c'],
+  9: ['(9-) External, other elements', '#7a9a50'],
 };
 
 const BARRIER_ORDER = ['water', 'air', 'vapour', 'breathable'];
