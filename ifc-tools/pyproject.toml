@@ -5,12 +5,27 @@ description = "OEBF command-line tools: IFC import and export, bundle validation
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
+keywords = ["bim", "ifc", "oebf", "aec", "architecture", "json-schema", "llm"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = [
     "click>=8.3.1",
     "ifcopenshell>=0.8.4.post1",
     "jsonschema>=4.26.0",
     "zstandard>=0.25.0",
 ]
+
+[project.urls]
+Homepage = "https://architools.drawingtable.net/oebf/"
+Repository = "https://github.com/Al4st41r/OpenEditableBimFormat"
+Issues = "https://github.com/Al4st41r/OpenEditableBimFormat/issues"
 
 [dependency-groups]
 bench = [

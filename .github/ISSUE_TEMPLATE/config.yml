@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: GitHub Discussions
+    url: https://github.com/Al4st41r/OpenEditableBimFormat/discussions
+    about: Ask questions, share models or discuss format proposals.
+  - name: Try OEBF in the browser
+    url: https://architools.drawingtable.net/oebf/editor.html?demo=nmb-two-storey
+    about: Open the 2-storey mass timber example directly in the browser with no install.

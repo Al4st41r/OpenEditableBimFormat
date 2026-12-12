@@ -1,0 +1,23 @@
+name: Feature or format proposal
+description: Propose a format addition, tool capability or workflow improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to model, edit or automate that OEBF cannot do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      description: Describe the schema fields, CLI behaviour or UI change you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: ifc
+    attributes:
+      label: IFC or interoperability considerations
+      description: Optional. Note how this maps to IFC 4x3 or other open formats if relevant.

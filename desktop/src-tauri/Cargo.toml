@@ -2,6 +2,7 @@
 name = "oebf-desktop"
 version = "0.1.0"
 description = "OEBF desktop viewer: reloads when files in the open bundle change"
+license = "Apache-2.0"
 edition = "2021"
 publish = false
 

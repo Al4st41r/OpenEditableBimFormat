@@ -2,12 +2,19 @@
 
 Python CLI for converting between IFC 4x3 and OEBF bundles, using [IfcOpenShell](https://ifcopenshell.org/).
 
-## Requirements
+## Quick Start (No Clone Required)
 
-- Python 3.12+
-- [uv](https://docs.astral.sh/uv/)
+Run directly with [uv](https://docs.astral.sh/uv/) (Python 3.12+):
 
-## Setup
+```bash
+# Run once without cloning
+uvx --from "git+https://github.com/Al4st41r/OpenEditableBimFormat#subdirectory=ifc-tools" oebf validate my-model.oebf
+
+# Or install the CLI permanently
+uv tool install "git+https://github.com/Al4st41r/OpenEditableBimFormat#subdirectory=ifc-tools"
+```
+
+## Local Development Setup
 
 ```bash
 cd ifc-tools
@@ -80,6 +87,4 @@ uv run pytest
 | Space | `IfcSpace` |
 | Profile layers | `IfcMaterialLayerSet` |
 
-## Planned
-
-- Browser-based IFC converter (WASM or server-side) so users can convert files without a local Python install.
+For browser-based IFC 4x3 import and export with no local Python install, open the [Model Editor](https://architools.drawingtable.net/oebf/editor.html).
