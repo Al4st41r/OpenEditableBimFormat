@@ -2824,7 +2824,9 @@ window.__editor = {
   showJunction: (id) => { const j = junctionEditor?._junctions.find((x) => x.id === id); if (j) junctionEditor._showProps(j.id, j.elementIds, j.rule); return !!j; },
   status: () => statusBar.textContent,
   renderFrames: () => editorScene.renderFrames,
-  lookAt: (eye, target) => { editorScene.perspCamera.position.set(...eye); editorScene.controls.target.set(...target); editorScene.controls.update(); },   // for headless checks
+  // For headless checks. Rendering is on demand, so the camera's world matrix is only refreshed when a frame is
+  // drawn: update it here, or a worldToScreen or click straight after projects through the old view.
+  lookAt: (eye, target) => { editorScene.perspCamera.position.set(...eye); editorScene.controls.target.set(...target); editorScene.controls.update(); editorScene.perspCamera.updateMatrixWorld(); },
   registryPaths: () => [..._elementRegistry.values()].map((r) => r.pathData).filter(Boolean),
   planSnap: _planSnap,
   junctionMarkers2: () => (junctionEditor?._junctions ?? []).map((j) => ({ id: j.id, x: j.point.x, y: j.point.y })),
@@ -2843,7 +2845,9 @@ window.__editor = {
   },
   worldToScreen: (x, y, z = 0) => {
     const r = canvas.getBoundingClientRect();
-    const v = new THREE.Vector3(x, y, z).project(editorScene.getActiveCamera());
+    const camera = editorScene.getActiveCamera();
+    camera.updateMatrixWorld();   // as lookAt: no frame may have been drawn since the camera moved
+    const v = new THREE.Vector3(x, y, z).project(camera);
     return { clientX: r.left + ((v.x + 1) / 2) * r.width, clientY: r.top + ((1 - v.y) / 2) * r.height };
   },
 };
