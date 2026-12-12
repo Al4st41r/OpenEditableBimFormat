@@ -32,6 +32,7 @@ import { gridDrop } from './scene/renderMode.js';
 import { fitPerspective } from './scene/fitCamera.js';
 import { createLiveReload, formatLastUpdated } from './desktop/liveReload.js';
 import { isDesktop, initialBundle, openBundle, readBundleJson, onBundleChanged } from './desktop/tauriBridge.js';
+import { starterFor } from './editor/starters.js';
 
 renderIcons();
 
@@ -103,9 +104,8 @@ statusEl.textContent = 'Viewer ready — open a .oebf folder to begin';
 
 let currentGroup = null;
 let currentDirHandle = null;
-/** True while the demo is shown: View profiles then opens the same bundle, served beside the app, by URL. */
-let demoLoaded = false;
-const DEMO_BUNDLE = 'terraced-house.oebf';
+/** Name of the served demo bundle while loaded (eg 'terraced-house.oebf'), or null. */
+let demoBundle = null;
 const editProfilesBtn = document.getElementById('edit-profiles-btn');
 
 function _clearScene() {
@@ -261,7 +261,7 @@ async function _openDesktopBundle(path) {
       return;
     }
     currentDirHandle = null;
-    demoLoaded = false;
+    demoBundle = null;
     editProfilesBtn.disabled = true; // the workspace cannot read a desktop folder yet
     statusEl.textContent = 'Loading…';
     const r = await _loadDesktopBundle({ frame: true });
@@ -273,8 +273,31 @@ async function _openDesktopBundle(path) {
   }
 }
 
+async function _loadDemo(id = null) {
+  const starter = starterFor(id);
+  _stopLiveReload();
+  statusEl.textContent = `Loading ${starter.title.toLowerCase()}…`;
+  try {
+    const resp = await fetch(import.meta.env.BASE_URL + starter.file);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const file = new File([blob], starter.file);
+    const result = await loadBundleZstd(file);
+    _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects);
+    currentDirHandle = null;
+    demoBundle = `${starter.id}.oebf`;
+    editProfilesBtn.disabled = false;
+  } catch (err) {
+    statusEl.textContent = `Error: ${err.message}`;
+    console.error(err);
+  }
+}
+
 if (desktop) {
   initialBundle().then((path) => { if (path) return _openDesktopBundle(path); }).catch((err) => console.error(err));
+} else {
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('demo')) _loadDemo(params.get('demo'));
 }
 
 document.getElementById('open-dir-btn').addEventListener('click', async () => {
@@ -287,7 +310,7 @@ document.getElementById('open-dir-btn').addEventListener('click', async () => {
   try {
     const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
     currentDirHandle = dirHandle;
-    demoLoaded = false;
+    demoBundle = null;
     editProfilesBtn.disabled = false;
     statusEl.textContent = 'Loading…';
     const { meshes, manifest, junctions, arrays, grids, openings, objects, materials } = await loadBundle(dirHandle);
@@ -302,24 +325,7 @@ document.getElementById('open-dir-btn').addEventListener('click', async () => {
   }
 });
 
-document.getElementById('load-demo-btn').addEventListener('click', async () => {
-  _stopLiveReload();
-  statusEl.textContent = 'Loading demo…';
-  try {
-    const resp = await fetch(import.meta.env.BASE_URL + 'terraced-house.oebfz');
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const blob = await resp.blob();
-    const file = new File([blob], 'terraced-house.oebfz');
-    const result = await loadBundleZstd(file);
-    _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects);
-    currentDirHandle = null;
-    demoLoaded = true;
-    editProfilesBtn.disabled = false;
-  } catch (err) {
-    statusEl.textContent = `Error: ${err.message}`;
-    console.error(err);
-  }
-});
+document.getElementById('load-demo-btn').addEventListener('click', () => _loadDemo());
 
 document.getElementById('open-file-btn').addEventListener('click', () => {
   const input = document.createElement('input');
@@ -334,7 +340,7 @@ document.getElementById('open-file-btn').addEventListener('click', () => {
       const result = await loadBundleZstd(file);
       _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects);
       currentDirHandle = null;
-      demoLoaded = false;
+      demoBundle = null;
       editProfilesBtn.disabled = true;
     } catch (err) {
       statusEl.textContent = `Error: ${err.message}`;
@@ -347,8 +353,8 @@ document.getElementById('open-file-btn').addEventListener('click', () => {
 editProfilesBtn.addEventListener('click', () => {
   // The profiles are edited in the workspace (#227). The served example opens there by name; a folder or archive the
   // viewer holds cannot be handed to another page (the viewer has no session), so it is opened again there.
-  if (demoLoaded) {
-    window.open(`${import.meta.env.BASE_URL}workspace.html?bundle=${DEMO_BUNDLE}`, '_blank', 'noopener');
+  if (demoBundle) {
+    window.open(`${import.meta.env.BASE_URL}workspace.html?bundle=${demoBundle}`, '_blank', 'noopener');
     return;
   }
   window.open(`${import.meta.env.BASE_URL}workspace.html`, '_blank', 'noopener');

@@ -152,9 +152,11 @@ test('adding an axis to the secondary grid leaves the structural grid, its eleva
   await page.locator('#grids-list .tree-item .tree-item-name', { hasText: /Secondary grid/ }).first().dispatchEvent('click');
   await answer({ direction: 'y', offset: '10500', label: '4-5' });
   await page.locator('#add-grid-btn').dispatchEvent('click');
-  await page.waitForTimeout(500);
 
   const read = (rel) => page.evaluate((p) => JSON.parse(window.__editor.adapter()._map.get(p)), rel);
+  // The write is asynchronous; a fixed wait was too short on a slow CI runner, so wait for the axis itself.
+  await expect.poll(async () => (await read('grids/grid-secondary.json')).axes.some((a) => a.id === '4-5'),
+    { timeout: 10_000 }).toBe(true);
   const structural = await read('grids/grid-structural.json');
   const secondary = await read('grids/grid-secondary.json');
   expect(structural).toEqual(rj('grids/grid-structural.json'));          // untouched, elevations and all

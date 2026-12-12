@@ -1,0 +1,213 @@
+{
+  "description": "Expected output for input.json. groups is the survey of the existing junctions plus the detected ones.",
+  "detected": [
+    {
+      "id": "junction-l-1",
+      "topology": "L",
+      "elements": [
+        "w-e",
+        "w-s"
+      ],
+      "priority": [
+        "w-s"
+      ],
+      "point": {
+        "x": 8,
+        "y": 0,
+        "z": 0
+      },
+      "angle_deg": 90,
+      "key": "L:wall+wall:profile-ext-300+profile-ext-300:90"
+    },
+    {
+      "id": "junction-l-2",
+      "topology": "L",
+      "elements": [
+        "w-e-ff",
+        "w-n-ff"
+      ],
+      "priority": [
+        "w-n-ff"
+      ],
+      "point": {
+        "x": 8,
+        "y": 6,
+        "z": 3
+      },
+      "angle_deg": 90,
+      "key": "L:wall+wall:profile-ext-300+profile-ext-300:90"
+    },
+    {
+      "id": "junction-t-1",
+      "topology": "T",
+      "elements": [
+        "w-n",
+        "w-p1"
+      ],
+      "priority": [
+        "w-n"
+      ],
+      "point": {
+        "x": 4,
+        "y": 6,
+        "z": 0
+      },
+      "angle_deg": 90,
+      "key": "T:wall+wall:profile-ext-300>profile-int-100:90"
+    },
+    {
+      "id": "junction-l-3",
+      "topology": "L",
+      "elements": [
+        "w-n",
+        "w-w"
+      ],
+      "priority": [
+        "w-n"
+      ],
+      "point": {
+        "x": 0,
+        "y": 6,
+        "z": 0
+      },
+      "angle_deg": 90,
+      "key": "L:wall+wall:profile-ext-300+profile-ext-300:90"
+    },
+    {
+      "id": "junction-t-2",
+      "topology": "T",
+      "elements": [
+        "w-p1",
+        "w-p2"
+      ],
+      "priority": [
+        "w-p1"
+      ],
+      "point": {
+        "x": 4,
+        "y": 3,
+        "z": 0
+      },
+      "angle_deg": 90,
+      "key": "T:wall+wall:profile-int-100>profile-int-100:90"
+    },
+    {
+      "id": "junction-t-3",
+      "topology": "T",
+      "elements": [
+        "w-s",
+        "w-p1"
+      ],
+      "priority": [
+        "w-s"
+      ],
+      "point": {
+        "x": 4,
+        "y": 0,
+        "z": 0
+      },
+      "angle_deg": 90,
+      "key": "T:wall+wall:profile-ext-300>profile-int-100:90"
+    },
+    {
+      "id": "junction-t-4",
+      "topology": "T",
+      "elements": [
+        "w-w",
+        "w-p2"
+      ],
+      "priority": [
+        "w-w"
+      ],
+      "point": {
+        "x": 0,
+        "y": 3,
+        "z": 0
+      },
+      "angle_deg": 90,
+      "key": "T:wall+wall:profile-ext-300>profile-int-100:90"
+    },
+    {
+      "id": "junction-l-4",
+      "topology": "L",
+      "elements": [
+        "w-s",
+        "w-w"
+      ],
+      "priority": [
+        "w-s"
+      ],
+      "point": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "angle_deg": 90,
+      "key": "L:wall+wall:profile-ext-300+profile-ext-300:90"
+    }
+  ],
+  "groups": [
+    {
+      "key": "L:wall+wall:profile-ext-300+profile-ext-300:90",
+      "topology": "L",
+      "kinds": [
+        "wall",
+        "wall"
+      ],
+      "profiles": [
+        "profile-ext-300",
+        "profile-ext-300"
+      ],
+      "angle_deg": 90,
+      "junction_ids": [
+        "junction-l-1",
+        "junction-l-2",
+        "junction-l-3",
+        "junction-l-4",
+        "junction-ne-gf"
+      ],
+      "with_detail": 1,
+      "detail_ids": [
+        "detail-corner"
+      ]
+    },
+    {
+      "key": "T:wall+wall:profile-ext-300>profile-int-100:90",
+      "topology": "T",
+      "kinds": [
+        "wall",
+        "wall"
+      ],
+      "profiles": [
+        "profile-ext-300",
+        "profile-int-100"
+      ],
+      "angle_deg": 90,
+      "junction_ids": [
+        "junction-t-1",
+        "junction-t-3",
+        "junction-t-4"
+      ],
+      "with_detail": 0,
+      "detail_ids": []
+    },
+    {
+      "key": "T:wall+wall:profile-int-100>profile-int-100:90",
+      "topology": "T",
+      "kinds": [
+        "wall",
+        "wall"
+      ],
+      "profiles": [
+        "profile-int-100",
+        "profile-int-100"
+      ],
+      "angle_deg": 90,
+      "junction_ids": [
+        "junction-t-2"
+      ],
+      "with_detail": 0,
+      "detail_ids": []
+    }
+  ]
+}

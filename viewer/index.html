@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OEBF — Open Editable BIM Format</title>
-  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/fonts/barlow.css">
   <style>
     :root {
@@ -94,6 +94,7 @@
     .cta-group {
       margin-top: 48px;
       display: flex;
+      flex-wrap: wrap;
       gap: 16px;
     }
     .btn {
@@ -107,6 +108,62 @@
     .btn-primary { background: var(--accent); color: white; }
     .btn-secondary { background: var(--card-bg); color: var(--fg); border: 1px solid var(--border); }
     .btn:hover { transform: translateY(-2px); opacity: 1; }
+
+    /* ── Examples Gallery ── */
+    .section-intro {
+      color: var(--fg-muted);
+      font-size: 16px;
+      max-width: 680px;
+      margin-bottom: 32px;
+    }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 24px;
+    }
+    .gallery-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      color: var(--fg);
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .gallery-card:hover {
+      border-color: #3a3a3a;
+      transform: translateY(-2px);
+      opacity: 1;
+    }
+    .gallery-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-bottom: 1px solid var(--border);
+    }
+    .gallery-card-body {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .gallery-card-tag {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .gallery-card-body h3 {
+      font-size: 17px;
+      font-weight: 700;
+    }
+    .gallery-card-body p {
+      font-size: 14px;
+      color: var(--fg-muted);
+      line-height: 1.5;
+    }
 
     /* ── Features ── */
     .grid {
@@ -181,10 +238,14 @@
     }
 
     @media (max-width: 768px) {
-      .hero h1 { font-size: 48px; }
+      .container { padding: 0 20px; }
+      .hero h1 { font-size: 40px; }
       .split { flex-direction: column; gap: 40px; }
+      .split-visual { width: 100%; min-width: 0; }
+      .gallery-grid { grid-template-columns: 1fr; }
       header { flex-direction: column; gap: 24px; align-items: flex-start; }
       nav { flex-wrap: wrap; gap: 16px; }
+      footer { flex-direction: column; gap: 16px; align-items: flex-start; }
     }
   </style>
 </head>
@@ -194,14 +255,14 @@
     <header>
       <div class="logo">OEBF</div>
       <nav>
+        <a href="#examples">Examples</a>
         <a href="#what">What is OEBF</a>
         <a href="#why">Why use it</a>
-        <a href="#use-cases">Use cases</a>
         <a href="#tech">Tech stack</a>
-        <a href="#ifc-tools">IFC tools</a>
-        <a href="#format">Format</a>
-        <a href="https://github.com/Al4st41r/OpenEditableBimFormat" target="_blank">GitHub</a>
-        <a href="https://github.com/Al4st41r/OpenEditableBimFormat/tree/main/docs" target="_blank">Documentation</a>
+        <a href="#ifc-tools">CLI and IFC</a>
+        <a href="launch.html">Applications</a>
+        <a href="https://github.com/Al4st41r/OpenEditableBimFormat" target="_blank" rel="noopener">GitHub</a>
+        <a href="llms.txt">llms.txt</a>
       </nav>
     </header>
 
@@ -209,12 +270,54 @@
       <p class="hero-label">Open Editable BIM Format</p>
       <h1>A path-first, human-readable building model format.</h1>
       <p class="hero-sub">
-        OEBF is a schematised JSON directory bundle designed for direct editing by people and language models. 
-        It prioritises detailed 3D junctions, interoperability, and version control.
+        OEBF is a schematised JSON and SVG directory bundle designed for direct editing by people and language models.
+        It prioritises first-class construction details and junctions, IFC interoperability and version control.
       </p>
       <div class="cta-group">
-        <a href="launch.html" class="btn btn-primary">Launch Applications</a>
-        <a href="https://github.com/Al4st41r/OpenEditableBimFormat" class="btn btn-secondary">View Source</a>
+        <a href="editor.html?demo=nmb-two-storey" class="btn btn-primary">Try Example in Browser</a>
+        <a href="launch.html" class="btn btn-secondary">All Applications</a>
+        <a href="https://github.com/Al4st41r/OpenEditableBimFormat" class="btn btn-secondary" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </section>
+
+    <section id="examples" class="border-bottom">
+      <h2>Examples — try in your browser</h2>
+      <p class="section-intro">
+        Open any reference bundle directly in your browser with no installation or account.
+      </p>
+      <div class="gallery-grid">
+        <a href="workspace.html?bundle=nmb-two-storey.oebf&detail=detail-nmb-ew-slab-edge-section&mode=review" class="gallery-card">
+          <img src="screenshots/workspace-review.jpg" alt="OEBF workspace review mode showing a 1:5 external wall slab-edge detail beside its 3D axonometric view and material schedule" loading="lazy">
+          <div class="gallery-card-body">
+            <span class="gallery-card-tag">Workspace · Review Mode</span>
+            <h3>Slab-edge detail and overlays</h3>
+            <p>1:5 2D section beside a live 3D axonometric with package, waterproofing, fire and embodied carbon overlays.</p>
+          </div>
+        </a>
+        <a href="editor.html?demo=nmb-two-storey" class="gallery-card">
+          <img src="screenshots/editor-nmb.jpg" alt="OEBF 3D model editor showing the 2-storey mass timber building" loading="lazy">
+          <div class="gallery-card-body">
+            <span class="gallery-card-tag">Model Editor · 3D</span>
+            <h3>2-storey mass timber building</h3>
+            <p>59 classified materials, 31 construction details and 41 placed junctions on a structural and secondary grid.</p>
+          </div>
+        </a>
+        <a href="workspace.html?bundle=nmb-two-storey.oebf&detail=detail-nmb-ew-slab-edge-section" class="gallery-card">
+          <img src="screenshots/workspace-detail.jpg" alt="OEBF workspace detail editor showing 2D hatched detail canvas beside 3D view" loading="lazy">
+          <div class="gallery-card-body">
+            <span class="gallery-card-tag">Workspace · Detail Editor</span>
+            <h3>Edit profiles and junction details</h3>
+            <p>Author layered wall and slab profiles and parametric construction details with live 3D updates.</p>
+          </div>
+        </a>
+        <a href="editor.html?demo=terraced-house" class="gallery-card">
+          <img src="screenshots/editor-terraced-house.jpg" alt="OEBF 3D model editor showing the 1-storey terraced house cavity wall example" loading="lazy">
+          <div class="gallery-card-body">
+            <span class="gallery-card-tag">Model Editor · Starter</span>
+            <h3>1-storey terraced house</h3>
+            <p>Compact cavity-wall reference model with CSG door opening, 24 wall ties and bonded corner detail.</p>
+          </div>
+        </a>
       </div>
     </section>
 
@@ -313,8 +416,8 @@
           <p>Every entity type is defined by a strict schema, ensuring format integrity and providing immediate validation for human and AI editors.</p>
         </div>
         <div class="feature">
-          <h3>IfcOpenShell</h3>
-          <p>A Python CLI converts between IFC 4x3 and OEBF bundles. Walls, slabs, storeys, and material layer sets are mapped automatically. A browser-based converter is planned.</p>
+          <h3>IFC 4x3 Round-Trip</h3>
+          <p>Both the browser editor and the Python CLI (IfcOpenShell) import and export IFC 4x3, preserving wall axes, layered build-ups, property sets and provenance.</p>
         </div>
       </div>
     </section>
@@ -349,20 +452,20 @@
           </p>
         </div>
         <div class="split-visual">
-          <div class="code-block"><span style="color:#555;"># Setup (Python 3.12+ and uv required)</span>
-cd ifc-tools
-uv sync
+          <div class="code-block"><span style="color:#555;"># Validate without cloning (requires uv)</span>
+uvx --from "git+https://github.com/Al4st41r/OpenEditableBimFormat#subdirectory=ifc-tools" \
+  oebf validate my-model.oebf
 
-<span style="color:#555;"># Import IFC → OEBF</span>
-uv run oebf ifc-import model.ifc \
-  --output my-model.oebf
+<span style="color:#555;"># Add the AI Agent Skill</span>
+npx skills add Al4st41r/OpenEditableBimFormat
 
-<span style="color:#555;"># Export OEBF → IFC</span>
-uv run oebf ifc-export my-model.oebf \
-  --output model-out.ifc
+<span style="color:#555;"># Import and export IFC 4x3</span>
+oebf ifc-import model.ifc --output my-model.oebf
+oebf ifc-export my-model.oebf --output model-out.ifc
 
-<span style="color:#555;"># Run tests</span>
-uv run pytest</div>
+<span style="color:#555;"># Design-rule checks and MCP server</span>
+oebf check my-model.oebf --json
+oebf mcp my-model.oebf</div>
         </div>
       </div>
     </section>
@@ -400,9 +503,11 @@ uv run pytest</div>
     <footer class="border-top">
       <div class="logo">OEBF</div>
       <div>
-        <span>v0.2-alpha</span>
-        <span style="margin: 0 16px;">·</span>
-        <a href="https://github.com/Al4st41r/OpenEditableBimFormat" target="_blank">GitHub</a>
+        <span>v0.4 · Code: Apache-2.0 · Format: CC0 1.0</span>
+        <span style="margin: 0 12px;">·</span>
+        <a href="llms.txt">llms.txt</a>
+        <span style="margin: 0 12px;">·</span>
+        <a href="https://github.com/Al4st41r/OpenEditableBimFormat" target="_blank" rel="noopener">GitHub</a>
       </div>
     </footer>
   </div>

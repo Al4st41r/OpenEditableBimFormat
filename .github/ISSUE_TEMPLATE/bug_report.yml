@@ -1,0 +1,44 @@
+name: Bug report
+description: Report broken geometry, IFC round-trip errors, validation bugs or UI defects
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: Describe the defect clearly and concisely.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the example bundle or minimal JSON/IFC snippet and the exact command or URL.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Format / JSON Schema
+        - Model editor (editor.html)
+        - Workspace (workspace.html)
+        - 3D viewer (viewer.html)
+        - Python CLI (ifc-tools)
+        - MCP server / Agent Skill
+        - Desktop app (Tauri)
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser or Python version, OS and commit hash (or live URL).

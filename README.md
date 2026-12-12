@@ -1,198 +1,203 @@
-# OpenEditableBimFormat
+# OpenEditableBimFormat (OEBF)
 
-![CI](https://github.com/Al4st41r/OpenEditableBimFormat/actions/workflows/ci.yml/badge.svg)
+[![CI](https://github.com/Al4st41r/OpenEditableBimFormat/actions/workflows/ci.yml/badge.svg)](https://github.com/Al4st41r/OpenEditableBimFormat/actions/workflows/ci.yml)
+[![Software Licence: Apache-2.0](https://img.shields.io/badge/code-Apache--2.0-blue.svg)](LICENSE)
+[![Format Licence: CC0](https://img.shields.io/badge/format-CC0%201.0-lightgrey.svg)](spec/schema/LICENSE)
+[![Live Apps](https://img.shields.io/badge/try%20live-architools.drawingtable.net-2a6f97.svg)](https://architools.drawingtable.net/oebf/editor.html?demo=nmb-two-storey)
 
-An open, plain-text BIM bundle format designed for direct editing by LLMs and agentic coding tools.
+An open, plain-text BIM bundle format (JSON and SVG) with path-first geometry, first-class construction details and junctions, and direct editing tools for people and language models.
 
----
+![OEBF workspace showing a 1:5 external wall slab-edge construction detail beside its 3D axonometric view and material schedule](docs/assets/workspace-review.png)
 
-## Why OEBF
-
-Existing BIM formats are not designed for inspection or editing by humans or language models. IFC files are large, structured XML or binary STEP files that require specialist software to open. Revit's `.rvt` is entirely proprietary and binary. Neither format can be meaningfully read in a text editor, diffed in version control, or edited by a language model without a dedicated parser.
-
-OEBF takes a different approach. A model is a directory bundle — a folder with a `.oebf` extension — containing one JSON file per entity and one SVG file per profile. Every entity has a human-readable slug ID (`wall-south-gf`, not a GUID), a `$schema` field pointing to a JSON Schema definition, and a `description` field. An LLM can open any file in the bundle and understand exactly what it is looking at.
-
-The core modelling principle is path-first geometry: every building element is defined by sweeping a 2D profile along a 3D path. Walls, beams, rafters, pipes, and skirting boards all follow the same pattern. This constraint makes the format consistent, predictable, and easy for both humans and models to reason about. A junction — where two elements meet — is a first-class entity in its own file, not an implicit consequence of geometry overlap. The result is a format where a language model can edit a wall length, change a profile assembly, or reposition a junction by editing plain JSON, and see the result in the web viewer or editor.
+*Workspace (review mode): a 1:5 external wall slab-edge detail beside its synchronised 3D axonometric view, grid locations and material schedule in the 2-storey mass timber reference bundle.*
 
 ---
 
-## Key Features
+## Try It in Your Browser (No Install)
 
-- Plain-text JSON + SVG directory bundle — no binary files, no proprietary containers
-- One entity per file, human-readable slug IDs (not GUIDs)
-- `$schema` field in every entity file for offline JSON Schema validation
-- Path-first geometry: all elements are profiles swept along paths
-- First-class junctions (butt, mitre, custom geometry) with explicit trim rules
-- Parametric arrays (fence posts, rafters) — computed at load time, never expanded to instance lists
-- Structural grids as first-class entities with IFC mapping
-- Project-level material library in a single `materials/library.json` with IFC name mapping
-- `OEBF-GUIDE.md` embedded in every bundle to provide LLM editing context without external documentation
-- Reusable construction details placed at junctions by grid location and level
-- IFC 4x3 import and export, both in the browser editor and through the Python CLI (IfcOpenShell)
-- `oebf validate` checks a bundle (folder or `.oebfz`) against its schemas and cross-references, `oebf check` adds design rules (openings, details, membranes), and `oebf pack` and `oebf unpack` convert between the two; `oebf apply` runs a validated batch of commands (`spec/commands.json`)
-- `oebf mcp` serves a bundle folder to MCP clients such as Claude Code: the AI palette's tools, staged and validated, written by `commit` as one undo step (see `docs/mcp.md`)
-- An Agent Skill (`skills/oebf`) and `llms.txt` give an AI agent the OEBF guide on demand, so it can edit a bundle and check it with `oebf validate` (see `docs/agent-skill.md`)
-- Browser apps: a 3D viewer, and two editing windows on one bundle — the 3D model editor and the workspace (profiles, details and their 3D views, with analytical review overlays as a mode)
-- Desktop wrapper: Tauri v2 with live file watching (planned, Issue #10)
-- JSON Schema draft-07 validation for all entity types, schemas embedded in every bundle
+Every example opens directly in the browser with no download, account or installation.
 
----
+- **[Open the 2-storey mass timber model in the 3D editor](https://architools.drawingtable.net/oebf/editor.html?demo=nmb-two-storey)** — 59 materials, 31 construction details and 41 placed junctions on a structural grid.
+- **[Open the 1-storey terraced house in the 3D editor](https://architools.drawingtable.net/oebf/editor.html?demo=terraced-house)** — compact cavity-wall example with openings, wall ties and corner details.
+- **[Inspect a 2D and 3D construction detail in the workspace](https://architools.drawingtable.net/oebf/workspace.html?bundle=nmb-two-storey.oebf&detail=detail-nmb-ew-slab-edge-section)** — edit profile layers and detail regions with live 3D feedback.
+- **[Open detail review mode](https://architools.drawingtable.net/oebf/workspace.html?bundle=nmb-two-storey.oebf&detail=detail-nmb-ew-slab-edge-section&mode=review)** — analytical overlays for subcontractor packages, waterproofing, fire strategy, embodied carbon (kg CO₂e) and construction sequence.
+- **[Inspect a coursed brickwork corner detail](https://architools.drawingtable.net/oebf/workspace.html?bundle=terraced-house.oebf&detail=detail-corner-cavity-butt)** — interlocking brick courses at a right-angle cavity corner.
+- **[Overview and all applications](https://architools.drawingtable.net/oebf/)** — viewer, model editor and workspace.
 
-## Project Structure
+![OEBF 3D model editor showing the 2-storey mass timber building](docs/assets/editor-nmb.png)
 
-### Bundle directory layout
-
-```
-project.oebf/
-  manifest.json            # format version, project metadata, coordinate system
-  model.json               # ordered lists of entity IDs by type
-  OEBF-GUIDE.md            # LLM editing guide embedded in every bundle
-  paths/                   # path-*.json  — polyline, arc, bezier, spline paths
-  profiles/                # profile-*.json + *.svg — cross-section assemblies
-  elements/                # element-*.json — path + profile bindings
-  junctions/               # junction-*.json — trim rules and custom geometry
-  arrays/                  # array-*.json — parametric instance distributions
-  slabs/                   # slab-*.json — horizontal planar elements
-  grids/                   # grid-*.json — structural coordination grids
-  symbols/                 # symbol-*.json — reusable parametric components
-  materials/library.json   # project material library (all materials in one file)
-  schema/                  # embedded JSON Schemas for offline validation
-```
-
-### Repository layout
-
-```
-spec/
-  schema/                  # JSON Schema definitions for all entity types (source of truth)
-  commands.json            # command vocabulary for `oebf apply`
-  OEBF-GUIDE-template.md   # the guide copied into every bundle
-example/
-  terraced-house.oebf/     # compact reference bundle
-  nmb-two-storey.oebf/     # two-storey mass timber and masonry bundle with 31 details
-viewer/                    # Three.js + Vite browser apps
-  index.html               # home page
-  viewer.html              # read-only 3D viewer
-  editor.html              # 3D authoring editor
-  workspace.html           # profiles, details and their 3D; review is a mode of the same view
-  launch.html              # applications page: viewer, model editor and workspace
-  src/                     # loaders, geometry, editor, detail, IFC and snapping modules
-  tests/e2e/               # Playwright end-to-end tests
-ifc-tools/                 # Python CLI: oebf ifc-import, ifc-export, validate, apply, pack, unpack
-  src/oebf/
-  tests/                   # pytest test suite
-scripts/                   # schema sync, library build, CarbonBench sync, skill build
-skills/oebf/               # the guide as an Agent Skill (generated)
-.claude-plugin/            # Claude Code plugin and marketplace manifests
-llms.txt                   # the guide for web-reading agents (generated)
-docs/
-  decisions/               # architecture decision records
-  plans/                   # implementation plans
-  project-status.md        # what is delivered and what is open
-  roadmap.md
-```
+*Model editor: the 2-storey mass timber and masonry model with placed junction details, storeys and structural grids.*
 
 ---
 
 ## Quick Start
 
-### Use the deployed apps
-
-The apps are deployed at `https://architools.drawingtable.net/oebf/`. Each app can open a bundle folder (File System Access API, Chromium browsers), an `.oebfz` archive, or one of the two example bundles.
-
-### Run the apps locally
+### Run the Validator Without Cloning (Requires [uv](https://docs.astral.sh/uv/))
 
 ```bash
-cd viewer
-npm install
-npm run dev
+# Validate any .oebf folder or .oebfz archive against its schemas and cross-references
+uvx --from "git+https://github.com/Al4st41r/OpenEditableBimFormat#subdirectory=ifc-tools" oebf validate model.oebf
+
+# Or install the CLI permanently
+uv tool install "git+https://github.com/Al4st41r/OpenEditableBimFormat#subdirectory=ifc-tools"
 ```
 
-Open the address Vite prints, then choose Open folder and select `example/terraced-house.oebf/`.
+### Use With an AI Coding Agent
 
-### Command-line tools
+```bash
+npx skills add Al4st41r/OpenEditableBimFormat                       # any agent supporting Agent Skills
+/plugin install oebf --marketplace Al4st41r/OpenEditableBimFormat   # Claude Code
+```
+
+Web-reading agents can load the format guide directly from [`architools.drawingtable.net/oebf/llms.txt`](https://architools.drawingtable.net/oebf/llms.txt). For tool-driven editing over stdio, run `oebf mcp <bundle>` (see [docs/mcp.md](docs/mcp.md) and [docs/agent-skill.md](docs/agent-skill.md)).
+
+### Run the Browser Apps Locally
+
+```bash
+git clone https://github.com/Al4st41r/OpenEditableBimFormat.git
+cd OpenEditableBimFormat/viewer && npm install && npm run dev
+```
+
+Open the URL Vite prints and choose one of the built-in examples or open `example/terraced-house.oebf/`.
+
+---
+
+## Why OEBF
+
+Existing BIM formats are built for specialist desktop applications, not for inspection in a text editor, version control or direct editing by language models. IFC STEP files tie every wall to dozens of numbered entity references; proprietary binary formats such as `.rvt` and `.pln` cannot be read or diffed at all.
+
+OEBF stores a building as a directory bundle (`.oebf`) or Zstandard archive (`.oebfz`) with one JSON file per entity and one SVG file per profile:
+
+- **Path-first geometry:** every linear element sweeps a 2D cross-section profile (layered bands, polygonal regions and coursed units such as bricks or studs) along a 3D path (polyline, arc, bezier or spline).
+- **First-class junctions and details:** where elements meet is stored as a named entity with explicit trim rules (butt, mitre or custom geometry) and a reusable 2D and 3D construction detail placed by grid location and level.
+- **Readable and self-describing:** human-readable slug IDs (`element-wall-south-gf`, not GUIDs), metres throughout, right-hand Z-up coordinates, embedded JSON Schemas and an embedded `OEBF-GUIDE.md` in every bundle.
+- **Deterministic validation and round-trip IFC:** `oebf validate --json` and `oebf check` verify schemas, cross-references and design rules; IFC 4x3 import and export run both in the browser and through the Python CLI (IfcOpenShell).
+
+See [docs/bundle-layout.md](docs/bundle-layout.md) for the full bundle directory structure and repository layout.
+
+---
+
+## How OEBF Compares With Other Open Formats
+
+| Aspect | OEBF | IFC (STEP) | BimDown | Speckle | BHoM |
+|---|---|---|---|---|---|
+| **Storage** | Plain JSON and SVG folder (`.oebf`) or Zstd archive (`.oebfz`) | Monolithic STEP text or XML file | CSV tables and GeoJSON per level, YAML schemas | Object graph synced through a server | In-memory C# object model serialised to JSON |
+| **Git diffs** | One file per entity; clean line diffs | Noisy numbered entity references | Clean CSV/GeoJSON diffs | Server-side commits, not git | Possible, though schema is code-first |
+| **Modelling scope** | Construction level: walls, slabs, openings, arrays, profiles, junctions and details | Broad whole-building and infrastructure standard | Broad LOD 200: architecture, rooms, stairs, structure, MEP and sheets | Broad cross-tool geometry and data exchange | Structural, environmental and multidisciplinary engineering |
+| **Junctions and details** | First-class entities with parametric 2D/3D details and analytical overlays | None (implicit geometry intersections) | Joins derived at build time; not stored | None | None |
+| **Materials and carbon** | Project material library with density, conductivity and kg CO₂e | Supported via property sets and material layers | Fixed 15-material enum; no carbon fields | Carried from host authoring tools | Dedicated LifeCycleAssessment toolkit |
+| **Direct LLM editing** | Designed for direct file edits, JSON Patch, Agent Skill and MCP server | Verbose numbered references; error-prone for smaller models | Compact CSV/GeoJSON with an Agent Skill | Requires API or connector | Requires C# / scripting environment |
+| **Interoperability** | IFC 4x3 import and export (browser and Python CLI) | Industry exchange standard | IFC import/export, glTF, DXF, PDF and Revit add-in | Connectors for Revit, Rhino, Grasshopper, Archicad, Blender, etc | Adapters for Revit, Rhino, ETABS, GSA, SPECKLE, etc |
+
+For a measured side-by-side comparison of OEBF and BimDown on the same building, see [docs/research/bimdown-comparison.md](docs/research/bimdown-comparison.md). For tool-level positioning against Revit, Archicad, Bonsai and FreeCAD, see [docs/competitive-analysis.md](docs/competitive-analysis.md).
+
+---
+
+## LLM Editing Benchmark
+
+We benchmarked Claude Opus 5.5 and Haiku 5.5 on 10 real editing tasks (moving openings, thickening insulation, adding walls and storeys, deleting arrays, querying values) across both OEBF and IFC 4x3.
+
+| Metric (terraced house, 30 runs per column) | OEBF (whole files) | OEBF (JSON Patch) | IFC 4x3 (STEP) |
+|---|---|---|---|
+| Opus 5.5, correct first time | 30/30 | 30/30 | 30/30 |
+| Haiku 5.5, correct first time | 28/30 | 27/30 | 23/30 |
+| Haiku 5.5, valid first time | 30/30 | 30/30 | 27/30 |
+| Haiku 5.5, mean output tokens per task | 2,687 | 1,951 | 3,734 |
+| Haiku 5.5, mean time per task | 11.1 s | 9.0 s | 17.8 s |
+
+With JSON Patch edits, OEBF required roughly half the output tokens and half the generation time for Haiku 5.5, with zero schema errors. Full methodology, NMB 2-storey results and raw logs are in [docs/research/llm-edit-benchmark.md](docs/research/llm-edit-benchmark.md).
+
+---
+
+## Frequently Asked Questions
+
+### Can an LLM edit an OEBF bundle directly?
+
+Yes. Every entity is a small, self-contained JSON file with a descriptive filename and `$schema` field, and every bundle embeds `OEBF-GUIDE.md`. Agents can edit files directly, apply validated batches via `oebf apply`, or connect over MCP with `oebf mcp <bundle>`. Running `oebf validate --json` and `oebf check --json` gives structured pointers and hints for self-correction.
+
+### Does OEBF replace IFC?
+
+No. IFC is the international exchange standard for whole-building coordination across disciplines. OEBF is an authoring and editing format focused on plain-text clarity, construction build-ups, junctions and AI workflows. Both the browser editor and the Python CLI import from and export to IFC 4x3 so models can round-trip with Revit, FreeCAD, Bonsai and BIMvision.
+
+### Why a directory of files instead of a single file?
+
+Splitting entities into separate files keeps each edit local, produces readable git diffs and lets an agent load only the walls, profiles or junctions relevant to a task rather than the entire model. When you need a single file for sharing or browser upload, `oebf pack` compresses the directory into a deterministic `.oebfz` Zstandard archive.
+
+### What can OEBF model today, and what is out of scope?
+
+OEBF models walls, slabs, doors and windows (CSG openings), structural grids, parametric arrays, layered and coursed cross-section profiles, sloping wall tops, first-class junctions, 2D/3D construction details with analytical overlays and embodied carbon quantities. Rooms/spaces, stairs, MEP systems and full architectural drawing sheets are not yet supported (see the [open issue tracker](https://github.com/Al4st41r/OpenEditableBimFormat/issues)).
+
+### Can I use OEBF in commercial or closed-source software?
+
+Yes. The JSON schemas, editing guide template, command vocabulary and example bundles are dedicated to the public domain under CC0 1.0, so anyone can read, write or implement OEBF under any licence with no attribution required. The viewer, editor and CLI code are licensed under Apache-2.0, which includes an explicit patent grant.
+
+---
+
+## Command-Line Tools
 
 ```bash
 cd ifc-tools
-uv run oebf validate ../example/terraced-house.oebf
-uv run oebf validate --json ../example/terraced-house.oebf  # machine-readable: code, path, pointer, message, hint, severity
-uv run oebf check ../example/terraced-house.oebf          # validate, then design rules (also --json)
-uv run oebf apply ../example/terraced-house.oebf commands.json --dry-run
-uv run oebf validate ../viewer/public/terraced-house.oebfz   # archives are checked directly
-uv run oebf unpack ../viewer/public/terraced-house.oebfz ./unpacked.oebf
+uv run oebf validate ../example/terraced-house.oebf          # schema and cross-reference validation
+uv run oebf validate --json ../example/terraced-house.oebf   # machine-readable output with JSON pointers and hints
+uv run oebf check ../example/terraced-house.oebf             # validation plus design-rule checks
+uv run oebf apply ../example/terraced-house.oebf cmds.json --dry-run
 uv run oebf pack ../example/terraced-house.oebf ./terraced-house.oebfz
+uv run oebf unpack ./terraced-house.oebfz ./unpacked.oebf
 uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/
 uv run oebf ifc-export ../example/terraced-house.oebf --output ./model.ifc
 uv run oebf mcp ../example/terraced-house.oebf               # MCP server on stdio (docs/mcp.md)
 ```
 
-`oebf apply` writes nothing if the commands would leave a new validation problem.
+`oebf apply` validates the result before writing and leaves the bundle untouched if any command introduces an error.
 
-### Use with an AI agent
+---
 
-```bash
-npx skills add Al4st41r/OpenEditableBimFormat                          # any agent that supports skills
-/plugin install oebf --marketplace Al4st41r/OpenEditableBimFormat      # Claude Code
-```
+## Documentation and Contributing
 
-The skill teaches the agent the bundle layout, the ID rules and the edit, validate and fix loop. See `docs/agent-skill.md`.
+- [Bundle and repository layout](docs/bundle-layout.md) — entity directories, schemas and codebase map.
+- [Agent Skill and llms.txt](docs/agent-skill.md) — installing and updating the AI agent skill.
+- [MCP server](docs/mcp.md) — running `oebf mcp` with Claude Code or other MCP clients.
+- [Project status](docs/project-status.md) — recent deliveries, known limitations and test counts.
+- [Roadmap](docs/roadmap.md) — release history and upcoming milestones.
+- [Contributing guide](CONTRIBUTING.md) — local setup, test suites, sync scripts and pull request workflow.
 
 ---
 
 ## Tech Stack
 
 | Layer | Technology | Notes |
-|-------|-----------|-------|
+|---|---|---|
 | Format | JSON Schema draft-07, SVG | Absolute metre coordinates, right-hand Z-up |
-| Compression | Zstd (`.oebfz`) | `fzstd` WASM for in-browser decompression |
+| Compression | Zstandard (`.oebfz`) | `fzstd` WASM for in-browser decompression |
 | Browser apps | Three.js 0.170+, Vite 6, Vitest, Playwright | `InstancedMesh` arrays, GPU clipping planes for junctions |
-| IFC tools | Python 3.12, IfcOpenShell, uv; a JavaScript STEP reader and writer in the browser | Two implementations, see #133 |
-| CSG | three-bvh-csg | Openings cut through walls; curved junction trim |
-| Desktop | Tauri v2 | Rust `notify` crate for file watching (planned) |
-| Validation | ajv (browser), jsonschema (`oebf validate`) | Schemas embedded in every bundle |
+| IFC tools | Python 3.12+, IfcOpenShell, uv; browser STEP reader and writer | Both CLI and in-browser IFC 4x3 import and export |
+| CSG | `three-bvh-csg` | Openings cut through wall layers; curved junction trim |
+| Desktop | Tauri v2 (`desktop/`) | Rust `notify` crate for live file watching (#10, in progress) |
+| Validation | `ajv` (browser), `jsonschema` (`oebf validate`) | Schemas embedded in every bundle |
 
 ---
 
-## Running Tests
-
-```bash
-# JavaScript unit tests (Vitest)
-cd viewer && npm test
-
-# Playwright end-to-end tests (needs Playwright browsers installed)
-cd viewer && npx playwright test
-
-# Python tests (pytest)
-cd ifc-tools && uv run pytest
-```
-
-At 2026-11-14: 2,509 Vitest tests in 157 files, 580 pytest tests (565 in ifc-tools, 15 in live-server) and 71 Playwright end-to-end tests, all passing.
-
----
-
-## Status and Roadmap
+## Status
 
 | Release | Theme | Status |
-|-------|-------|--------|
-| v0.1.0 | Format, schemas, viewer, IFC CLI | Released |
+|---|---|---|
+| [v0.1.0](https://github.com/Al4st41r/OpenEditableBimFormat/releases/tag/v0.1.0) | Format, schemas, read-only viewer and IFC CLI | Released |
 | v0.2.0-editor-alpha | Browser 3D editor and profile editor | Tagged |
-| v0.3 | IFC in the editor, snapping, full properties panel | Delivered on main, not tagged |
-| v0.4 | Detail system: detail editor, building reference, detail review | Delivered on main, not tagged |
-| Phase 8 | Editor polish and spec conformance | In progress |
-| v0.5 | In-browser AI command palette | Planned |
-| v1.0 | Desktop app with file watching (#10) | Planned |
-
-See `docs/project-status.md` for detail and `docs/roadmap.md` for the plan. Open work is tracked as GitHub issues.
+| [v0.4.0](https://github.com/Al4st41r/OpenEditableBimFormat/releases/tag/v0.4.0) | Browser IFC, snapping, junction detail system, detail review and coursed walls | Released |
+| v0.5 | Workspace unification, geometry correctness, `oebf check` and `oebf mcp` | In progress on `main` |
+| v0.6 | Whole-building quantities and carbon, AI command palette and benchmarks | Planned |
+| v1.0 | Desktop app with live file watching (#10) and format freeze | Planned |
 
 ---
 
 ## Licence
 
-OEBF has two licences: one for the software and one for the file format.
+OEBF uses separate licences for the software, the file format and the documentation:
 
 | Part | Licence | File |
 |---|---|---|
-| Software: `viewer/`, `ifc-tools/`, `live-server/`, `scripts/` | [Apache-2.0](LICENSE) | `LICENSE` |
-| Format: the JSON schemas (`spec/schema/`), `spec/OEBF-GUIDE-template.md`, `spec/commands.json` and the example bundles (`example/`) | [CC0 1.0](spec/schema/LICENSE) (public domain) | `spec/schema/LICENSE`, `example/LICENSE` |
-| Documentation and specification text (`docs/`, this README) | [CC BY 4.0](docs/LICENSE) | `docs/LICENSE` |
+| Software (`viewer/`, `ifc-tools/`, `live-server/`, `desktop/`, `scripts/`) | [Apache-2.0](LICENSE) | `LICENSE` |
+| Format (`spec/schema/`, `spec/OEBF-GUIDE-template.md`, `spec/commands.json`, `example/`) | [CC0 1.0](spec/schema/LICENSE) (public domain) | `spec/schema/LICENSE`, `example/LICENSE` |
+| Documentation (`docs/`, `README.md`, `CONTRIBUTING.md`) | [CC BY 4.0](docs/LICENSE) | `docs/LICENSE` |
 
-The schemas and the guide are copied into every bundle. They are public domain, so a bundle made with OEBF is the author's own data, with no licence notice or attribution required. Anyone can write software that reads or writes OEBF, under any licence.
+The schemas and guide are copied into every bundle. Because they are public domain, any `.oebf` bundle you create is your own data with no licence notice or attribution required.
