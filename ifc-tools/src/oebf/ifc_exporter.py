@@ -1202,7 +1202,7 @@ def _common_pset_for(entity):
     (IfcWallStandardCase -> Pset_WallCommon; IfcBuildingElementPart -> Pset_ElementComponentCommon). None when
     there is none."""
     template = _pset_template()
-    decl = entity.wrapped_data.declaration().as_entity()   # an entity declaration: a plain declaration has no supertype
+    decl = entity.declaration.as_entity()   # an entity declaration: a plain declaration has no supertype
     while decl is not None:
         pset = template.get_by_name(f"Pset_{decl.name()[3:]}Common")
         if pset is not None:
