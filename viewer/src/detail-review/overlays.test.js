@@ -309,7 +309,7 @@ describe('SfB overlay (#119)', () => {
     expect(colour('i0')).toBe(colour('i1'));
     expect(colour('i0')).toBe(colour('i2'));
     expect(colour('i0')).not.toBe(colour('i3'));
-    expect(r.legend.map((e) => e.label)).toEqual(['(2-) Structure, primary elements', '(4-) Finishes']);
+    expect(r.legend.map((e) => e.label)).toEqual(['(2-) Primary elements, carcass', '(4-) Finishes']);
   });
 
   it('a solid with no code is no data, whether or not it has other tags', () => {
