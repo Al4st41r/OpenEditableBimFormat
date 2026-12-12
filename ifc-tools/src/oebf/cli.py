@@ -23,10 +23,12 @@ def ifc_import(ifc_file, output):
 @click.option("--output", "-o", required=True, help="Output IFC file path")
 @click.option("--parts-per-piece", is_flag=True,
               help="Write a wall of several pieces as an IfcWall with one IfcBuildingElementPart per piece")
-def ifc_export(oebf_dir, output, parts_per_piece):
+@click.option("--target", type=click.Choice(["generic", "archicad"]), default="generic", show_default=True,
+              help="archicad adds presentation layers and an ARCHICAD classification for Archicad's IFC import")
+def ifc_export(oebf_dir, output, parts_per_piece, target):
     """Export an OEBF bundle to IFC."""
     from .ifc_exporter import export_ifc
-    export_ifc(Path(oebf_dir), Path(output), parts_per_piece=parts_per_piece)
+    export_ifc(Path(oebf_dir), Path(output), parts_per_piece=parts_per_piece, target=target)
     click.echo(f"Exported {oebf_dir} → {output}")
 
 

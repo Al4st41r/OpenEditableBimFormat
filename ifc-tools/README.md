@@ -39,6 +39,8 @@ uv run oebf ifc-export my-model.oebf --output model-out.ifc
 
 Converts an OEBF bundle directory back to IFC. The output opens in Revit, FreeCAD, BIMvision, or any IFC-compatible viewer.
 
+Add `--target archicad` to prepare the file for Archicad's IFC import. It writes one `IfcPresentationLayerAssignment` per layer (an element's `properties.layer`, else a default such as `OEBF - Walls`) and an `ARCHICAD Classification` item per element (`properties.archicad_classification`, else `Wall`, `Slab` and so on), so Archicad creates the layers and classifies each element on import. Everything the generic export writes is kept, so a round trip still works. Both targets name each layer set after its profile, which Archicad matches to its composites. The default tables are in `src/oebf/archicad.py`.
+
 A wall on a path of several pieces (legs, curves, or the runs of a sloping wall) is written as one `IfcWall` with a body of several items. Add `--parts-per-piece` to write it as an `IfcWall` that holds the path (its Axis) and the layer set, with one `IfcBuildingElementPart` per piece aggregated under it. The model editor's IFC menu has the same choice: Export IFC (parts per piece).
 
 ### Validate a bundle

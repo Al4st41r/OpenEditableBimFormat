@@ -27,10 +27,13 @@ from . import slab_profile
 WALL_HEIGHT = 2.7
 
 
-def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False) -> None:
+def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, target: str = "generic") -> None:
     """Export a bundle to IFC4. `parts_per_piece` writes a wall of several pieces (legs, curves, the runs of a sloping
     wall) as an IfcWall holding its Axis and layer set, with one IfcBuildingElementPart per piece aggregated under it,
-    rather than one IfcWall with a multi-item body (#202)."""
+    rather than one IfcWall with a multi-item body (#202). `target` "archicad" adds presentation layers and an
+    ARCHICAD classification on top of the generic export (see archicad.py, #132)."""
+    if target not in ("generic", "archicad"):
+        raise ValueError(f"unknown export target {target!r}: use 'generic' or 'archicad'")
     manifest = json.loads((oebf_dir / "manifest.json").read_text())
     model_data = json.loads((oebf_dir / "model.json").read_text())
     materials_lib = json.loads((oebf_dir / "materials" / "library.json").read_text())
@@ -84,6 +87,9 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False) ->
     _assign_storeys(ifc, oebf_dir, model_data, storeys, storey)
     _export_junctions(ifc, oebf_dir, model_data, exported)
     _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported)
+    if target == "archicad":
+        from . import archicad
+        archicad.apply_export_profile(ifc, oebf_dir, model_data, exported)
 
     ifc.write(str(ifc_path))
 
@@ -153,7 +159,8 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
                                    pieces, total_width, origin_x, height, _end_angles(elem), parts_per_piece)
         if tops:
             _clip_top(ifc, entity, tops)
-        _assign_material_layers(ifc, entity, layers, mat_by_id, mapping, origin_x)
+        _assign_material_layers(ifc, entity, layers, mat_by_id, mapping, origin_x,
+                                layer_set_name=profile_data.get("description") or profile_data.get("id"))
         if parts_per_piece:
             _split_into_parts(ifc, entity, body_context)
     _assign_property_set(ifc, entity, elem.get("properties", {}), mapping)
@@ -1019,7 +1026,7 @@ def _assign_profile_set(ifc, entity, name, made, mat_by_id, mapping):
     ifc.create_entity("IfcRelAssociatesMaterial", GlobalId=ifcopenshell.guid.new(), RelatedObjects=[entity], RelatingMaterial=usage)
 
 
-def _assign_material_layers(ifc, entity, assembly, mat_by_id, mapping, origin_x=None):
+def _assign_material_layers(ifc, entity, assembly, mat_by_id, mapping, origin_x=None, layer_set_name=None):
     """Create an IfcMaterialLayerSet from the profile assembly (or the layers of _wall_layers) and assign it.
 
     OEBF's layers run from the left of the path to its right, the first layer's left face origin_x from the path.
@@ -1041,7 +1048,8 @@ def _assign_material_layers(ifc, entity, assembly, mat_by_id, mapping, origin_x=
             ifc_layer.Category = category
         ifc_layers.append(ifc_layer)
 
-    layer_set = ifc.create_entity("IfcMaterialLayerSet", MaterialLayers=ifc_layers)
+    # named after the profile: Archicad matches an imported layer set to its composites by this name
+    layer_set = ifc.create_entity("IfcMaterialLayerSet", MaterialLayers=ifc_layers, LayerSetName=layer_set_name)
     layer_set_usage = ifc.create_entity(
         "IfcMaterialLayerSetUsage",
         ForLayerSet=layer_set,

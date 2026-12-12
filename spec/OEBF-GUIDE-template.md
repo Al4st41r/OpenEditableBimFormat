@@ -981,6 +981,13 @@ reproduces. Use it to find the entity again in the IFC; do not write or change i
 An opening cut out of a wall by a boolean has no IFC product of its own, so its
 `provenance` holds the format and file only.
 
+When the IFC names the application that wrote it (`IfcApplication`), `provenance` also holds
+it as `application`, eg `"Archicad 27"`. The import reads each product's presentation layer
+into `properties.layer` and its classification reference into `properties.classification`
+and `properties.classification_system`; an item of the ARCHICAD Classification also goes in
+`properties.archicad_classification`. `oebf ifc-export --target archicad` reads `layer` and
+`archicad_classification` back, so an Archicad round trip keeps both (see `docs/archicad.md`).
+
 ### Mapping to IFC classes and property sets (`ifc/mapping.json`)
 
 `ifc/mapping.json` is optional. It says how this bundle's entities are written to IFC. Without it every entity is written with its own `ifc_type`, materials keep their library names, and all properties go into one property set called `OEBF_Properties`.

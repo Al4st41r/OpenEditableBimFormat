@@ -409,14 +409,14 @@ function _showIfcMenu() {
   }));
 
   // parts per piece: a wall of several pieces as an IfcWall with one IfcBuildingElementPart per piece (#202)
-  const exportIfc = async (partsPerPiece) => {
+  const exportIfc = async (partsPerPiece, target = 'generic') => {
     if (!adapter) { statusBar.textContent = 'Open a bundle first.'; return; }
     statusBar.textContent = 'Exporting IFC…';
     try {
-      const ifcText = await exportBundleToIfc(adapter, { partsPerPiece });
+      const ifcText = await exportBundleToIfc(adapter, { partsPerPiece, target });
       let manifest = { project_name: 'model' };
       try { manifest = await adapter.readJson('manifest.json'); } catch { /* ok */ }
-      const filename = (manifest.project_name || 'model').replace(/[^a-z0-9_-]/gi, '_') + '.ifc';
+      const filename = (manifest.project_name || 'model').replace(/[^a-z0-9_-]/gi, '_') + (target === 'archicad' ? '-archicad' : '') + '.ifc';
       const blob = new Blob([ifcText], { type: 'application/x-step' });
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
@@ -433,6 +433,7 @@ function _showIfcMenu() {
   }));
   menu.appendChild(_menuItem('Export IFC', () => exportIfc(false)));
   menu.appendChild(_menuItem('Export IFC (parts per piece)', () => exportIfc(true)));
+  menu.appendChild(_menuItem('Export IFC for Archicad', () => exportIfc(false, 'archicad')));
 
   document.body.appendChild(menu);
 

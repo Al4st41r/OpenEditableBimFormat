@@ -239,7 +239,7 @@ def assign_stacked_slab_body(ifc, entity, context, slab, path_data, profile, mat
                 entry.Category = category
             made.append(entry)
         layer_set = ifc.create_entity("IfcMaterialLayerSet", MaterialLayers=made,
-                                      LayerSetName=profile.get("name") or profile.get("id"))
+                                      LayerSetName=profile.get("description") or profile.get("id"))
         relating = ifc.create_entity("IfcMaterialLayerSetUsage", ForLayerSet=layer_set, LayerSetDirection="AXIS3",
                                      DirectionSense="NEGATIVE" if layers["down"] < 0 else "POSITIVE",
                                      OffsetFromReferenceLine=float(layers["origin_z"] - elevation))
