@@ -66,6 +66,14 @@ uv run oebf pack my-model.oebf [my-model.oebfz]
 
 `unpack` writes the bundle folder (by default `NAME.oebf` beside the archive; the destination must be absent or empty). `pack` writes a Zstd-compressed tar with the folder's name as its leading component, the same layout the editor's Save produces, and the same bytes every time for the same folder. Unpacking refuses absolute paths, `..`, backslashes, links and special files, and an archive that holds more than 200 MB once decompressed (the viewer's limit); nothing is left behind when it refuses. `tools/pack_oebfz.py` is a thin wrapper around `oebf pack`.
 
+### Survey junctions and assign details
+
+```bash
+uv run oebf junctions my-model.oebf [--json] [--write] [--assign KEY=DETAIL_ID ...] [--overwrite]
+```
+
+After an IFC import a bundle has walls but few junctions. `junctions` surveys the junctions that exist and finds walls that meet without one (L corners, T junctions, crossings and straight joints, wall to wall on the same level), then groups them by type: topology, element kinds, profiles and angle. It prints one line per type with the number of junctions, how many already have a detail, and the type key. `--write` saves the junctions found to `junctions/` and lists them in `model.json`. `--assign KEY=DETAIL_ID` (repeatable; the key is split from the detail id at the last `=`) gives that detail to every junction of the type; junctions that already have a detail are kept unless `--overwrite` is set. The detail must be listed in `model.json`. The rules are pinned by `fixtures/junction-survey/` and shared with the viewer.
+
 ### Junction details in IFC
 
 IFC has no junction or detail concept, so OEBF carries them in property sets that other IFC tools ignore and an OEBF import restores: `OEBF_Element` (the OEBF id), `OEBF_Junction_<id>` on each member element (rule, `DetailId`, grid location, mirror flag, parameter overrides) and `OEBF_Bundle` on the project (details, grids, levels, and the element, slab, path, profile and material files, as JSON). The import restores a complete bundle that passes `oebf validate`; IFC from other tools is rebuilt from what it holds: wall axes and footprints (straight, multi-leg, L-shaped or curved), beam and column sections as region profiles, layer and constituent sets, openings (including boxes cut by a boolean), and doors and windows; mapped items and boolean results are read through, and other bodies fall back to their bounding box, with a warning. What cannot be read gets placeholder profiles and materials. See `spec/OEBF-GUIDE-template.md`.

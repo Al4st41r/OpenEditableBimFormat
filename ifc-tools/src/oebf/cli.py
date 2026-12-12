@@ -169,3 +169,68 @@ def mcp(bundle_dir):
 
 if __name__ == "__main__":
     cli()
+
+
+@cli.command()
+@click.argument("bundle_dir", type=click.Path(exists=True, file_okay=False))
+@click.option("--json", "as_json", is_flag=True, help="Print the survey as one JSON document")
+@click.option("--write", is_flag=True, help="Write the junctions found where walls meet to junctions/ and list them in model.json")
+@click.option("--assign", "assigns", multiple=True, metavar="KEY=DETAIL_ID",
+              help="Give every junction of the type KEY this detail (repeatable; the key is split from the detail id at the last '=')")
+@click.option("--overwrite", is_flag=True, help="With --assign, replace a detail that a junction already has")
+def junctions(bundle_dir, as_json, write, assigns, overwrite):
+    """Survey the distinct junctions of a bundle, find the walls that meet without a junction, and assign a detail to every junction of a type."""
+    import json
+    from .junction_survey import (assign_detail, detect_junctions, load_bundle_inputs, survey_junctions, type_label)
+
+    root = Path(bundle_dir)
+    elements, profiles, existing = load_bundle_inputs(root)
+    found = detect_junctions(elements, profiles, existing)
+    entities = existing + [f["entity"] for f in found]
+    groups = survey_junctions(entities, elements, profiles)
+    model_path = root / "model.json"
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+
+    parsed = []
+    for item in assigns:
+        key, sep, detail_id = item.rpartition("=")
+        if not sep or not key or not detail_id:
+            raise click.UsageError(f"--assign needs KEY=DETAIL_ID, got {item!r}")
+        group = next((g for g in groups if g["key"] == key), None)
+        if group is None:
+            raise click.ClickException(f"no junction type matches the key {key!r}")
+        if detail_id not in model.get("details", []):
+            raise click.ClickException(f"detail {detail_id!r} is not listed in model.json details")
+        parsed.append((group, detail_id))
+
+    on_disk = {j["id"]: j for j in existing}
+    if write and found:
+        (root / "junctions").mkdir(exist_ok=True)
+        for f in found:
+            on_disk[f["id"]] = f["entity"]
+        model.setdefault("junctions", []).extend(f["id"] for f in found)
+    changed = {}
+    for group, detail_id in parsed:
+        for c in assign_detail(list(on_disk.values()), group, detail_id, overwrite):
+            on_disk[c["id"]] = c
+            changed[c["id"]] = c
+    to_write = {f["id"]: on_disk[f["id"]] for f in found} if write else {}
+    to_write.update(changed)
+    for jid, ent in to_write.items():
+        (root / "junctions" / f"{jid}.json").write_text(json.dumps(ent, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if write and found:
+        model_path.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if parsed:
+        groups = survey_junctions(list(on_disk.values()) + ([] if write else [f["entity"] for f in found]), elements, profiles)
+
+    if as_json:
+        click.echo(json.dumps({"existing": len(existing), "found": found,
+                               "groups": groups}, indent=2, ensure_ascii=False))
+        return
+    click.echo(f"{len(existing)} junctions in the bundle, {len(found)} more found where walls meet, {len(groups)} distinct types")
+    for g in groups:
+        click.echo(f"{len(g['junction_ids']):4d}  {g['with_detail']:4d} with detail  {type_label(g)}  [{g['key']}]")
+    if write:
+        click.echo(f"Wrote {len(found)} junction(s)")
+    if parsed:
+        click.echo(f"Assigned details to {len(changed)} junction(s)")
