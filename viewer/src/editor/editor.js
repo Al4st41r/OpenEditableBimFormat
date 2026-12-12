@@ -60,7 +60,7 @@ import { JunctionEditor } from './junctionEditor.js';
 import { createPropsLayout } from './propsLayout.js';
 import { DrawingTool } from './drawingTool.js';
 import { PathEditTool } from './pathEditTool.js';
-import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
+import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, liveRedirect, LIVE_ORIGIN, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
 import { ARCHIVE_ACCEPT } from '../loader/loadBundleZstd.js';
 import { icon } from '../ui/icons.js';
 import { materialLabel } from '../ui/materialNames.js';
@@ -2910,7 +2910,11 @@ for (const starter of STARTERS) {
 {
   const params = new URLSearchParams(window.location.search);
   if (sessionIdFromUrl()) _joinFromUrl(sessionIdFromUrl());
-  else if (params.has('live')) _openLive(params.get('live'));
+  else if (params.has('live')) {
+    // The live copy is served from its own origin once one is set (#150): go there, where the editor and API are same-origin.
+    const to = liveRedirect(LIVE_ORIGIN, location);
+    if (to) location.replace(to); else _openLive(params.get('live'));
+  }
   else if (params.has('demo')) _openStarter(starterFor(params.get('demo')));
 }
 
