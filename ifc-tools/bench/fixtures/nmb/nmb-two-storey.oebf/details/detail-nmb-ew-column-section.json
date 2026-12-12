@@ -54,69 +54,6 @@
     "extrusion_m": 1.0,
     "regions": [
       {
-        "material_id": "mat-nmb-glulam",
-        "vertices": [
-          {
-            "x": 0.288,
-            "y": -0.7
-          },
-          {
-            "x": 0.584,
-            "y": -0.7
-          },
-          {
-            "x": 0.584,
-            "y": 0.5
-          },
-          {
-            "x": 0.288,
-            "y": 0.5
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-wall-lining-board",
-        "vertices": [
-          {
-            "x": 0.584,
-            "y": -0.7
-          },
-          {
-            "x": 0.614,
-            "y": -0.7
-          },
-          {
-            "x": 0.614,
-            "y": 0.5
-          },
-          {
-            "x": 0.584,
-            "y": 0.5
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-fire-board",
-        "vertices": [
-          {
-            "x": 0.258,
-            "y": -0.7
-          },
-          {
-            "x": 0.288,
-            "y": -0.7
-          },
-          {
-            "x": 0.288,
-            "y": 0.5
-          },
-          {
-            "x": 0.258,
-            "y": 0.5
-          }
-        ]
-      },
-      {
         "material_id": "mat-nmb-cavity-barrier-horizontal",
         "vertices": [
           {
