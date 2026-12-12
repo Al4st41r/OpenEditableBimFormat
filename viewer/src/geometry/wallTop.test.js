@@ -35,6 +35,17 @@ describe('topPlanes (#187)', () => {
     expect(topZ(planes, 0, 1)).toBeCloseTo(3);   // normal (0, -1, 1): rises to +y
   });
 
+  test('a start/end form on a path with no horizontal run (a post) is a level plane at the start height (#288)', () => {
+    const post = [{ x: 1, y: 2, z: 0 }, { x: 1, y: 2, z: 3 }];
+    const [p] = topPlanes({ type: 'plane', height_at_start_m: 2.4, height_at_end_m: 5.1 }, post);
+    expect(p.n).toEqual([0, 0, 1]);
+    expect(p.point).toEqual([1, 2, 2.4]);
+    expect(topZ([p], 1, 2)).toBeCloseTo(2.4);
+    expect(topZ([p], 4, 5)).toBeCloseTo(2.4);
+    const [q] = topPlanes({ type: 'plane', height_at_start_m: 1, height_at_end_m: 2 }, [{ x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: 1 }]);
+    expect(q.point[2]).toBeCloseTo(2);
+  });
+
   test('a list: the lowest plane wins', () => {
     const planes = topPlanes([
       { type: 'plane', height_at_start_m: 2, height_at_end_m: 12 },
@@ -95,6 +106,14 @@ describe('sweepProfile with a top (#187)', () => {
       }
     }
     expect(found).toBeGreaterThan(0);
+  });
+
+  test('a post (a path with no horizontal run) is cut to the level plane at the start height (#288)', () => {
+    const post = [{ x: 1, y: 2, z: 0 }, { x: 1, y: 2, z: 3 }];
+    const [m] = sweepProfile(post, [band(-0.1, 0.1, 0.3)], { top: { type: 'plane', height_at_start_m: 2, height_at_end_m: 99 } });
+    const heights = zs(m);
+    expect(Math.max(...heights)).toBeCloseTo(2, 4);
+    expect(Math.min(...heights)).toBeCloseTo(0, 4);
   });
 
   test('a wall with no top is swept as before', () => {

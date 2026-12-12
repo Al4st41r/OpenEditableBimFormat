@@ -23,7 +23,7 @@
       "oneOf": [
         {
           "type": "object",
-          "description": "Heights in metres above the path's first and last points. The plane runs straight between them and is level at right angles to the line joining them in plan.",
+          "description": "Heights in metres above the path's first and last points. The plane runs straight between them and is level at right angles to the line joining them in plan. A path with no horizontal run (a post) gets a level plane at the start height.",
           "required": ["type", "height_at_start_m", "height_at_end_m"],
           "additionalProperties": false,
           "properties": {

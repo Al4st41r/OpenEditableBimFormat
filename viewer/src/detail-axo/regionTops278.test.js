@@ -163,6 +163,14 @@ describe('no mitre split: the region takes the nearest wall\'s top in both (#278
     expect(axoPlanTops(old.prisms.filter((p) => p.kind === 'region'))).not.toEqual([1.5]);
   });
 
+  test('a post\'s top given as start and end heights on a path with no horizontal run (#288)', async () => {
+    const c = corner({ region, tops: { [EAST]: level(2.4) }, post: { x: 5.2, y: 8.3, top: level(1.5) } });
+    const { prisms } = axo(c);
+    const model = modelPlanTops(await placed(c));
+    expect(axoPlanTops(prisms)).toEqual(model);
+    expect(model).toEqual([1.5]);
+  });
+
   test('with the post far from the region, the east wall\'s top in both', async () => {
     const c = corner({ region, tops: { [EAST]: level(2.4) }, post: { x: 3, y: 6, top: flat(1.5) } });
     const { prisms } = axo(c);

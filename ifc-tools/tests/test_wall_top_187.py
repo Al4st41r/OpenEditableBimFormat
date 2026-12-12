@@ -25,6 +25,14 @@ def test_planes_and_top_z():
     assert wall_top.max_above(gable, [(0, 0, 0), (10, 0, 0)], 0.2) == pytest.approx(7, abs=1e-6)
 
 
+def test_planes_on_a_path_with_no_horizontal_run_is_a_level_plane_at_the_start_height():
+    (p,) = wall_top.planes({"type": "plane", "height_at_start_m": 2.4, "height_at_end_m": 5.1}, (1, 2, 0), (1, 2, 3))
+    assert p[0] == pytest.approx((1, 2, 2.4))
+    assert p[1] == (0.0, 0.0, 1.0)
+    assert wall_top.top_z([p], 1, 2) == pytest.approx(2.4)
+    assert wall_top.top_z([p], 4, 4) == pytest.approx(2.4)
+
+
 def test_a_mono_pitch_wall_is_clipped_to_its_slope_and_rises_above_the_profile_height(tmp_path):
     bundle = _bundle(tmp_path, LINE, caps={"top": {"type": "plane", "height_at_start_m": 2.4, "height_at_end_m": 5.4}})
     (wall,) = _exported(bundle, tmp_path).by_type("IfcWall")
