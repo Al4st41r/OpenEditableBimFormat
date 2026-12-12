@@ -2,8 +2,9 @@
 
 `top` is one plane or a list of planes; the wall's top is the lowest of them at each point in plan, and it sets the
 wall's height. A plane is either {"type": "plane", "height_at_start_m", "height_at_end_m"} (heights above the path's
-first and last points, the plane running straight between them and level at right angles to the line joining them in
-plan) or {"type": "plane", "point": {x, y, z}, "normal": {x, y, z}} in model coordinates.
+first and last points, the plane running straight between them and is level at right angles to the line joining them in
+plan; a path with no horizontal run, eg a post, gets a level plane at the start height) or
+{"type": "plane", "point": {x, y, z}, "normal": {x, y, z}} in model coordinates.
 
 Either form may carry a `boundary` (#222): a plan polygon [{x, y}, ...] in model coordinates, at least three points.
 The plane then applies only inside it (an IfcPolygonalBoundedHalfSpace with a vertical prism). The top at a point is
@@ -46,7 +47,8 @@ def applies(plane, x, y):
 def planes(top, first, last):
     """The top as [(point, normal, boundary)] (point and normal 3-tuples in model coordinates, the normal unit and
     pointing up; boundary a plan polygon [(x, y), ...] or None). `first` and `last` are the path's first and last
-    points as (x, y, z). Vertical planes are left out."""
+    points as (x, y, z). Vertical planes are left out. A start/end form on a path with no horizontal run (a post)
+    is a level plane at the start height."""
     if not top:
         return []
     out = []
@@ -72,8 +74,7 @@ def planes(top, first, last):
         length = math.hypot(dx, dy)
         z0, z1 = first[2] + h0, last[2] + h1
         if length < 1e-9:
-            if abs(z0 - z1) < 1e-9:
-                out.append(((first[0], first[1], z0), (0.0, 0.0, 1.0), _boundary(t)))
+            out.append(((first[0], first[1], z0), (0.0, 0.0, 1.0), _boundary(t)))
             continue
         slope = (z1 - z0) / length
         n = (-slope * dx / length, -slope * dy / length, 1.0)
