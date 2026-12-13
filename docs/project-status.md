@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-13
 **Branch:** main
-**Tests:** 3499 JS (Vitest, 238 test files) + 915 Python (891 ifc-tools, 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 109 Playwright e2e (all passing, run in CI)
+**Tests:** 3499 JS (Vitest, 238 test files) + 919 Python (895 ifc-tools, 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 109 Playwright e2e (all passing, run in CI)
 
 **CI/SfB codes checked against Table 1 (2026-12-12, #168).** The 59 NMB material codes were checked against CI/SfB Table 1 (1976) as transcribed on Wikipedia; 17 changed (record and reasons in `docs/sfb-codes.md`). `(5)` and `(6)` were not codes; the ground-bearing slab layers move from `(16)` to `(13)` floor beds; balcony parts no longer all use `(29)`. A group code takes a dash, `(5-)` (schemas, `SFB_PATTERN`, guide). The overlay group labels now use the Table 1 titles ((6-) is mainly electrical services, not ductwork). Table 1 is in `viewer/src/detail-review/sfbTable.js`. Tests: `sfbTable.test.js` (4).
 

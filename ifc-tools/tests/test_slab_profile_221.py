@@ -266,6 +266,33 @@ def test_a_round_trip_keeps_the_slab_profile(tmp_path):
     assert prof["alignment"] == "top-face" and [l.get("name") for l in prof["assembly"]] == ["Deck", "Fill", "Joist"]
 
 
+@pytest.mark.parametrize("alignment,regions,hanging", [
+    ("top-face", (), False), ("bottom-face", (), False), ("top-face", (JOIST,), False), ("top-face", (JOIST,), True)])
+def test_without_oebf_bundle_the_slab_takes_the_depth_of_all_its_solids(tmp_path, alignment, regions, hanging):
+    """#251: an IFC with no OEBF_Bundle (or from another tool laying a slab up the same way) reads the thickness and
+    the top from the union of the body's solids, not from the first band."""
+    if hanging:   # a joist hanging 0.05 below the bands: the slab is 0.2 deep
+        regions = ({**JOIST, "vertices": [{"x": 0.2, "y": 0.05}, {"x": 0.3, "y": 0.05}, {"x": 0.3, "y": 0.2},
+                                           {"x": 0.2, "y": 0.2}]},)
+    model, s = _export(tmp_path, profile(alignment, regions=regions), slab_extra={"profile_id": "profile-floor"})
+    assert len(_body(s).Items) > 1
+    for rel in list(model.by_type("IfcRelDefinesByProperties")):
+        pset = rel.RelatingPropertyDefinition
+        if pset.is_a("IfcPropertySet") and pset.Name == "OEBF_Bundle":
+            model.remove(rel)
+    stripped = tmp_path / "stripped.ifc"
+    model.write(str(stripped))
+    back = tmp_path / "back.oebf"
+    import_ifc(stripped, back)
+    (slab_file,) = (back / "slabs").glob("*.json")
+    got = json.loads(slab_file.read_text())
+    assert got["thickness_m"] == pytest.approx(0.2 if hanging else 0.15)
+    assert got["elevation_m"] == pytest.approx(3.0)
+    path = json.loads((back / "paths" / f"{got['boundary_path_id']}.json").read_text())
+    corners = {(round(g["start"]["x"], 4), round(g["start"]["y"], 4)) for g in path["segments"]}
+    assert corners == {(0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0)}
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 @pytest.mark.parametrize("alignment,axis", [("top-face", None), ("bottom-face", {"x": 0, "y": 1}), ("top-face", {"x": 1, "y": 1})])
 def test_the_browser_exporter_lays_the_same_solids_with_the_same_materials(tmp_path, alignment, axis):

@@ -9,6 +9,7 @@ import ifcopenshell
 import ifcopenshell.geom
 import ifcopenshell.util.element as ifc_element
 import ifcopenshell.util.placement
+import numpy as np
 
 from . import archicad_import as archicad
 from . import ifc_reconstruct as rebuild
@@ -611,26 +612,61 @@ def _slab_material(entity, rebuilt) -> str:
 
 
 def _slab_outline(entity):
-    """(points, thickness, elevation) of a slab extruded from a closed polyline, else None."""
+    """(points, thickness, elevation) of a slab extruded from a closed polyline, else None.
+
+    The outline is that of the largest upright extrusion of a closed polyline. The thickness and the elevation (of
+    the top face) come from the union of all the body's extruded solids, so a slab written as one solid per band and
+    per region piece (#221, by OEBF's exporters or another tool) keeps its whole depth, not the first band's (#251)."""
     try:
+        scale = rebuild.unit_scale(entity)
+        best, z_lo, z_hi = None, None, None
         for rep in entity.Representation.Representations:
             for item in rep.Items:
                 if not item.is_a("IfcExtrudedAreaSolid"):
                     continue
-                curve = getattr(item.SweptArea, "OuterCurve", None)
-                if curve is None or not curve.is_a("IfcPolyline"):
+                solid = _extrusion_extent(item)
+                if solid is None:
                     continue
-                scale = rebuild.unit_scale(entity)
-                pts = [(float(p.Coordinates[0]) * scale, float(p.Coordinates[1]) * scale) for p in curve.Points]
-                if len(pts) > 1 and pts[0] == pts[-1]:
-                    pts = pts[:-1]
-                if len(pts) < 3:
+                ring, lo, hi, upright = solid
+                z_lo = lo if z_lo is None else min(z_lo, lo)
+                z_hi = hi if z_hi is None else max(z_hi, hi)
+                if not upright or len(ring) < 3:
                     continue
-                elevation = float(ifcopenshell.util.placement.get_local_placement(entity.ObjectPlacement)[2][3]) * scale if entity.ObjectPlacement else 0.0
-                return pts, float(item.Depth) * scale, elevation
+                area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))) / 2
+                if best is None or area > best[0]:
+                    best = (area, ring)
+        if best is None:
+            return None
+        pts = [(x * scale, y * scale) for x, y in best[1]]
+        base = float(ifcopenshell.util.placement.get_local_placement(entity.ObjectPlacement)[2][3]) * scale if entity.ObjectPlacement else 0.0
+        return pts, (z_hi - z_lo) * scale, base + z_hi * scale
     except Exception:
         pass
     return None
+
+
+def _extrusion_extent(item):
+    """(ring, z_min, z_max, upright) of an IfcExtrudedAreaSolid with a polyline outline, in the product's frame and
+    file units: the outline's points placed in plan, the solid's vertical extent, and whether it runs up or down
+    (an outline in plan) rather than across (a section swept along a span). None for any other outline."""
+    curve = getattr(item.SweptArea, "OuterCurve", None)
+    if curve is None or not curve.is_a("IfcPolyline"):
+        return None
+    local = [(float(p.Coordinates[0]), float(p.Coordinates[1])) for p in curve.Points]
+    if len(local) > 1 and local[0] == local[-1]:
+        local = local[:-1]
+    if not local:
+        return None
+    m = ifcopenshell.util.placement.get_axis2placement(item.Position) if item.Position else np.eye(4)
+    d = [float(v) for v in item.ExtrudedDirection.DirectionRatios]
+    n = math.sqrt(sum(v * v for v in d)) or 1.0
+    run = [v / n * float(item.Depth) for v in d] + [0.0] * (3 - len(d))
+    pts = [m @ np.array([x, y, 0.0, 1.0]) for x, y in local]
+    ends = [m @ np.array([x + run[0], y + run[1], run[2], 1.0]) for x, y in local]
+    zs = [float(p[2]) for p in pts + ends]
+    world_run = m[:3, :3] @ np.array(run)
+    upright = abs(world_run[0]) + abs(world_run[1]) < 1e-9 * max(1.0, float(item.Depth))
+    return [(float(p[0]), float(p[1])) for p in pts], min(zs), max(zs), upright
 
 
 def _extract_path_segment(entity):
