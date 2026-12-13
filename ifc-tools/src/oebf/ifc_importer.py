@@ -9,6 +9,7 @@ import ifcopenshell
 import ifcopenshell.geom
 import ifcopenshell.util.element as ifc_element
 import ifcopenshell.util.placement
+import numpy as np
 
 from . import archicad_import as archicad
 from . import ifc_reconstruct as rebuild
@@ -52,6 +53,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     placeholder_used = False
     rebuilt = Rebuilt()   # profiles and property mappings rebuilt from IFC made by other tools
     cut_boxes = {}        # element id -> world points of the solids a boolean cut out of it
+    slab_cuts = {}        # slab id -> plan rings (world metres) of the upright solids a boolean cut out of it (#258)
     proxies = ([(p, archicad.proxy_type(p)) for p in model.by_type("IfcBuildingElementProxy")] if from_archicad else [])
     proxies = [(p, t) for p, t in proxies if t]
     groups_of_work = [(ifc_type, oebf_type, model.by_type(ifc_type)) for ifc_type, oebf_type in IFC_TO_OEBF.items()]
@@ -66,7 +68,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             if restored:
                 kind, parent = restored
                 _warn_if_moved(entity, element_id, out_dir, kind)
-            elif oebf_type == "IfcSlab" and _process_slab(entity, element_id, group_id, out_dir, rebuilt, source_file):
+            elif oebf_type == "IfcSlab" and _process_slab(entity, element_id, group_id, out_dir, rebuilt, source_file, slab_cuts):
                 kind, parent = "slab", group_id
             elif _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, cut_boxes, source_file):
                 kind, parent = "element", group_id
@@ -81,7 +83,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
         print(f"  Archicad IFC detected ({source_file.application or 'application not named'}): {done} proxies imported by classification")
 
     junctions = _restore_junctions(imported, out_dir)
-    openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file)
+    openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file,
+                                         bundle, slab_cuts)
 
     _write_manifest(out_dir, project_name)
     _write_model(out_dir, elements, junctions, details, grids, levels, slabs=slabs, groups=groups, openings=openings, objects=objects)
@@ -160,7 +163,7 @@ def _bundle_props(project) -> dict:
     """The OEBF_Bundle property set decoded: each key holds JSON text (empty when absent or unreadable)."""
     props = _psets(project).get("OEBF_Bundle", {}) if project else {}
     out = {}
-    for key in ("Details", "Grids", "Levels", "Elements", "Slabs", "Paths", "Profiles", "Materials"):
+    for key in ("Details", "Grids", "Levels", "Elements", "Slabs", "Openings", "Paths", "Profiles", "Materials"):
         if not props.get(key):
             continue
         try:
@@ -558,12 +561,15 @@ def _is_membrane_covering(entity) -> bool:
     return entity.is_a("IfcCovering") and getattr(entity, "PredefinedType", None) == "MEMBRANE"
 
 
-def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None) -> bool:
-    """A foreign IfcSlab with a polyline outline becomes a Slab with a closed boundary path."""
+def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None, slab_cuts=None) -> bool:
+    """A foreign IfcSlab with a polyline outline becomes a Slab with a closed boundary path. The upright solids a
+    boolean cuts out of its body go into `slab_cuts`, to become slab openings (#258)."""
     outline = _slab_outline(entity)
     if outline is None:
         return False
-    points, thickness, elevation = outline
+    points, thickness, elevation, cuts = outline
+    if cuts and slab_cuts is not None:
+        slab_cuts[slab_id] = cuts
     path_id = f"path-{slab_id}"
     path_data = {
         "$schema": "oebf://schema/0.1/path",
@@ -611,26 +617,71 @@ def _slab_material(entity, rebuilt) -> str:
 
 
 def _slab_outline(entity):
-    """(points, thickness, elevation) of a slab extruded from a closed polyline, else None."""
+    """(points, thickness, elevation, cuts) of a slab extruded from a closed polyline, else None.
+
+    The outline is that of the largest upright extrusion of a closed polyline, in world plan coordinates. The
+    thickness and the elevation (of the top face) come from the union of all the body's extruded solids, so a slab
+    written as one solid per band and per region piece (#221, by OEBF's exporters or another tool) keeps its whole
+    depth, not the first band's (#251). A boolean difference is read through to its first operand; `cuts` are the plan
+    rings (world metres) of the upright extruded solids it subtracts, which become slab openings (#258)."""
     try:
+        scale = rebuild.unit_scale(entity)
+        best, z_lo, z_hi = None, None, None
+        items, cutters = [], []
         for rep in entity.Representation.Representations:
             for item in rep.Items:
-                if not item.is_a("IfcExtrudedAreaSolid"):
-                    continue
-                curve = getattr(item.SweptArea, "OuterCurve", None)
-                if curve is None or not curve.is_a("IfcPolyline"):
-                    continue
-                scale = rebuild.unit_scale(entity)
-                pts = [(float(p.Coordinates[0]) * scale, float(p.Coordinates[1]) * scale) for p in curve.Points]
-                if len(pts) > 1 and pts[0] == pts[-1]:
-                    pts = pts[:-1]
-                if len(pts) < 3:
-                    continue
-                elevation = float(ifcopenshell.util.placement.get_local_placement(entity.ObjectPlacement)[2][3]) * scale if entity.ObjectPlacement else 0.0
-                return pts, float(item.Depth) * scale, elevation
+                while item.is_a("IfcBooleanResult"):
+                    if item.Operator == "DIFFERENCE" and item.SecondOperand.is_a("IfcExtrudedAreaSolid"):
+                        cutters.append(item.SecondOperand)
+                    item = item.FirstOperand
+                items.append(item)
+        for item in items:
+            if not item.is_a("IfcExtrudedAreaSolid"):
+                continue
+            solid = _extrusion_extent(item)
+            if solid is None:
+                continue
+            ring, lo, hi, upright = solid
+            z_lo = lo if z_lo is None else min(z_lo, lo)
+            z_hi = hi if z_hi is None else max(z_hi, hi)
+            if not upright or len(ring) < 3:
+                continue
+            area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))) / 2
+            if best is None or area > best[0]:
+                best = (area, ring)
+        if best is None:
+            return None
+        world = rebuild._matrix(entity.ObjectPlacement, scale)
+        pts = [tuple(float(v) for v in (world @ np.array([x * scale, y * scale, 0.0, 1.0]))[:2]) for x, y in best[1]]
+        cuts = [ring for ring in (_upright_ring(c, world, scale) for c in cutters) if ring]
+        return pts, (z_hi - z_lo) * scale, float(world[2][3]) + z_hi * scale, cuts
     except Exception:
         pass
     return None
+
+
+def _extrusion_extent(item):
+    """(ring, z_min, z_max, upright) of an IfcExtrudedAreaSolid with a polyline outline, in the product's frame and
+    file units: the outline's points placed in plan, the solid's vertical extent, and whether it runs up or down
+    (an outline in plan) rather than across (a section swept along a span). None for any other outline."""
+    curve = getattr(item.SweptArea, "OuterCurve", None)
+    if curve is None or not curve.is_a("IfcPolyline"):
+        return None
+    local = [(float(p.Coordinates[0]), float(p.Coordinates[1])) for p in curve.Points]
+    if len(local) > 1 and local[0] == local[-1]:
+        local = local[:-1]
+    if not local:
+        return None
+    m = ifcopenshell.util.placement.get_axis2placement(item.Position) if item.Position else np.eye(4)
+    d = [float(v) for v in item.ExtrudedDirection.DirectionRatios]
+    n = math.sqrt(sum(v * v for v in d)) or 1.0
+    run = [v / n * float(item.Depth) for v in d] + [0.0] * (3 - len(d))
+    pts = [m @ np.array([x, y, 0.0, 1.0]) for x, y in local]
+    ends = [m @ np.array([x + run[0], y + run[1], run[2], 1.0]) for x, y in local]
+    zs = [float(p[2]) for p in pts + ends]
+    world_run = m[:3, :3] @ np.array(run)
+    upright = abs(world_run[0]) + abs(world_run[1]) < 1e-9 * max(1.0, float(item.Depth))
+    return [(float(p[0]), float(p[1])) for p in pts], min(zs), max(zs), upright
 
 
 def _extract_path_segment(entity):
@@ -830,17 +881,149 @@ def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=No
     (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
 
 
-def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None, source_file=None):
-    """Openings cut in imported walls become Opening entities; the doors and windows that fill them become Objects.
+# ── slab openings (#258) ─────────────────────────────────────────────────────
 
-    An opening is read from an IfcRelVoidsElement or from a box a boolean cut out of the wall's body. A door or
-    window that is in no opening is hung on the wall it stands in, without an opening; one that stands in no
-    imported wall has no host and is skipped with a warning. Returns (opening ids, object ids)."""
+def _read_slab(out_dir, slab_id):
+    try:
+        return json.loads((out_dir / "slabs" / f"{slab_id}.json").read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def _ring_area(ring) -> float:
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])) / 2
+
+
+def _clean_ring(points):
+    """Plan points as a ring of at least three distinct corners with some area, rounded to 0.1 mm, else None."""
+    ring = []
+    for x, y in points:
+        p = (round(float(x), 4), round(float(y), 4))
+        if not ring or p != ring[-1]:
+            ring.append(p)
+    if len(ring) > 1 and ring[0] == ring[-1]:
+        ring.pop()
+    return ring if len(ring) >= 3 and abs(_ring_area(ring)) > 1e-8 else None
+
+
+def _upright_ring(item, world, scale):
+    """The plan outline (world metres) of an IfcExtrudedAreaSolid that runs straight up or down, else None. `world`
+    maps the item's coordinates (times `scale`) to world metres. A polyline, indexed poly curve or composite outline
+    is read as drawn (arcs as chords); any other profile as the convex hull of its section."""
+    solid = world @ rebuild._axis2_matrix(item.Position, scale)
+    d = solid[:3, :3] @ np.array([float(v) for v in item.ExtrudedDirection.DirectionRatios] + [0.0] * (3 - len(item.ExtrudedDirection.DirectionRatios)))
+    if np.linalg.norm(d) < 1e-12 or math.hypot(d[0], d[1]) > 1e-6 * np.linalg.norm(d):
+        return None
+    profile = item.SweptArea
+    curve = getattr(profile, "OuterCurve", None)
+    segments = shapes.curve_segments(curve, scale) if curve is not None else None
+    if segments:
+        local = shapes._polygon(segments)
+    else:
+        got = shapes.profile_outlines(profile, scale)
+        if got is None or not got[0]:
+            return None
+        local = shapes._hull([(round(x, 9), round(y, 9)) for poly in got[0] for x, y in poly])
+    at = solid @ rebuild._axis2_matrix(getattr(profile, "Position", None), scale)
+    return _clean_ring((at @ np.array([x, y, 0.0, 1.0]))[:2] for x, y in local)
+
+
+def _opening_ring(opening):
+    """The plan outline (world metres) of an opening element cutting a slab: its first upright extruded solid, else
+    the convex hull in plan of its body's points. None when neither can be read."""
+    try:
+        scale = rebuild.unit_scale(opening)
+        for item, m, _ in rebuild.body_items(opening):
+            if item.is_a("IfcExtrudedAreaSolid"):
+                ring = _upright_ring(item, m, scale)
+                if ring:
+                    return ring
+    except Exception:
+        pass
+    points = _points(opening)
+    if points is None:
+        return None
+    return _clean_ring(shapes._hull([(round(float(p[0]), 6), round(float(p[1]), 6)) for p in points]))
+
+
+def _write_slab_opening(out_dir, opening_id, name, slab_id, ring, ifc_type=None, provenance=None):
+    """A slab opening and its closed boundary path (`ring` in world plan metres, anticlockwise)."""
+    if _ring_area(ring) < 0:
+        ring = ring[::-1]
+    path_id = f"path-{opening_id}"[:128]
+    path = {
+        "$schema": "oebf://schema/0.1/path", "id": path_id, "type": "Path",
+        "description": f"Imported outline of {name or opening_id}", "closed": True,
+        "segments": [{"type": "line", "start": {"x": a[0], "y": a[1], "z": 0.0}, "end": {"x": b[0], "y": b[1], "z": 0.0}}
+                     for a, b in zip(ring, ring[1:] + ring[:1])],
+        "tags": ["imported", "opening"],
+    }
+    doc = {
+        "$schema": "oebf://schema/0.1/opening", "id": opening_id, "type": "Opening",
+        "description": name or "Opening", "host_element_id": slab_id, "boundary_path_id": path_id,
+    }
+    if ifc_type:
+        doc["ifc_type"] = ifc_type
+    if provenance:
+        doc["provenance"] = provenance
+    (out_dir / "paths" / f"{path_id}.json").write_text(json.dumps(path, indent=2))
+    (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
+
+
+def _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance=None) -> bool:
+    """Write the slab opening (and its boundary path) an OEBF export recorded in OEBF_Bundle, when it is there for
+    this slab. False when it is not, so the opening is read from its shape instead."""
+    doc = ((bundle or {}).get("Openings") or {}).get(opening_id)
+    if not isinstance(doc, dict) or doc.get("id") != opening_id or doc.get("host_element_id") != slab_id:
+        return False
+    path = ((bundle or {}).get("Paths") or {}).get(doc.get("boundary_path_id"))
+    if not isinstance(path, dict) or not _SLUG.match(str(path.get("id", ""))) or path["id"] != doc.get("boundary_path_id"):
+        return False
+    if provenance:
+        doc = {**doc, "provenance": provenance}
+    (out_dir / "paths" / f"{path['id']}.json").write_text(json.dumps(path, indent=2))
+    (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
+    return True
+
+
+def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file):
+    """An IfcRelVoidsElement whose host was imported as a Slab: the opening id, or None (with a warning)."""
+    opening = rel.RelatedOpeningElement
+    opening_id = _unused_id(_oebf_id(opening), f"opening-{_slugify(opening.GlobalId or str(uuid.uuid4()))}", used_ids, opening)
+    provenance = _provenance(opening, source_file) if source_file else None
+    fillers = [f.RelatedBuildingElement for f in (getattr(opening, "HasFillings", None) or [])]
+    for filler in fillers:
+        print(f"  Warning: {_label(filler)} fills an opening in slab {slab_id}; doors and windows in slabs are not imported yet")
+    if _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance):
+        return opening_id
+    ring = _opening_ring(opening)
+    if ring is None:
+        print(f"  Warning: skipped opening {opening.Name or opening.GlobalId} in slab {slab_id}: its plan outline cannot be read")
+        return None
+    _write_slab_opening(out_dir, opening_id, opening.Name, slab_id, ring, fillers[0].is_a() if fillers else None, provenance)
+    return opening_id
+
+
+def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None, source_file=None,
+                     bundle=None, slab_cuts=None):
+    """Openings cut in imported walls and slabs become Opening entities; the doors and windows that fill wall openings
+    become Objects.
+
+    An opening is read from an IfcRelVoidsElement or from a solid a boolean cut out of the host's body: a box on a wall,
+    an upright outline through a slab (#258). A slab opening an OEBF export recorded in OEBF_Bundle is restored as
+    written. A door or window that is in no opening is hung on the wall it stands in, without an opening; one that
+    stands in no imported wall has no host and is skipped with a warning. Returns (opening ids, object ids)."""
     host_id = {e.id(): eid for eid, e in imported.items()}
     openings, objects, symbols, placed_fillers, used_ids = [], [], {}, set(), set()
     for rel in model.by_type("IfcRelVoidsElement"):
         wall_id = host_id.get(rel.RelatingBuildingElement.id())
         if wall_id is None:
+            continue
+        if _read_slab(out_dir, wall_id) is not None:
+            opening_id = _import_slab_void(rel, wall_id, out_dir, used_ids, bundle, source_file)
+            if opening_id:
+                openings.append(opening_id)
+                placed_fillers.update(f.RelatedBuildingElement.id() for f in (getattr(rel.RelatedOpeningElement, "HasFillings", None) or []))
             continue
         opening = rel.RelatedOpeningElement
         wall, path = _read_wall(out_dir, wall_id)
@@ -875,6 +1058,14 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
             opening_id = f"opening-{wall_id}-cut-{n}"[:120]
             _write_opening(out_dir, opening_id, f"Cut {n} in {wall.get('description', wall_id)}", wall_id, wall, placed,
                            provenance=_provenance(None, source_file) if source_file else None)
+            openings.append(opening_id)
+
+    for slab_id, rings in sorted((slab_cuts or {}).items()):
+        for n, ring in enumerate(rings, 1):
+            opening_id = f"opening-{slab_id}-cut-{n}"[:120]
+            used_ids.add(opening_id)
+            _write_slab_opening(out_dir, opening_id, f"Cut {n} in slab {slab_id}", slab_id, ring,
+                                provenance=_provenance(None, source_file) if source_file else None)
             openings.append(opening_id)
 
     walls = {eid: _read_wall(out_dir, eid) for eid, e in imported.items() if e.is_a("IfcWall")}

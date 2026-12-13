@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import {
   openingFieldSpecs, nextOpeningId, newOpening, openingProblems, openingsOf, overlappingOpenings,
-  withOpeningRegistered, withOpeningUnregistered, OPENING_IFC_TYPES,
+  withOpeningRegistered, withOpeningUnregistered, OPENING_IFC_TYPES, slabOpeningFieldSpecs,
 } from './openingModel.js';
 import { parseFieldValue } from './entityFields.js';
 
@@ -80,5 +80,18 @@ describe('lists', () => {
     expect(m.openings).toEqual(['o1']);
     expect(withOpeningUnregistered(m, 'o1').openings).toEqual([]);
     expect(withOpeningUnregistered({}, 'x').openings).toEqual([]);
+  });
+});
+
+describe('slab openings (#258)', () => {
+  const hole = { id: 'opening-hole', host_element_id: 'slab-a', boundary_path_id: 'path-hole', ifc_type: 'IfcOpeningElement' };
+  const door = { id: 'opening-door', host_element_id: 'slab-a', path_id: 'p', path_position: 0, width_m: 1, height_m: 2 };
+  test('only the type and description are edited in place', () => {
+    expect(slabOpeningFieldSpecs().map((s) => s.key)).toEqual(['ifc_type', 'description']);
+  });
+  test('have no wall problems, are not listed or overlapped as wall openings', () => {
+    expect(openingProblems(hole, 5)).toEqual([]);
+    expect(openingsOf([hole, door], 'slab-a').map((o) => o.id)).toEqual(['opening-door']);
+    expect(overlappingOpenings([hole, door])).toEqual([]);
   });
 });

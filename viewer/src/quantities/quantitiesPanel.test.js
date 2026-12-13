@@ -53,7 +53,7 @@ describe('quantitiesCsv', () => {
     ]);
   });
   it('states the basis of the figures', () => {
-    expect(QTY_NOTE).toMatch(/^A1-A3 \(cradle to gate\). .*openings, junction overlaps \(CSG included\), walls crossing without a junction and walls passing through slabs are deducted/);
+    expect(QTY_NOTE).toMatch(/^A1-A3 \(cradle to gate\). .*openings in walls and slabs, junction overlaps \(CSG included\), walls crossing without a junction and walls passing through slabs are deducted/);
   });
 });
 

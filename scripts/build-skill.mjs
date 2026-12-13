@@ -47,7 +47,7 @@ const REFERENCES = {
   },
   'Worked example: add a door opening': {
     file: 'example-door-opening.md',
-    when: 'cutting an opening in a wall and placing a door or window in it',
+    when: 'cutting an opening in a wall and placing a door or window in it, or an opening (stair well, rooflight, service) in a slab',
   },
   'Worked example: add wall ties (a multi-part symbol in a grid)': {
     file: 'example-wall-ties.md',

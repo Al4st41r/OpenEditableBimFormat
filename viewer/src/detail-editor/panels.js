@@ -211,8 +211,8 @@ function detailTab(pm, bundle, a) {
         select(CORNER_BONDS, s.corner_bond, (v) => a.setLayerCornerBond(s.role, s.layer, v), { title: 'This layer: bonded or butt. A pair bonds only when both layers are bonded.' }),
       ]))) : []),
     hd.plane === 'plan' ? h('div', { class: 'note', id: 'corner-bond-note' }, hd.bondPairs.length > 0
-      ? `${hd.bondPairs.length} pair${hd.bondPairs.length === 1 ? '' : 's'} of coursed layers meet at the corner: ${hd.bondedPairs} bond${hd.bondedPairs === 1 ? 's' : ''} (alternate courses run through), ${hd.straightPairs} end${hd.straightPairs === 1 ? 's' : ''} straight. A pair bonds only when both layers are bonded.`
-      : 'No coursed layers meet at a right-angle corner. To bond two leaves, select each member and draw the leaf as brick or block units (Properties).') : null,
+      ? `${hd.bondPairs.length} pair${hd.bondPairs.length === 1 ? '' : 's'} of coursed layers meet at a corner or T: ${hd.bondedPairs} bond${hd.bondedPairs === 1 ? 's' : ''} (alternate courses run through, or tooth in at a T), ${hd.straightPairs} end${hd.straightPairs === 1 ? 's' : ''} straight. A pair bonds only when both layers are bonded.`
+      : 'No coursed layers meet at a right-angle corner or T. To bond two leaves, select each member and draw the leaf as brick or block units (Properties).') : null,
     ...referenceEditor(pm, a), ...clipEditor(pm, a),
     h('h3', {}, 'Parameters'),
     ...(pm.parameters.length === 0 ? [h('div', { class: 'note' }, 'None. Add one, then bind a vertex coordinate to it.')] : []),

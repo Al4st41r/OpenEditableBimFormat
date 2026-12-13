@@ -9,7 +9,9 @@
  * an angled end keeping its angle) and its layer set, constituent set or material become a path and a band profile;
  * a beam or column swept from a section, along one or more segments, becomes a path and a profile of regions, each in
  * the material of its profile set entry. A slab extruded from an outline becomes a Slab with a closed boundary; an
- * opening voiding an imported wall (IfcRelVoidsElement), or a box a boolean cuts out of it, becomes an Opening. It is
+ * opening voiding an imported wall (IfcRelVoidsElement), or a box a boolean cuts out of it, becomes an Opening; one
+ * voiding an imported slab, or an upright solid a boolean cuts out of it, a slab opening with a closed plan outline
+ * (#258), restored as written from OEBF_Bundle.Openings when an OEBF export recorded it. It is
  * tested against the IFC fixtures it shares with the Python importer (fixtures/ifc/, sharedFixtures.test.js). An
  * element whose shape cannot be read keeps the old fallback: a path from its first extrusion (else a 1 m stub) and the
  * placeholder profile. A door or window becomes an Object on its wall with a box Symbol of its own size, as in the
@@ -20,7 +22,7 @@ import { parseStep } from './stepParser.js';
 import { topToJson } from '../geometry/wallTop.js';
 import {
   makeReader, bodyItems, sectionProfile, wallAxis, axisPath, clipPath, footprintAxis, meshAxis, meshPoints, boxAxis,
-  slabOutline, bodyPoints, placeOnPath,
+  slabOutline, bodyPoints, placeOnPath, openingRing, slabCutRings, area,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
 import { authoringApplication, ArchicadExtras } from './archicadImport.js';
@@ -121,6 +123,8 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     return id;
   };
   const walls = new Map();   // IFC entity id -> {elemId, path segments}, for openings
+  const slabs = new Map();   // IFC entity id -> {slabId, name}, for slab openings (#258)
+  const slabCuts = [];       // [{slabId, rings}] upright solids a boolean cut out of a slab (#258)
   const cuts = [];           // [{elemId, boxes}] solids a boolean cut out of a wall
 
   // Process elements
@@ -145,7 +149,12 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
 
     if (SLAB_TYPES.has(e.type)) {
       let outline = null;
-      try { outline = slabOutline(reader, e, bodyItems(reader, e)); } catch (err) { warnings.push(`${label}: ${err.message}`); }
+      try {
+        const items = bodyItems(reader, e);
+        outline = slabOutline(reader, e, items);
+        const rings = outline ? slabCutRings(reader, items) : [];
+        if (rings.length) slabCuts.push({ slabId: elemId, rings });
+      } catch (err) { warnings.push(`${label}: ${err.message}`); }
       if (outline) {
         const pts = outline.points.map(p => [p[0], p[1], 0]);
         await _writePath(adapter, pathId, name, pts.map((a, i) => ({ type: 'line', start: a, end: pts[(i + 1) % pts.length] })), true);
@@ -168,6 +177,7 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
         provenance:       _provenance(sourceFile, e),
       });
       slabIds.push(elemId);
+      slabs.set(e.id, { slabId: elemId, name });
       continue;
     }
 
@@ -219,7 +229,9 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   }
 
   const objectIds = [], symbolIds = [];
-  await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds, { idFor, properties, sourceFile });
+  const bundle = _bundleProps(entities, psets, warnings);
+  await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
+    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds });
   // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json)
   if (Object.keys(rebuilt.added).length) {
     await adapter.writeJson('ifc/mapping.json', { ...mapping, property_sets: { ...mapping.property_sets, ...rebuilt.added } });
@@ -257,8 +269,18 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
   };
   for (const [, e] of reader.entities) {
     if (e.type !== 'IFCRELVOIDSELEMENT') continue;
+    const slab = ctx.slabs?.get(e.attrs[4]?.id);
+    const voiding = reader.get(e.attrs[5]);
+    if (slab && voiding) {
+      for (const filler of fillerEntities.get(voiding.id) ?? []) {
+        warnings.push(`${filler.type} ${typeof filler.attrs[2] === 'string' ? filler.attrs[2] : ''} fills an opening in slab ${slab.slabId}; doors and windows in slabs are not imported yet`);
+        placedFillers.add(filler.id);
+      }
+      await _importSlabVoid(reader, adapter, voiding, slab, fillers.get(voiding.id), openingIds, warnings, ctx);
+      continue;
+    }
     const wall = walls.get(e.attrs[4]?.id);
-    const opening = reader.get(e.attrs[5]);
+    const opening = voiding;
     if (!wall || !opening) continue;
     const label = typeof opening.attrs[2] === 'string' ? opening.attrs[2] : null;
     let placed = null;
@@ -285,6 +307,14 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
       await write(`opening-${elemId}-cut-${n + 1}`.slice(0, 120), `Cut ${n + 1} in ${wall.name}`, wall, placed, null);
     }
   }
+  for (const { slabId, rings } of ctx.slabCuts ?? []) {
+    for (const [n, ring] of rings.entries()) {
+      const id = `opening-${slabId}-cut-${n + 1}`.slice(0, 120);
+      ctx.usedIds?.add(id);
+      await _writeSlabOpening(adapter, id, `Cut ${n + 1} in slab ${slabId}`, slabId, ring, null, _provenance(ctx.sourceFile, null));
+      openingIds.push(id);
+    }
+  }
   // a door or window that is in no opening is hung on the wall it stands in, without an opening
   for (const [, filler] of reader.entities) {
     if ((filler.type !== 'IFCDOOR' && filler.type !== 'IFCWINDOW') || placedFillers.has(filler.id)) continue;
@@ -304,6 +334,66 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
     }
     await _writeFiller(reader, adapter, filler, null, host.placed, host.wall, symbols, objectIds, symbolIds, ctx);
   }
+}
+
+const SLUG = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * The project's OEBF_Bundle set decoded (#106): { key: parsed JSON } for the keys the browser reads (Openings and
+ * Paths, #258); a key that is not valid JSON is left out with a warning.
+ */
+function _bundleProps(entities, psets, warnings) {
+  const project = [...entities.values()].find(e => e.type === 'IFCPROJECT');
+  const props = (project && psets.get(project.id)?.OEBF_Bundle) ?? {};
+  const out = {};
+  for (const key of ['Openings', 'Paths']) {
+    if (typeof props[key] !== 'string' || !props[key]) continue;
+    try { out[key] = JSON.parse(props[key]); } catch { warnings.push(`OEBF_Bundle.${key} is not valid JSON; ignored`); }
+  }
+  return out;
+}
+
+/**
+ * An IfcRelVoidsElement whose host was imported as a Slab (#258, as ifc_importer._import_slab_void): the slab opening
+ * an OEBF export recorded in OEBF_Bundle when it is there for this slab, else one read from the opening's shape (its
+ * first upright extruded solid, else the plan hull of its body). Skipped with a warning when neither can be read.
+ */
+async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, openingIds, warnings, ctx) {
+  const label = typeof opening.attrs[2] === 'string' ? opening.attrs[2] : null;
+  const baseId = `opening-${_slugify(typeof opening.attrs[0] === 'string' ? opening.attrs[0] : _makeId())}`;
+  const id = await ctx.idFor(opening, 'openings', baseId, `IFCOPENINGELEMENT ${label ?? ''}`);
+  const provenance = _provenance(ctx.sourceFile, opening);
+  const doc = ctx.bundle?.Openings?.[id];
+  const path = doc && ctx.bundle?.Paths?.[doc.boundary_path_id];
+  if (doc?.id === id && doc.host_element_id === slab.slabId && path && SLUG.test(String(path.id ?? '')) && path.id === doc.boundary_path_id) {
+    await adapter.writeJson(`paths/${path.id}.json`, path);
+    await adapter.writeJson(`openings/${id}.json`, { ...doc, provenance });
+    openingIds.push(id);
+    return;
+  }
+  let ring = null;
+  try { ring = openingRing(reader, opening); } catch { /* warned below */ }
+  if (!ring) {
+    warnings.push(`skipped opening ${label ?? opening.attrs[0]} in slab ${slab.slabId}: its plan outline cannot be read`);
+    return;
+  }
+  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance);
+  openingIds.push(id);
+}
+
+/** A slab opening and its closed boundary path, `ring` in world plan metres, written anticlockwise (as ifc_importer._write_slab_opening). */
+async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, provenance) {
+  if (area(ring) < 0) ring = [...ring].reverse();
+  const pathId = `path-${id}`.slice(0, 128);
+  await adapter.writeJson(`paths/${pathId}.json`, {
+    $schema: 'oebf://schema/0.1/path', id: pathId, type: 'Path', description: `Imported outline of ${name || id}`, closed: true,
+    segments: ring.map((a, i) => ({ type: 'line', start: _pt(a), end: _pt(ring[(i + 1) % ring.length]) })),
+    tags: ['imported', 'opening'],
+  });
+  const doc = { $schema: 'oebf://schema/0.1/opening', id, type: 'Opening', description: name || 'Opening', host_element_id: slabId, boundary_path_id: pathId };
+  if (ifcType) doc.ifc_type = ifcType;
+  if (provenance) doc.provenance = provenance;
+  await adapter.writeJson(`openings/${id}.json`, doc);
 }
 
 /**

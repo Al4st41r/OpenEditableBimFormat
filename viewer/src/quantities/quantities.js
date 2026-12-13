@@ -7,7 +7,11 @@
  *     layers bonded), then trimmed by the junctions' trim planes, as junction-renderer.js trims them, so a corner is
  *     counted once. Each opening's box (openingCut.js) is taken out of its host's layers. Volumes come from the meshes
  *     (meshVolume.js). A coursed layer with a joint_material_id counts the mortar in its joints as that material.
- *   - a slab: its boundary's plan area times thickness_m, or its stacked profile's bands and regions.
+ *   - a slab: its boundary's plan area times thickness_m, or its stacked profile's bands and regions. Each slab opening
+ *     (#258) is taken out through the slab's whole depth: from each band (and a plain slab) the area of the opening's
+ *     outline that lies inside the slab's outline times the band's depth, from each region piece (eg a joist) the part
+ *     of its solid inside the opening's prism. An opening partly outside its slab takes out only what it overlaps; two
+ *     openings that overlap each other are each taken out (the slab is never counted below zero).
  *   - an array: the instance count (arrayDistributor.js) times the volume of each part of its symbol.
  *   - an object: its symbol's parts times count_along x count_up.
  * Where two solids overlap, the overlap is counted once (#254); `overlaps` lists what was taken out of which:
@@ -18,7 +22,7 @@
  *     pieces, eg joists, are counted whole).
  *   A wall that gives way is cut by the other wall's whole section, prism by prism along its path (wallPieces), up to
  *   the highest point of its layers over each piece. A slab gives way to the wall's layers as they are counted.
- * Not modelled: openings in slabs (the format has none).
+ *   A slab gives no way to a wall where a slab opening has already taken the slab out.
  *
  * Carbon is A1-A3 (cradle to gate) in kgCO2e. Biogenic carbon is reported beside it, never netted off.
  */
@@ -36,6 +40,7 @@ import { computePathLength } from '../path/pathSampler.js';
 import { computeInstanceCount } from '../array/arrayDistributor.js';
 import { isAir } from '../materialFill.js';
 import { readJsonOr } from '../editor/storageAdapter.js';
+import { isSlabOpening, slabOpeningPolygon } from '../loader/loadOpening.js';
 
 const EPS = 1e-9;
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -168,6 +173,44 @@ export function prismPlanes(pts) {
   return out;
 }
 
+/** Sutherland-Hodgman in plan: the part of a polygon inside a convex polygon (either winding). */
+function clipToConvex(poly, convex) {
+  let s = 0;
+  for (let i = 0; i < convex.length; i++) { const a = convex[i], b = convex[(i + 1) % convex.length]; s += a.x * b.y - b.x * a.y; }
+  const sign = s >= 0 ? 1 : -1;
+  let out = poly;
+  for (let i = 0; i < convex.length && out.length >= 3; i++) {
+    const a = convex[i], b = convex[(i + 1) % convex.length];
+    const side = (p) => sign * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
+    const next = [];
+    for (let k = 0; k < out.length; k++) {
+      const p = out[k], q = out[(k + 1) % out.length];
+      const dp = side(p), dq = side(q);
+      if (dp >= 0) next.push(p);
+      if ((dp >= 0) !== (dq >= 0)) { const t = dp / (dp - dq); next.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }); }
+    }
+    out = next;
+  }
+  return out;
+}
+
+/**
+ * The plan area two polygons share (either may be non-convex; neither may cross itself): each is cut into triangles,
+ * and the triangles clipped against each other.
+ * @param {Array<{x:number,y:number}>} a
+ * @param {Array<{x:number,y:number}>} b
+ */
+export function overlapArea(a, b) {
+  const ta = polygonTriangles(a).map((t) => t.map((k) => a[k]));
+  const tb = polygonTriangles(b).map((t) => t.map((k) => b[k]));
+  let area = 0;
+  for (const p of ta) for (const q of tb) {
+    const c = clipToConvex(p, q);
+    if (c.length >= 3) area += polygonArea(c);
+  }
+  return area;
+}
+
 /**
  * A wall's solid as convex prisms, one per straight piece of its path: the whole thickness of the profile (every
  * layer) across, mitred where the path turns, as sweep.js frames a perpendicular sweep (profile x along the tangent
@@ -246,6 +289,26 @@ function endsInside(A, B) {
 }
 
 /**
+ * The volume of a slab's region piece (slabRegionPieces) inside its slab's openings' prisms (#258): the piece swept as
+ * buildStackedSlabMeshes sweeps it, measured inside each triangle of each opening's outline, through the piece's
+ * whole height. Pieces whose plan bounds miss every opening are not swept.
+ */
+function regionPieceInHoles(piece, holes) {
+  if (!holes.length) return 0;
+  const reach = Math.max(...piece.section.map((p) => Math.abs(p.x)), 0) + 1e-6;
+  const pb = { min: [Math.min(piece.start.x, piece.end.x) - reach, Math.min(piece.start.y, piece.end.y) - reach, 0], max: [Math.max(piece.start.x, piece.end.x) + reach, Math.max(piece.start.y, piece.end.y) + reach, 0] };
+  const near = holes.filter((h) => boundsOverlap(h.plan, pb));
+  if (!near.length) return 0;
+  const [mesh] = sweepProfile([piece.start, piece.end], [{ materialId: piece.materialId, points: piece.section }]);
+  if (!mesh) return 0;
+  const mb = meshBounds([mesh]);
+  const z0 = mb.min[2] - 1, z1 = mb.max[2] + 1;
+  let v = 0;
+  for (const h of near) for (const planes of h.prisms) v += openingVolume(mesh, [], { planes, z0, z1 });
+  return v;
+}
+
+/**
  * Quantities of a bundle by material.
  *
  * @param {object} input
@@ -253,7 +316,8 @@ function endsInside(A, B) {
  * @param {object[]} [input.elements], [input.slabs], [input.arrays], [input.objects] - entity JSON
  * @param {object[]|Map<string,object>} [input.profiles], [input.paths], [input.symbols] - by id
  * @param {object[]} [input.junctions] - junction entities: corners and trim planes
- * @param {object[]} [input.openings] - opening entities, cut from their host elements
+ * @param {object[]} [input.openings] - opening entities, cut from their host elements (a wall opening) or slabs (a slab
+ *   opening, #258)
  * @param {object[]} [input.details] - detail entities, for a corner whose layer ends come from its detail; the profiles
  *   their members use are looked up in `profiles`
  * @param {Array<{id:string, reason:string}>} [input.skipped] - entities already left out (eg files not found)
@@ -314,9 +378,22 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
   }
 
   const boxes = new Map();       // host element id -> the boxes its openings cut
+  const slabHoles = new Map();   // host slab id -> its openings' plan outlines, each with its triangles' prism planes (#258)
+  const slabIds = new Set((slabs ?? []).map((sl) => sl?.id));
   for (const opening of openings ?? []) {
     const id = opening?.id;
     try {
+      if (isSlabOpening(opening)) {
+        if (!slabIds.has(opening.host_element_id)) { skip(id, `host ${opening.host_element_id} is not a slab that is counted, so the opening is not deducted`); continue; }
+        const pathData = lookup(paths, opening.boundary_path_id);
+        if (!pathData) { skip(id, `boundary path ${opening.boundary_path_id} not found, so the opening is not deducted`); continue; }
+        const poly = slabOpeningPolygon(pathData);
+        if (poly.length < 3 || !(polygonArea(poly) > EPS)) { skip(id, 'boundary path encloses no area, so the opening is not deducted'); continue; }
+        const prisms = polygonTriangles(poly).map((t) => prismPlanes(t.map((k) => poly[k])));
+        const hole = { id, poly, prisms, plan: boundsOf(poly.map((p) => [p.x, p.y, 0])) };
+        slabHoles.set(opening.host_element_id, [...(slabHoles.get(opening.host_element_id) ?? []), hole]);
+        continue;
+      }
       if (!items.some((i) => i.id === opening.host_element_id)) { skip(id, `host ${opening.host_element_id} is not a wall that is counted, so the opening is not deducted`); continue; }
       const pathData = lookup(paths, opening.path_id);
       if (!pathData) { skip(id, `path ${opening.path_id} not found, so the opening is not deducted`); continue; }
@@ -341,7 +418,8 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
   for (const item of items) {
     const { id, shapes } = item;
     try {
-      const options = { ...item.options, bonds: bonds.get(id) };
+      // the joint mesh the 3D view draws (sweep.js jointShape) is not wanted: the joints are counted from the cells
+      const options = { ...item.options, bonds: bonds.get(id), joints: false };
       const meshes = sweepProfile(item.points, shapes, options);
       // a coursed layer with a joint material: the units swept again as cells a whole pitch each way, joints included
       const jointed = shapes.some((s) => s.repeat && s.jointMaterialId);
@@ -483,13 +561,22 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       // the walls that pass through the slab keep their layers; the slab gives way, layer by layer through its depth
       const tris = polygonTriangles(pts).map((t) => prismPlanes(t.map((k) => pts[k])));
       const plan = boundsOf(pts.map((p) => [p.x, p.y, 0]));
+      // the slab's openings (#258): the plan area each takes out of the outline, and their triangles' prisms
+      const holes = slabHoles.get(id) ?? [];
+      const holeArea = Math.min(area, holes.reduce((sum, h) => sum + overlapArea(pts, h.poly), 0));
+      const solidArea = area - holeArea;
+      const holePrisms = holes.flatMap((h) => h.prisms);
       const takeOut = (materialId, z0, z1, upTo) => {
         if (!(z1 - z0 > EPS)) return;
         const by = new Map();
+        const tally = (box, bounds, sign) => {
+          for (const [wallId, v] of wallVolumeIn(box, bounds)) by.set(wallId, (by.get(wallId) ?? 0) + sign * v);
+        };
         for (const planes of tris) {
-          for (const [wallId, v] of wallVolumeIn({ planes, z0, z1 }, { min: [plan.min[0], plan.min[1], z0], max: [plan.max[0], plan.max[1], z1] })) {
-            by.set(wallId, (by.get(wallId) ?? 0) + v);
-          }
+          const bounds = { min: [plan.min[0], plan.min[1], z0], max: [plan.max[0], plan.max[1], z1] };
+          tally({ planes, z0, z1 }, bounds, 1);
+          // where an opening has taken the slab out, the wall has no slab to displace
+          for (const hp of holePrisms) tally({ planes: [...planes, ...hp], z0, z1 }, bounds, -1);
         }
         let left = upTo;
         for (const [wallId, v] of by) {
@@ -508,22 +595,23 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
         const layers = stackedSlabLayers(slab, slabProfile);
         let passed = 0;
         for (const b of layers.bands) {
-          add(b.materialId ?? slab.material_id, area * (b.d1 - b.d0), area);
+          add(b.materialId ?? slab.material_id, solidArea * (b.d1 - b.d0), solidArea);
           const za = depthToZ(layers, b.d0), zb = depthToZ(layers, b.d1);
-          passed += takeOut(b.materialId ?? slab.material_id, Math.min(za, zb), Math.max(za, zb), area * (b.d1 - b.d0)) ?? 0;
+          passed += takeOut(b.materialId ?? slab.material_id, Math.min(za, zb), Math.max(za, zb), solidArea * (b.d1 - b.d0)) ?? 0;
         }
         const { pieces, warnings } = slabRegionPieces(slab, pts, slabProfile);
         if (passed > 0 && pieces.length) notes.push(`${id}: walls pass through it; its bands give way to them, its region pieces (eg joists) are counted whole`);
         for (const w of warnings) notes.push(w);
         for (const piece of pieces) {
           const len = Math.hypot(piece.end.x - piece.start.x, piece.end.y - piece.start.y);
-          add(piece.materialId ?? slab.material_id, polygonArea(piece.section) * len);
+          const whole = polygonArea(piece.section) * len;
+          add(piece.materialId ?? slab.material_id, Math.max(0, whole - regionPieceInHoles(piece, holes)));
         }
         continue;
       }
-      add(slab.material_id, area * slab.thickness_m, area);
+      add(slab.material_id, solidArea * slab.thickness_m, solidArea);
       const top = isNum(slab.elevation_m) ? slab.elevation_m : 0;
-      takeOut(slab.material_id, top - slab.thickness_m, top, area * slab.thickness_m);
+      takeOut(slab.material_id, top - slab.thickness_m, top, solidArea * slab.thickness_m);
     } catch (err) {
       skip(id, err.message);
     }
@@ -643,7 +731,7 @@ export async function readQuantityInputs(adapter) {
     }
     return map;
   };
-  const paths = await byId([...elements.map((e) => e.path_id), ...slabs.map((s) => s.boundary_path_id), ...arrays.map((a) => a.path_id), ...openings.map((o) => o.path_id)], 'paths');
+  const paths = await byId([...elements.map((e) => e.path_id), ...slabs.map((s) => s.boundary_path_id), ...arrays.map((a) => a.path_id), ...openings.map((o) => (isSlabOpening(o) ? o.boundary_path_id : o.path_id))], 'paths');
   const memberProfiles = details.flatMap((d) => (Array.isArray(d.members) ? d.members : []).map((m) => m?.profile_id));
   const profiles = await byId([...elements.map((e) => e.profile_id), ...slabs.map((sl) => sl.profile_id), ...memberProfiles], 'profiles');
   const symbols = await byId([...arrays.map((a) => a.source_id), ...objects.map((o) => o.symbol_id)], 'symbols');

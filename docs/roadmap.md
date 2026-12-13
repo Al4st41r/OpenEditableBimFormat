@@ -48,7 +48,8 @@ A three-panel browser editor (`editor.html`) for creating and modifying OEBF bun
 - One toolbar order, in-app dialogs, undo in the profile editor, and layouts that fit 1400 px screens and phones (#136, #158, #160).
 - Detail review: seen lines, an embodied carbon total, per-region line weights and repeating units on profile layers (#134).
 - Detail editor: trim, extend and stretch, a base point picked on the canvas, add a material from any picker, Edit profile on a member (#135, #185, #192, #194, #197, #205).
-- Coursed walls bonded at corners and at butt and mitre junctions; each layer of a cavity wall meets its own layer at a corner (#191, #199, #206).
+- The building 3D view draws plain layers unless "Show coursing" is on (or `?courses=1`); the 2D views always show coursing (#201).
+- Coursed walls bonded at corners and at butt and mitre junctions, and toothed at T junctions; each layer of a cavity wall meets its own layer at a corner (#191, #199, #201, #206).
 - IFC: both importers and both exporters cover I-shape, circle and arbitrary profiles, BREP bodies, sloping, curved and closed walls, with shared fixtures (#133, #189, #190, #198).
 - `oebf pack` and `unpack`; Save writes a `.oebfz` (#193, #196).
 - Swept meshes wind outward with one normal per side face; closed paths are mitred at the closing vertex (#208, #210, #212).
@@ -67,9 +68,9 @@ Each milestone is a GitHub milestone; its open issues are the plan. Issues waiti
 - **Details on their own (#216):** start a detail with no building; open its 3D view from any bundle, not only the served examples.
 - **Sheets with both views (#215):** the 2D drawing to scale beside the axonometric on one sheet.
 - **Geometry correctness:** one rule for `closed: true` paths in the viewer, the validator and the exporters (#214); no gap when a vertex lies on a cut plane (#211); capped junction cuts so meshes are closed (#213), which the quantities work in v0.6 needs.
-- **IFC export gaps (#202)** and **coursed T junctions (#201)**.
+- **IFC export gaps (#202)**.
 - **Sloping wall tops (#187, done 2026-11-22)** and **regions on face-aligned slab profiles (#195, both phases done; phase 2 #221 on 2026-12-01)**; follow-up #222.
-- **Decisions needed:** membranes and tapes (#127), whether an example uses coursed walls (#201).
+- **Decisions needed:** membranes and tapes (#127).
 
 **Exit:** all v0.5 issues closed or moved; tag v0.5.0.
 

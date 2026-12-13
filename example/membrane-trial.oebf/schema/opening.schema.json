@@ -2,21 +2,27 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "oebf://schema/0.1/opening",
   "title": "OEBF Opening",
+  "description": "An opening cut through its host. Hosted by a wall (an Element): a box placed along the host's path by path_position, width_m, height_m and sill_height_m. Hosted by a Slab: boundary_path_id names a closed plan path (z ignored), and the opening is that outline taken straight down through the slab's whole depth, every band and region piece (a stair well, rooflight or service opening, #258).",
   "type": "object",
-  "required": ["$schema", "id", "type", "host_element_id", "path_id", "path_position", "width_m", "height_m"],
+  "required": ["$schema", "id", "type", "host_element_id"],
   "additionalProperties": false,
   "properties": {
-    "$schema":          { "type": "string" },
-    "id":               { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
-    "type":             { "type": "string", "const": "Opening" },
-    "description":      { "type": "string" },
-    "host_element_id":  { "type": "string" },
-    "path_id":          { "type": "string" },
-    "path_position":    { "type": "number" },
-    "width_m":          { "type": "number", "exclusiveMinimum": 0 },
-    "height_m":         { "type": "number", "exclusiveMinimum": 0 },
-    "sill_height_m":    { "type": "number", "default": 0 },
-    "ifc_type":         { "type": "string" },
-    "provenance":       { "type": "object", "description": "Where an imported entity came from (#287), written by the IFC importers. format is the source format; file is the name of the file it was read from; global_id is the IFC GlobalId of the product it reproduces (absent for an opening cut by a boolean, which has none of its own); ifc_class is that product's IFC class; application is the authoring application the file names in its IfcApplication (#132). Editing the entity does not change it.", "required": ["format", "file"], "additionalProperties": false, "properties": { "format": { "type": "string", "enum": ["ifc"] }, "file": { "type": "string" }, "global_id": { "type": "string", "pattern": "^[0-9A-Za-z_$]{22}$" }, "ifc_class": { "type": "string" }, "application": { "type": "string" } } }
-  }
+    "$schema":           { "type": "string" },
+    "id":                { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "type":              { "type": "string", "const": "Opening" },
+    "description":       { "type": "string" },
+    "host_element_id":   { "type": "string", "description": "The Element (a wall) or Slab the opening cuts." },
+    "path_id":           { "type": "string" },
+    "boundary_path_id":  { "type": "string", "description": "Slab openings only: a closed path giving the opening's plan outline. The opening runs through the full depth of the host slab." },
+    "path_position":     { "type": "number" },
+    "width_m":           { "type": "number", "exclusiveMinimum": 0 },
+    "height_m":          { "type": "number", "exclusiveMinimum": 0 },
+    "sill_height_m":     { "type": "number", "default": 0 },
+    "ifc_type":          { "type": "string" },
+    "provenance":        { "type": "object", "description": "Where an imported entity came from (#287), written by the IFC importers. format is the source format; file is the name of the file it was read from; global_id is the IFC GlobalId of the product it reproduces (absent for an opening cut by a boolean, which has none of its own); ifc_class is that product's IFC class; application is the authoring application the file names in its IfcApplication (#132). Editing the entity does not change it.", "required": ["format", "file"], "additionalProperties": false, "properties": { "format": { "type": "string", "enum": ["ifc"]}, "file": { "type": "string" }, "global_id": { "type": "string", "pattern": "^[0-9A-Za-z_$]{22}$" }, "ifc_class": { "type": "string" }, "application": { "type": "string" }}}
+  },
+  "oneOf": [
+    {"title": "Wall opening", "required": ["path_id", "path_position", "width_m", "height_m"], "not": {"required": ["boundary_path_id"]}},
+    {"title": "Slab opening", "required": ["boundary_path_id"], "not": {"anyOf": [{"required": ["path_id"]}, {"required": ["path_position"]}, {"required": ["width_m"]}, {"required": ["height_m"]}, {"required": ["sill_height_m"]}]}}
+  ]
 }

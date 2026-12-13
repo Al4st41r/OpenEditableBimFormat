@@ -36,6 +36,8 @@ export function applyRenderMode(group, mode, { xray = false } = {}) {
     } else if (child.name === 'edges' && child.userData.membrane) {
       child.visible = true;   // a membrane's outline shows in every mode (#127)
       child.material.color.set(MEMBRANE_INK);
+    } else if (child.name === 'edges' && child.userData.joints) {
+      child.visible = false;   // the joints of a coursed layer: the units' outlines draw the courses
     } else if (child.name === 'edges') {
       child.visible = lines || mode === 'solid+edges' || !!child.userData[OUTLINE_ONLY];   // opacity 0: only the outline shows (#269)
       child.material.color.setHex(lines ? 0x222222 : 0x333333);

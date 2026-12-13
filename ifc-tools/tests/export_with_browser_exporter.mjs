@@ -7,5 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const { exportBundleToIfc } = await import(pathToFileURL(join(here, '../../viewer/src/ifc/ifcExporter.js')).href);
 const [bundle, out, flag] = process.argv.slice(2);
-const adapter = { async readJson(path) { return JSON.parse(readFileSync(join(bundle, path), 'utf8')); } };
+const adapter = {
+  async readJson(path) { return JSON.parse(readFileSync(join(bundle, path), 'utf8')); },
+  async readRaw(path) { return readFileSync(join(bundle, path), 'utf8'); },
+};
 writeFileSync(out, await exportBundleToIfc(adapter, { partsPerPiece: flag === '--parts-per-piece' }));

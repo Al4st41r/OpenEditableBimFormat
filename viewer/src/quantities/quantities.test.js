@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { materialFactors, computeQuantities, readQuantityInputs, unitRunLength, polygonArea, partVolume } from './quantities.js';
+import { materialFactors, computeQuantities, readQuantityInputs, unitRunLength, polygonArea, partVolume, overlapArea } from './quantities.js';
 import { MemoryAdapter } from '../editor/storageAdapter.js';
 
 const line = (a, b) => ({ type: 'line', start: { z: 0, ...a }, end: { z: 0, ...b } });
@@ -418,5 +418,88 @@ describe('computeQuantities: overlaps of walls and slabs (#254)', () => {
     expect(vol('mat-timber')).toBeCloseTo(12 * 0.05, 6);
     expect(vol('mat-steel')).toBeCloseTo(12 * 0.15 - 0.8 * 0.1, 6);
     expect(r.overlaps).toEqual([expect.objectContaining({ from: 's', by: 'a', kind: 'slab' })]);
+  });
+});
+
+describe('computeQuantities: slab openings (#258)', () => {
+  const sq = (id, x0, y0, x1, y1) => loop(id, [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]);
+  const hole = (id, pathId, host = 's') => ({ id, type: 'Opening', host_element_id: host, boundary_path_id: pathId });
+  const slab = { id: 's', boundary_path_id: 'b', thickness_m: 0.15, material_id: 'mat-conc' };
+  const conc = (r) => r.rows.find((x) => x.materialId === 'mat-conc');
+
+  it('overlapArea: the plan area two polygons share', () => {
+    const pts = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+    expect(overlapArea(pts(0, 0, 4, 2), pts(1, 0.5, 2, 1.5))).toBeCloseTo(1, 9);
+    expect(overlapArea(pts(0, 0, 4, 2), pts(3.5, 1.5, 4.5, 2.5))).toBeCloseTo(0.25, 9);
+    expect(overlapArea(pts(0, 0, 4, 2), pts(5, 5, 6, 6))).toBe(0);
+    // an L (10 m2) and a square over its notch: only the part in the L
+    const L = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 2 }, { x: 2, y: 2 }, { x: 2, y: 3 }, { x: 0, y: 3 }];
+    expect(overlapArea(L, pts(1, 1, 3, 3))).toBeCloseTo(3, 9);
+  });
+
+  it('takes the opening out of a plain slab: its area x thickness, and its area', () => {
+    const r = computeQuantities({ materials: MATERIALS, slabs: [slab], openings: [hole('o', 'h')], paths: [sq('b', 0, 0, 4, 2), sq('h', 1, 0.5, 2, 1.5)] });
+    expect(conc(r).volumeM3).toBeCloseTo((8 - 1) * 0.15, 9);
+    expect(conc(r).areaM2).toBeCloseTo(7, 9);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it('an opening partly outside the slab takes out only what it overlaps; one outside takes out nothing', () => {
+    const paths = [sq('b', 0, 0, 4, 2), sq('h', 3.5, 1.5, 4.5, 2.5), sq('far', 10, 10, 11, 11)];
+    const r = computeQuantities({ materials: MATERIALS, slabs: [slab], openings: [hole('o', 'h'), hole('o2', 'far')], paths });
+    expect(conc(r).volumeM3).toBeCloseTo((8 - 0.25) * 0.15, 9);
+  });
+
+  it('skips with a reason an opening whose host or outline is missing, and counts the slab whole', () => {
+    const r = computeQuantities({
+      materials: MATERIALS, slabs: [slab], paths: [sq('b', 0, 0, 4, 2), sq('h', 1, 0.5, 2, 1.5)],
+      openings: [hole('no-path', 'nope'), hole('no-host', 'h', 'slab-gone')],
+    });
+    expect(conc(r).volumeM3).toBeCloseTo(8 * 0.15, 9);
+    expect(r.skipped).toEqual([
+      { id: 'no-path', reason: expect.stringMatching(/boundary path nope not found/) },
+      { id: 'no-host', reason: expect.stringMatching(/slab-gone is not a slab that is counted/) },
+    ]);
+  });
+
+  it('takes the opening out of every band and out of each region piece it crosses, in a stacked slab', () => {
+    const profile = { id: 'pr', profile_type: 'slab', alignment: 'top-face', width: 1, assembly: [
+      { layer: 1, material_id: 'mat-a', thickness: 0.1 },
+      { layer: 2, material_id: 'mat-c', thickness: 0.05 },
+      { type: 'region', layer: 3, material_id: 'mat-b', vertices: [{ x: 0.4, y: 0.15 }, { x: 0.6, y: 0.15 }, { x: 0.6, y: 0.35 }, { x: 0.4, y: 0.35 }] },
+    ] };
+    const s = { id: 's', thickness_m: 0.35, material_id: 'mat-a', profile_id: 'pr', boundary_path_id: 'p', elevation_m: 0 };
+    // the hole: x 0.3 to 0.7, y 0.2 to 0.5 (0.12 m2), over the joist of the first strip (x 0.4 to 0.6) only
+    const q = computeQuantities({ materials: [{ id: 'mat-a' }, { id: 'mat-b' }, { id: 'mat-c' }], slabs: [s], paths: [sq('p', 0, 0, 2, 1), sq('h', 0.3, 0.2, 0.7, 0.5)], profiles: [profile], openings: [hole('o', 'h')] });
+    const vol = (id) => q.rows.find((r) => r.materialId === id)?.volumeM3;
+    expect(vol('mat-a')).toBeCloseTo((2 - 0.12) * 0.1, 9);
+    expect(vol('mat-c')).toBeCloseTo((2 - 0.12) * 0.05, 9);
+    // two joists, 0.2 x 0.2 by 1 m; the hole takes 0.2 x 0.3 of the first, the full depth
+    expect(vol('mat-b')).toBeCloseTo(2 * 0.04 - 0.2 * 0.3 * 0.2, 6);
+  });
+
+  it('a wall in the opening has no slab there to give way', () => {
+    const pr = profile('pr', [band('mat-steel', 0.2)], { height_limit_m: 1, origin: { x: 0.1, y: 0 } });
+    const wall = { id: 'a', path_id: 'pa', profile_id: 'pr' };
+    const s = { id: 's', thickness_m: 0.2, material_id: 'mat-conc', boundary_path_id: 'ps', elevation_m: 0.5 };
+    const paths = [{ id: 'pa', type: 'Path', segments: [line({ x: 0, y: 0 }, { x: 4, y: 0 })] }, sq('ps', -1, -1, 5, 1), sq('h', 1, -0.5, 2, 0.5)];
+    const r = computeQuantities({ materials: MATERIALS, elements: [wall], slabs: [s], paths, profiles: [pr], openings: [hole('o', 'h')] });
+    // slab 12 m2 less the 1 m2 hole; the wall (4 x 0.2 in plan) is in the slab for 3 m of it
+    expect(conc(r).volumeM3).toBeCloseTo((12 - 1) * 0.2 - 3 * 0.2 * 0.2, 6);
+    expect(r.overlaps).toEqual([expect.objectContaining({ from: 's', by: 'a', kind: 'slab' })]);
+    expect(r.overlaps[0].volumeM3).toBeCloseTo(3 * 0.2 * 0.2, 6);
+  });
+
+  it('readQuantityInputs reads a slab opening\'s boundary path', async () => {
+    const adapter = new MemoryAdapter(new Map(Object.entries({
+      'model.json': { slabs: ['s'], openings: ['o'] },
+      'slabs/s.json': slab,
+      'paths/b.json': sq('b', 0, 0, 4, 2),
+      'paths/h.json': sq('h', 1, 0.5, 2, 1.5),
+      'openings/o.json': hole('o', 'h'),
+    }).map(([k, v]) => [k, JSON.stringify(v)])), 'test');
+    const input = await readQuantityInputs(adapter);
+    expect(input.paths.has('h')).toBe(true);
+    expect(conc(computeQuantities({ ...input, materials: MATERIALS })).volumeM3).toBeCloseTo(7 * 0.15, 9);
   });
 });

@@ -10,7 +10,7 @@ that other IFC tools ignore and an OEBF import restores:
 |--------------|----|------------|
 | `OEBF_Element` | every exported element and slab | `OebfId` |
 | `OEBF_Junction_<id>` | each member element of a junction | `JunctionId` `Rule` `Priority` `Elements` `DetailId` `GridId` `AxisA` `AxisB` `LevelId` `LevelOffsetM` `Mirrored` `Override_<parameter>` |
-| `OEBF_Bundle` | the project | `Details` `Grids` `Levels` `Elements` `Slabs` `Paths` `Profiles` `Materials` (JSON text) |
+| `OEBF_Bundle` | the project | `Details` `Grids` `Levels` `Elements` `Slabs` `Openings` (slab openings) `Paths` `Profiles` `Materials` (JSON text) |
 
 Importing an IFC file written by OEBF restores element ids, junctions with their
 `detail_id`, `location`, overrides and mirror flag, and the detail, grid and
@@ -45,7 +45,9 @@ back to a placeholder profile and material. Elements take the first level (or `s
 and a slab with a polyline outline becomes a `Slab` with a closed boundary path.
 An `IfcOpeningElement` that voids an imported wall becomes an `Opening` (position, width, height and
 sill read from its box), and the `IfcDoor` or `IfcWindow` that fills it becomes an `Object` with a box
-`Symbol` of its size. A door or window in no opening hangs on the wall it stands in, as an
+`Symbol` of its size. An `IfcOpeningElement` that voids an imported slab becomes a slab
+`Opening` with a closed boundary path read from its extruded outline, and a vertical extrusion
+subtracted from a slab's body by a boolean becomes one too. A door or window in no opening hangs on the wall it stands in, as an
 `Object` with `base_height_m` and no `opening_id`; one that stands in no imported wall is
 skipped with a warning. A clip bounded by a prism that is not upright, a sloping clip that
 removes the bottom, and shapes the import cannot read, are left out with a warning. Geometry edited in another tool is not read back when the OEBF record is present; the

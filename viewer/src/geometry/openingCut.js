@@ -1,9 +1,12 @@
 /**
- * openingCut.js — Cut an Opening (a door or window) through its host element's meshes.
+ * openingCut.js — Cut an Opening (a door or window, or a hole in a slab) through its host's meshes.
  *
- * The opening is a box: `width_m` along the wall, `height_m` up from `sill_height_m`, and deep enough to pass through
- * the whole build-up. It is subtracted (three-bvh-csg) from every mesh of the host element, one mesh per layer, so the
- * hole goes through all of them. Only the host's meshes are touched, so a neighbouring wall inside the box is not cut.
+ * A wall opening is a box: `width_m` along the wall, `height_m` up from `sill_height_m`, and deep enough to pass
+ * through the whole build-up. A slab opening (#258) is a prism: its plan outline (boundary_path_id) extruded
+ * vertically from a little below the host slab's lowest mesh to a little above its highest, so it passes through every
+ * band and region piece. The cutter is subtracted (three-bvh-csg) from every mesh of the host (one mesh per layer,
+ * band or region piece, all carrying the host's id as userData.elementId), so the hole goes through all of them. Only
+ * the host's meshes are touched, so a neighbouring wall inside the cutter is not cut.
  */
 
 import * as THREE from 'three';
@@ -11,6 +14,10 @@ import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 import { parsePath } from '../loader/loadPath.js';
 import { frameAlong } from '../loader/loadObject.js';
 import { featureEdges } from './featureEdges.js';
+import { isSlabOpening, slabOpeningPolygon } from '../loader/loadOpening.js';
+
+/** How far a slab opening's prism reaches past the host's top and bottom, metres, so no cut face is coplanar. */
+export const SLAB_CUT_MARGIN_M = 0.05;
 
 /** How far the cutter reaches across the wall, metres: past any build-up in the examples, centred on the path. */
 export const CUT_DEPTH_M = 1.5;
@@ -35,26 +42,72 @@ function cutterOf(box) {
   return { brush, bounds: new THREE.Box3().setFromObject(brush) };
 }
 
+/** The world bounds of some meshes, or null when there are none. */
+function meshesBounds(meshes) {
+  const box = new THREE.Box3();
+  for (const mesh of meshes) {
+    mesh.updateWorldMatrix(true, false);
+    mesh.geometry.computeBoundingBox();
+    box.union(new THREE.Box3().copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld));
+  }
+  return box.isEmpty() ? null : box;
+}
+
+/**
+ * A slab opening's cutter (#258): the plan outline extruded from z0 to z1.
+ * @param {Array<{x:number,y:number}>} poly
+ */
+export function slabCutterOf(poly, z0, z1) {
+  const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, p.y)));
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: z1 - z0, bevelEnabled: false, steps: 1, curveSegments: 1 });
+  geometry.translate(0, 0, z0);
+  geometry.deleteAttribute('uv');
+  const brush = new Brush(geometry);
+  brush.updateMatrixWorld(true);
+  return { brush, bounds: new THREE.Box3().setFromObject(brush) };
+}
+
+/** Gather the meshes of each host by userData.elementId (walls and slabs alike). */
+function meshesByHost(root) {
+  const byHost = new Map();
+  root.traverse((o) => { if (o.isMesh && o.userData?.elementId) (byHost.get(o.userData.elementId) ?? byHost.set(o.userData.elementId, []).get(o.userData.elementId)).push(o); });
+  return byHost;
+}
+
 /**
  * Cut every opening through the meshes of its host element.
  *
  * @param {THREE.Object3D} root - holds the element meshes (each with userData.elementId)
- * @param {Array<{ opening: object, pathData: object }>} cuts
+ * @param {Array<{ opening: object, pathData: object }>} cuts - pathData is the host wall's path for a wall opening,
+ *   the plan outline for a slab opening
  * @returns {number} how many meshes were cut
  */
 export function cutOpenings(root, cuts) {
   if (!cuts.length) return 0;
   const evaluator = new Evaluator();
   evaluator.attributes = ['position', 'normal'];
-  const byHost = new Map();
-  root.traverse((o) => { if (o.isMesh && o.userData?.elementId) (byHost.get(o.userData.elementId) ?? byHost.set(o.userData.elementId, []).get(o.userData.elementId)).push(o); });
+  const byHost = meshesByHost(root);
   let cut = 0;
   for (const { opening, pathData } of cuts) {
     let cutter;
-    // an opening that starts past the end of the wall is not on it (the editor flags it); clamping would cut the wall's end
-    if (opening.path_position >= parsePath(pathData).length) continue;
-    try { cutter = cutterOf(openingBox(opening, pathData)); } catch (err) { console.warn(`[OEBF] opening ${opening.id} not cut: ${err.message}`); continue; }
-    for (const mesh of byHost.get(opening.host_element_id) ?? []) {
+    const hostMeshes = byHost.get(opening.host_element_id) ?? [];
+    if (isSlabOpening(opening)) {
+      // a slab opening: the outline taken through the host's whole depth (#258)
+      const bounds = meshesBounds(hostMeshes);
+      if (!bounds) continue;
+      try {
+        const poly = slabOpeningPolygon(pathData);
+        if (poly.length < 3) throw new Error('its outline has fewer than three points');
+        cutter = slabCutterOf(poly, bounds.min.z - SLAB_CUT_MARGIN_M, bounds.max.z + SLAB_CUT_MARGIN_M);
+      } catch (err) { console.warn(`[OEBF] opening ${opening.id} not cut: ${err.message}`); continue; }
+    } else {
+      // an opening that starts past the end of the wall is not on it (the editor flags it); clamping would cut the wall's end
+      try {
+        if (opening.path_position >= parsePath(pathData).length) continue;
+        cutter = cutterOf(openingBox(opening, pathData));
+      } catch (err) { console.warn(`[OEBF] opening ${opening.id} not cut: ${err.message}`); continue; }
+    }
+    for (const mesh of hostMeshes) {
       try {
         mesh.updateWorldMatrix(true, false);
         mesh.geometry.computeBoundingBox();
@@ -81,9 +134,19 @@ export function cutOpenings(root, cuts) {
  * host's vertices at the hole, measured along the wall's left-hand normal (the cutter's depth axis) from the path.
  * The outline is drawn on those faces rather than on the path, which may run down the middle of a cavity.
  *
- * @returns {{ near: number, far: number } | null} null when the host has no vertex at the hole
+ * A slab opening (#258) has no wall faces: its outline is drawn at the host slab's top and bottom, the highest and
+ * lowest z of the host's meshes, returned as `{ top, bottom }` for buildOpeningOutline.
+ *
+ * @returns {{ near: number, far: number } | { top: number, bottom: number } | null} null when the host has no vertex
+ *   at the hole (or, for a slab opening, no mesh)
  */
 export function openingFaces(root, opening, pathData) {
+  if (isSlabOpening(opening)) {
+    const meshes = [];
+    root.traverse((o) => { if (o.isMesh && o.userData?.elementId === opening.host_element_id) meshes.push(o); });
+    const bounds = meshesBounds(meshes);
+    return bounds && bounds.max.z > bounds.min.z ? { top: bounds.max.z, bottom: bounds.min.z } : null;
+  }
   let box;
   try { box = openingBox(opening, pathData); } catch { return null; }
   const along = new THREE.Vector3(Math.cos(box.angle), Math.sin(box.angle), 0);

@@ -16,7 +16,7 @@
 
 import { PSET_TEMPLATES } from './psetTemplates.js';
 
-const { kinds: KINDS, supertypes: SUPERTYPES, psets: TEMPLATES } = PSET_TEMPLATES;
+const { kinds: KINDS, supertypes: SUPERTYPES, psets: TEMPLATES, attributes: ATTRIBUTES } = PSET_TEMPLATES;
 
 export const EMPTY_MAPPING = Object.freeze({ classes: {}, property_sets: {}, materials: {} });
 
@@ -35,6 +35,22 @@ export async function loadMapping(adapter) {
 /** The IFC class an ifc_type is written as: the mapping's, else the ifc_type itself (ifc_mapping.ifc_class). */
 export function mappedClass(mapping, ifcType) {
   return mapping?.classes?.[ifcType] ?? ifcType;
+}
+
+/** The IFC material name: the mapping's, else the library's, else the id (ifc_mapping.material_name, #282). */
+export function materialName(mapping, materialId, libraryName) {
+  return mapping?.materials?.[materialId] || libraryName || materialId;
+}
+
+/**
+ * { name, count, predefined } for a concrete IFC4 product class: its canonical name, how many attributes its STEP
+ * entity takes and the index of its PredefinedType (-1 when it has none). Null for a class that is not a concrete
+ * IfcProduct subtype.
+ */
+export function productAttributes(cls) {
+  const name = canonical(cls);
+  const a = ATTRIBUTES[name];
+  return a ? { name, count: a[0], predefined: a[1] } : null;
 }
 
 /** True when class `cls` is `target` or one of its subtypes. */

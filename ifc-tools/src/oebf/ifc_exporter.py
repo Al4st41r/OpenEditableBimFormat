@@ -1352,7 +1352,7 @@ def _levels(oebf_dir, model_data) -> list:
 def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None):
     """Details, grids, levels and the entities IFC cannot express, as JSON text on the project.
 
-    An OEBF import restores a complete bundle from these (issue #106): the element, slab and
+    An OEBF import restores a complete bundle from these (issue #106): the element, slab, slab opening (#258) and
     path files, the profiles (with their SVG) that elements and details use, and the materials."""
     details = {}
     for detail_id in model_data.get("details", []):
@@ -1362,11 +1362,17 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
     grids = [g for g in (_read_json(oebf_dir / "grids" / f"{i}.json") for i in model_data.get("grids", [])) if g]
     levels = _levels(oebf_dir, model_data)
 
-    elements, slabs, paths, profile_ids = {}, {}, {}, set()
+    elements, slabs, openings, paths, profile_ids = {}, {}, {}, {}, set()
     for entity_id in (exported or {}):
         element = _read_json(oebf_dir / "elements" / f"{entity_id}.json")
         slab = None if element else _read_json(oebf_dir / "slabs" / f"{entity_id}.json")
-        if element:
+        opening = None if element or slab else _read_json(oebf_dir / "openings" / f"{entity_id}.json")
+        if opening and "boundary_path_id" in opening:
+            # a slab opening (#258), so that an arc in its outline survives the round trip; a wall opening is read back
+            # from its box
+            openings[entity_id] = opening
+            path_id = opening["boundary_path_id"]
+        elif element:
             elements[entity_id] = element
             profile_ids.add(element.get("profile_id"))
             path_id = element.get("path_id")
@@ -1391,7 +1397,7 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
 
     props = {}
     for key, value in (("Details", details), ("Grids", grids), ("Levels", levels), ("Elements", elements), ("Slabs", slabs),
-                       ("Paths", paths), ("Profiles", profiles), ("Materials", materials)):
+                       ("Openings", openings), ("Paths", paths), ("Profiles", profiles), ("Materials", materials)):
         if value:
             props[key] = ifc.create_entity("IfcText", wrappedValue=json.dumps(value, ensure_ascii=False))
     if props:

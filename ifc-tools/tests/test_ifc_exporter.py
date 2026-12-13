@@ -319,7 +319,9 @@ def test_a_door_object_fills_its_opening_in_the_wall(tmp_path):
     door = ifc.by_type("IfcDoor")[0]
     opening = ifc.by_type("IfcOpeningElement")[0]
     wall = next(w for w in ifc.by_type("IfcWall") if "South external" in (w.Name or ""))
-    assert [r.RelatingBuildingElement for r in ifc.by_type("IfcRelVoidsElement")] == [wall]
+    slab = next(s for s in ifc.by_type("IfcSlab") if _psets(s)["OEBF_Element"]["OebfId"] == "slab-gf")
+    # the example also has a slab opening (#258)
+    assert [r.RelatingBuildingElement for r in ifc.by_type("IfcRelVoidsElement")] == [wall, slab]
     assert [(r.RelatingOpeningElement, r.RelatedBuildingElement) for r in ifc.by_type("IfcRelFillsElement")] == [(opening, door)]
     # the wall runs from x = 5.4 to 0; the opening starts 2.25 m along and is 0.9 m wide, so it is centred at x = 2.7
     assert abs(placement.get_local_placement(door.ObjectPlacement)[0][3] - 2.7) < 1e-9

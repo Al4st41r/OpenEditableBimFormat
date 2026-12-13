@@ -314,10 +314,23 @@ def validate_bundle(bundle_dir) -> list:
             if child not in {*elements, *entities["slabs"], *entities["objects"], *entities["groups"]}:
                 add("child-missing", f"groups/{gid}.json", f'child "{child}" does not exist', f"/children/{ci}")
     for oid, o in entities["openings"].items():
-        if o.get("host_element_id") not in elements:
-            add("element-missing", f"openings/{oid}.json", f'host element "{o.get("host_element_id")}" does not exist', "/host_element_id")
+        rel, host = f"openings/{oid}.json", o.get("host_element_id")
+        if "boundary_path_id" in o:
+            # a slab opening (#258): a closed plan outline through the host slab's depth
+            if host not in entities["slabs"]:
+                why = "is an element, not a slab" if host in elements else "does not exist"
+                add("slab-missing", rel, f'host slab "{host}" {why}; an opening with a boundary_path_id cuts a slab', "/host_element_id")
+            bp = paths.get(o["boundary_path_id"])
+            if bp is None:
+                add("path-missing", rel, f'boundary path "{o["boundary_path_id"]}" does not exist', "/boundary_path_id")
+            elif bp.get("closed") is not True:
+                add("path-not-closed", rel, f'boundary path "{o["boundary_path_id"]}" is not closed, so it gives no outline to cut', "/boundary_path_id")
+            continue
+        if host not in elements:
+            why = " (it is a slab; a slab opening needs boundary_path_id instead of path_id)" if host in entities["slabs"] else ""
+            add("element-missing", rel, f'host element "{host}" does not exist{why}', "/host_element_id")
         if o.get("path_id") not in paths:
-            add("path-missing", f"openings/{oid}.json", f'path "{o.get("path_id")}" does not exist', "/path_id")
+            add("path-missing", rel, f'path "{o.get("path_id")}" does not exist', "/path_id")
 
     # ── details ──
     for did, d in details.items():

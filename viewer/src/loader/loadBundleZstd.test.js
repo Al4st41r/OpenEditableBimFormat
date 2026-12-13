@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { extractFilesFromTar, readArchiveFiles, archiveName, ARCHIVE_ACCEPT, isSafeEntryPath, MAX_ARCHIVE_BYTES } from './loadBundleZstd.js';
+import { extractFilesFromTar, readArchiveFiles, archiveName, ARCHIVE_ACCEPT, isSafeEntryPath, MAX_ARCHIVE_BYTES, loadBundleZstd } from './loadBundleZstd.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { zipSync, strToU8 } from 'fflate';
@@ -125,5 +125,28 @@ describe('readArchiveFiles: unsafe entries and size (#149)', () => {
     const bytes = new Uint8Array(readFileSync(fileURLToPath(new URL('../../public/terraced-house.oebfz', import.meta.url))));
     expect(readArchiveFiles(bytes).has('model.json')).toBe(true);
     expect(() => readArchiveFiles(bytes, { maxBytes: 1024 })).toThrow(/once decompressed/);
+  });
+});
+
+describe('loadBundleZstd: a slab opening (#258)', () => {
+  test('the example bundle, zipped, loads its slab opening with its outline as pathData', async () => {
+    const { readdirSync, statSync } = await import('node:fs');
+    const { join, relative } = await import('node:path');
+    const root = fileURLToPath(new URL('../../../example/terraced-house.oebf', import.meta.url));
+    const files = {};
+    const walk = (dir) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else files[relative(root, p).split('\\').join('/')] = readFileSync(p);
+      }
+    };
+    walk(root);
+    const r = await loadBundleZstd(new File([zipSync(files)], 'terraced-house.zip'));
+    const hole = r.openings.find((o) => o.openingId === 'opening-slab-gf-soil-stack');
+    expect(hole.pathData.id).toBe('path-opening-slab-gf-soil-stack');
+    expect(hole.positions.length).toBe(12 * 6);   // slab-gf: top z 0, bottom z -0.15
+    expect(Math.min(...[...hole.positions].filter((_, i) => i % 3 === 2))).toBeCloseTo(-0.15, 6);
+    expect(r.openings.find((o) => o.openingId === 'opening-door-south-gf').pathData.id).toBe('path-wall-south-gf');
   });
 });

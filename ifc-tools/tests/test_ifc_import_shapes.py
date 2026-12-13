@@ -155,7 +155,8 @@ def _bundle_with_door(tmp_path, strip_ids):
 @pytest.mark.parametrize("strip_ids", [False, True])
 def test_an_opening_and_its_door_come_back_in_place(tmp_path, strip_ids):
     out = _bundle_with_door(tmp_path, strip_ids)
-    (opening_file,) = (out / "openings").glob("*.json")
+    # the example also has a slab opening (#258), the one with a boundary path
+    (opening_file,) = [f for f in (out / "openings").glob("*.json") if "boundary_path_id" not in json.loads(f.read_text())]
     opening = json.loads(opening_file.read_text())
     assert (opening["path_position"], opening["width_m"], opening["height_m"], opening["sill_height_m"]) == (2.25, 0.9, 2.1, 0.0)
     assert opening["ifc_type"] == "IfcDoor"
@@ -165,7 +166,7 @@ def test_an_opening_and_its_door_come_back_in_place(tmp_path, strip_ids):
     symbol = json.loads((out / "symbols" / f"{door['symbol_id']}.json").read_text())
     assert symbol["parameters"] == {"width_m": 0.9, "depth_m": 0.045, "height_m": 2.1}
     model = json.loads((out / "model.json").read_text())
-    assert model["openings"] == [opening["id"]] and model["objects"] == [door["id"]]
+    assert model["openings"][0] == opening["id"] and len(model["openings"]) == 2 and model["objects"] == [door["id"]]
     assert validate_bundle(out) == []
 
 

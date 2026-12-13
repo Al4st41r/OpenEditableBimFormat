@@ -1,4 +1,4 @@
-"""Write viewer/src/ifc/psetTemplates.js: the IFC4 Pset_<X>Common templates and IfcProduct class tree that the
+"""Write viewer/src/ifc/psetTemplates.js: the IFC4 Pset_<X>Common templates, IfcProduct class tree and attribute layouts that the
 browser IFC exporter (viewer/src/ifc/ifcPsets.js) needs to place and type property sets as the Python exporter does
 through IfcOpenShell (#248). Usage, from ifc-tools/: uv run python scripts/gen_pset_templates.py [--check]"""
 
@@ -45,7 +45,17 @@ def build() -> dict:
             supertypes[sub.name()] = decl.name()
             stack.append(sub)
     supertypes["IfcProduct"] = "IfcObject"
+    # each concrete IfcProduct subtype's attribute count and the index of its PredefinedType (-1 when it has none), so
+    # the browser can write an object of any mapped class with its predefined type in the right place (#282)
+    attributes = {}
+    for name in supertypes:
+        decl = schema.declaration_by_name(name)
+        if decl.is_abstract():
+            continue
+        attrs = [a.name() for a in decl.all_attributes()]
+        attributes[name] = [len(attrs), attrs.index("PredefinedType") if "PredefinedType" in attrs else -1]
     return {
+        "attributes": dict(sorted(attributes.items())),
         "kinds": dict(sorted(kinds.items())),
         "supertypes": dict(sorted(supertypes.items())),
         "psets": dict(sorted(psets.items())),

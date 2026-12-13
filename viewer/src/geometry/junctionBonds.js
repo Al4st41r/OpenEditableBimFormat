@@ -7,9 +7,16 @@
  * bonded at that end, because its units already end where they should.
  *
  * A junction is bonded when it is a butt or a mitre between two walls whose paths end at one point, both ends being
- * horizontal and at right angles. Anything else (a T, where one wall runs on past the other; three walls; an angle other
- * than 90 degrees; a curve; a wall that is not swept perpendicular) keeps the clip-only behaviour, and so does a pair of
- * coursed layers with different course heights (see courseBond.js).
+ * horizontal and at right angles. Anything else (three walls; an angle other than 90 degrees; a curve; a wall that is
+ * not swept perpendicular) keeps the clip-only behaviour, and so does a pair of coursed layers with different course
+ * heights (see courseBond.js).
+ *
+ * T junctions (#201). A butt junction where one wall's path ends inside the other's footprint, on its run and at right
+ * angles (junctionTee), is toothed: each coursed layer of the butting wall that meets a coursed layer of the through
+ * wall of the same material and course height (courseBond.teePartner) runs into that layer on odd courses and stops a
+ * joint short of it on even ones; the through wall's bond lists the T in `tees`, and its layer's units are cut round
+ * the butting layer on the toothed courses (sweep.js, _teeGaps). The butting wall's other layers keep their trim plane.
+ * A junction whose detail has corner_bond 'butt' is not toothed. A path end that makes a corner is not also a T.
  *
  * The same corner is what the outer-corner patch (#199) needs: paths end on the centreline, so the square outside the
  * corner is part of neither wall. `extend` on a bond tells a wall to carry its layers that are not bonded on over that
@@ -39,7 +46,7 @@
  * two walls pair their layers and count their courses on the same shapes.
  */
 import { offsetPolyline } from './sweep.js';
-import { isRightAngle, pairLayer, bandUnits } from './courseBond.js';
+import { isRightAngle, pairLayer, bandUnits, teePartner, teeGap, lateralRange, courseRows } from './courseBond.js';
 import { cornerLayerEnds, detailPlanMap } from './cornerLayers.js';
 import { cornerBondOf, layerCornerBond } from '../detail-editor/cornerBond.js';
 
@@ -98,13 +105,64 @@ export function junctionCorner(A, B, j) {
 }
 
 /**
+ * The T a butt junction makes (#201): one wall (the butting wall) ends on the run of the other (the through wall), at
+ * right angles, its path end inside the through wall's footprint and away from the through wall's own ends. Both walls
+ * swept perpendicular, the butting end and the through wall's segment there horizontal. Null when the junction is no
+ * such T (a corner is junctionCorner's).
+ * @returns {{butt: object, end: string, arm: object, through: object, foot: {x,y,z}, tangent: {x,y}, binormal: {x,y},
+ *   offset: number, side: number}|null} the butting wall and its end and arm (_arm), the through wall, the foot of the
+ *   butting path end on the through wall's path, the through segment's direction and binormal there, the path end's
+ *   lateral offset from the through path (along that binormal), and the side of the through wall the butting wall is on
+ */
+export function junctionTee(A, B, j) {
+  if (!j || j.rule !== 'butt' || !A || !B || A === B) return null;
+  if ((A.options?.sweepMode ?? 'perpendicular') !== 'perpendicular' || (B.options?.sweepMode ?? 'perpendicular') !== 'perpendicular') return null;
+  let best = null;
+  for (const [butt, through] of [[A, B], [B, A]]) {
+    const pts = offsetPolyline(through.points, through.options?.startOffset ?? 0, through.options?.endOffset ?? 0);
+    if (pts.length < 2 || !through.shapes?.length) continue;
+    const xs = through.shapes.flatMap(s => s.points.map(p => p.x));
+    const [wlo, whi] = [Math.min(...xs), Math.max(...xs)];
+    let total = 0;
+    const lens = [];
+    for (let i = 0; i < pts.length - 1; i++) { lens.push(Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)); total += lens[i]; }
+    for (const end of ['start', 'end']) {
+      const arm = _arm(butt, end);
+      if (!arm) continue;
+      let s0 = 0;
+      for (let i = 0; i < pts.length - 1; s0 += lens[i], i++) {
+        const a = pts[i], b = pts[i + 1], len = lens[i];
+        if (!(len > 1e-9) || Math.abs(b.z - a.z) > 1e-6 * Math.max(1, len)) continue;
+        const t = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+        const u = (arm.point.x - a.x) * t.x + (arm.point.y - a.y) * t.y;
+        if (u < -1e-9 || u > len + 1e-9) continue;
+        const s = s0 + u;
+        if (s <= CORNER_TOLERANCE || s >= total - CORNER_TOLERANCE) continue;   // at an end of the through wall: a corner
+        if (Math.abs(arm.point.z - a.z) > CORNER_TOLERANCE) continue;
+        const binormal = { x: t.y, y: -t.x };
+        const offset = (arm.point.x - a.x) * binormal.x + (arm.point.y - a.y) * binormal.y;
+        if (offset < wlo - CORNER_TOLERANCE || offset > whi + CORNER_TOLERANCE) continue;   // the end is not in the wall
+        if (!isRightAngle(arm.dir, t)) continue;
+        const side = Math.sign(arm.dir.x * binormal.x + arm.dir.y * binormal.y);
+        const d = Math.abs(offset);
+        if (!best || d < best.d) best = { d, butt, end, arm, through, foot: { x: a.x + t.x * u, y: a.y + t.y * u, z: a.z }, tangent: t, binormal, offset, side };
+      }
+    }
+  }
+  if (!best) return null;
+  const { d, ...tee } = best;
+  return tee;
+}
+
+/**
  * @param {Array<{id: string, points: Array<{x,y,z}>, shapes: Array, options?: object, profile?: object}>} items
  *   the swept elements: path points as parsed, profile shapes (buildProfileShape), sweep options (sweepOptionsFromElement)
  *   and, for a detail's layer ends, the profile entity
  * @param {Array<object>} junctions - junction entities
- * @param {{details?: Map<string, object>|Array<object>, profiles?: Map<string, object>}} [ctx] - detail entities, for
- *   junctions with a detail_id, and the profiles their members use (the items' own profiles are added)
- * @returns {Map<string, {start?: object, end?: object}>} element id -> the `bonds` option for sweepProfile
+ * @param {{details?: Map<string, object>|Array<object>, profiles?: Map<string, object>, courses?: boolean}} [ctx] - detail entities, for
+ *   junctions with a detail_id, and the profiles their members use (the items' own profiles are added); `courses: false`
+ *   builds no band as units (the building 3D view draws plain layers, #201)
+ * @returns {Map<string, {start?: object, end?: object, tees?: Array<object>}>} element id -> the `bonds` option for sweepProfile
  */
 export function junctionBonds(items, junctions, ctx = {}) {
   const byId = new Map(items.map(i => [i.id, i]));
@@ -130,7 +188,7 @@ export function junctionBonds(items, junctions, ctx = {}) {
   // bands built as units (#273): one set per wall, from the first corner whose detail gives it any
   const units = new Map();                                    // element id -> layer_units entry per shape (or null)
   for (const { A, B, best, map } of corners) {
-    if (!map) continue;
+    if (!map || ctx.courses === false) continue;
     const [T, O] = best.throughA ? [A, B] : [B, A];
     for (const [item, member] of [[T, map.members?.a], [O, map.members?.b]]) {
       if (units.has(item.id) || !Array.isArray(member?.layer_units)) continue;
@@ -184,6 +242,34 @@ export function junctionBonds(items, junctions, ctx = {}) {
     const unitsA = units.get(A.id), unitsB = units.get(B.id);
     out.get(A.id)[best.ea] = { dir: best.b.dir, binormal: best.b.binormal, shapes: shapesB, throughFirst: throughA, extend: extendA, layerEnds: endsA, ...extraA, ...(unitsA ? { bandUnits: unitsA } : {}) };
     out.get(B.id)[best.eb] = { dir: best.a.dir, binormal: best.a.binormal, shapes: shapesA, throughFirst: !throughA, extend: extendB, layerEnds: endsB, ...extraB, ...(unitsB ? { bandUnits: unitsB } : {}) };
+  }
+
+  // T junctions (#201): the butting wall's coursed layers tooth into the through wall's leaf on alternate courses; the
+  // through wall's layer is cut round them on those courses (its bond's `tees`)
+  for (const j of junctions ?? []) {
+    if (!j || !Array.isArray(j.elements) || j.elements.length !== 2) continue;
+    const [A, B] = j.elements.map(id => byId.get(id));
+    if (!A || !B) continue;
+    const tee = junctionTee(A, B, j);
+    if (!tee || taken.has(`${tee.butt.id}:${tee.end}`)) continue;
+    const detail = j.detail_id ? details.get(j.detail_id) : undefined;
+    if (detail && cornerBondOf(detail) === 'butt') continue;
+    const buttShapes = shapesOf(tee.butt), throughShapes = shapesOf(tee.through);
+    const partners = buttShapes.map(s => teePartner(s, throughShapes, tee.side));
+    if (!partners.some(p => p >= 0)) continue;
+    taken.add(`${tee.butt.id}:${tee.end}`);
+    const layers = [];
+    buttShapes.forEach((s, i) => {
+      const p = partners[i];
+      if (p < 0) return;
+      const rep = throughShapes[p].repeat;
+      layers.push({ index: p, gap: teeGap(lateralRange(s), tee.arm.binormal, tee.tangent, rep.pitchRun - rep.depth), rows: courseRows(s).length });
+    });
+    if (!out.has(tee.butt.id)) out.set(tee.butt.id, {});
+    if (!out.has(tee.through.id)) out.set(tee.through.id, {});
+    out.get(tee.butt.id)[tee.end] = { dir: tee.tangent, binormal: tee.binormal, shapes: throughShapes, throughFirst: false, tee: { offset: tee.offset, partners } };
+    const tb = out.get(tee.through.id);
+    (tb.tees ??= []).push({ point: tee.foot, tangent: tee.tangent, layers });
   }
   return out;
 }

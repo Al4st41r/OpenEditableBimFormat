@@ -1486,6 +1486,69 @@ export function slabOutline(reader, product, items) {
   return null;
 }
 
+/** A plan ring rounded to 0.1 mm, repeated points dropped: at least three corners with some area, else null (as ifc_importer._clean_ring). */
+function cleanRing(points) {
+  const out = [];
+  for (const [x, y] of points) {
+    const q = [Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4];
+    if (!out.length || q[0] !== out.at(-1)[0] || q[1] !== out.at(-1)[1]) out.push(q);
+  }
+  if (out.length > 1 && out[0][0] === out.at(-1)[0] && out[0][1] === out.at(-1)[1]) out.pop();
+  return out.length >= 3 && Math.abs(area(out)) > 1e-8 ? out : null;
+}
+
+/**
+ * The plan outline (world metres) of an IFCEXTRUDEDAREASOLID that runs straight up or down, else null (as
+ * ifc_importer._upright_ring). `m` maps the item's coordinates to world metres. An arbitrary profile's polyline,
+ * indexed poly curve or composite curve is read as drawn (arcs as chords); any other profile as the convex hull of its
+ * section (a rectangle as itself).
+ */
+export function uprightRing(reader, item, m) {
+  if (item?.type !== 'IFCEXTRUDEDAREASOLID') return null;
+  const { solid, d } = solidFrame(reader, item, m);
+  if (Math.hypot(d[0], d[1]) > 1e-6) return null;
+  const profile = reader.get(item.attrs[0]);
+  let local = null;
+  if (/^IFCARBITRARY/.test(profile?.type ?? '')) {
+    const segs = curveSegments(reader, reader.get(profile.attrs[2]));
+    if (segs?.length) local = polygonOf(segs);
+  }
+  if (!local) {
+    const got = profileOutlines(reader, profile);
+    if (!got?.polys?.length) return null;
+    local = hull(got.polys.flat().map(([x, y]) => [Math.round(x * 1e9) / 1e9, Math.round(y * 1e9) / 1e9]));
+  }
+  const at = matMul(solid, axis2Matrix(reader, positionOf(profile)));
+  return cleanRing(local.map(([x, y]) => apply(at, [x, y, 0]).slice(0, 2)));
+}
+
+/**
+ * The plan outline (world metres) of an opening element cutting a slab (#258, as ifc_importer._opening_ring): its first
+ * upright extruded solid, else the convex hull in plan of its body's points; null when neither can be read.
+ */
+export function openingRing(reader, product) {
+  const items = bodyItems(reader, product);
+  for (const { item, m } of items) {
+    const ring = uprightRing(reader, item, m);
+    if (ring) return ring;
+  }
+  const pts = bodyPoints(reader, product);
+  return pts ? cleanRing(hull(pts.map(p => [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6]))) : null;
+}
+
+/** The plan rings (world metres) of the upright extruded solids a boolean difference cuts out of a slab's body (#258). */
+export function slabCutRings(reader, items) {
+  const out = [];
+  for (const { cuts } of items) {
+    for (const { operator, operand, m } of cuts ?? []) {
+      if (operator !== 'DIFFERENCE') continue;
+      const ring = uprightRing(reader, operand, m);
+      if (ring) out.push(ring);
+    }
+  }
+  return out;
+}
+
 /** World points of a product's body for placing it: its first extruded solid, else its faceted faces; else null. */
 export function bodyPoints(reader, product) {
   const items = bodyItems(reader, product);
