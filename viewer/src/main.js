@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadBundle }           from './loader/loadBundle.js';
+import { coursingOn, setCoursing, initCoursing, onCoursingChange } from './scene/coursing.js';
 import { loadBundleZstd }       from './loader/loadBundleZstd.js';
 import { buildThreeMesh, resetDepthBias } from './scene/buildMesh.js';
 import { applyOpacity } from './scene/materialOpacity.js';
@@ -219,8 +220,12 @@ const desktop = isDesktop();
 let liveReload = null;
 let unlistenChanges = null;
 
+// Reads the bundle on screen again (the "Show coursing" toggle draws it with or without coursing, #201)
+let reloadSource = null;
+
 async function _loadDesktopBundle({ frame }) {
-  const r = await loadBundle(null, { readJson: (rel) => readBundleJson(rel) });
+  reloadSource = () => loadBundle(null, { readJson: (rel) => readBundleJson(rel) });
+  const r = await reloadSource();
   _buildScene(r.meshes, r.manifest, r.junctions, r.arrays, r.grids, r.openings, r.materials, r.objects, { frame });
   return r;
 }
@@ -282,7 +287,8 @@ async function _loadDemo(id = null) {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const blob = await resp.blob();
     const file = new File([blob], starter.file);
-    const result = await loadBundleZstd(file);
+    reloadSource = () => loadBundleZstd(file);
+    const result = await reloadSource();
     _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects);
     currentDirHandle = null;
     demoBundle = `${starter.id}.oebf`;
@@ -292,6 +298,27 @@ async function _loadDemo(id = null) {
     console.error(err);
   }
 }
+
+const coursesBtn = document.getElementById('courses-btn');
+initCoursing();
+function _syncCoursesBtn() {
+  coursesBtn.classList.toggle('active', coursingOn());
+  coursesBtn.setAttribute('aria-pressed', String(coursingOn()));
+}
+_syncCoursesBtn();
+coursesBtn.addEventListener('click', () => setCoursing(!coursingOn()));
+onCoursingChange(async () => {
+  _syncCoursesBtn();
+  if (!reloadSource) return;
+  statusEl.textContent = coursingOn() ? 'Drawing coursing…' : 'Drawing plain layers…';
+  try {
+    const r = await reloadSource();
+    _buildScene(r.meshes, r.manifest, r.junctions, r.arrays, r.grids, r.openings, r.materials, r.objects, { frame: false });
+  } catch (err) {
+    statusEl.textContent = `Error: ${err.message}`;
+    console.error(err);
+  }
+});
 
 if (desktop) {
   initialBundle().then((path) => { if (path) return _openDesktopBundle(path); }).catch((err) => console.error(err));
@@ -313,7 +340,8 @@ document.getElementById('open-dir-btn').addEventListener('click', async () => {
     demoBundle = null;
     editProfilesBtn.disabled = false;
     statusEl.textContent = 'Loading…';
-    const { meshes, manifest, junctions, arrays, grids, openings, objects, materials } = await loadBundle(dirHandle);
+    reloadSource = () => loadBundle(dirHandle);
+    const { meshes, manifest, junctions, arrays, grids, openings, objects, materials } = await reloadSource();
     _buildScene(meshes, manifest, junctions, arrays, grids, openings, materials, objects);
   } catch (err) {
     if (err.name !== 'AbortError') {
@@ -337,7 +365,8 @@ document.getElementById('open-file-btn').addEventListener('click', () => {
     _stopLiveReload();
     statusEl.textContent = 'Loading…';
     try {
-      const result = await loadBundleZstd(file);
+      reloadSource = () => loadBundleZstd(file);
+      const result = await reloadSource();
       _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects);
       currentDirHandle = null;
       demoBundle = null;

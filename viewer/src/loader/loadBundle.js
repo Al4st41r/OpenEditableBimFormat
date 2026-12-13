@@ -17,6 +17,7 @@
  *      github.com issues #17 (bundle loading strategy)
  */
 
+import { shapesForView, coursingOn } from '../scene/coursing.js';
 import { parsePath }           from './loadPath.js';
 import { buildProfileShape }   from './loadProfile.js';
 import { sweepProfile, meshesWithBeds, sweepOptionsFromElement } from '../geometry/sweep.js';
@@ -34,7 +35,7 @@ import { isMembrane }        from '../membrane.js';
  * @param {FileSystemDirectoryHandle} dirHandle
  * @returns {Promise<{ meshes: Array, manifest: object, junctions: Array, arrays: Array, grids: Array, openings: Array, objects: Array, details: Array, materials: Array }>}
  */
-export async function loadBundle(dirHandle, { readJson = null } = {}) {
+export async function loadBundle(dirHandle, { readJson = null, courses = coursingOn() } = {}) {
   // a reader in place of the handle: the editor reads through its bundle store, which holds unsaved edits (#223)
   const read = readJson ?? ((rel) => _readJson(dirHandle, rel));
   const manifest  = await read('manifest.json');
@@ -55,7 +56,7 @@ export async function loadBundle(dirHandle, { readJson = null } = {}) {
 
       const parsedPath    = parsePath(pathData);
       const profileShapes = buildProfileShape(profData);
-      prepared.push({ id: elementId, element, points: parsedPath.points, shapes: profileShapes, options: sweepOptionsFromElement(element), profile: profData });
+      prepared.push({ id: elementId, element, points: parsedPath.points, shapes: shapesForView(profileShapes, courses), options: sweepOptionsFromElement(element), profile: profData });
     } catch (err) {
       console.warn(`[OEBF] Skipping element ${elementId}: ${err.message}`);
     }
@@ -78,7 +79,7 @@ export async function loadBundle(dirHandle, { readJson = null } = {}) {
   // the details are read first, so a corner can take its layer ends from its detail (#206)
   const readRel = read;
   const detailCtx = await detailContext(readRel, model, new Map(prepared.map(p => [p.profile.id, p.profile])));
-  const bonds = junctionBonds(prepared, junctions, detailCtx);
+  const bonds = junctionBonds(prepared, junctions, { ...detailCtx, courses });
   for (const { id: elementId, element, points, shapes, options } of prepared) {
     try {
       const sweptMeshes = meshesWithBeds(sweepProfile(points, shapes, { ...options, bonds: bonds.get(elementId) }));

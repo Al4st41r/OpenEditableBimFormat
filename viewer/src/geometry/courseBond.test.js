@@ -174,13 +174,17 @@ describe('junction bonds on the coursed house fixture (#191)', () => {
     expect(r0.y1).toBeCloseTo(8.645, 6);
   });
 
-  test('walls with different course heights, or a T, are left to be clipped', () => {
+  test('walls with different course heights are left to be clipped; a T is toothed instead (#201)', () => {
     const other = { ...items[1], shapes: buildProfileShape({ ...cavity, assembly: cavity.assembly.map(l => (l.repeat_y_m === 0.075 ? { ...l, repeat_y_m: 0.0825 } : l)) }) };
     const b = junctionBonds([items[0], other], [junctions[0]]);
     const north = sweepProfile(items[0].points, items[0].shapes, { ...items[0].options, bonds: b.get(items[0].id) });
     expect(north[0].bondedEnds).toBeUndefined();
     const tee = junctionBonds([items[0], { ...items[1], points: [P(5.4, 9.5), P(5.4, 0)] }], [junctions[0]]);
-    expect(tee.size).toBe(0);
+    // the east wall now runs on past the north wall's end, so the north wall butts into its run (teeBond.test.js): the
+    // north wall's block leaf toothes into the east wall's block leaf, the inner leaf on its side; its brick leaf does not
+    expect(tee.get(items[1].id).tees).toHaveLength(1);
+    const partners = tee.get(items[0].id).end.tee.partners;
+    expect(items[0].shapes.map((s, i) => partners[i] >= 0 ? s.materialId : null).filter(Boolean)).toEqual(['mat-dense-aggregate']);
   });
 });
 

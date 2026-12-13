@@ -21,6 +21,7 @@
       display: inline-flex; align-items: center; gap: 6px;
     }
     #ui button:hover:not(:disabled) { background: #444; }
+    #ui button.active { background: #555; }
     #ui button:disabled { opacity: 0.4; cursor: default; }
     #ui .home-link { vertical-align: top; height: 30px; margin-right: 4px; }
     #status { margin-top: 8px; opacity: 0.6; display: inline-block; }
@@ -42,6 +43,7 @@
     <button id="open-dir-btn" title="Open a .oebf bundle folder"><i data-icon="open"></i><span class="lbl">Open .oebf folder</span></button>
     <button id="open-file-btn" title="Open a .oebfz archive (or a .zip saved by an earlier version)"><i data-icon="open-archive"></i><span class="lbl">Open archive</span></button>
     <button id="edit-profiles-btn" disabled title="Open the profiles of the loaded bundle in the workspace (the demo opens there at once; open a folder or archive there again)"><i data-icon="layers"></i><span class="lbl">View profiles</span></button>
+    <button id="courses-btn" aria-pressed="false" title="Show coursing: draw brick and block layers as units in courses (off: plain layers, which load faster)"><i data-icon="layers"></i><span class="lbl">Show coursing</span></button>
     <p id="status">No project loaded</p>
     <span id="last-updated"></span>
   </div>

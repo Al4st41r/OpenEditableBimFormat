@@ -35,7 +35,7 @@
  */
 import { polygonTriangles } from './polygonTriangles.js';
 import { repeatRunSpans } from '../detail-editor/memberShapes.js';
-import { courseRows, lateralRange, pairLayer, isRightAngle, cornerEnd, runsThrough, bondedSpans, bandUnits } from './courseBond.js';
+import { courseRows, lateralRange, pairLayer, isRightAngle, cornerEnd, runsThrough, bondedSpans, bandUnits, teeToothed, cutSpans } from './courseBond.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeightAt } from './wallTop.js';
 
 /**
@@ -59,8 +59,20 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  * @property {number} [endOffset=0]   - metres removed from the end (negative extends)
  * @property {number} [twistPerMetre=0] - degrees per metre, twisted mode only
  * @property {object|object[]} [top] - the element's sloping top (#187, wallTop.js): one plane or a list, the lowest wins
- * @property {{start?: JunctionBond, end?: JunctionBond}} [bonds] - the other wall at a corner junction at either end
- *   of the path, for bonding coursed layers there (junctionBonds in junctionBonds.js builds it, #191)
+ * @property {{start?: JunctionBond, end?: JunctionBond, tees?: Array<TeeBond>}} [bonds] - the other wall at a corner
+ *   or T junction at either end of the path, and the walls that butt into this one at a T on its run, for bonding
+ *   coursed layers there (junctionBonds in junctionBonds.js builds it, #191, #201)
+ */
+
+/**
+ * A wall that butts into this one at a T on its run (#201): on toothed courses (courseBond.teeToothed) each listed
+ * layer of this wall has its units cut away over the gap, where the butting wall's layer runs into it.
+ *
+ * @typedef {object} TeeBond
+ * @property {{x:number,y:number,z:number}} point - the foot of the butting wall's path end on this wall's path
+ * @property {{x:number,y:number}} tangent        - this wall's direction there, which the gaps are measured along
+ * @property {Array<{index:number, gap:[number,number], rows:number}>} layers - this wall's layer (index into its
+ *   shapes), the gap from the foot along `tangent` (courseBond.teeGap) and how many courses the butting layer has
  */
 
 /**
@@ -82,6 +94,10 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  *   mesh of units, which carries the joint-material bed as `bed` (a mesh of its own) when the unit has a
  *   joint_material_id
  * @property {boolean|'mitre'} [extend]    - this wall carries its layers on past the path end to fill the outer corner (#199): true on a butt (the wall that runs through), 'mitre' on both walls of a mitre
+ * @property {{offset:number, partners:number[]}} [tee] - this path end butts into the run of the other wall at a T
+ *   (#201): the end's lateral offset from that wall's path, and per layer of this wall the index of the other wall's
+ *   layer it toothes into (-1: none, the layer keeps its trim plane). dir and binormal are then the other wall's
+ *   direction and binormal at the T, shapes its shapes, and throughFirst false.
  * @property {Array<{at:number, skew:number}|null>} [layerEnds] - per layer of this wall, where it ends so that it meets the
  *   matching layer of the other wall (#206, cornerLayers.js); null for a layer with no match, which keeps `extend` and the trim plane
  */
@@ -253,7 +269,8 @@ function _sweepProfile(pathPoints, profileShapes, options) {
   const frames = _angleEnds(_applyMode(_computeFrames(points, ring && sweepMode !== 'fixed'), sweepMode, twistPerMetre),
     capStart === 'angled' && !ring ? capStartAngleDeg : 0, capEnd === 'angled' && !ring ? capEndAngleDeg : 0);
   const caps = ring ? { start: false, end: false } : { start: capStart !== 'open', end: capEnd !== 'open' };
-  const bonds = ring ? {} : (options.bonds ?? {});
+  // a T on the run (#201) is no path end, so a ring keeps its tees
+  const bonds = ring ? (options.bonds?.tees ? { tees: options.bonds.tees } : {}) : (options.bonds ?? {});
   const angled = ring ? { start: false, end: false } : { start: capStart === 'angled', end: capEnd === 'angled' };
   const coursedSweep = (pts, frs, shape, index, bondsFor) => (shape.repeat && sweepMode === 'perpendicular'
     ? _sweepCourses(pts, frs, shape, caps, { index, bonds: bondsFor, angled })
@@ -469,6 +486,8 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
 
   const out = { positions: [], normals: [], indices: [] };
   const tris = polygonTriangles(shape.points);
+  // where a butting wall toothes into this layer at a T (#201), on the courses it does
+  const gapsOf = rep.alongRun ? _teeGaps(points, dist, ctx.bonds?.tees, ctx.index) : () => [];
 
   const bond = rep.alongRun ? _cornerBonds(points, seg, shape, ctx) : null;
   if (bond) {
@@ -489,7 +508,7 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
       for (const [i0, i1] of runs) {
         const sv = bond.next[i0], ev = bond.prev[i1];
         const lo = dist[i0] + (sv ? sv(r) : 0), hi = dist[i1] - (ev ? ev(r) : 0);
-        for (const [a, b] of bondedSpans(rep, lo, hi, !!sv, !!ev)) {
+        for (const [a, b] of cutSpans(bondedSpans(rep, lo, hi, !!sv, !!ev), gapsOf(r))) {
           // an end that is the free end of the path keeps its cap setting and angled-end frame (as in the plain case)
           const freeStart = i0 === 0 && !sv && a <= EPS, freeEnd = i1 === n - 1 && !ev && b >= L - EPS;
           let j = i0;                                                 // the segment the unit starts on
@@ -507,7 +526,7 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
 
   rows.forEach((dy, r) => {
     const pts = shape.points.map(p => ({ x: p.x, y: p.y + dy }));
-    const spans = rep.alongRun ? repeatRunSpans(rep, [0, L], 0, r % 2 ? rep.stagger : 0) : [[0, L]];
+    const spans = rep.alongRun ? cutSpans(repeatRunSpans(rep, [0, L], 0, r % 2 ? rep.stagger : 0), gapsOf(r)) : [[0, L]];
     let j = 0;
     for (let [a, b] of spans) {
       while (j < n - 2 && a >= dist[j + 1] - EPS) j++;
@@ -585,6 +604,22 @@ function _cornerBonds(points, seg, shape, ctx) {
   for (const [end, k, sgi] of [['start', 0, 0], ['end', n - 1, n - 2]]) {
     const jb = ctx.bonds?.[end];
     if (!jb || jb.courseBond === false || ctx.angled?.[end] || closed) continue;   // courseBond false: the junction's detail is a butt (#267)
+    if (jb.tee) {
+      // a T (#201): the layer runs into the through wall's leaf on toothed courses, else stops a joint short of it
+      const p = jb.tee.partners?.[ctx.index] ?? -1;
+      const partnerShape = p >= 0 ? jb.shapes[p] : null;
+      if (!partnerShape) continue;
+      const own = { dir: end === 'start' ? plan(seg[sgi].tangent) : { x: -seg[sgi].tangent.x, y: -seg[sgi].tangent.y }, range, joint };
+      if (!isRightAngle(own.dir, jb.dir)) continue;
+      const [plo, phi] = lateralRange(partnerShape);
+      const partner = { binormal: jb.binormal, range: [plo - jb.tee.offset, phi - jb.tee.offset] };
+      const partnerRows = courseRows(partnerShape).length;
+      // above the through wall's last course there is nothing to stop against: run in
+      const fn = (r) => cornerEnd(own, partner, r >= partnerRows || teeToothed(r));
+      if (end === 'start') next[k] = fn; else prev[k] = fn;
+      junctionEnds.push(end);
+      continue;
+    }
     if (jb.buttLayers?.includes(shape.layer)) continue;                            // this layer, or its partner, ends straight (#273)
     const own = { dir: end === 'start' ? plan(seg[sgi].tangent) : { x: -seg[sgi].tangent.x, y: -seg[sgi].tangent.y }, range, joint };
     if (!isRightAngle(own.dir, jb.dir)) continue;
@@ -599,6 +634,37 @@ function _cornerBonds(points, seg, shape, ctx) {
 
   if (!next.some(Boolean) && !prev.some(Boolean)) return null;
   return { prev, next, straight, junctionEnds };
+}
+
+/**
+ * The stretches of a coursed layer's run taken by butting walls that tooth into it at T junctions (#201; bonds.tees from
+ * junctionBonds.js): for course r, the gaps as path distances [a, b]. Each tee is placed by projecting its foot onto
+ * the path (the layer's own, which may have been cut at an end), so the gaps follow the path as this layer has it.
+ * @returns {(r: number) => Array<[number, number]>}
+ */
+function _teeGaps(points, dist, tees, index) {
+  const found = [];
+  for (const tee of tees ?? []) {
+    const layers = (tee.layers ?? []).filter(l => l.index === index);
+    if (!layers.length) continue;
+    let best = null;
+    for (let j = 0; j < points.length - 1; j++) {
+      const a = points[j], b = points[j + 1];
+      const len = dist[j + 1] - dist[j];
+      if (!(len > EPS)) continue;
+      const t = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+      const u = Math.max(0, Math.min(len, (tee.point.x - a.x) * t.x + (tee.point.y - a.y) * t.y));
+      const d = Math.hypot(a.x + t.x * u - tee.point.x, a.y + t.y * u - tee.point.y);
+      if (!best || d < best.d) best = { d, s: dist[j] + u, sign: t.x * tee.tangent.x + t.y * tee.tangent.y < 0 ? -1 : 1 };
+    }
+    if (!best || best.d > 0.05) continue;
+    for (const l of layers) {
+      const g = [best.s + best.sign * l.gap[0], best.s + best.sign * l.gap[1]];
+      found.push({ gap: [Math.min(...g), Math.max(...g)], rows: l.rows });
+    }
+  }
+  if (!found.length) return () => [];
+  return (r) => (teeToothed(r) ? found.filter(f => r < f.rows).map(f => f.gap) : []);
 }
 
 /** True when two segment directions run the same way in plan: the vertex between them is no corner (#222). */

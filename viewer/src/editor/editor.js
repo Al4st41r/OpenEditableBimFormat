@@ -15,6 +15,7 @@ import { isMembrane } from '../membrane.js';
 import { buildMaterialTreeItem } from './materialTreeItem.js';
 import { initEditorScene } from './editorScene.js';
 import { loadBundle }         from '../loader/loadBundle.js';
+import { shapesForView, coursingOn, setCoursing, initCoursing, onCoursingChange } from '../scene/coursing.js';
 import { buildThreeMesh, resetDepthBias } from '../scene/buildMesh.js';
 import { applyOpacity } from '../scene/materialOpacity.js';
 import { applyJunctionClipping, buildCustomJunctionMesh, buildJunctionDetailMeshes } from '../junction-renderer.js';
@@ -492,6 +493,22 @@ let _storedXray = null;
 try { _storedXray = localStorage.getItem('oebf-xray'); } catch { /* storage blocked */ }
 _setXray(_storedXray === '1');
 xrayBtn.addEventListener('click', () => _setXray(!editorScene.getXray()));
+
+// Coursing in the building views (#201): off by default (plain layers); `?courses=1` starts it on
+const coursesBtn = document.getElementById('courses-toggle');
+initCoursing();
+function _syncCoursesBtn() {
+  coursesBtn.classList.toggle('active', coursingOn());
+  coursesBtn.setAttribute('aria-pressed', String(coursingOn()));
+}
+_syncCoursesBtn();
+coursesBtn.addEventListener('click', () => setCoursing(!coursingOn()));
+onCoursingChange(() => {
+  _syncCoursesBtn();
+  if (!adapter) return;
+  statusBar.textContent = coursingOn() ? 'Drawing coursing…' : 'Drawing plain layers…';
+  _reloadKeepingView().catch((err) => console.warn('[OEBF] coursing reload failed:', err));
+});
 
 // ── Units selector ────────────────────────────────────────────────────────────
 unitsSelect.addEventListener('change', () => {
@@ -1241,7 +1258,7 @@ async function _loadBundleFromAdapter(adapter) {
       const pathData      = await adapter.readJson(`paths/${element.path_id}.json`);
       const profData      = await adapter.readJson(`profiles/${element.profile_id}.json`);
       const parsedPath    = parsePath(pathData);
-      const profileShapes = buildProfileShape(profData);
+      const profileShapes = shapesForView(buildProfileShape(profData));
       prepared.push({ id: elementId, element, points: parsedPath.points, shapes: profileShapes, options: sweepOptionsFromElement(element), profile: profData });
     } catch (err) {
       console.warn(`[OEBF] Skipping element ${elementId}: ${err.message}`);
@@ -1263,7 +1280,7 @@ async function _loadBundleFromAdapter(adapter) {
 
   // the details are read first, so a corner can take its layer ends from its detail (#206)
   const detailCtx = await detailContext((rel) => adapter.readJson(rel), model, new Map(prepared.map(p => [p.profile?.id, p.profile])));
-  const bonds = junctionBonds(prepared, junctions, detailCtx);
+  const bonds = junctionBonds(prepared, junctions, { ...detailCtx, courses: coursingOn() });
   for (const { id: elementId, element, points, shapes, options } of prepared) {
     try {
       const sweptMeshes = meshesWithBeds(sweepProfile(points, shapes, { ...options, bonds: bonds.get(elementId) }));
@@ -1746,7 +1763,7 @@ async function _bondsAround(elementId, ownPoints, ownShapes) {
       const profile = await readEntity(adapter, `profiles/${r.profileId}.json`).catch(() => null);
       if (id !== elementId) {
         points = parsePath(r.pathData).points;
-        shapes = buildProfileShape(profile);
+        shapes = shapesForView(buildProfileShape(profile));
         neighbours.push(id);
       }
       items.push({ id, points, shapes, options: r.sweep ?? {}, ...(profile ? { profile } : {}) });
@@ -1761,7 +1778,7 @@ async function _bondsAround(elementId, ownPoints, ownShapes) {
       if (p) profiles.set(m.profile_id, p);
     }
   }
-  return { own: junctionBonds(items, own, { details: _bundleCtx?.details ?? [], profiles }).get(elementId), neighbours };
+  return { own: junctionBonds(items, own, { details: _bundleCtx?.details ?? [], profiles, courses: coursingOn() }).get(elementId), neighbours };
 }
 
 /**
@@ -1827,7 +1844,7 @@ async function _reRenderElement(elementId, updatedPathData, { neighbours = true 
       if (!profileId) return;
       const profData = await readEntity(adapter, `profiles/${profileId}.json`);
       if (gen !== _renderGen) return;
-      const profileShapes = buildProfileShape(profData);
+      const profileShapes = shapesForView(buildProfileShape(profData));
       const { points: pathPoints } = parsePath(updatedPathData);
       const around = await _bondsAround(elementId, pathPoints, profileShapes);
       if (gen !== _renderGen) return;
@@ -2235,7 +2252,7 @@ async function _changeElementProfile(elementId, newProfileId) {
     const { sweepProfile, meshesWithBeds } = await import('../geometry/sweep.js');
 
     const profData      = await readEntity(adapter, `profiles/${newProfileId}.json`);
-    const profileShapes = buildProfileShape(profData);
+    const profileShapes = shapesForView(buildProfileShape(profData));
     const { points: pathPoints } = parsePath(reg.pathData);
     const around        = await _bondsAround(elementId, pathPoints, profileShapes);
     const layerMeshes   = meshesWithBeds(sweepProfile(pathPoints, profileShapes, { ...reg.sweep, bonds: around.own }));
@@ -2833,6 +2850,8 @@ window.__editor = {
   junctionMarkers2: () => (junctionEditor?._junctions ?? []).map((j) => ({ id: j.id, x: j.point.x, y: j.point.y })),
   registry: () => [..._elementRegistry].map(([id, r]) => [id, r.pathData?.id, r.pathData?.segments?.map((g) => [g.start.x, g.start.y, g.end.x, g.end.y])]),
   selectedId: () => _selectedElementId,
+  coursing: () => coursingOn(),
+  setCoursing: (on) => setCoursing(on),
   meshInfo: (id) => editorScene.modelGroup.children.filter((c) => c.userData?.elementId === id).map((m) => ({ bondedEnds: m.userData.bondedEnds ?? [], vertices: m.geometry.attributes.position.count, planes: m.material.clippingPlanes?.length ?? 0 })),   // for headless checks (#199)
   setLength: (elementId, segIndex, text) => _applySegmentLength(elementId, segIndex, { value: text }, ''),   // for headless checks
   openJunctionDialog: _openJunctionDialog,

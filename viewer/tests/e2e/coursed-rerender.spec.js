@@ -2,6 +2,7 @@
  * Coursed corners stay bonded when the editor draws a wall again (#199): the coursed house fixture opens in the editor,
  * a property of the north wall that re-renders it is changed, and the brick leaf of both walls at the corner is still
  * bonded (it ends where the bond puts it, with no trim plane), as it was when the bundle was loaded.
+ * The building 3D view draws plain layers unless coursing is on (#201): `?courses=1` or the "Show coursing" toggle.
  */
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -31,15 +32,38 @@ test.beforeAll(() => {
 const info = (page, id) => page.evaluate((i) => window.__editor.meshInfo(i), id);
 const bondedOf = (meshes) => meshes.filter((m) => m.bondedEnds.length).map((m) => [...m.bondedEnds].sort().join('+'));
 
-test('a wall drawn again keeps its bonded corners, and so do the walls it meets', async ({ page }) => {
-  test.skip(!archive, 'could not pack the bundle (needs uv and zstandard)');
+async function openCoursed(page, query = '') {
   await withoutPickers(page);
-  await page.goto('editor.html');
+  await page.goto(`editor.html${query}`);
   await page.waitForFunction(() => window.__editor);
   await page.locator('#welcome-overlay').evaluate((el) => el.classList.add('hidden'));
   await page.locator('input[type=file][accept*=".oebfz"]').setInputFiles(archive);
   await page.waitForFunction(() => window.__editor.adapter() && !document.getElementById('save-btn').disabled, null, { timeout: 180_000 });
   await page.waitForSelector(`#elements-list .tree-item[data-element-id="${NORTH}"]`, { timeout: 60_000 });
+}
+
+test('by default the coursed house loads as plain layers, and "Show coursing" gives coursed units (#201)', async ({ page }) => {
+  test.skip(!archive, 'could not pack the bundle (needs uv and zstandard)');
+  await openCoursed(page);
+  expect(await page.evaluate(() => window.__editor.coursing())).toBe(false);
+  const plain = await info(page, NORTH);
+  expect(bondedOf(plain)).toEqual([]);
+  const plainVertices = plain.reduce((n, m) => n + m.vertices, 0);
+  expect(plainVertices).toBeLessThan(5000);
+
+  await page.locator('#courses-toggle').dispatchEvent('click');   // the welcome overlay can still cover it
+  await expect(page.locator('#courses-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForFunction(([n, v]) => window.__editor.meshInfo(n).reduce((a, m) => a + m.vertices, 0) > v * 10, [NORTH, plainVertices], { timeout: 180_000 });
+  expect(bondedOf(await info(page, NORTH))).toEqual(['end+start', 'end+start']);
+
+  await page.locator('#courses-toggle').dispatchEvent('click');   // the welcome overlay can still cover it
+  await page.waitForFunction(([n, v]) => window.__editor.meshInfo(n).reduce((a, m) => a + m.vertices, 0) === v, [NORTH, plainVertices], { timeout: 180_000 });
+  expect(bondedOf(await info(page, NORTH))).toEqual([]);
+});
+
+test('a wall drawn again keeps its bonded corners, and so do the walls it meets', async ({ page }) => {
+  test.skip(!archive, 'could not pack the bundle (needs uv and zstandard)');
+  await openCoursed(page, '?courses=1');
 
   const loaded = { north: await info(page, NORTH), east: await info(page, EAST) };
   // the brick leaf is bonded at both ends of both walls (the two layers that are coursed: brick and block)

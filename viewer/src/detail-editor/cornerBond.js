@@ -12,8 +12,8 @@
  *   - the detail is a plan and both layers are 'bonded' (layerCornerBond: layer_bonds, else corner_bond, default
  *     'bonded');
  *   - each member ends at the detail origin (extent 'forward' or 'backward'; a centred member has no end there) and the
- *     two members run at right angles in plan. Other angles and centred members are out of scope (#290); T junctions
- *     are #201. Such corners keep straight layer ends;
+ *     two members run at right angles in plan. Other angles are out of scope (#290) and keep straight layer ends; a
+ *     centred member is a T's through member (below);
  *   - the layers are the same material (the unit's material, else the layer's) with the same course height and base;
  *   - the layers cross, and each layer's own end (its layer_ends near_m, or the member's end for a region layer) lies
  *     at the corner square S, where the two layers' strips cross, give or take one unit length.
@@ -32,14 +32,30 @@
  * that the partner layer does not reach (above a lower or sloping wall), this layer runs through and covers the corner
  * square, as sweep.js does in the model (partnerRows), instead of stopping short of an empty square.
  *
+ * T junctions (#201): a centred member (the through member: its line runs through its placement origin along its
+ * rotation) and a member that ends at its origin (the butting member) at right angles, with the butting member's origin
+ * on the through member's line, within TEE_TOLERANCE_M. Each coursed layer of the butting member toothes into its
+ * partner, the through member's nearest coursed layer on the butting member's side (layers that are not coursed may lie
+ * between, another coursed layer may not), when the two are the same material with the same course height and base
+ * and the butting layer's own end lies at the partner's strip, give or take a unit. The arithmetic is courseBond.js's
+ * T section (teeToothed, cornerEnd, teeGap), as in the model. On odd courses (teeToothed) the butting layer runs in to
+ * the partner's far face and the partner's units are cut away over its footprint, a joint clear either side (closers
+ * either side); on even courses, course 0 among them, the butting layer stops a joint short of the partner's near face
+ * and the partner runs on. With opts.topOf, on the courses the through layer does not reach the butting layer runs in to
+ * the partner's far face, and on the courses the butting layer does not reach the through layer runs on. Settings are
+ * as for a corner: the pair toothes only when both layers are 'bonded'. A through layer may have several butting
+ * partners (one each side, or two Ts); their gaps accumulate. A layer already bonded at an L corner is not toothed.
+ * Still out of scope: Ts at other angles, a butting member whose foot is off the through member's line, a butting
+ * member meeting more than one through member, curved members, and section details.
+ *
  * Distances along a member's run are measured as v from the member's origin along its arm (away from the origin):
  * local x for a forward member, -local x for a backward one. That is the space buildMemberShapes lays its units in
- * before turning a backward member round.
+ * before turning a backward member round. A through member's gaps are in its local x (its run, -length/2..length/2).
  */
 
 import { describeLayers, effectiveOriginX, layerRepeat, isStackedSlab } from './memberShapes.js';
 import { resolveMember } from './referenceOps.js';
-import { isRightAngle, cornerEnd, runsThrough } from '../geometry/courseBond.js';
+import { isRightAngle, cornerEnd, runsThrough, teeToothed, teeGap } from '../geometry/courseBond.js';
 
 /** The detail's corner bond setting: 'bonded' (default) or 'butt' (straight ends, eg at a movement joint). */
 export const CORNER_BONDS = ['bonded', 'butt'];
@@ -59,6 +75,14 @@ export function layerCornerBond(detail, member, layerKey) {
 }
 
 const EPS = 1e-6;
+
+/**
+ * How far (metres) a butting member's origin may lie off a through member's line and still make a T (#201): 10 mm, a
+ * joint's width, so a foot placed by hand or snapped to a face a few millimetres out still counts, while a member placed
+ * at the through member's face (as in an L corner drawn with a centred member, 100 mm or more off) does not.
+ */
+export const TEE_TOLERANCE_M = 0.01;
+
 const dot = (a, b) => a.x * b.x + a.y * b.y;
 
 /** The member's arm in detail space, or null when it does not end at its origin. */
@@ -150,6 +174,23 @@ const squareAlong = (arm, partner) => [cornerEnd({ dir: arm.dir, joint: 0 }, par
  * @property {number} partnerLayer
  * @property {number} partnerCourses               - how many courses the partner layer has (Infinity: not limited)
  * @property {'bonded'|'butt'} setting             - the pair's setting: 'butt' only with opts.ignoreSettings
+ * @property {boolean} [tee]                        - the butting layer of a T (#201): through(c) is true on the courses
+ *   it runs in to its partner's far face (toothed, or above the partner's top); square is the partner's strip along
+ *   this member's arm, [far face, near face] in v; bedEnd is the near face
+ */
+
+/**
+ * The through layer of a T (#201).
+ * @typedef {object} TeeThroughBond
+ * @property {true} tee
+ * @property {(course: number) => Array<[number, number]>} gaps - stretches of the member's local x (its run) where its
+ *   units are cut away on that course: each toothed butting layer's footprint, a joint clear either side. Empty on
+ *   courses not toothed
+ * @property {string} partnerRole                  - the first butting member
+ * @property {number} partnerLayer
+ * @property {number} partnerCourses
+ * @property {Array<{role: string, layer: number, courses: number, setting: 'bonded'|'butt'}>} partners - every butting layer
+ * @property {'bonded'|'butt'} setting             - 'bonded' when any partner bonds
  */
 
 /**
@@ -160,19 +201,19 @@ const squareAlong = (arm, partner) => [cornerEnd({ dir: arm.dir, joint: 0 }, par
  *   ignoreSettings: every pair that meets at the corner, whatever corner_bond and layer_bonds say (each bond's setting
  *   says whether it would bond); topOf: the member's top at the corner (detail-space height above the datum), so a
  *   layer runs through on the courses its partner does not reach. Without it every course alternates.
- * @returns {Map<string, Map<number, LayerBond>>} member role -> layer key -> its bond
+ * @returns {Map<string, Map<number, LayerBond|TeeThroughBond>>} member role -> layer key -> its bond (L corners and Ts)
  */
 export function detailCornerBonds(detail, profileOf, opts = {}) {
   const out = new Map();
   if ((detail?.plane ?? 'section') !== 'plan') return out;
-  const members = (detail.members ?? []).map((m0, index) => {
+  const all = (detail.members ?? []).map((m0, index) => {
     const m = resolveMember(detail, m0);
-    const arm = armOf(m);
     const profile = profileOf(m.profile_id);
-    if (!arm || !profile) return null;
+    if (!profile) return null;
     const top = opts.topOf?.(m, profile);
-    return { m, index, arm, top: Number.isFinite(top) ? top : Infinity, layers: coursedLayers(m, profile) };
+    return { m, index, arm: armOf(m), top: Number.isFinite(top) ? top : Infinity, layers: coursedLayers(m, profile) };
   }).filter((x) => x && x.layers.length);
+  const members = all.filter((x) => x.arm);
 
   const taken = new Set();                                      // 'role:key': one partner per layer
   const throughRank = (x) => (/through/.test(x.m.role) ? 0 : 1);
@@ -209,5 +250,65 @@ export function detailCornerBonds(detail, profileOf, opts = {}) {
       }
     }
   }
+  teeBonds(detail, all, taken, out, opts);
   return out;
+}
+
+/** The through member's frame: its line through the placement origin along its rotation, or null when not centred. */
+function lineOf(member) {
+  if ((member.extent ?? 'centred') !== 'centred') return null;
+  const pl = member.placement ?? {};
+  const a = ((pl.rotation_deg ?? 0) * Math.PI) / 180;
+  return { origin: { x: pl.offset_x_m ?? 0, y: pl.offset_y_m ?? 0 }, dir: { x: Math.cos(a), y: Math.sin(a) }, across: { x: -Math.sin(a), y: Math.cos(a) } };
+}
+
+/** T junctions (#201): adds the butting and through layers' bonds to `out`. `taken` holds the layers bonded at an L. */
+function teeBonds(detail, all, taken, out, opts) {
+  const throughs = all.map((x) => ({ ...x, line: lineOf(x.m) })).filter((x) => x.line);
+  for (const T of throughs) {
+    for (const B of all) {
+      if (B === T || !B.arm || !isRightAngle(T.line.dir, B.arm.dir)) continue;
+      const rel = { x: B.arm.origin.x - T.line.origin.x, y: B.arm.origin.y - T.line.origin.y };
+      if (Math.abs(dot(rel, T.line.across)) > TEE_TOLERANCE_M + EPS) continue;
+      const foot = dot(rel, T.line.dir);                         // where the butting member meets the line, in T's local x
+      if (T.m.length_m > 0 && Math.abs(foot) > T.m.length_m / 2 + EPS) continue;
+      const side = Math.sign(dot(B.arm.dir, T.line.across));    // +1: the butting member lies on T's +local y side
+      // the through member's coursed layer nearest the butting member: the largest hi on the +y side, smallest lo on -y
+      const lt = T.layers.reduce((best, l) => (!best || (side > 0 ? l.across[1] > best.across[1] : l.across[0] < best.across[0]) ? l : best), null);
+      if (!lt) continue;
+      for (const lb of B.layers) {
+        if (taken.has(`${B.m.role}:${lb.key}`)) continue;
+        if (lb.materialId !== lt.materialId || !sameCourses(lb, lt)) continue;
+        const partner = partnerOf(B.arm, T.line, lt);
+        const square = squareAlong(B.arm, partner);              // [far face, near face] along the butting arm
+        if (!(lb.near >= square[0] - lb.depth - EPS && lb.near <= square[1] + lb.depth + EPS)) continue;
+        const setting = layerCornerBond(detail, T.m, lt.key) === 'bonded' && layerCornerBond(detail, B.m, lb.key) === 'bonded' ? 'bonded' : 'butt';
+        taken.add(`${B.m.role}:${lb.key}`);
+        if (setting === 'butt' && !opts.ignoreSettings) continue;
+        const partnerCourses = coursesUnder(lt, T.top), buttCourses = coursesUnder(lb, B.top);
+        const spec = { dir: B.arm.dir, joint: Math.max(0, lb.pitch - lb.depth) };
+        // runs in to the far face when toothed, and above the through layer's top, where there is nothing to stop against
+        const through = (c) => c >= partnerCourses || teeToothed(c);
+        if (!out.has(B.m.role)) out.set(B.m.role, new Map());
+        out.get(B.m.role).set(lb.key, {
+          tee: true, through, end: (c) => cornerEnd(spec, partner, through(c)), bedEnd: square[1], square,
+          partnerRole: T.m.role, partnerLayer: lt.key, partnerCourses, setting,
+        });
+        const g = teeGap(lb.across, B.arm.across, T.line.dir, lt.pitch - lt.depth).map((v) => v + foot);
+        if (!out.has(T.m.role)) out.set(T.m.role, new Map());
+        let tb = out.get(T.m.role).get(lt.key);
+        if (!tb) {
+          const cuts = [];
+          tb = {
+            tee: true, cuts, partners: [], partnerRole: B.m.role, partnerLayer: lb.key, partnerCourses: buttCourses, setting,
+            gaps: (c) => cuts.filter((e) => teeToothed(c) && c < e.courses).map((e) => [e.gap[0], e.gap[1]]),
+          };
+          out.get(T.m.role).set(lt.key, tb);
+        }
+        tb.cuts.push({ gap: g, courses: buttCourses });
+        tb.partners.push({ role: B.m.role, layer: lb.key, courses: buttCourses, setting });
+        if (setting === 'bonded') tb.setting = 'bonded';
+      }
+    }
+  }
 }

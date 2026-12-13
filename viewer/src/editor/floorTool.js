@@ -26,6 +26,7 @@
  * onElementCreated is called with { id, pathId, type: 'slab'|'element' }.
  */
 
+import { shapesForView } from '../scene/coursing.js';
 import * as THREE from 'three';
 import { DrawingTool } from './drawingTool.js';
 import { writeEntity } from './bundleWriter.js';
@@ -281,7 +282,7 @@ export class FloorTool {
     if (profileId) {
       try {
         const profileData   = await this._readProfile(`profiles/${profileId}.json`);
-        const profileShapes = buildProfileShape(profileData);
+        const profileShapes = shapesForView(buildProfileShape(profileData));
         const { points: pathPoints } = parsePath(pathData);
         const layerMeshes   = sweepProfile(pathPoints, profileShapes);
 

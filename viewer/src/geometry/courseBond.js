@@ -206,3 +206,78 @@ export function bandUnits(band, unit) {
     ...(joint ? { jointMaterialId: joint, bed: { materialId: joint, function: band.function, layer: band.layer, width: band.width, points: rect(x0 + r, x1 - r, y0, top) } } : {}),
   };
 }
+
+/**
+ * T junctions (#201). One wall (the butting wall) ends on the run of another (the through wall), at right angles. As a
+ * bricklayer toothes it: on even courses the through wall's units run on past the junction and the butting wall's
+ * units stop a joint short of the through wall's leaf; on odd courses the butting wall's units run into that leaf, as
+ * far as its far face, and the through wall's units are cut back either side of them (closers), a joint clear. Only a
+ * coursed layer of the butting wall and the coursed layer of the through wall that it meets (teePartner) are toothed;
+ * every other layer keeps its plain end. Course 0 is never toothed, so a T reads like a butt on the first course.
+ *
+ * The butting wall's end on each course is cornerEnd(own, partner, teeToothed(r)): the partner's far face when toothed
+ * (cornerEnd 'through'), a joint beyond its near face otherwise. The through wall's gap is teeGap.
+ */
+
+/** Whether the butting layer runs into the through wall's leaf on course r (and the through layer is cut round it). */
+export const teeToothed = (r) => r % 2 === 1;
+
+/**
+ * The layer of the through wall that a coursed layer of the butting wall toothes into: the nearest coursed layer of the
+ * through wall on the butting wall's side, when it is the same material with the same course height. Layers that are
+ * not coursed (a plaster finish, say) may lie between, as the toothing runs through them; another coursed layer may not.
+ *
+ * @param {object} shape - the butting wall's layer (profile shape with repeat)
+ * @param {Array<object>} throughShapes - the through wall's profile shapes
+ * @param {number} side - +1 when the butting wall lies on the through wall's +x (binormal) side, -1 on its -x side
+ * @returns {number} index into throughShapes, or -1
+ */
+export function teePartner(shape, throughShapes, side) {
+  if (!shape?.repeat?.alongRun || !shape.repeat.up || !(side === 1 || side === -1)) return -1;
+  let best = -1, bestFace = -Infinity;
+  throughShapes.forEach((s, i) => {
+    if (!s?.repeat?.alongRun || !s.repeat.up) return;
+    const [lo, hi] = lateralRange(s);
+    const face = side > 0 ? hi : -lo;                            // the face that the butting wall meets, larger is nearer
+    if (face > bestFace + 1e-9) { best = i; bestFace = face; }
+  });
+  if (best < 0) return -1;
+  const p = throughShapes[best];
+  return p.materialId === shape.materialId && sameCourses(shape, p) ? best : -1;
+}
+
+/**
+ * The stretch of the through wall's run that a toothed course of the butting layer takes up, a joint clear either side:
+ * [a, b] as distances along the through wall from the foot of the butting wall's path end.
+ * @param {[number, number]} buttRange - lateralRange of the butting layer (about the butting wall's path)
+ * @param {{x,y}} buttBinormal - the butting wall's binormal in plan
+ * @param {{x,y}} throughTangent - the through wall's direction in plan
+ * @param {number} joint - the through layer's joint (pitch - unit length)
+ */
+export function teeGap(buttRange, buttBinormal, throughTangent, joint) {
+  const k = dot2(buttBinormal, throughTangent);                 // +-1 at right angles
+  const a = buttRange[0] * k, b = buttRange[1] * k;
+  const j = Math.max(0, joint);
+  return [Math.min(a, b) - j, Math.max(a, b) + j];
+}
+
+/**
+ * Spans with the gaps taken out: each span is cut where it overlaps a gap; pieces shorter than `minPiece` are dropped.
+ * @param {Array<[number, number]>} spans
+ * @param {Array<[number, number]>} gaps
+ * @param {number} [minPiece]
+ */
+export function cutSpans(spans, gaps, minPiece = 1e-4) {
+  if (!gaps?.length) return spans;
+  let out = spans.map(s => [s[0], s[1]]);
+  for (const [g0, g1] of gaps) {
+    const next = [];
+    for (const [a, b] of out) {
+      if (b <= g0 || a >= g1) { next.push([a, b]); continue; }
+      if (g0 - a >= minPiece) next.push([a, g0]);
+      if (b - g1 >= minPiece) next.push([g1, b]);
+    }
+    out = next;
+  }
+  return out;
+}
