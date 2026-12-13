@@ -62,6 +62,7 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  * @property {{start?: JunctionBond, end?: JunctionBond, tees?: Array<TeeBond>}} [bonds] - the other wall at a corner
  *   or T junction at either end of the path, and the walls that butt into this one at a T on its run, for bonding
  *   coursed layers there (junctionBonds in junctionBonds.js builds it, #191, #201)
+ * @property {boolean} [joints=true] - false: no joint mesh for a coursed layer with a joint material (jointShape)
  */
 
 /**
@@ -173,7 +174,10 @@ function _trimEnd(pts, d, atStart) {
  * @param {SweepOptions} [options]
  * @returns {Array<{materialId:string, vertices:Float32Array, normals:Float32Array, indices:Uint32Array, bed?: object}>}
  *   one mesh per profile shape, in order. A band built as units (options.bonds bandUnits, #273) gives the mesh of its
- *   units, with the joint-material bed, when there is one, as the mesh's `bed`.
+ *   units, with the joint-material bed, when there is one, as the mesh's `bed`. A coursed region layer with a joint
+ *   material gives its units with their joints (jointShape, flagged `joints`) as the mesh's `bed`, unless
+ *   options.joints is false (the quantities, which count the joints another way). The bed never adds to the list, so
+ *   the meshes stay one per shape.
  */
 export function sweepProfile(pathPoints, profileShapes, options = {}) {
   profileShapes = bondedShapes(profileShapes, options.bonds);
@@ -293,10 +297,12 @@ function _sweepProfile(pathPoints, profileShapes, options) {
         cutEnds.push(...cut.ends);
         const rest = { ...bonds };
         for (const end of cut.ends) delete rest[end];
-        swept = coursedSweep(cut.points, cut.frames, shape, index, rest) ?? _sweepShape(cut.frames, shape.points, shape.materialId, caps);
+        swept = coursedSweep(cut.points, cut.frames, shape, index, rest)
+          ?? { ..._sweepShape(cut.frames, shape.points, shape.materialId, caps), ...(shape.repeat ? { whole: true } : {}) };
       }
     }
-    swept ??= _sweepShape(frames, shape.points, shape.materialId, caps);
+    // a coursed layer drawn whole (a vertical path, too many units) has no joints to show
+    swept ??= { ..._sweepShape(frames, shape.points, shape.materialId, caps), ...(shape.repeat ? { whole: true } : {}) };
     // outer corner of a butt or mitre (#199), for a layer that has no matching layer in the other wall: the layers not
     // bonded or cut at an end get the outer square filled
     for (const end of ['start', 'end']) {
@@ -309,11 +315,43 @@ function _sweepProfile(pathPoints, profileShapes, options) {
     return shape.function ? { ...swept, function: shape.function } : swept;
   };
   // a band built as units with a joint material (#273): its bed, a plain band, is swept as the layer would have been
-  // (its layer ends, the outer corner) and travels with the units' mesh
+  // (its layer ends, the outer corner) and travels with the units' mesh. A coursed region layer with a joint material
+  // gets its joints the same way: the core of the courses, recessed from the faces (jointShape), as its `bed`
   return profileShapes.map((shape, index) => {
-    const swept = sweepLayer(shape, index);
-    return shape.bed ? { ...swept, bed: sweepLayer(shape.bed, index) } : swept;
+    const { whole, ...swept } = sweepLayer(shape, index);
+    if (shape.bed) return { ...swept, bed: sweepLayer(shape.bed, index) };
+    const joints = options.joints !== false && shape.repeat && sweepMode === 'perpendicular' && !whole ? jointShape(shape) : null;
+    return joints ? { ...swept, bed: { ...sweepLayer(joints, index), joints: true, layer: shape.layer } } : swept;
   });
+}
+
+/** How far the joints of a coursed layer are set back from its faces (recessed pointing), in metres. */
+export const JOINT_RECESS_M = 0.004;
+
+/**
+ * The joints of a coursed region layer that names a joint material (jointMaterialId, profile joint_material_id), as a
+ * plain shape to sweep: the bounding rectangle of the unit section over the courses' full height (from the bottom of
+ * the first course to the top of the last), set back JOINT_RECESS_M from each face. The units hide it where they are,
+ * so it shows only in the joints, recessed, and no face of it lies on a unit face. Null for a layer with no joint
+ * material, a band built as units (it has its own `bed`) or a unit too thin to recess.
+ * @param {object} shape - a profile shape with `repeat` (buildProfileShape)
+ * @returns {{materialId: string, function?: string, layer?: number, width: number, points: Array<{x,y}>}|null}
+ */
+export function jointShape(shape) {
+  if (!shape?.repeat || !shape.jointMaterialId || shape.bed) return null;
+  const [x0, x1] = lateralRange(shape);
+  const r = JOINT_RECESS_M;
+  if (!(x1 - x0 > 2 * r + 1e-6)) return null;
+  const ys = shape.points.map(p => p.y);
+  const rows = courseRows(shape);
+  const y0 = Math.min(...ys) + Math.min(...rows), y1 = Math.max(...ys) + Math.max(...rows);
+  return {
+    materialId: shape.jointMaterialId,
+    ...(shape.function ? { function: shape.function } : {}),
+    layer: shape.layer,
+    width: 0,
+    points: [{ x: x0 + r, y: y0 }, { x: x1 - r, y: y0 }, { x: x1 - r, y: y1 }, { x: x0 + r, y: y1 }],
+  };
 }
 
 /**
@@ -1028,7 +1066,8 @@ const _normalize = v => {
 
 /**
  * The meshes of sweepProfile as a flat list to draw (#273): each mesh, then its joint-material bed (a band built as
- * units with a joint material) as a mesh of its own. The bed is taken off the units' mesh.
+ * units with a joint material, or the joints of a coursed region layer) as a mesh of its own. The bed is taken off the
+ * units' mesh. The list is for drawing only: it no longer has one mesh per profile shape.
  * @param {Array<object>} meshes - sweepProfile's result
  * @returns {Array<object>}
  */

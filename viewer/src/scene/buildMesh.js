@@ -51,8 +51,9 @@ export const isMembraneMesh = (meshData) => meshData.membrane === true || meshDa
  *
  * @param {{ vertices: Float32Array, normals: Float32Array, indices: Uint32Array,
  *           colour: string, opacity?: number, elementId: string, description: string,
- *           function?: string, membrane?: boolean }} meshData
- *   opacity is the material's (materials.schema.json); below 1 the mesh is drawn see-through, as air is.
+ *           function?: string, membrane?: boolean, joints?: boolean, layer?: number }} meshData
+ *   opacity is the material's (materials.schema.json); below 1 the mesh is drawn see-through, as air is. `joints`
+ *   marks the joint mesh of a coursed layer (sweep.js jointShape): drawn behind its units' faces, with no outline.
  * @returns {THREE.Mesh}
  */
 export function buildThreeMesh(meshData) {
@@ -71,7 +72,8 @@ export function buildThreeMesh(meshData) {
     side:                THREE.DoubleSide,
     polygonOffset:       true,
     polygonOffsetFactor: 1,
-    polygonOffsetUnits:  membrane ? MEMBRANE_DEPTH_UNITS : depthBiasUnits(meshData.elementId),
+    // the joints of a coursed layer (sweep.js jointShape) lose to every unit face they share a plane with (a wall end)
+    polygonOffsetUnits:  membrane ? MEMBRANE_DEPTH_UNITS : depthBiasUnits(meshData.elementId) + (meshData.joints ? DEPTH_RANKS : 0),
   });
   applyOpacity(material, meshData.opacity);   // below 1 see-through, and the layers behind still draw (#269)
   const invisible = ownOpacity(material) === 0;
@@ -82,6 +84,10 @@ export function buildThreeMesh(meshData) {
   if (membrane) mesh.userData.membrane = true;
   if (meshData.bondedEnds?.length) mesh.userData.bondedEnds = meshData.bondedEnds;   // coursed units bonded at a corner (#191)
   if (meshData.cutEnds?.length) mesh.userData.cutEnds = meshData.cutEnds;            // a layer cut to meet its own layer at a corner (#206)
+  if (meshData.joints) {   // the joints of a coursed layer: part of that layer, picked as its element
+    mesh.userData.joints = true;
+    if (meshData.layer !== undefined) mesh.userData.layer = meshData.layer;
+  }
 
   // Edge overlay — toggled by setRenderMode(), hidden by default
   const edgeGeo   = new THREE.EdgesGeometry(geometry, 15);
@@ -91,6 +97,7 @@ export function buildThreeMesh(meshData) {
   edgeLines.visible = membrane || invisible;
   if (membrane) edgeLines.userData.membrane = true;   // applyRenderMode keeps it shown, in its own ink
   if (invisible) edgeLines.userData[OUTLINE_ONLY] = true;   // opacity 0: the outline is all that shows (#269)
+  if (meshData.joints) edgeLines.userData.joints = true;      // no outline: the units' outlines draw the courses
   mesh.add(edgeLines);
 
   return mesh;

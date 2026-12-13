@@ -85,7 +85,7 @@ export function buildSampleSweep(profile, { length = DEFAULT_SAMPLE_LENGTH_M } =
   const L = clampSampleLength(length);
   const { stacked, shapes } = sampleSection(profile);
   const path = [{ x: 0, y: 0, z: 0 }, { x: L, y: 0, z: 0 }];
-  const meshes = sweepProfile(path, shapes);
+  const meshes = sweepProfile(path, shapes, { joints: false });
   const prisms = meshes.map((m, i) => {
     const s = shapes[i];
     return {

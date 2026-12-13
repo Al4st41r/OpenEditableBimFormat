@@ -1697,7 +1697,7 @@ function _setElementEdgeHighlight(elementId, selected) {
     if (!child.isMesh || child.userData?.elementId !== elementId) return;
     child.material.emissive.set(selected ? 0x245a8f : 0x000000);
     const edges = child.getObjectByName('edges');
-    if (selected && edges) { edges.visible = true; edges.material.color.setHex(0x6fc0ff); }
+    if (selected && edges && !edges.userData.joints) { edges.visible = true; edges.material.color.setHex(0x6fc0ff); }   // joints: no outline
   });
   editorScene.requestRender();
 }
@@ -1864,6 +1864,8 @@ async function _reRenderElement(elementId, updatedPathData, { neighbours = true 
           description: reg.description,
           bondedEnds:  layerData.bondedEnds,
           cutEnds:     layerData.cutEnds,
+          joints:      layerData.joints,
+          layer:       layerData.layer,
         });
         // as on loading: the junctions' trim planes clip it, except at a bonded end
         applyJunctionClipping(mesh, _bundleCtx?.junctions ?? []);
@@ -2288,6 +2290,8 @@ async function _changeElementProfile(elementId, newProfileId) {
         description: reg.description,
         bondedEnds:  layerData.bondedEnds,
         cutEnds:     layerData.cutEnds,
+        joints:      layerData.joints,
+        layer:       layerData.layer,
       });
       applyJunctionClipping(mesh, _bundleCtx?.junctions ?? []);   // as on loading
       editorScene.modelGroup.add(mesh);

@@ -418,7 +418,8 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
   for (const item of items) {
     const { id, shapes } = item;
     try {
-      const options = { ...item.options, bonds: bonds.get(id) };
+      // the joint mesh the 3D view draws (sweep.js jointShape) is not wanted: the joints are counted from the cells
+      const options = { ...item.options, bonds: bonds.get(id), joints: false };
       const meshes = sweepProfile(item.points, shapes, options);
       // a coursed layer with a joint material: the units swept again as cells a whole pitch each way, joints included
       const jointed = shapes.some((s) => s.repeat && s.jointMaterialId);
