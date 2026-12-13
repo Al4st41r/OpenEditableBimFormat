@@ -128,8 +128,9 @@ describe('browser IFC exporter property sets (#248)', () => {
     const all = psetsOf(text);
     expect(all.IFCWALL).toEqual({ OEBF_Element: { OebfId: "IFCLABEL('w1')" } });
     expect(all.IFCSLAB).toEqual({ OEBF_Element: { OebfId: "IFCLABEL('s1')" } });
-    // one IFCRELDEFINESBYPROPERTIES per set, each relating one product
-    expect(text.match(/=IFCRELDEFINESBYPROPERTIES\(/g)).toHaveLength(2);
+    // one IFCRELDEFINESBYPROPERTIES per set, each relating one product, and the project's OEBF_Bundle (#282)
+    expect(text.match(/=IFCRELDEFINESBYPROPERTIES\(/g)).toHaveLength(3);
+    expect(text.match(/'OEBF_Bundle'/g)).toHaveLength(1);
   });
 
   it('STEP-encodes a non-ASCII value and property name (#247)', async () => {

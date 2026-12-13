@@ -10,7 +10,7 @@
 import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, runOn, chordPieces } from './ifcWallPlan.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
-import { loadMapping, mappedClass, propertySets, typedValue } from './ifcPsets.js';
+import { loadMapping, mappedClass, propertySets, typedValue, materialName, productAttributes } from './ifcPsets.js';
 import { parseStep } from './stepParser.js';
 import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITION, CLASSIFICATION_SOURCE } from './archicadProfile.js';
 import { isSlabOpening } from '../loader/loadOpening.js';
@@ -22,6 +22,12 @@ export const SLAB_CUT_MARGIN = 0.01;   // m
 // IfcMaterialLayer / IfcMaterialConstituent Category for each OEBF layer function (as ifc_exporter.LAYER_CATEGORY)
 const LAYER_CATEGORY = { structure: 'LoadBearing', insulation: 'Insulation', finish: 'Finish', membrane: 'Membrane', service: 'Service' };
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+/** A layer's IfcMaterialLayer / IfcMaterialConstituent Category in STEP ('$' for none), as ifc_exporter. */
+const layerCategory = (layer, matById) => {
+  const c = layer.function === 'membrane' || matById[layer.material_id]?.category === 'membrane'
+    ? 'Membrane' : LAYER_CATEGORY[layer.function];
+  return c ? `'${c}'` : '$';
+};
 
 /** A region layer that repeats in courses (#182): a brick or block leaf drawn as units. */
 const isCoursed = (l) => l?.type === 'region' && (l.vertices?.length ?? 0) >= 3 && !!(l.repeat_x_m || l.repeat_y_m);
@@ -65,7 +71,9 @@ export function wallLayers(profile) {
  * Export the current bundle to IFC4 STEP format.
  *
  * Each element and slab carries its OEBF_Element identity set and its properties, mapped through ifc/mapping.json
- * (see ifcPsets.js), as the Python exporter writes them (#248); the mapping's classes are applied too.
+ * (see ifcPsets.js), as the Python exporter writes them (#248); the mapping's classes and material names are applied
+ * too. Openings (wall and slab), objects, the OEBF_Junction_<id> sets and the project's OEBF_Bundle set follow
+ * ifc_openings.py and ifc_exporter.py (#282).
  *
  * @param {object} adapter  — FsaAdapter or MemoryAdapter
  * @param {object} [options]
@@ -89,7 +97,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   const matById = Object.fromEntries(matsLib.materials.map(m => [m.id, m]));
   const mapping = await loadMapping(adapter);
 
-  const gen = new IfcGen();
+  const gen = new IfcGen(mapping);
 
   // ── Hierarchy ──────────────────────────────────────────────────────────────
   const unitsId   = gen.units();
@@ -116,6 +124,9 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   gen.aggregate(buildId,   [...storeyIds.values()]);
 
   const contained = new Map([...storeyIds.values()].map(s => [s, []]));
+  const exported = new Map();   // OEBF id -> IFC product id, for the openings, fillings and junctions that refer back
+  const bundled = { elements: {}, slabs: {}, openings: {}, paths: {}, profileIds: new Set() };   // for OEBF_Bundle
+  const archicad = (id, ifcClass, props) => archicadItems.push({ id, ifcClass, props: props ?? {} });
 
   // ── Elements ───────────────────────────────────────────────────────────────
   for (const elemId of (model.elements ?? [])) {
@@ -129,8 +140,12 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       const id = gen.wall(elem, path, profile, matById, ctxId, { partsPerPiece, ifcClass });
       if (id) {
         gen.entityPsets(id, ifcClass, elemId, elem.properties, mapping);
-        archicadItems.push({ id, ifcClass, props: elem.properties });
+        archicad(id, ifcClass, elem.properties);
         contained.get(storeyOf(elem, elemId)).push(id);
+        exported.set(elemId, id);
+        bundled.elements[elemId] = elem;
+        bundled.paths[elem.path_id] = path;
+        bundled.profileIds.add(elem.profile_id);
       }
     } catch (e) {
       console.warn(`IFC export: skipping element ${elemId}: ${e.message}`);
@@ -157,42 +172,137 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       if (id) {
         exportedSlabs.set(slabId, { id, slab });
         gen.entityPsets(id, ifcClass, slabId, slab.properties, mapping);
-        archicadItems.push({ id, ifcClass, props: slab.properties });
+        archicad(id, ifcClass, slab.properties);
         contained.get(storeyOf(slab, slabId)).push(id);
+        exported.set(slabId, id);
+        bundled.slabs[slabId] = slab;
+        bundled.paths[slab.boundary_path_id] = path;
+        bundled.profileIds.add(slab.profile_id);
       }
     } catch (e) {
       console.warn(`IFC export: skipping slab ${slabId}: ${e.message}`);
     }
   }
 
-  // ── Openings (#258) ────────────────────────────────────────────────────────
-  // Slab openings only: wall openings are not written by the browser exporter yet (#282). Each slab opening and its
-  // boundary path also go into the project's OEBF_Bundle set (keys Openings and Paths, as ifc_exporter
-  // _export_bundle_extensions), so an OEBF import restores the outline as written.
-  const bundleOpenings = {}, bundlePaths = {};
+  // ── Openings ───────────────────────────────────────────────────────────────
+  // As ifc_openings.export_openings_and_objects: a slab opening (#258) is its boundary path extruded through the slab,
+  // recorded in OEBF_Bundle so an OEBF import restores the outline as written; a wall opening is a box as wide and
+  // high as the opening and as thick as its wall, centred on the wall, read back from its box. Neither is contained
+  // in a storey: an opening belongs to the element it voids.
+  const openingIds = new Map();   // OEBF opening id -> IFC opening id, for the objects that fill them
   for (const openingId of (model.openings ?? [])) {
-    let op;
-    try { op = await adapter.readJson(`openings/${openingId}.json`); } catch { continue; }
-    if (!isSlabOpening(op)) continue;
-    const host = exportedSlabs.get(op.host_element_id);
-    if (!host || !isNum(host.slab.thickness_m)) {
-      console.warn(`IFC export: skipping opening ${openingId}: its slab was not exported`);
-      continue;
-    }
-    let path = null;
-    try { path = await adapter.readJson(`paths/${op.boundary_path_id}.json`); } catch { /* warned below */ }
-    const id = path ? gen.slabOpening(op, path, host, ctxId) : null;
-    if (!id) {
-      console.warn(`IFC export: skipping opening ${openingId}: its boundary path is missing or not closed`);
-      continue;
+    const op = await readOptional(adapter, `openings/${openingId}.json`);
+    if (!op) continue;
+    let id = null;
+    if (isSlabOpening(op)) {
+      const host = exportedSlabs.get(op.host_element_id);
+      if (!host || !isNum(host.slab.thickness_m)) {
+        console.warn(`IFC export: skipping opening ${openingId}: its slab was not exported`);
+        continue;
+      }
+      const path = await readOptional(adapter, `paths/${op.boundary_path_id}.json`);
+      id = path ? gen.slabOpening(op, path, host, ctxId) : null;
+      if (!id) {
+        console.warn(`IFC export: skipping opening ${openingId}: its boundary path is missing or not closed`);
+        continue;
+      }
+      bundled.openings[openingId] = op;
+      bundled.paths[op.boundary_path_id] = path;
+    } else {
+      const hostId = exported.get(op.host_element_id);
+      const element = hostId ? await readOptional(adapter, `elements/${op.host_element_id}.json`) : null;
+      const path = element ? await readOptional(adapter, `paths/${op.path_id}.json`) : null;
+      if (!path) {
+        console.warn(`IFC export: skipping opening ${openingId}: its wall was not exported`);
+        continue;
+      }
+      if (![op.path_position, op.width_m, op.height_m].every(isNum)) {
+        console.warn(`IFC export: skipping opening ${openingId}: it has no path_position, width_m or height_m`);
+        continue;
+      }
+      const [thickness, across] = await wallAcross(adapter, element);
+      const c = pointAlong(path, op.path_position + op.width_m / 2);
+      if (!c) {
+        console.warn(`IFC export: skipping opening ${openingId}: its path has no length`);
+        continue;
+      }
+      id = gen.placedProduct('IfcOpeningElement', op.description ?? openingId, [c[0], c[1], c[2] + (op.sill_height_m ?? 0)],
+        [c[3], c[4]], across, symbolParts({ parameters: { width_m: op.width_m, depth_m: thickness, height_m: op.height_m } }), ctxId);
+      gen.voids(hostId, id);
     }
     gen.propertySet(id, 'OEBF_Element', { OebfId: openingId });
-    bundleOpenings[openingId] = op;
-    bundlePaths[op.boundary_path_id] = path;
+    archicad(id, 'IfcOpeningElement', op.properties);
+    openingIds.set(openingId, id);
+    exported.set(openingId, id);
   }
-  if (Object.keys(bundleOpenings).length) gen.bundleSet(projectId, { Openings: bundleOpenings, Paths: bundlePaths });
+
+  // ── Objects (doors, windows, ties) ──────────────────────────────────────────
+  // As ifc_openings.export_openings_and_objects: each instance placed along its path (at its opening's centre and
+  // sill when it fills one) with its symbol's parts as its body, an OEBF_Element set (with Instance, 1-based, for an
+  // array of more than one) and its parts' materials as a constituent set; the first instance fills the opening.
+  for (const objectId of (model.objects ?? [])) {
+    const obj = await readOptional(adapter, `objects/${objectId}.json`);
+    if (!obj) continue;
+    const symbol = await readOptional(adapter, `symbols/${obj.symbol_id}.json`);
+    const path = await readOptional(adapter, `paths/${obj.path_id}.json`);
+    if (!symbol || !path) {
+      console.warn(`IFC export: skipping object ${objectId}: its symbol or path is missing`);
+      continue;
+    }
+    const parts = symbolParts(symbol, obj.parameter_overrides);
+    const opening = obj.opening_id ? await readOptional(adapter, `openings/${obj.opening_id}.json`) : null;
+    const hostElement = obj.host_element_id ? await readOptional(adapter, `elements/${obj.host_element_id}.json`) : null;
+    const across = hostElement ? (await wallAcross(adapter, hostElement))[1] : 0;
+    const baseZ = opening ? (opening.sill_height_m ?? 0) : (obj.base_height_m ?? 0);
+    const along0 = opening ? opening.path_position + opening.width_m / 2 : obj.path_position;
+    if (!isNum(along0)) {
+      console.warn(`IFC export: skipping object ${objectId}: it has no path_position`);
+      continue;
+    }
+    const grid = obj.array ?? {};
+    const nAlong = Math.trunc(grid.count_along ?? 1), nUp = Math.trunc(grid.count_up ?? 1);
+    const stepAlong = Number(grid.spacing_along_m ?? 0), stepUp = Number(grid.spacing_up_m ?? 0);
+    const ifcClass = mappedClass(mapping, obj.ifc_type || symbol.ifc_type || 'IfcBuildingElementProxy');
+    const many = nAlong * nUp > 1;
+    const name = obj.description ?? objectId;
+    const cset = gen.partMaterialSet(name, parts, matById);
+    const ids = [];
+    let n = 0;
+    for (let j = 0; j < nUp; j++) {
+      for (let i = 0; i < nAlong; i++) {
+        n += 1;
+        const c = pointAlong(path, along0 + i * stepAlong);
+        if (!c) continue;
+        const id = gen.placedProduct(ifcClass, name + (many ? ` (${n} of ${nAlong * nUp})` : ''), [c[0], c[1], c[2] + baseZ + j * stepUp],
+          [c[3], c[4]], across, parts, ctxId, symbol.ifc_predefined_type);
+        gen.propertySet(id, 'OEBF_Element', { OebfId: objectId, ...(many ? { Instance: n } : {}) });
+        archicad(id, ifcClass, obj.properties);
+        contained.get(storeyOf(obj, objectId)).push(id);
+        ids.push(id);
+        if (n === 1) {
+          if (openingIds.has(obj.opening_id)) gen.fills(openingIds.get(obj.opening_id), id);
+          exported.set(objectId, id);
+        }
+      }
+    }
+    if (cset && ids.length) gen.associateMaterial(ids, cset);
+  }
 
   for (const [storeyId, ids] of contained) gen.contain(storeyId, ids);
+
+  // ── Junctions ──────────────────────────────────────────────────────────────
+  // One OEBF_Junction_<id> set on each exported member of a junction (ifc_exporter._export_junctions)
+  for (const junctionId of (model.junctions ?? [])) {
+    const junction = await readOptional(adapter, `junctions/${junctionId}.json`);
+    if (!junction || junction.type !== 'Junction') continue;
+    const members = (junction.elements ?? []).filter(e => exported.has(e)).map(e => exported.get(e));
+    if (!members.length) continue;
+    const { props, reals } = junctionProperties(junction);
+    for (const id of members) gen.propertySet(id, `OEBF_Junction_${junctionId}`, props, reals);
+  }
+
+  // ── OEBF_Bundle ────────────────────────────────────────────────────────────
+  gen.bundleSet(projectId, await bundleExtensions(adapter, model, bundled));
 
   if (target === 'archicad') gen.archicadProfile(archicadItems);
 
@@ -200,6 +310,120 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
 }
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
+
+/** A bundle file's JSON, or null when it is missing or cannot be read. */
+async function readOptional(adapter, path) {
+  try { return await adapter.readJson(path); } catch { return null; }
+}
+
+/**
+ * { props, reals }: a junction's OEBF_Junction_<id> properties, as ifc_exporter._junction_properties, and the names
+ * written as IFCREAL whatever their value (Python casts them to float, so 0 is 0., not an integer).
+ */
+export function junctionProperties(junction) {
+  const props = {
+    JunctionId: junction.id,
+    Rule: junction.rule ?? 'butt',
+    Priority: (junction.priority ?? []).join(','),
+    Elements: (junction.elements ?? []).join(','),
+  };
+  const reals = new Set();
+  if (junction.detail_id) props.DetailId = junction.detail_id;
+  const loc = junction.location;
+  if (loc) {
+    Object.assign(props, {
+      GridId: loc.grid_id, AxisA: loc.axes?.[0], AxisB: loc.axes?.[1],
+      LevelId: loc.level_id, LevelOffsetM: Number(loc.level_offset_m ?? 0),
+    });
+    reals.add('LevelOffsetM');
+  }
+  if (junction.detail_mirrored === true) props.Mirrored = true;
+  for (const [name, value] of Object.entries(junction.detail_overrides ?? {})) {
+    props[`Override_${name}`] = Number(value);
+    reals.add(`Override_${name}`);
+  }
+  return { props, reals };
+}
+
+/**
+ * The project's OEBF_Bundle values, as ifc_exporter._export_bundle_extensions: the details, grids and storeys, the
+ * exported elements, slabs and slab openings with their paths, the profiles (with their SVG) that elements, slabs and
+ * details use, and the materials. Each key only when it has something in it. `bundled` holds what the export wrote.
+ */
+export async function bundleExtensions(adapter, model, bundled) {
+  const details = {};
+  for (const id of model.details ?? []) {
+    const d = await readOptional(adapter, `details/${id}.json`);
+    if (d) details[id] = d;
+  }
+  const grids = [];
+  for (const id of model.grids ?? []) {
+    const g = await readOptional(adapter, `grids/${id}.json`);
+    if (g) grids.push(g);
+  }
+  const levels = await bundleLevels(adapter, model);
+  const profileIds = new Set(bundled.profileIds);
+  for (const d of Object.values(details)) for (const m of d.members ?? []) profileIds.add(m?.profile_id);
+  const profiles = {};
+  for (const id of [...profileIds].filter(Boolean).sort()) {
+    const json = await readOptional(adapter, `profiles/${id}.json`);
+    if (!json) continue;
+    let svg = null;
+    try { svg = adapter.readRaw ? await adapter.readRaw(`profiles/${id}.svg`) : null; } catch { /* no SVG */ }
+    profiles[id] = { json, svg: typeof svg === 'string' ? svg : null };
+  }
+  const materials = (await readOptional(adapter, 'materials/library.json'))?.materials ?? [];
+  const out = {};
+  for (const [key, value] of [['Details', details], ['Grids', grids], ['Levels', levels], ['Elements', bundled.elements],
+    ['Slabs', bundled.slabs], ['Openings', bundled.openings], ['Paths', bundled.paths], ['Profiles', profiles],
+    ['Materials', materials]]) {
+    if (Array.isArray(value) ? value.length : Object.keys(value).length) out[key] = value;
+  }
+  return out;
+}
+
+/** [wall thickness, offset of its centre from the path] from a host element's profile (ifc_openings._wall_across). */
+async function wallAcross(adapter, element) {
+  const profile = (await readOptional(adapter, `profiles/${element.profile_id}.json`)) ?? {};
+  const total = (profile.assembly ?? []).filter(l => l?.type !== 'region').reduce((s, l) => s + (l.thickness ?? 0), 0);
+  if (!(total > 0)) return [0.3, 0];
+  const originX = profile.origin?.x ?? total / 2;
+  return [total, -(originX - total / 2)];
+}
+
+/**
+ * [x, y, z, tangent x, tangent y] at an arc length along the path's straight chords (a spline from its first point
+ * to its last), clamped to the last point past the end; null for a path of no length (ifc_openings.point_along).
+ */
+export function pointAlong(path, distance) {
+  let remaining = distance, last = null;
+  for (const seg of path?.segments ?? []) {
+    const s = seg.start ?? seg.points?.[0], e = seg.end ?? seg.points?.at(-1);
+    if (!s || !e) continue;
+    const dx = e.x - s.x, dy = e.y - s.y, dz = (e.z ?? 0) - (s.z ?? 0);
+    const length = Math.hypot(dx, dy, dz);
+    if (length < 1e-9) continue;
+    const tx = dx / length, ty = dy / length;
+    last = [e.x, e.y, e.z ?? 0, tx, ty];
+    if (remaining <= length) {
+      const t = remaining / length;
+      return [s.x + dx * t, s.y + dy * t, (s.z ?? 0) + dz * t, tx, ty];
+    }
+    remaining -= length;
+  }
+  return last;
+}
+
+/**
+ * The shapes of a symbol in its own frame (x along the wall, y across it, z up, origin at the centre of the bottom
+ * face): a 'parts' symbol's list, else one box from width_m, depth_m and height_m (ifc_openings.symbol_parts).
+ */
+export function symbolParts(symbol, overrides = null) {
+  if (symbol.geometry_definition === 'parts' && symbol.parts?.length) return symbol.parts;
+  const p = { ...(symbol.parameters ?? {}), ...(overrides ?? {}) };
+  const width = p.width_m ?? 0.1, depth = p.depth_m ?? 0.1, height = p.height_m ?? 1.0;
+  return [{ shape: 'box', size_m: { x: width, y: depth, z: height }, offset_m: { x: 0, y: 0, z: height / 2 } }];
+}
 
 /**
  * The bundle's storeys as [{ id, elevation, name }]: the hierarchy's Storey nodes with an elevation, then the storey
@@ -247,7 +471,9 @@ export function storeyMembers(model) {
 // ── IFC entity generator ───────────────────────────────────────────────────
 
 class IfcGen {
-  constructor() {
+  constructor(mapping = null) {
+    this.mapping = mapping;
+    this._materialCache = new Map();   // material id -> IFCMATERIAL id, shared by the objects' constituent sets
     this._lines  = [];
     this._nextId = 1;
     this._types  = new Map();   // id -> entity type, for a part's representation type
@@ -535,12 +761,11 @@ class IfcGen {
     // Material layer set
     if (layers.length) {
       const layerIds = layers.map(layer => {
-        const matInfo = matById[layer.material_id] ?? {};
         const matId   = this._emit(this._id(), 'IFCMATERIAL',
-          `'${encodeStepString(matInfo.name || layer.material_id)}'`, '$', '$');
+          `'${encodeStepString(this.materialName(layer.material_id, matById))}'`, '$', '$');
         return this._emit(this._id(), 'IFCMATERIALLAYER',
           this._ref(matId), `${_f(layer.thickness)}`, '$',
-          `'${encodeStepString(layer.name)}'`, '$', '$', '$');
+          `'${encodeStepString(layer.name)}'`, '$', layerCategory(layer, matById), '$');
       });
       const layerSet = this._emit(this._id(), 'IFCMATERIALLAYERSET',
         this._refs(layerIds), `'${encodeStepString(profile?.description || profile?.id || elem.description || 'Wall')}'`, '$');
@@ -819,10 +1044,9 @@ class IfcGen {
     this._placements.set(slabId, lp);
 
     // Material
-    const matInfo = matById[slabData.material_id] ?? {};
-    if (matInfo.name) {
+    if (matById[slabData.material_id]) {
       const matId = this._emit(this._id(), 'IFCMATERIAL',
-        `'${encodeStepString(matInfo.name)}'`, '$', '$');
+        `'${encodeStepString(this.materialName(slabData.material_id, matById))}'`, '$', '$');
       this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL',
         `'${_guid()}'`, '$', '$', '$',
         `(${this._ref(slabId)})`, this._ref(matId));
@@ -888,14 +1112,10 @@ class IfcGen {
 
     const mats = new Map();
     const material = (mid) => {
-      if (!mats.has(mid)) mats.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${encodeStepString(matById[mid]?.name || mid || 'Material')}'`, '$', '$'));
+      if (!mats.has(mid)) mats.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${encodeStepString(this.materialName(mid, matById) || 'Material')}'`, '$', '$'));
       return mats.get(mid);
     };
-    const category = (layer) => {
-      const c = layer.function === 'membrane' || matById[layer.material_id]?.category === 'membrane'
-        ? 'Membrane' : LAYER_CATEGORY[layer.function];
-      return c ? `'${c}'` : '$';
-    };
+    const category = (layer) => layerCategory(layer, matById);
     const setName = `'${encodeStepString(profile.description || profile.id || 'Slab')}'`;
     let relating;
     if (!pieces.length) {
@@ -952,14 +1172,107 @@ class IfcGen {
     return id;
   }
 
+  // ── Openings and objects ─────────────────────────────────────────────────
+
+  /**
+   * A product of class `cls` placed at `base` (the centre of its bottom face, on the path) facing along `tangent`
+   * ([x, y] in plan), shifted `across` to the left of it, with `parts` (ifc_openings.symbol_parts) as its SweptSolid
+   * body, as ifc_openings._body. `predefined` goes in the class's PredefinedType when it has one. A class that is not
+   * a concrete IFC4 product is written as an IfcBuildingElementProxy, with a warning.
+   */
+  placedProduct(cls, name, base, tangent, across, parts, ctxId, predefined = null) {
+    let attrs = productAttributes(cls);
+    if (!attrs) {
+      console.warn(`IFC export: ${name}: ${cls} is not an IFC4 product class; written as an IfcBuildingElementProxy`);
+      attrs = productAttributes('IfcBuildingElementProxy');
+    }
+    const [tx, ty] = tangent, nx = -ty, ny = tx;
+    const place = this.axis2place3d(this.pt3(base[0] + nx * across, base[1] + ny * across, base[2]),
+      this.dir3(0, 0, 1), this.dir3(tx, ty, 0));
+    const lp = this.localPlace(place);
+    const rep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'",
+      this._refs(parts.map(p => this._partSolid(p))));
+    const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(rep)})`);
+    const values = [`'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$', this._ref(lp), this._ref(shape)];
+    while (values.length < attrs.count) values.push('$');
+    if (predefined && attrs.predefined >= 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(predefined)) {
+      values[attrs.predefined] = `.${predefined.toUpperCase()}.`;
+    }
+    const id = this._emit(this._id(), attrs.name.toUpperCase(), ...values);
+    this._placements.set(id, lp);
+    return id;
+  }
+
+  /** One symbol part as an IFCEXTRUDEDAREASOLID in the symbol's frame: a box or a cylinder (ifc_openings._solid). */
+  _partSolid(part) {
+    const o = part.offset_m ?? {};
+    const cx = Number(o.x ?? 0), cy = Number(o.y ?? 0), cz = Number(o.z ?? 0);
+    const up = this.dir3(0, 0, 1);
+    if (part.shape === 'cylinder') {
+      const axis = part.axis ?? 'z';
+      const radius = Number(part.radius_m), length = Number(part.length_m);
+      const d = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[axis] ?? [0, 0, 1];
+      const ref = axis !== 'z' ? [0, 0, 1] : [1, 0, 0];
+      const profile = this._emit(this._id(), 'IFCCIRCLEPROFILEDEF', '.AREA.', '$', '$', _f(radius));
+      const place = this.axis2place3d(this.pt3(cx - d[0] * length / 2, cy - d[1] * length / 2, cz - d[2] * length / 2),
+        this.dir3(...d), this.dir3(...ref));
+      return this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(profile), this._ref(place), this._ref(up), _f(length));
+    }
+    const s = part.size_m ?? {};
+    const sx = Number(s.x ?? 0.1), sy = Number(s.y ?? 0.1), sz = Number(s.z ?? 0.1);
+    const profile = this._emit(this._id(), 'IFCRECTANGLEPROFILEDEF', '.AREA.', '$',
+      this._ref(this.axis2place2d(this.pt2(0, 0))), _f(sx), _f(sy));
+    const place = this.axis2place3d(this.pt3(cx, cy, cz - sz / 2));
+    return this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(profile), this._ref(place), this._ref(up), _f(sz));
+  }
+
+  /** IFCRELVOIDSELEMENT: `openingId` cuts `hostId`. */
+  voids(hostId, openingId) {
+    return this._emit(this._id(), 'IFCRELVOIDSELEMENT', `'${_guid()}'`, '$', '$', '$', this._ref(hostId), this._ref(openingId));
+  }
+
+  /** IFCRELFILLSELEMENT: `elementId` (a door or window) fills `openingId`. */
+  fills(openingId, elementId) {
+    return this._emit(this._id(), 'IFCRELFILLSELEMENT', `'${_guid()}'`, '$', '$', '$', this._ref(openingId), this._ref(elementId));
+  }
+
+  /** The IFC material name for a material id: the mapping's, else the library's, else the id (#282). */
+  materialName(materialId, matById) {
+    return materialName(this.mapping, materialId, matById[materialId]?.name);
+  }
+
+  /**
+   * An IFCMATERIALCONSTITUENTSET named `name` with one constituent (named after its part, else its shape) per part
+   * whose material is in the library, so each part keeps its material (ifc_openings._part_material_set); null when no
+   * part names one. The IFCMATERIALs are shared across objects.
+   */
+  partMaterialSet(name, parts, matById) {
+    const named = parts.filter(p => matById[p.material_id]);
+    if (!named.length) return null;
+    const constituents = named.map(p => {
+      const mid = p.material_id;
+      if (!this._materialCache.has(mid)) {
+        this._materialCache.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${encodeStepString(this.materialName(mid, matById))}'`, '$', '$'));
+      }
+      return this._emit(this._id(), 'IFCMATERIALCONSTITUENT', `'${encodeStepString(p.name || p.shape)}'`, '$',
+        this._ref(this._materialCache.get(mid)), '$', '$');
+    });
+    return this._emit(this._id(), 'IFCMATERIALCONSTITUENTSET', `'${encodeStepString(name)}'`, '$', this._refs(constituents));
+  }
+
+  /** IFCRELASSOCIATESMATERIAL from `productIds` to a material definition. */
+  associateMaterial(productIds, materialId) {
+    return this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${_guid()}'`, '$', '$', '$', this._refs(productIds), this._ref(materialId));
+  }
+
   // ── Property sets ────────────────────────────────────────────────────────
 
   /**
    * The project's OEBF_Bundle set (#106): each key's value as JSON in an IFCTEXT, as ifc_exporter
-   * _export_bundle_extensions writes it. The browser records only what it needs (slab openings and their paths, #258);
-   * the Python importer reads each key on its own.
+   * _export_bundle_extensions writes it (see bundleExtensions). Nothing when there are no values.
    */
   bundleSet(projectId, values) {
+    if (!Object.keys(values).length) return null;
     const ids = Object.entries(values).map(([key, value]) => this._emit(this._id(), 'IFCPROPERTYSINGLEVALUE',
       `'${encodeStepString(key)}'`, '$', `IFCTEXT('${encodeStepString(JSON.stringify(value))}')`, '$'));
     const pset = this._emit(this._id(), 'IFCPROPERTYSET', `'${_guid()}'`, '$', "'OEBF_Bundle'", '$', this._refs(ids));
@@ -969,11 +1282,13 @@ class IfcGen {
 
   /**
    * An IFCPROPERTYSET of IFCPROPERTYSINGLEVALUEs on `productId`, tied to it by an IFCRELDEFINESBYPROPERTIES. `props`
-   * is { name: value }; each value is typed for its set (ifcPsets.typedValue).
+   * is { name: value }; each value is typed for its set (ifcPsets.typedValue), except that the names in `reals` are
+   * always IFCREAL (a value Python casts to float).
    */
-  propertySet(productId, name, props) {
+  propertySet(productId, name, props, reals = null) {
     const ids = Object.entries(props).map(([prop, value]) => {
-      const { type, kind, value: v } = typedValue(name, prop, value);
+      const { type, kind, value: v } = reals?.has(prop) && isNum(Number(value))
+        ? { type: 'IfcReal', kind: 'd', value: Number(value) } : typedValue(name, prop, value);
       return this._emit(this._id(), 'IFCPROPERTYSINGLEVALUE', `'${encodeStepString(prop)}'`, '$',
         `${type.toUpperCase()}(${_stepValue(v, kind)})`, '$');
     });

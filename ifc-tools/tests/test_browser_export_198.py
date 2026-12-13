@@ -129,28 +129,25 @@ def test_browser_storeys_match_the_python_exporter(both_exports):
 
 
 def test_browser_containment_matches_the_python_exporter(both_exports):
+    """Every product (elements, slabs, doors, ties: #282) in the same storey; openings are in none."""
     bundle, py, js = both_exports
-    model = json.loads((bundle / "model.json").read_text())
-    ids = set(model.get("elements", [])) | set(model.get("slabs", []))
-    js_p = _placed(js)
-    py_p = _placed(py, lambda p: E.get_pset(p, "OEBF_Element", "OebfId") in ids)
+    js_p, py_p = _placed(js), _placed(py)
     assert not any(None in c for c in js_p.values()), "a browser product has no container"
-    # Compared per product over the names both exporters write (the Python one also writes doors, ties and so on)
-    common = js_p.keys() & py_p.keys()
-    assert {n: js_p[n] for n in common} == {n: py_p[n] for n in common}
+    assert js_p == py_p
     if bundle.name.startswith("nmb"):
-        assert len(common) > 10
-        assert len({s for n in common for s in js_p[n]}) == 3
+        assert len(js_p) > 10
+        assert len({s for n in js_p for s in js_p[n]}) == 3
     else:
-        # every name has an em dash: the browser exporter must STEP-encode it (#247) for the names to match at all
-        assert len(common) == len(js_p) == 5
+        # every name has an em dash: the browser exporter must STEP-encode it (#247) for the names to match at all;
+        # five walls and slabs, a door and 24 ties
+        assert len(js_p) == 30
 
 
 # --- Property sets: the browser exporter against the Python one (#248) --------------------------------------------
 
 def _psets_by_id(f, ids):
     """{OebfId: {pset name: {property: (IFC value type, value)}}} for the products whose OEBF_Element id is in ids.
-    The OEBF_Junction_<id> sets are left out: the browser exporter does not write junctions."""
+    The OEBF_Junction_<id> sets are left out: they are compared on their own (#282)."""
     out = {}
     for p in f.by_type("IfcProduct"):
         oebf_id = E.get_pset(p, "OEBF_Element", "OebfId")
@@ -234,3 +231,100 @@ def test_browser_fits_common_sets_to_the_class_as_the_python_exporter(tmp_path):
     assert sets["OEBF_Properties"]["note"] == "Façade – north"
     walls = js_f.by_type("IfcWallStandardCase")
     assert walls and "Pset_WallCommon" in E.get_psets(walls[0])
+
+
+# --- Junctions, OEBF_Bundle, openings, objects and material names (#282) -------------------------------------------
+
+def _value(v):
+    return (v.is_a(), round(v.wrappedValue, 9) if isinstance(v.wrappedValue, float) else v.wrappedValue)
+
+
+def _junction_sets(f):
+    """{(OebfId, set name): {property: (IFC value type, value)}} for the OEBF_Junction_<id> sets."""
+    out = {}
+    for p in f.by_type("IfcProduct"):
+        for rel in p.IsDefinedBy or ():
+            pset = rel.RelatingPropertyDefinition
+            if pset.is_a("IfcPropertySet") and pset.Name.startswith("OEBF_Junction_"):
+                out[(E.get_pset(p, "OEBF_Element", "OebfId"), pset.Name)] = {q.Name: _value(q.NominalValue) for q in pset.HasProperties}
+    return out
+
+
+def test_browser_junction_sets_match_the_python_exporter(both_exports):
+    """The same OEBF_Junction_<id> sets on the same members, with the same value types: LevelOffsetM is an IfcReal
+    even when it is 0 (#282)."""
+    bundle, py, js = both_exports
+    js_j, py_j = _junction_sets(js), _junction_sets(py)
+    assert js_j == py_j
+    if bundle.name.startswith("nmb"):
+        assert len(js_j) > 20
+        assert any(props.get("LevelOffsetM") == ("IfcReal", 0.0) for props in js_j.values())
+
+
+def test_browser_bundle_set_matches_the_python_exporter(both_exports):
+    """The project's OEBF_Bundle holds the same JSON under the same keys (#282): details, grids, levels, elements,
+    slabs, openings, paths, profiles with their SVG, and materials."""
+    _, py, js = both_exports
+    sets = [E.get_psets(f.by_type("IfcProject")[0])["OEBF_Bundle"] for f in (py, js)]
+    py_b, js_b = ({k: json.loads(v) for k, v in s.items() if k != "id"} for s in sets)
+    assert js_b.keys() == py_b.keys()
+    assert {"Elements", "Paths", "Profiles", "Materials"} <= js_b.keys()
+    assert js_b == py_b
+    assert all(p["svg"] for p in js_b["Profiles"].values())
+
+
+def _features(f):
+    """{(OebfId, Instance): product} for the openings and the objects (doors, ties) in a file."""
+    out = {}
+    for p in f.by_type("IfcOpeningElement") + f.by_type("IfcDoor") + f.by_type("IfcWindow") + f.by_type("IfcMechanicalFastener"):
+        out[(E.get_pset(p, "OEBF_Element", "OebfId"), E.get_pset(p, "OEBF_Element", "Instance"))] = p
+    return out
+
+
+def test_browser_openings_and_objects_match_the_python_exporter(both_exports):
+    """Each wall and slab opening and each object instance: the same class, predefined type, name, host, filling,
+    volume and extent (#282)."""
+    bundle, py, js = both_exports
+    js_f, py_f = _features(js), _features(py)
+    assert js_f.keys() == py_f.keys()
+    assert js_f
+    for key, pp in py_f.items():
+        jp = js_f[key]
+        assert (jp.is_a(), getattr(jp, "PredefinedType", None), jp.Name) == (pp.is_a(), getattr(pp, "PredefinedType", None), pp.Name)
+        assert _volume(jp) == pytest.approx(_volume(pp), rel=1e-5)
+        (vj, _), (vp, _) = _verts(jp), _verts(pp)
+        assert vj.min(axis=0) == pytest.approx(vp.min(axis=0), abs=1e-5)
+        assert vj.max(axis=0) == pytest.approx(vp.max(axis=0), abs=1e-5)
+        if jp.is_a("IfcOpeningElement"):
+            host = lambda p: E.get_pset(p.VoidsElements[0].RelatingBuildingElement, "OEBF_Element", "OebfId")
+            assert host(jp) == host(pp)
+            assert not jp.ContainedInStructure
+    fills = lambda f: sorted((r.RelatingOpeningElement.Name, r.RelatedBuildingElement.Name) for r in f.by_type("IfcRelFillsElement"))
+    assert fills(js) == fills(py)
+    if bundle.name.startswith("terraced"):
+        assert fills(js) and len(js.by_type("IfcMechanicalFastener")) == 24
+        tie = js.by_type("IfcMechanicalFastener")[0]
+        assert E.get_material(tie).is_a("IfcMaterialConstituentSet")
+
+
+def test_browser_material_names_follow_the_mapping_as_the_python_exporter(tmp_path):
+    """ifc/mapping.json's materials rename the IfcMaterials of wall layers, slabs and object parts in both exporters;
+    a material it does not name keeps its library name (#282)."""
+    bundle = tmp_path / "t.oebf"
+    shutil.copytree(EXAMPLES / "terraced-house.oebf", bundle)
+    mapping_path = bundle / "ifc" / "mapping.json"
+    mapping = json.loads(mapping_path.read_text())
+    library = json.loads((bundle / "materials" / "library.json").read_text())["materials"]
+    used = {m["id"] for m in library}
+    renames = {mid: f"Mapped {mid} – \u00e9" for mid in sorted(used)[:3]} | {"mat-stainless-steel": "Steel, A4 stainless"}
+    mapping["materials"] = renames
+    mapping_path.write_text(json.dumps(mapping))
+    py, js = tmp_path / "py.ifc", tmp_path / "js.ifc"
+    export_ifc(bundle, py)
+    run = subprocess.run(["node", str(SCRIPT), str(bundle), str(js)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    names = lambda f: Counter(m.Name for m in ifcopenshell.open(str(f)).by_type("IfcMaterial"))
+    js_n, py_n = names(js), names(py)
+    assert set(js_n) == set(py_n)
+    assert "Steel, A4 stainless" in js_n
+    assert any(n.startswith("Mapped ") for n in js_n)

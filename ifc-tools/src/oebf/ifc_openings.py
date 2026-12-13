@@ -110,9 +110,9 @@ def _box(ifc, entity, context, base, tangent, width, depth, height, across_offse
     _body(ifc, entity, context, base, tangent, symbol_parts({"parameters": {"width_m": width, "depth_m": depth, "height_m": height}}), across_offset)
 
 
-def _part_material_set(ifc, name, parts, mat_by_id, cache):
+def _part_material_set(ifc, name, parts, mat_by_id, cache, mapping=None):
     """One constituent per part that names a material, so each part keeps its own material in IFC. None if no part does.
-    The set is made once per object and shared by all its instances."""
+    The set is made once per object and shared by all its instances. Materials take the mapping's names (#282)."""
     named = [(p, mat_by_id.get(p.get("material_id"))) for p in parts]
     named = [(p, m) for p, m in named if m]
     if not named:
@@ -120,7 +120,8 @@ def _part_material_set(ifc, name, parts, mat_by_id, cache):
     cset = ifcopenshell.api.material.add_material_set(ifc, name=name, set_type="IfcMaterialConstituentSet")
     for part, m in named:
         if m["id"] not in cache:
-            cache[m["id"]] = ifcopenshell.api.material.add_material(ifc, name=m.get("name", m["id"]))
+            cache[m["id"]] = ifcopenshell.api.material.add_material(
+                ifc, name=ifc_mapping.material_name(mapping or ifc_mapping.EMPTY, m["id"], m.get("name")))
         constituent = ifcopenshell.api.material.add_constituent(ifc, constituent_set=cset, material=cache[m["id"]])
         constituent.Name = part.get("name") or part["shape"]
     return cset
@@ -226,7 +227,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
         step_along, step_up = float(grid.get("spacing_along_m", 0.0)), float(grid.get("spacing_up_m", 0.0))
         ifc_class = ifc_mapping.ifc_class(mapping, obj.get("ifc_type") or symbol.get("ifc_type", "IfcBuildingElementProxy"))
         many = n_along * n_up > 1
-        cset = _part_material_set(ifc, obj.get("description", object_id), parts, mat_by_id, material_cache)
+        cset = _part_material_set(ifc, obj.get("description", object_id), parts, mat_by_id, material_cache, mapping)
         n = 0
         for j in range(n_up):
             for i in range(n_along):
