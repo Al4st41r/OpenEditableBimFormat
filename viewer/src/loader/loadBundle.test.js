@@ -493,3 +493,44 @@ describe('loadBundle — resilience', () => {
     expect(meshes).toHaveLength(0);
   });
 });
+
+describe('loadBundle — a slab opening (#258)', () => {
+  const sq = (id, x0, y0, x1, y1) => ({
+    id, type: 'Path', closed: true,
+    segments: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y], i, a) => ({ type: 'line', start: { x, y, z: 0 }, end: { x: a[(i + 1) % 4][0], y: a[(i + 1) % 4][1], z: 0 } })),
+  });
+  const files = () => bundleFiles({
+    'model.json': { ...MODEL, slabs: ['slab-a'], openings: ['opening-hole', 'opening-door'] },
+    'slabs/slab-a.json': { id: 'slab-a', type: 'Slab', boundary_path_id: 'path-slab-a', thickness_m: 0.2, elevation_m: 3, material_id: 'mat-brick' },
+    'paths/path-slab-a.json': sq('path-slab-a', 0, 0, 4, 3),
+    'paths/path-hole.json': sq('path-hole', 1, 1, 1.5, 1.5),
+    'openings/opening-hole.json': { id: 'opening-hole', type: 'Opening', host_element_id: 'slab-a', boundary_path_id: 'path-hole' },
+    'openings/opening-door.json': { id: 'opening-door', type: 'Opening', host_element_id: 'element-wall-a', path_id: 'path-wall-a', path_position: 1, width_m: 0.9, height_m: 2 },
+  });
+
+  test('reads the boundary path, not paths/undefined.json, and keeps the wall opening as it was', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { openings } = await loadBundle(mockDirHandle(files()));
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    expect(openings.map((o) => o.openingId)).toEqual(['opening-hole', 'opening-door']);
+    const hole = openings[0];
+    expect(hole.pathData.id).toBe('path-hole');
+    expect(hole.opening.boundary_path_id).toBe('path-hole');
+    // drawn at the slab's top (z 3) and bottom (z 2.8), joined at the four corners: 12 segments
+    expect(hole.positions.length).toBe(12 * 6);
+    const zs = new Set([...hole.positions].filter((_, i) => i % 3 === 2).map((z) => Math.round(z * 1000) / 1000));
+    expect([...zs].sort()).toEqual([2.8, 3]);
+    expect(openings[1].pathData.id).toBe('path-wall-a');
+  });
+
+  test('skips a slab opening whose boundary path is missing', async () => {
+    const f = files();
+    delete f['paths/path-hole.json'];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { openings } = await loadBundle(mockDirHandle(f));
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Skipping opening opening-hole: .*path-hole/));
+    warn.mockRestore();
+    expect(openings.map((o) => o.openingId)).toEqual(['opening-door']);
+  });
+});

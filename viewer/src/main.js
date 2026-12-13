@@ -182,10 +182,10 @@ function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], 
     referenceGrid.add(lines);
   }
 
-  // doors and windows are holes in their walls
+  // doors and windows are holes in their walls; a slab opening is a hole through its slab (#258)
   cutOpenings(currentGroup, openings.filter((o) => o.opening).map(({ opening, pathData }) => ({ opening, pathData })));
 
-  // Opening outlines (yellow), drawn on the wall faces round the hole now it is cut (#153)
+  // Opening outlines (yellow), drawn on the wall faces round the hole now it is cut (#153), or at a slab's top and bottom
   for (const { positions: onPath, openingId, opening, pathData } of openings) {
     const faces = opening ? openingFaces(currentGroup, opening, pathData) : null;
     const positions = faces ? buildOpeningOutline(opening, pathData, faces).positions : onPath;

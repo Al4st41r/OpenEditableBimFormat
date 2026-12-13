@@ -1,0 +1,14 @@
+{
+  "$schema": "oebf://schema/0.1/path",
+  "id": "path-opening-slab-gf-soil-stack",
+  "type": "Path",
+  "description": "Plan outline of the soil stack opening in the ground floor slab, 300 x 300 mm",
+  "closed": true,
+  "segments": [
+    { "type": "line", "start": { "x": 4.6, "y": 7.5, "z": 0.0 }, "end": { "x": 4.9, "y": 7.5, "z": 0.0 } },
+    { "type": "line", "start": { "x": 4.9, "y": 7.5, "z": 0.0 }, "end": { "x": 4.9, "y": 7.8, "z": 0.0 } },
+    { "type": "line", "start": { "x": 4.9, "y": 7.8, "z": 0.0 }, "end": { "x": 4.6, "y": 7.8, "z": 0.0 } },
+    { "type": "line", "start": { "x": 4.6, "y": 7.8, "z": 0.0 }, "end": { "x": 4.6, "y": 7.5, "z": 0.0 } }
+  ],
+  "tags": ["opening", "ground-floor"]
+}

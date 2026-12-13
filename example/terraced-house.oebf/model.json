@@ -63,6 +63,7 @@
     "detail-wall-cavity-section"
   ],
   "openings": [
-    "opening-door-south-gf"
+    "opening-door-south-gf",
+    "opening-slab-gf-soil-stack"
   ]
 }

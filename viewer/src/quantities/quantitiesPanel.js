@@ -8,7 +8,7 @@
 
 import { icon } from '../ui/icons.js';
 
-export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings, junction overlaps (CSG included), walls crossing without a junction and walls passing through slabs are deducted; mortar counted where a coursed layer has a joint material.';
+export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings in walls and slabs, junction overlaps (CSG included), walls crossing without a junction and walls passing through slabs are deducted; mortar counted where a coursed layer has a joint material.';
 
 /**
  * A quantity for the table: grouped thousands, fewer decimals as the number grows, a dash for no value.

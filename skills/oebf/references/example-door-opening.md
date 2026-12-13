@@ -48,3 +48,31 @@ it; one with no `opening_id` has its centre at its own `path_position`.
 
 **Step 3.** Register in `model.json`: add `"object-door-d02"` to `objects[]`
 and `storey-gf > children[]`, and add `"opening-d02"` to `openings[]`.
+
+**An opening in a slab.** A stair well, rooflight or service opening is an Opening whose
+`host_element_id` names a Slab. It has no `path_id`, `path_position`, `width_m`, `height_m`
+or `sill_height_m`. In their place, `boundary_path_id` names a closed Path that gives the
+plan outline of the opening (its `z` values are ignored). The opening goes through the full
+depth of the slab, from `elevation_m` down to `elevation_m - thickness_m`. In a slab laid up
+from a profile, it goes through each band and each region piece. Keep the outline inside the
+slab boundary; `oebf validate` reports a host that is not a slab, a missing boundary path
+and a path that is not closed. The example bundle cuts a 300 x 300 mm opening for the soil
+stack through the ground floor slab:
+
+```json
+{
+  "$schema": "oebf://schema/0.1/opening",
+  "id": "opening-slab-gf-soil-stack",
+  "type": "Opening",
+  "description": "Service opening for the soil stack through the ground floor slab",
+  "host_element_id": "slab-gf",
+  "boundary_path_id": "path-opening-slab-gf-soil-stack",
+  "ifc_type": "IfcOpeningElement"
+}
+```
+
+Its outline `paths/path-opening-slab-gf-soil-stack.json` is a closed Path of four `line`
+segments, from (4.6, 7.5) to (4.9, 7.8). Register the opening in `openings[]`; the path is not
+registered. The 3D view cuts the outline through the slab, the Quantities panel takes it out
+of the slab, and both IFC exporters write an `IfcOpeningElement` that voids the `IfcSlab`
+(read back as the same Opening on import).

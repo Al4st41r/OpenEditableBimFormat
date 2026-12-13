@@ -66,13 +66,13 @@ import { ARCHIVE_ACCEPT } from '../loader/loadBundleZstd.js';
 import { icon } from '../ui/icons.js';
 import { materialLabel } from '../ui/materialNames.js';
 import { mergeStoreyGroups, syncHierarchyStoreys, storeyGroupPaths } from '../detail/levelResolver.js';
-import { buildOpeningOutline } from '../loader/loadOpening.js';
+import { buildOpeningOutline, isSlabOpening } from '../loader/loadOpening.js';
 import { objectPlacement, buildObjectGroup, colourLookup, opacityLookup } from '../loader/loadObject.js';
 import { symbolParts } from '../loader/symbolParts.js';
 import { cutOpenings, openingFaces } from '../geometry/openingCut.js';
 import { nextObjectId, newObject, normaliseArray, placementProblems, instanceCount, withObjectRegistered, withObjectUnregistered } from './objectModel.js';
 import {
-  openingFieldSpecs, nextOpeningId, newOpening, openingProblems, openingsOf, overlappingOpenings,
+  openingFieldSpecs, slabOpeningFieldSpecs, nextOpeningId, newOpening, openingProblems, openingsOf, overlappingOpenings,
   withOpeningRegistered, withOpeningUnregistered,
 } from './openingModel.js';
 import {
@@ -1870,7 +1870,7 @@ async function _reRenderElement(elementId, updatedPathData, { neighbours = true 
         editorScene.modelGroup.add(mesh);
       }
     }
-    if (reg.kind === 'element') _cutOpenings([elementId]);
+    _cutOpenings([elementId]);   // a wall's doors and windows, a slab's openings (#258)
     editorScene.setRenderMode(editorScene.getRenderMode());
     if (elementId === _selectedElementId) _setElementEdgeHighlight(elementId, true);
     // the walls it meets are bonded to it, so they are drawn again (once: they do not pass it on)
@@ -1987,6 +1987,7 @@ async function _showElementProps(id) {
   _addLengthRows(view, id, reg);
   _addPathRows(view, id, reg);
   if (reg.kind === 'element') { _addOpeningRows(view, id, reg); _addObjectRows(view, id, reg); }
+  else if (reg.kind === 'slab') _addSlabOpeningRows(view, id);
   await _addJunctionRows(view, id, gen);
 }
 
@@ -3375,13 +3376,23 @@ async function _addJunctionRows(view, id, gen) {
   });
 }
 
-// ── Openings: doors and windows cut into a wall ───────────────────────────────
+// ── Openings: doors and windows cut into a wall, holes through a slab (#258) ──
 
 const _openingGroup = new THREE.Group();
 _openingGroup.name = 'openings';
 editorScene.overlayGroup.add(_openingGroup);
-/** @type {Map<string, { entity: object, object: THREE.LineSegments|null }>} */
+/**
+ * boundaryPath: a slab opening's plan outline (its boundary_path_id), read when the opening is loaded; a wall opening
+ * is drawn from its host's path in _elementRegistry instead.
+ * @type {Map<string, { entity: object, object: THREE.LineSegments|null, boundaryPath?: object|null }>}
+ */
 const _openings = new Map();
+
+/** The path an opening is drawn and cut from: a slab opening's own outline, a wall opening's host path. */
+function _openingPathData(entity) {
+  if (isSlabOpening(entity)) return _elementRegistry.has(entity.host_element_id) ? (_openings.get(entity.id)?.boundaryPath ?? null) : null;
+  return _elementRegistry.get(entity.host_element_id)?.pathData ?? null;
+}
 
 function _removeOpeningObject(id) {
   const o = _openings.get(id)?.object;
@@ -3396,11 +3407,11 @@ function _clearOpenings() {
   _openings.clear();
 }
 
-/** Cut the openings of the given walls (all of them when none are named) through their meshes. The meshes must be freshly built: a cut mesh cannot be cut again. */
+/** Cut the openings of the given walls and slabs (all of them when none are named) through their meshes. The meshes must be freshly built: a cut mesh cannot be cut again. */
 function _cutOpenings(hostIds) {
   const cuts = [..._openings.values()]
     .filter(({ entity }) => !hostIds || hostIds.includes(entity.host_element_id))
-    .map(({ entity }) => ({ opening: entity, pathData: _elementRegistry.get(entity.host_element_id)?.pathData }))
+    .map(({ entity }) => ({ opening: entity, pathData: _openingPathData(entity) }))
     .filter((c) => c.pathData);
   cutOpenings(editorScene.modelGroup, cuts);
   for (const { opening } of cuts) _drawOpening(opening);   // now the hole is there, frame it on the wall faces (#153)
@@ -3412,14 +3423,18 @@ async function _recutWall(hostId) {
   if (reg?.pathData) await _reRenderElement(hostId, reg.pathData);   // re-cuts as its last step
 }
 
-/** (Re)draw one opening's outline on its host wall. An opening whose wall is missing is kept, undrawn. */
-function _drawOpening(entity) {
+/**
+ * (Re)draw one opening's outline on its host wall or slab. An opening whose host (or, for a slab opening, outline) is
+ * missing is kept, undrawn. `boundaryPath` is a slab opening's outline; it is kept from the last call when not given.
+ */
+function _drawOpening(entity, boundaryPath = _openings.get(entity.id)?.boundaryPath ?? null) {
   _removeOpeningObject(entity.id);
-  const reg = _elementRegistry.get(entity.host_element_id);
+  _openings.set(entity.id, { entity, object: null, boundaryPath });
+  const pathData = _openingPathData(entity);
   let object = null;
-  if (reg?.pathData) {
+  if (pathData) {
     try {
-      const { positions } = buildOpeningOutline(entity, reg.pathData, openingFaces(editorScene.modelGroup, entity, reg.pathData));
+      const { positions } = buildOpeningOutline(entity, pathData, openingFaces(editorScene.modelGroup, entity, pathData));
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       // depth-tested: drawn over everything, the outline of an opening in a far wall showed on a near wall that has no
@@ -3432,7 +3447,7 @@ function _drawOpening(entity) {
       console.warn(`[OEBF] opening ${entity.id} not drawn:`, err.message);
     }
   }
-  _openings.set(entity.id, { entity, object });
+  _openings.set(entity.id, { entity, object, boundaryPath });
 }
 
 function _redrawOpeningsOf(hostId) {
@@ -3482,8 +3497,12 @@ async function _loadObjects(model) {
 
 async function _loadOpenings(model) {
   for (const id of model.openings ?? []) {
-    try { _drawOpening(await readEntity(adapter, `openings/${id}.json`)); }
-    catch { /* a listed opening with no file is skipped */ }
+    let entity;
+    try { entity = await readEntity(adapter, `openings/${id}.json`); }
+    catch { continue; /* a listed opening with no file is skipped */ }
+    // a slab opening is drawn from its own outline (#258); one whose outline cannot be read is kept, undrawn
+    const boundaryPath = isSlabOpening(entity) ? await readEntity(adapter, `paths/${entity.boundary_path_id}.json`).catch(() => null) : null;
+    _drawOpening(entity, boundaryPath);
   }
 }
 
@@ -3524,6 +3543,7 @@ async function _removeOpeningNow(id, hostId) {
 async function _commitOpeningField(id, key, value) {
   try {
     const entity = applyFieldValue(await readEntity(adapter, `openings/${id}.json`), key, value);
+    if (isSlabOpening(entity) && !['ifc_type', 'description'].includes(key)) throw new Error(`a slab opening has no ${key}`);
     await writeEntity(adapter, `openings/${id}.json`, entity);
     _drawOpening(entity);
     await _recutWall(entity.host_element_id);
@@ -3581,6 +3601,41 @@ function _addOpeningRows(view, hostId, reg) {
     row.appendChild(b);
   }
   panel.appendChild(row);
+}
+
+/**
+ * A slab's openings (#258): each with its host, its outline (boundary path), IFC type and description, and Remove. There
+ * is no tool yet to draw a slab opening or edit its outline in the editor; the path file is edited in the bundle.
+ */
+function _addSlabOpeningRows(view, slabId) {
+  const panel = view.fold('element', 'element.openings', 'Openings', { open: true });
+  const mine = [..._openings.values()].map((o) => o.entity).filter((o) => o.host_element_id === slabId).sort((a, b) => a.id.localeCompare(b.id));
+  for (const entity of mine) {
+    const title = document.createElement('div');
+    title.style.cssText = 'font-weight:700;font-size:12px;margin:8px 0 2px;word-break:break-all';
+    title.textContent = entity.id;
+    panel.appendChild(title);
+    _propRow(panel, 'Host slab', slabId, true);
+    _propRow(panel, 'Outline', entity.boundary_path_id ?? '', true);
+    _fieldRows(panel, slabOpeningFieldSpecs(), entity, (key, value) => _commitOpeningField(entity.id, key, value), `${entity.id}-`);
+    if (!_openings.get(entity.id)?.boundaryPath) {
+      const note = document.createElement('div');
+      note.style.cssText = 'color:#fc6;font-size:12px;margin:2px 0';
+      note.textContent = `Outline path ${entity.boundary_path_id} not found, so nothing is cut.`;
+      panel.appendChild(note);
+    }
+    const del = document.createElement('button');
+    del.textContent = 'Remove opening';
+    del.style.cssText = 'padding:4px 10px;cursor:pointer;background:#4a2a2a;color:#f88;border:1px solid #555;border-radius:3px;font-size:12px;margin:4px 0 8px;width:100%';
+    del.addEventListener('click', () => _removeOpening(entity.id, slabId));
+    panel.appendChild(del);
+  }
+  if (!mine.length) {
+    const none = document.createElement('div');
+    none.style.cssText = 'opacity:0.55;font-size:12px;margin:2px 0 6px';
+    none.textContent = 'None in this slab.';
+    panel.appendChild(none);
+  }
 }
 
 // ─── Objects on a wall: place a symbol, alone or in a grid, and remove it ────

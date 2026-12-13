@@ -1,6 +1,7 @@
 """Openings and the Objects that fill them (doors, windows), written to IFC.
 
-An Opening cuts its host wall (IfcOpeningElement + IfcRelVoidsElement). An Object whose
+An Opening cuts its host wall or slab (IfcOpeningElement + IfcRelVoidsElement): a box in a wall, or a slab's
+boundary path extruded through its depth (#258). An Object whose
 `opening_id` names an opening fills it (IfcRelFillsElement); one without sits where its
 `path_position` says. All are plain boxes: the Object's symbol gives the size.
 """
@@ -135,8 +136,47 @@ def _wall_across(oebf_dir: Path, element: dict):
     return total, -(origin_x - total / 2)
 
 
+# A slab opening's solid reaches this far above the slab's top and below its bottom, so that it cuts cleanly through
+# both faces rather than leaving coincident faces for a viewer's boolean to resolve (#258). It is not read back.
+SLAB_CUT_MARGIN = 0.01   # m
+
+
+def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, body_context):
+    """A slab opening (#258): an IfcOpeningElement (OPENING) voiding the host slab's product (IfcSlab, IfcRoof or an
+    IfcCovering MEMBRANE), its body the boundary path extruded straight down through the slab's depth, plus
+    SLAB_CUT_MARGIN above and below. Returns the entity, or None (with a warning) when it cannot be written."""
+    from .ifc_exporter import _curve, _plan_pieces   # ifc_exporter imports this module
+    slab = _read(oebf_dir / "slabs" / f"{op.get('host_element_id')}.json")
+    path = _read(oebf_dir / "paths" / f"{op['boundary_path_id']}.json")
+    pieces = _plan_pieces(path) if path else []
+    if not (host and slab and isinstance(slab.get("thickness_m"), (int, float))):
+        print(f"  Warning: skipping opening {opening_id}: its slab was not exported")
+        return None
+    if len(pieces) < 2 or math.dist(pieces[0]["start"][:2], pieces[-1]["end"][:2]) > 1e-6:
+        print(f"  Warning: skipping opening {opening_id}: its boundary path is missing or not closed")
+        return None
+    top = float(slab.get("elevation_m", 0.0)) + SLAB_CUT_MARGIN
+    depth = float(slab["thickness_m"]) + 2 * SLAB_CUT_MARGIN
+    entity = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcOpeningElement", predefined_type="OPENING",
+                                                 name=op.get("description", opening_id))
+    ifcopenshell.api.geometry.edit_object_placement(ifc, product=entity, matrix=[
+        [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, top]])
+    plan = [{**pc, **{k: pc[k][:2] for k in ("start", "mid", "end") if k in pc}} for pc in pieces]
+    profile = ifc.create_entity("IfcArbitraryClosedProfileDef", ProfileType="AREA", OuterCurve=_curve(ifc, plan, closed=True))
+    solid = ifc.create_entity(
+        "IfcExtrudedAreaSolid", SweptArea=profile,
+        Position=ifc.create_entity("IfcAxis2Placement3D", Location=ifc.create_entity("IfcCartesianPoint", Coordinates=[0.0, 0.0, 0.0])),
+        ExtrudedDirection=ifc.create_entity("IfcDirection", DirectionRatios=[0.0, 0.0, -1.0]), Depth=depth)
+    rep = ifc.create_entity("IfcShapeRepresentation", ContextOfItems=body_context, RepresentationIdentifier="Body",
+                            RepresentationType="SweptSolid", Items=[solid])
+    entity.Representation = ifc.create_entity("IfcProductDefinitionShape", Representations=[rep])
+    _set_pset(ifc, entity, "OEBF_Element", {"OebfId": opening_id})
+    ifcopenshell.api.feature.add_feature(ifc, feature=entity, element=host)
+    return entity
+
+
 def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, body_context, exported: dict, mapping, mat_by_id=None):
-    """Add the model's openings (as voids in their walls) and objects. `exported` maps OEBF ids
+    """Add the model's openings (as voids in their walls and slabs) and objects. `exported` maps OEBF ids
     to IFC entities and gains the openings and objects that were written."""
     mat_by_id = mat_by_id or {}
     material_cache = {}
@@ -144,6 +184,12 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
     for opening_id in model_data.get("openings", []):
         op = _read(oebf_dir / "openings" / f"{opening_id}.json")
         host = exported.get(op.get("host_element_id")) if op else None
+        if op and "boundary_path_id" in op:
+            entity = _export_slab_opening(ifc, oebf_dir, opening_id, op, host, body_context)
+            if entity is not None:
+                openings[opening_id] = entity
+                exported[opening_id] = entity
+            continue
         element = _read(oebf_dir / "elements" / f"{op['host_element_id']}.json") if host else None
         path = _read(oebf_dir / "paths" / f"{op.get('path_id')}.json") if host else None
         if not (host and element and path):

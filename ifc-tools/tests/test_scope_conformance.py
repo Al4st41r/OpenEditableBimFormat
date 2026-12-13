@@ -198,10 +198,16 @@ def test_arrays_reference_existing_source_and_path():
 
 
 def test_openings_reference_existing_host_and_path():
+    """A wall opening names an element and a path; a slab opening (#258) a slab and a closed boundary path."""
     for p in (BUNDLE / "openings").glob("*.json"):
         o = load(p)
-        assert o["host_element_id"] in entity_ids("elements"), p.name
-        assert o["path_id"] in entity_ids("paths"), p.name
+        if "boundary_path_id" in o:
+            assert o["host_element_id"] in entity_ids("slabs"), p.name
+            assert o["boundary_path_id"] in entity_ids("paths"), p.name
+            assert load(BUNDLE / "paths" / f'{o["boundary_path_id"]}.json')["closed"] is True, p.name
+        else:
+            assert o["host_element_id"] in entity_ids("elements"), p.name
+            assert o["path_id"] in entity_ids("paths"), p.name
 
 
 def test_materials_referenced_by_profiles_and_slabs_exist():

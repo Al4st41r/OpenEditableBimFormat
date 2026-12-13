@@ -13,8 +13,12 @@ import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, d
 import { loadMapping, mappedClass, propertySets, typedValue } from './ifcPsets.js';
 import { parseStep } from './stepParser.js';
 import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITION, CLASSIFICATION_SOURCE } from './archicadProfile.js';
+import { isSlabOpening } from '../loader/loadOpening.js';
 
 const WALL_HEIGHT = 2.7; // default wall height (metres)
+// A slab opening's solid reaches this far above the slab's top and below its bottom, so that it cuts cleanly through
+// both faces (#258), as ifc_openings.SLAB_CUT_MARGIN. It is not read back.
+export const SLAB_CUT_MARGIN = 0.01;   // m
 // IfcMaterialLayer / IfcMaterialConstituent Category for each OEBF layer function (as ifc_exporter.LAYER_CATEGORY)
 const LAYER_CATEGORY = { structure: 'LoadBearing', insulation: 'Insulation', finish: 'Finish', membrane: 'Membrane', service: 'Service' };
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -134,6 +138,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   }
 
   // ── Slabs ──────────────────────────────────────────────────────────────────
+  const exportedSlabs = new Map();   // OEBF slab id -> { id: IFC product id, slab }
   for (const slabId of (model.slabs ?? [])) {
     try {
       const slab = await adapter.readJson(`slabs/${slabId}.json`);
@@ -150,6 +155,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       const kind = { ifcClass, predefined: membrane ? '.MEMBRANE.' : '$.FLOOR.$' };
       const id = gen.slab(slab, path, matById, ctxId, profile, kind);
       if (id) {
+        exportedSlabs.set(slabId, { id, slab });
         gen.entityPsets(id, ifcClass, slabId, slab.properties, mapping);
         archicadItems.push({ id, ifcClass, props: slab.properties });
         contained.get(storeyOf(slab, slabId)).push(id);
@@ -158,6 +164,33 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       console.warn(`IFC export: skipping slab ${slabId}: ${e.message}`);
     }
   }
+
+  // ── Openings (#258) ────────────────────────────────────────────────────────
+  // Slab openings only: wall openings are not written by the browser exporter yet (#282). Each slab opening and its
+  // boundary path also go into the project's OEBF_Bundle set (keys Openings and Paths, as ifc_exporter
+  // _export_bundle_extensions), so an OEBF import restores the outline as written.
+  const bundleOpenings = {}, bundlePaths = {};
+  for (const openingId of (model.openings ?? [])) {
+    let op;
+    try { op = await adapter.readJson(`openings/${openingId}.json`); } catch { continue; }
+    if (!isSlabOpening(op)) continue;
+    const host = exportedSlabs.get(op.host_element_id);
+    if (!host || !isNum(host.slab.thickness_m)) {
+      console.warn(`IFC export: skipping opening ${openingId}: its slab was not exported`);
+      continue;
+    }
+    let path = null;
+    try { path = await adapter.readJson(`paths/${op.boundary_path_id}.json`); } catch { /* warned below */ }
+    const id = path ? gen.slabOpening(op, path, host, ctxId) : null;
+    if (!id) {
+      console.warn(`IFC export: skipping opening ${openingId}: its boundary path is missing or not closed`);
+      continue;
+    }
+    gen.propertySet(id, 'OEBF_Element', { OebfId: openingId });
+    bundleOpenings[openingId] = op;
+    bundlePaths[op.boundary_path_id] = path;
+  }
+  if (Object.keys(bundleOpenings).length) gen.bundleSet(projectId, { Openings: bundleOpenings, Paths: bundlePaths });
 
   for (const [storeyId, ids] of contained) gen.contain(storeyId, ids);
 
@@ -218,6 +251,7 @@ class IfcGen {
     this._lines  = [];
     this._nextId = 1;
     this._types  = new Map();   // id -> entity type, for a part's representation type
+    this._placements = new Map();   // product id -> its IFCLOCALPLACEMENT id, for a feature placed relative to its host
   }
 
   _id()          { return this._nextId++; }
@@ -754,7 +788,7 @@ class IfcGen {
 
     if (usesStackedProfile(slabData, profile)) {
       const id = this._stackedSlab(slabData, pathData, profile, matById, ctxId, lp, kind);
-      if (id) return id;
+      if (id) { this._placements.set(id, lp); return id; }
     }
 
     // Boundary polyline (closed)
@@ -782,6 +816,7 @@ class IfcGen {
     const slabId   = this._emit(this._id(), stepType,
       `'${_guid()}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
       this._ref(lp), this._ref(prodShape), '$', kind.predefined ?? '$.FLOOR.$');
+    this._placements.set(slabId, lp);
 
     // Material
     const matInfo = matById[slabData.material_id] ?? {};
@@ -891,7 +926,46 @@ class IfcGen {
     return slabId;
   }
 
+  /**
+   * A slab opening (#258), as ifc_openings._export_slab_opening: an IFCOPENINGELEMENT (.OPENING.) whose body is the
+   * boundary path in plan (an IFCARBITRARYCLOSEDPROFILEDEF of a polyline, or an indexed poly curve with arcs) extruded
+   * straight down from SLAB_CUT_MARGIN above the slab's top by its thickness plus twice the margin, and an
+   * IFCRELVOIDSELEMENT from the host's product. Its world placement is (0, 0, top + margin), written relative to the
+   * host's placement (the slab sits at (0, 0, elevation_m)). `host` is { id, slab }. Returns the opening's id, or null
+   * (writing nothing) when the path is not a closed outline.
+   */
+  slabOpening(op, pathData, host, ctxId) {
+    const pieces = planPieces(pathData);
+    if (pieces.length < 2 || dist2(pieces[0].start, pieces.at(-1).end) > 1e-6) return null;
+    const elevation = host.slab.elevation_m ?? 0;
+    const hostPlace = this._placements.get(host.id);
+    const lp = this._emit(this._id(), 'IFCLOCALPLACEMENT', hostPlace ? this._ref(hostPlace) : '$',
+      this._ref(this.axis2place3d(this.pt3(0, 0, (hostPlace ? 0 : elevation) + SLAB_CUT_MARGIN))));
+    const profile = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', '$', this._ref(this.planCurve(pieces, true)));
+    const solid = this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(profile), this._ref(this.axis2place3d(this.pt3(0, 0, 0))),
+      this._ref(this.dir3(0, 0, -1)), _f(host.slab.thickness_m + 2 * SLAB_CUT_MARGIN));
+    const rep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'", `(${this._ref(solid)})`);
+    const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(rep)})`);
+    const id = this._emit(this._id(), 'IFCOPENINGELEMENT', `'${_guid()}'`, '$', `'${encodeStepString(op.description || op.id)}'`,
+      '$', '$', this._ref(lp), this._ref(shape), '$', '.OPENING.');
+    this._emit(this._id(), 'IFCRELVOIDSELEMENT', `'${_guid()}'`, '$', '$', '$', this._ref(host.id), this._ref(id));
+    return id;
+  }
+
   // ── Property sets ────────────────────────────────────────────────────────
+
+  /**
+   * The project's OEBF_Bundle set (#106): each key's value as JSON in an IFCTEXT, as ifc_exporter
+   * _export_bundle_extensions writes it. The browser records only what it needs (slab openings and their paths, #258);
+   * the Python importer reads each key on its own.
+   */
+  bundleSet(projectId, values) {
+    const ids = Object.entries(values).map(([key, value]) => this._emit(this._id(), 'IFCPROPERTYSINGLEVALUE',
+      `'${encodeStepString(key)}'`, '$', `IFCTEXT('${encodeStepString(JSON.stringify(value))}')`, '$'));
+    const pset = this._emit(this._id(), 'IFCPROPERTYSET', `'${_guid()}'`, '$', "'OEBF_Bundle'", '$', this._refs(ids));
+    this._emit(this._id(), 'IFCRELDEFINESBYPROPERTIES', `'${_guid()}'`, '$', '$', '$', `(${this._ref(projectId)})`, this._ref(pset));
+    return pset;
+  }
 
   /**
    * An IFCPROPERTYSET of IFCPROPERTYSINGLEVALUEs on `productId`, tied to it by an IFCRELDEFINESBYPROPERTIES. `props`

@@ -24,7 +24,7 @@ import { sweepProfile, meshesWithBeds, sweepOptionsFromElement } from '../geomet
 import { junctionBonds }      from '../geometry/junctionBonds.js';
 import { buildSlabMeshData }   from './loadSlab.js';
 import { usesStackedProfile, buildStackedSlabMeshes } from '../geometry/slabProfile.js';
-import { buildOpeningOutline } from './loadOpening.js';
+import { buildOpeningOutline, isSlabOpening, openingPathId, slabFaces } from './loadOpening.js';
 import { loadObjectPlacement } from './loadObject.js';
 import { loadDetails, detailContext } from '../detail/loadDetails.js';
 import { isMembrane }        from '../membrane.js';
@@ -100,9 +100,11 @@ export async function loadBundle(dirHandle, { readJson = null, courses = coursin
     }
   }
 
+  const slabsById = new Map();   // for the faces of a slab opening's outline (#258)
   for (const slabId of (model.slabs ?? [])) {
     try {
       const slab     = await read(`slabs/${slabId}.json`);
+      slabsById.set(slab.id ?? slabId, slab);
       const pathData = await read(`paths/${slab.boundary_path_id}.json`);
       const mat      = matMap[slab.material_id];
       let profile = null;
@@ -164,8 +166,10 @@ export async function loadBundle(dirHandle, { readJson = null, courses = coursin
   for (const openingId of (model.openings ?? [])) {
     try {
       const opening  = await read(`openings/${openingId}.json`);
-      const pathData = await read(`paths/${opening.path_id}.json`);
-      openings.push({ ...buildOpeningOutline(opening, pathData), opening, pathData });
+      // a slab opening reads its plan outline, a wall opening its host's path (#258)
+      const pathData = await read(`paths/${openingPathId(opening)}.json`);
+      const faces = isSlabOpening(opening) ? slabFaces(slabsById.get(opening.host_element_id)) : null;
+      openings.push({ ...buildOpeningOutline(opening, pathData, faces), opening, pathData });
     } catch (err) {
       console.warn(`[OEBF] Skipping opening ${openingId}: ${err.message}`);
     }

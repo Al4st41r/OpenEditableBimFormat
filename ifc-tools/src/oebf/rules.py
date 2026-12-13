@@ -80,7 +80,8 @@ def _arc_length(s, m, e):
 # ── openings ────────────────────────────────────────────────────────────────
 
 def check_openings(b, add):
-    """An opening must fit along its host wall: no wider than the wall's path, and within it."""
+    """An opening must fit along its host wall: no wider than the wall's path, and within it. A slab opening (no wall
+    host) is checked by check_slab_openings."""
     for oid, o in b["openings"].items():
         rel = f"openings/{oid}.json"
         host = b["elements"].get(o.get("host_element_id"))
@@ -100,6 +101,51 @@ def check_openings(b, add):
         elif pos < -TOL or pos + width > length + TOL:
             add("opening-outside-host", rel, f"the opening runs from {round(pos, 4)} to {round(pos + width, 4)} m along the path, "
                 f'but host element "{o["host_element_id"]}" runs from 0 to {round(length, 4)} m', "/path_position")
+
+
+def _plan_ring(path: dict):
+    """A closed path's outline in plan as [(x, y)]: the start of each segment, an arc's mid point and a spline's
+    points. None when a point cannot be read."""
+    ring = []
+    for seg in path.get("segments", []):
+        pts = (seg.get("points") or [])[:-1] if "points" in seg else [seg.get("start")] + ([seg["mid"]] if seg.get("type") == "arc" and seg.get("mid") else [])
+        for p in pts:
+            if not (isinstance(p, dict) and _num(p.get("x")) and _num(p.get("y"))):
+                return None
+            ring.append((p["x"], p["y"]))
+    return ring if len(ring) >= 3 else None
+
+
+def _inside_ring(ring, x, y, tol=1e-6) -> bool:
+    """Whether (x, y) is inside the ring or on its edge (within tol)."""
+    inside = False
+    for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
+        if math.hypot(ax + t * dx - x, ay + t * dy - y) <= tol:
+            return True
+        if (ay > y) != (by > y) and x < ax + (y - ay) * dx / dy:
+            inside = not inside
+    return inside
+
+
+def check_slab_openings(b, add):
+    """A slab opening's outline should lie inside its host slab's outline (#258); one that does not cuts nothing there."""
+    for oid, o in b["openings"].items():
+        slab = b["slabs"].get(o.get("host_element_id"))
+        outline = b["paths"].get(o.get("boundary_path_id"))
+        boundary = b["paths"].get((slab or {}).get("boundary_path_id"))
+        if "boundary_path_id" not in o or not (slab and outline and boundary):
+            continue
+        ring, host_ring = _plan_ring(outline), _plan_ring(boundary)
+        if ring is None or host_ring is None:
+            continue
+        out = [(x, y) for x, y in ring if not _inside_ring(host_ring, x, y)]
+        if out:
+            x, y = out[0]
+            add("opening-outside-slab", f"openings/{oid}.json",
+                f'{len(out)} of the {len(ring)} points of boundary path "{o["boundary_path_id"]}" lie outside host slab '
+                f'"{o["host_element_id"]}" (the first at x {round(x, 4)}, y {round(y, 4)})', "/boundary_path_id")
 
 
 # ── junctions and their details ─────────────────────────────────────────────
@@ -253,13 +299,13 @@ def check_region_overlaps(b, add):
                         _pointer("geometry", "regions", rj))
 
 
-RULES = (check_openings, check_detail_fit, check_membrane_continuity, check_region_overlaps)
+RULES = (check_openings, check_slab_openings, check_detail_fit, check_membrane_continuity, check_region_overlaps)
 
 
 def check_rules(bundle_dir) -> list:
     """The design-rule problems of a bundle, sorted as validate_bundle sorts its own."""
     bundle = Path(bundle_dir)
-    b = {f: _load_folder(bundle, f) for f in ("paths", "profiles", "elements", "junctions", "details", "openings")}
+    b = {f: _load_folder(bundle, f) for f in ("paths", "profiles", "elements", "slabs", "junctions", "details", "openings")}
     try:
         lib = json.loads((bundle / "materials" / "library.json").read_text())
         b["materials"] = {m["id"]: m for m in lib.get("materials", []) if isinstance(m, dict) and "id" in m}

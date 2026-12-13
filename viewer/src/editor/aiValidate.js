@@ -379,8 +379,23 @@ export async function validateBundle(reader) {
     });
   }
   for (const [oid, o] of Object.entries(entities.openings)) {
-    if (!has(elements, o.host_element_id)) add('element-missing', `openings/${oid}.json`, `host element "${py(o.host_element_id)}" does not exist`, '/host_element_id');
-    if (!has(paths, o.path_id)) add('path-missing', `openings/${oid}.json`, `path "${py(o.path_id)}" does not exist`, '/path_id');
+    const rel = `openings/${oid}.json`, host = o.host_element_id;
+    if ('boundary_path_id' in o) {
+      // a slab opening (#258): a closed plan outline through the host slab's depth
+      if (!has(entities.slabs, host)) {
+        const why = has(elements, host) ? 'is an element, not a slab' : 'does not exist';
+        add('slab-missing', rel, `host slab "${py(host)}" ${why}; an opening with a boundary_path_id cuts a slab`, '/host_element_id');
+      }
+      const bp = has(paths, o.boundary_path_id) ? paths[o.boundary_path_id] : null;
+      if (bp === null) add('path-missing', rel, `boundary path "${py(o.boundary_path_id)}" does not exist`, '/boundary_path_id');
+      else if (bp?.closed !== true) add('path-not-closed', rel, `boundary path "${py(o.boundary_path_id)}" is not closed, so it gives no outline to cut`, '/boundary_path_id');
+      continue;
+    }
+    if (!has(elements, host)) {
+      const why = has(entities.slabs, host) ? ' (it is a slab; a slab opening needs boundary_path_id instead of path_id)' : '';
+      add('element-missing', rel, `host element "${py(host)}" does not exist${why}`, '/host_element_id');
+    }
+    if (!has(paths, o.path_id)) add('path-missing', rel, `path "${py(o.path_id)}" does not exist`, '/path_id');
   }
 
   // ── details ──

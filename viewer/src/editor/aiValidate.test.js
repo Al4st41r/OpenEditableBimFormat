@@ -334,3 +334,45 @@ describe('catalogue and report', () => {
     expect(formatProblem({ ...p, pointer: '', severity: 'warning' })).toBe('- schema  a.json: bad (warning; fix: fix it)');
   });
 });
+
+describe('slab openings (#258)', () => {
+  const HOLE = 'openings/opening-slab-gf-soil-stack.json';
+  const codes = (problems) => problems.filter(p => p.path === HOLE).map(p => p.code);
+
+  test('the example slab opening passes the schema and the cross-references', async () => {
+    const hole = readMap(loadFiles(), HOLE);
+    expect(validateEntity(HOLE, hole)).toEqual([]);
+    expect(codes(await validateBundle(memoryReader(loadFiles())))).toEqual([]);
+  });
+
+  test('a mixed opening (boundary_path_id with a wall opening field) fails the schema', () => {
+    const hole = readMap(loadFiles(), HOLE);
+    expect(validateEntity(HOLE, { ...hole, width_m: 0.3 }).length).toBeGreaterThan(0);
+    const door = readMap(loadFiles(), 'openings/opening-door-south-gf.json');
+    expect(validateEntity('openings/opening-door-south-gf.json', { ...door, boundary_path_id: 'path-x' }).length).toBeGreaterThan(0);
+    const { path_id, ...noPath } = door;
+    expect(path_id).toBeDefined();
+    expect(validateEntity('openings/opening-door-south-gf.json', noPath).length).toBeGreaterThan(0);
+  });
+
+  test('a slab opening hosted by a wall is slab-missing; a missing or open outline is caught', async () => {
+    let problems = await validateBundle(editedBundle(map => {
+      const o = readMap(map, HOLE); o.host_element_id = 'element-wall-south-gf'; setJson(map, HOLE, o);
+    }));
+    expect(problems).toContainEqual(expect.objectContaining({ code: 'slab-missing', path: HOLE, pointer: '/host_element_id', message: expect.stringContaining('is an element, not a slab') }));
+    problems = await validateBundle(editedBundle(map => map.delete('paths/path-opening-slab-gf-soil-stack.json')));
+    expect(problems).toContainEqual(expect.objectContaining({ code: 'path-missing', path: HOLE, pointer: '/boundary_path_id' }));
+    problems = await validateBundle(editedBundle(map => {
+      const p = readMap(map, 'paths/path-opening-slab-gf-soil-stack.json'); p.closed = false; setJson(map, 'paths/path-opening-slab-gf-soil-stack.json', p);
+    }));
+    expect(codes(problems)).toEqual(['path-not-closed']);
+  });
+
+  test('a wall opening hosted by a slab says a slab opening needs boundary_path_id', async () => {
+    const problems = await validateBundle(editedBundle(map => {
+      const p = 'openings/opening-door-south-gf.json';
+      const o = readMap(map, p); o.host_element_id = 'slab-gf'; setJson(map, p, o);
+    }));
+    expect(problems).toContainEqual(expect.objectContaining({ code: 'element-missing', message: expect.stringContaining('a slab opening needs boundary_path_id') }));
+  });
+});

@@ -78,7 +78,7 @@ def validate(oebf_dir, as_json, rules):
 @click.argument("oebf_dir", type=click.Path(exists=True))
 @click.option("--json", "as_json", is_flag=True, help=JSON_HELP)
 def check(oebf_dir, as_json):
-    """Validate a bundle, then check it against design rules: openings that do not fit their wall, details that do not fit their junction, membranes that stop at a junction, overlapping detail regions (exit code 1 if any problem is an error)."""
+    """Validate a bundle, then check it against design rules: openings that do not fit their wall or slab, details that do not fit their junction, membranes that stop at a junction, overlapping detail regions (exit code 1 if any problem is an error)."""
     _report(oebf_dir, as_json, True)
 
 

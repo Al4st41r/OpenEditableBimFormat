@@ -43,7 +43,7 @@ Load a reference file only when the task needs it.
 |------|------|
 | [`references/entity-fields.md`](references/entity-fields.md) | line weights, profile height, slab profiles aligned to a face, repeating (coursed) units, classification tags, carbon factors and the quantities basis |
 | [`references/example-internal-wall.md`](references/example-internal-wall.md) | adding a wall: path, element, junction and model.json registration |
-| [`references/example-door-opening.md`](references/example-door-opening.md) | cutting an opening in a wall and placing a door or window in it |
+| [`references/example-door-opening.md`](references/example-door-opening.md) | cutting an opening in a wall and placing a door or window in it, or an opening (stair well, rooflight, service) in a slab |
 | [`references/example-wall-ties.md`](references/example-wall-ties.md) | a symbol built from several parts, repeated in a grid |
 | [`references/example-parametric-array.md`](references/example-parametric-array.md) | repeating a symbol or element along a path (posts, joists, studs) |
 | [`references/example-structural-grid.md`](references/example-structural-grid.md) | adding grid axes; which way an axis runs |
@@ -61,7 +61,7 @@ Load a reference file only when the task needs it.
 | Profile | `profiles/profile-{id}.json` | `id` `type:"Profile"` `svg_file` `origin` `alignment` `assembly[]` |
 | Element | `elements/element-{id}.json` | `id` `type:"Element"` `ifc_type` `path_id` `profile_id` `sweep_mode` `cap_start` `cap_end` `parent_group_id` |
 | Object | `objects/object-{id}.json` | `id` `type:"Object"` `symbol_id` `host_element_id` `path_id` `path_position` `parent_group_id` |
-| Opening | `openings/opening-{id}.json` | `id` `type:"Opening"` `host_element_id` `path_id` `path_position` `width_m` `height_m` |
+| Opening | `openings/opening-{id}.json` | `id` `type:"Opening"` `host_element_id`, then in a wall `path_id` `path_position` `width_m` `height_m`, or in a slab `boundary_path_id` |
 | Junction | `junctions/junction-{id}.json` | `id` `type:"Junction"` `elements[]` `rule` `priority[]` (optional: `detail_id` `location` `detail_overrides` `detail_mirrored`) |
 | Array | `arrays/array-{id}.json` | `id` `type:"Array"` `source_id` `path_id` `mode` `alignment` `axes[]` |
 | Symbol | `symbols/symbol-{id}.json` | `id` `type:"Symbol"` `ifc_type` `parameters{}` |
@@ -168,4 +168,4 @@ After writing a new entity file, add its ID to `model.json`:
 
 Paths, Profiles, Symbols, Groups, and Materials are **not registered** in
 `model.json` — they are found by ID reference from the entities that use them.
-An Object's `opening_id` names its Opening. The viewer cuts each Opening through its host wall's layers and draws the door or window Object in the hole (an Object with no opening is drawn as a box over the wall), and the IFC export writes it as an `IfcDoor` or `IfcWindow` filling an `IfcOpeningElement` that cuts the wall. Both read the Opening from `openings[]`.
+An Object's `opening_id` names its Opening. An Opening hosted by a Slab (a stair well, rooflight or service opening) has `boundary_path_id` in place of the wall fields; see the worked example below. The viewer cuts each Opening through its host wall's layers and draws the door or window Object in the hole (an Object with no opening is drawn as a box over the wall), and the IFC export writes it as an `IfcDoor` or `IfcWindow` filling an `IfcOpeningElement` that cuts the wall. Both read the Opening from `openings[]`.

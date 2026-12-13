@@ -8,7 +8,7 @@ vi.mock('./loadPath.js', () => ({
   },
 }));
 
-import { buildOpeningOutline } from './loadOpening.js';
+import { buildOpeningOutline, isSlabOpening, openingPathId, slabFaces, slabOpeningPolygon } from './loadOpening.js';
 
 // South wall: runs west from (5.4,0,0) to (0,0,0)
 const southWallPath = {
@@ -101,5 +101,49 @@ describe('buildOpeningOutline', () => {
     const plain = buildOpeningOutline(doorOpening, southWallPath).positions;
     expect(positions[0]).toBeCloseTo(plain[0]);
     expect(positions[2]).toBeCloseTo(plain[2]);
+  });
+});
+
+describe('slab openings (#258)', () => {
+  const square = {
+    id: 'path-hole', type: 'Path', closed: true,
+    segments: [[1, 1], [2, 1], [2, 2], [1, 2]].map(([x, y], i, a) => ({ type: 'line', start: { x, y, z: 0.5 }, end: { x: a[(i + 1) % 4][0], y: a[(i + 1) % 4][1], z: 0.5 } })),
+  };
+  const hole = { id: 'opening-hole', type: 'Opening', host_element_id: 'slab-a', boundary_path_id: 'path-hole' };
+  const segs = (positions) => Array.from({ length: positions.length / 6 }, (_, i) => [...positions.slice(i * 6, i * 6 + 6)]);
+
+  test('isSlabOpening and openingPathId tell the two kinds apart', () => {
+    expect(isSlabOpening(hole)).toBe(true);
+    expect(isSlabOpening(doorOpening)).toBe(false);
+    expect(openingPathId(hole)).toBe('path-hole');
+    expect(openingPathId(doorOpening)).toBe('path-wall-south-gf');
+  });
+
+  test('the outline polygon drops the closing point', () => {
+    expect(slabOpeningPolygon(square)).toEqual([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 }, { x: 1, y: 2 }]);
+  });
+
+  test('without faces: one loop of the outline at the path z', () => {
+    const { positions, openingId } = buildOpeningOutline(hole, square);
+    expect(openingId).toBe('opening-hole');
+    expect(positions.length).toBe(4 * 6);
+    expect([...positions].filter((_, i) => i % 3 === 2).every((z) => Math.abs(z - 0.5) < 1e-6)).toBe(true);
+  });
+
+  test('with the slab faces: the outline at top and bottom, joined at each corner', () => {
+    const { positions } = buildOpeningOutline(hole, square, { top: 3, bottom: 2.75 });
+    const s = segs(positions);
+    expect(s).toHaveLength(12);
+    expect(s.filter(([, , za, , , zb]) => za === 3 && zb === 3)).toHaveLength(4);
+    expect(s.filter(([, , za, , , zb]) => Math.abs(za - 2.75) < 1e-6 && Math.abs(zb - 2.75) < 1e-6)).toHaveLength(4);
+    const joins = s.filter(([xa, ya, za, xb, yb, zb]) => xa === xb && ya === yb && za !== zb);
+    expect(joins.map(([x, y]) => [x, y])).toEqual([[1, 1], [2, 1], [2, 2], [1, 2]]);
+  });
+
+  test('slabFaces: top at elevation_m (default 0), bottom thickness_m below', () => {
+    expect(slabFaces({ elevation_m: 3, thickness_m: 0.25 })).toEqual({ top: 3, bottom: 2.75 });
+    expect(slabFaces({ thickness_m: 0.15 })).toEqual({ top: 0, bottom: -0.15 });
+    expect(slabFaces({})).toBeNull();
+    expect(slabFaces(undefined)).toBeNull();
   });
 });

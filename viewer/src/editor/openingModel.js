@@ -3,8 +3,12 @@
  *
  * An opening sits on a host element: `path_position` metres from the start of the element's path, `width_m` along
  * the path, `height_m` up, and `sill_height_m` above the path (below it when negative, eg a door through an upstand).
+ * A slab opening (#258) has a plan outline (`boundary_path_id`) instead, and none of those fields; the wall helpers
+ * here leave it out.
  * No DOM, so it is unit-testable.
  */
+
+import { isSlabOpening } from '../loader/loadOpening.js';
 
 export const OPENING_IFC_TYPES = ['IfcDoor', 'IfcWindow', 'IfcOpeningElement'];
 
@@ -24,6 +28,11 @@ export function openingFieldSpecs() {
     { key: 'height_m',        label: 'Height',      kind: 'length', positive: true },
     { key: 'sill_height_m',   label: 'Cill height', kind: 'length', hint: 'Above the wall path; negative cuts below it' },
   ];
+}
+
+/** The fields of a slab opening the editor edits in place (#258); its outline is a path, edited as one. */
+export function slabOpeningFieldSpecs() {
+  return openingFieldSpecs().filter((f) => f.key === 'ifc_type' || f.key === 'description');
 }
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -65,6 +74,7 @@ const round = (v) => Math.round(v * 1e6) / 1e6;
  */
 export function openingProblems(opening, pathLength) {
   const out = [];
+  if (isSlabOpening(opening)) return out;   // no position or size along a wall (#258)
   if (!(opening.width_m > 0)) out.push('Width must be greater than zero.');
   if (!(opening.height_m > 0)) out.push('Height must be greater than zero.');
   if (!(opening.path_position >= 0)) out.push('Position cannot be before the start of the wall.');
@@ -74,9 +84,9 @@ export function openingProblems(opening, pathLength) {
   return out;
 }
 
-/** Openings of a host element, left to right along its path. */
+/** Openings of a host element, left to right along its path (wall openings only: a slab opening has no position). */
 export function openingsOf(openings, hostId) {
-  return (openings ?? []).filter((o) => o.host_element_id === hostId).sort((a, b) => a.path_position - b.path_position);
+  return (openings ?? []).filter((o) => o.host_element_id === hostId && !isSlabOpening(o)).sort((a, b) => a.path_position - b.path_position);
 }
 
 /** Two openings on the same wall that overlap along the path, as pairs of ids. */
@@ -85,7 +95,7 @@ export function overlappingOpenings(openings) {
   for (let i = 0; i < openings.length; i++) {
     for (let j = i + 1; j < openings.length; j++) {
       const a = openings[i], b = openings[j];
-      if (a.host_element_id !== b.host_element_id) continue;
+      if (a.host_element_id !== b.host_element_id || isSlabOpening(a) || isSlabOpening(b)) continue;
       if (a.path_position < b.path_position + b.width_m - 1e-9 && b.path_position < a.path_position + a.width_m - 1e-9) out.push([a.id, b.id]);
     }
   }

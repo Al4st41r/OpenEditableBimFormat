@@ -14,7 +14,7 @@ Read this before editing any file in this bundle. Every 3D element sweeps a
 | Profile | `profiles/profile-{id}.json` | `id` `type:"Profile"` `svg_file` `origin` `alignment` `assembly[]` |
 | Element | `elements/element-{id}.json` | `id` `type:"Element"` `ifc_type` `path_id` `profile_id` `sweep_mode` `cap_start` `cap_end` `parent_group_id` |
 | Object | `objects/object-{id}.json` | `id` `type:"Object"` `symbol_id` `host_element_id` `path_id` `path_position` `parent_group_id` |
-| Opening | `openings/opening-{id}.json` | `id` `type:"Opening"` `host_element_id` `path_id` `path_position` `width_m` `height_m` |
+| Opening | `openings/opening-{id}.json` | `id` `type:"Opening"` `host_element_id`, then in a wall `path_id` `path_position` `width_m` `height_m`, or in a slab `boundary_path_id` |
 | Junction | `junctions/junction-{id}.json` | `id` `type:"Junction"` `elements[]` `rule` `priority[]` (optional: `detail_id` `location` `detail_overrides` `detail_mirrored`) |
 | Array | `arrays/array-{id}.json` | `id` `type:"Array"` `source_id` `path_id` `mode` `alignment` `axes[]` |
 | Symbol | `symbols/symbol-{id}.json` | `id` `type:"Symbol"` `ifc_type` `parameters{}` |
@@ -35,7 +35,7 @@ Read this before editing any file in this bundle. Every 3D element sweeps a
 
 **Carbon factors (optional).** A material may name a row of the CarbonBench material database with `carbonbench_id`, record the release with `carbonbench_version`, and say whether the row is the same product or a stand-in with `carbon_match` (`exact` or `proxy`). `node scripts/sync-carbonbench.mjs <bundle>` then copies the A1-A3 factor, its unit, the density and any biogenic factor into `properties.carbon`, so the bundle stays self-contained. A material with no match shows as no data in the carbon overlay. The detail review panel totals a detail's A1-A3 carbon from each solid's volume times its per-m3 factor; where solids overlap, the one drawn on top owns the overlap, so nothing is counted twice. The smaller solid is drawn on top unless a detail region sets `priority` (a whole number from -99 to 99; members and regions without one have 0): a higher priority is drawn over a lower one whatever its size, so a large region, such as a concrete slab with a bar cast into it, can own the overlap.
 
-**Quantities and carbon basis.** The editor's Quantities panel (toolbar button Quantities) lists volume, area, mass and A1-A3 embodied carbon per material. It sums them from elements (profile layer area times swept length), slabs (plan area times thickness) and arrays (instance count times the symbol's parts). OEBF reports modules A1-A3 only (product stage, cradle to gate, in EN 15804 / EN 15978 terms). Later stages (A4-A5 transport and construction, B use, C end of life, D) are out of scope. Biogenic carbon (`carbon.biogenic_factor`) has its own column and is never netted off. The factor comes from `properties.embodied_carbon_kgco2e_m3` if set, else from `properties.carbon`: a per-kg factor is multiplied by the density, and a per-m2 factor cannot be used and shows as no data. The density comes from `properties.density_kg_m3`, else from `properties.carbon.density_kg_m3`. Quantities are gross: openings and junction overlaps are not deducted, and a repeated (coursed) region counts its units only.
+**Quantities and carbon basis.** The editor's Quantities panel (toolbar button Quantities) lists volume, area, mass and A1-A3 embodied carbon per material. It sums them from elements (profile layer area times swept length), slabs (plan area times thickness) and arrays (instance count times the symbol's parts). OEBF reports modules A1-A3 only (product stage, cradle to gate, in EN 15804 / EN 15978 terms). Later stages (A4-A5 transport and construction, B use, C end of life, D) are out of scope. Biogenic carbon (`carbon.biogenic_factor`) has its own column and is never netted off. The factor comes from `properties.embodied_carbon_kgco2e_m3` if set, else from `properties.carbon`: a per-kg factor is multiplied by the density, and a per-m2 factor cannot be used and shows as no data. The density comes from `properties.density_kg_m3`, else from `properties.carbon.density_kg_m3`. Openings are taken out of their hosts: a wall opening's box from each layer it crosses, and a slab opening's outline from each band and region piece of the slab, through its whole depth. Where two solids overlap the overlap is counted once, and a repeated (coursed) region counts its units only.
 
 ```json
 {
@@ -158,7 +158,7 @@ After writing a new entity file, add its ID to `model.json`:
 
 Paths, Profiles, Symbols, Groups, and Materials are **not registered** in
 `model.json` — they are found by ID reference from the entities that use them.
-An Object's `opening_id` names its Opening. The viewer cuts each Opening through its host wall's layers and draws the door or window Object in the hole (an Object with no opening is drawn as a box over the wall), and the IFC export writes it as an `IfcDoor` or `IfcWindow` filling an `IfcOpeningElement` that cuts the wall. Both read the Opening from `openings[]`.
+An Object's `opening_id` names its Opening. An Opening hosted by a Slab (a stair well, rooflight or service opening) has `boundary_path_id` in place of the wall fields; see the worked example below. The viewer cuts each Opening through its host wall's layers and draws the door or window Object in the hole (an Object with no opening is drawn as a box over the wall), and the IFC export writes it as an `IfcDoor` or `IfcWindow` filling an `IfcOpeningElement` that cuts the wall. Both read the Opening from `openings[]`.
 
 ---
 
@@ -290,6 +290,34 @@ it; one with no `opening_id` has its centre at its own `path_position`.
 
 **Step 3.** Register in `model.json`: add `"object-door-d02"` to `objects[]`
 and `storey-gf > children[]`, and add `"opening-d02"` to `openings[]`.
+
+**An opening in a slab.** A stair well, rooflight or service opening is an Opening whose
+`host_element_id` names a Slab. It has no `path_id`, `path_position`, `width_m`, `height_m`
+or `sill_height_m`. In their place, `boundary_path_id` names a closed Path that gives the
+plan outline of the opening (its `z` values are ignored). The opening goes through the full
+depth of the slab, from `elevation_m` down to `elevation_m - thickness_m`. In a slab laid up
+from a profile, it goes through each band and each region piece. Keep the outline inside the
+slab boundary; `oebf validate` reports a host that is not a slab, a missing boundary path
+and a path that is not closed. The example bundle cuts a 300 x 300 mm opening for the soil
+stack through the ground floor slab:
+
+```json
+{
+  "$schema": "oebf://schema/0.1/opening",
+  "id": "opening-slab-gf-soil-stack",
+  "type": "Opening",
+  "description": "Service opening for the soil stack through the ground floor slab",
+  "host_element_id": "slab-gf",
+  "boundary_path_id": "path-opening-slab-gf-soil-stack",
+  "ifc_type": "IfcOpeningElement"
+}
+```
+
+Its outline `paths/path-opening-slab-gf-soil-stack.json` is a closed Path of four `line`
+segments, from (4.6, 7.5) to (4.9, 7.8). Register the opening in `openings[]`; the path is not
+registered. The 3D view cuts the outline through the slab, the Quantities panel takes it out
+of the slab, and both IFC exporters write an `IfcOpeningElement` that voids the `IfcSlab`
+(read back as the same Opening on import).
 
 ---
 
@@ -929,7 +957,7 @@ that other IFC tools ignore and an OEBF import restores:
 |--------------|----|------------|
 | `OEBF_Element` | every exported element and slab | `OebfId` |
 | `OEBF_Junction_<id>` | each member element of a junction | `JunctionId` `Rule` `Priority` `Elements` `DetailId` `GridId` `AxisA` `AxisB` `LevelId` `LevelOffsetM` `Mirrored` `Override_<parameter>` |
-| `OEBF_Bundle` | the project | `Details` `Grids` `Levels` `Elements` `Slabs` `Paths` `Profiles` `Materials` (JSON text) |
+| `OEBF_Bundle` | the project | `Details` `Grids` `Levels` `Elements` `Slabs` `Openings` (slab openings) `Paths` `Profiles` `Materials` (JSON text) |
 
 Importing an IFC file written by OEBF restores element ids, junctions with their
 `detail_id`, `location`, overrides and mirror flag, and the detail, grid and
@@ -964,7 +992,9 @@ back to a placeholder profile and material. Elements take the first level (or `s
 and a slab with a polyline outline becomes a `Slab` with a closed boundary path.
 An `IfcOpeningElement` that voids an imported wall becomes an `Opening` (position, width, height and
 sill read from its box), and the `IfcDoor` or `IfcWindow` that fills it becomes an `Object` with a box
-`Symbol` of its size. A door or window in no opening hangs on the wall it stands in, as an
+`Symbol` of its size. An `IfcOpeningElement` that voids an imported slab becomes a slab
+`Opening` with a closed boundary path read from its extruded outline, and a vertical extrusion
+subtracted from a slab's body by a boolean becomes one too. A door or window in no opening hangs on the wall it stands in, as an
 `Object` with `base_height_m` and no `opening_id`; one that stands in no imported wall is
 skipped with a warning. A clip bounded by a prism that is not upright, a sloping clip that
 removes the bottom, and shapes the import cannot read, are left out with a warning. Geometry edited in another tool is not read back when the OEBF record is present; the

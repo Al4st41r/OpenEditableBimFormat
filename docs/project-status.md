@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-13
 **Branch:** main
-**Tests:** 3499 JS (Vitest, 238 test files) + 919 Python (895 ifc-tools, 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 109 Playwright e2e (all passing, run in CI)
+**Tests:** 3533 JS (Vitest, 239 test files) + 945 Python (921 ifc-tools, 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 109 Playwright e2e (all passing, run in CI)
+
+**Openings in slabs (2026-12-13, #258).** An Opening may now be hosted by a Slab: `boundary_path_id` names a closed plan path, and the opening runs through the slab's whole depth, every band and region piece (schema `oneOf` wall/slab opening). The 3D view and editor cut it (`openingCut.js` `slabCutterOf`) and list it in the slab's properties; the Quantities panel deducts it from each band and region piece; both IFC exporters write an `IfcOpeningElement` voiding the `IfcSlab` (or `IfcCovering` for a membrane), recorded in `OEBF_Bundle.Openings`, and both importers read it back, also from a foreign slab's opening or boolean cut. `oebf validate` and the AI validator report `slab-missing`, `path-not-closed` and `opening-outside-slab`. The guide has a worked example; the terraced house cuts a 300 x 300 mm soil stack opening through `slab-gf`. No editor tool draws a slab opening yet. Tests: `ifcSlabOpenings.test.js` (9), `test_slab_openings_258.py` (19), plus additions to the loader, cut, quantities and validation suites.
 
 **CI/SfB codes checked against Table 1 (2026-12-12, #168).** The 59 NMB material codes were checked against CI/SfB Table 1 (1976) as transcribed on Wikipedia; 17 changed (record and reasons in `docs/sfb-codes.md`). `(5)` and `(6)` were not codes; the ground-bearing slab layers move from `(16)` to `(13)` floor beds; balcony parts no longer all use `(29)`. A group code takes a dash, `(5-)` (schemas, `SFB_PATTERN`, guide). The overlay group labels now use the Table 1 titles ((6-) is mainly electrical services, not ductwork). Table 1 is in `viewer/src/detail-review/sfbTable.js`. Tests: `sfbTable.test.js` (4).
 

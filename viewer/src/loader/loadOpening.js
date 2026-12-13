@@ -1,12 +1,14 @@
 /**
  * loadOpening.js — Build a 3D outline for an OEBF Opening entity.
  *
- * Renders as a rectangular line loop at the opening face. The hole itself is cut through the host's meshes by
- * geometry/openingCut.js (three-bvh-csg).
+ * The hole itself is cut through the host's meshes by geometry/openingCut.js (three-bvh-csg). There are two kinds:
  *
- * An Opening is positioned along its host element's path using path_position
- * (distance in metres from path start), width_m (along path), height_m
- * (vertical), and sill_height_m (base offset above storey Z).
+ *   wall opening  positioned along its host element's path using path_position (distance in metres from path start),
+ *                 width_m (along path), height_m (vertical) and sill_height_m (base offset above storey Z). Drawn as
+ *                 a rectangular line loop at the opening face.
+ *   slab opening  hosted by a Slab, with a closed plan outline (boundary_path_id, z ignored) taken straight down
+ *                 through the slab's whole depth (#258). Drawn as the outline at the slab's top and bottom, joined at
+ *                 the corners.
  */
 
 import { parsePath } from './loadPath.js';
@@ -20,10 +22,13 @@ import { parsePath } from './loadPath.js';
  *
  * @param {object} opening   — parsed opening JSON
  * @param {object} pathData  — parsed path JSON for the host wall path
+ * A slab opening (isSlabOpening) is passed to buildSlabOpeningOutline, with `faces` as `{ top, bottom }`.
+ *
  * @param {{ near: number, far: number }} [faces] — the wall faces' offsets along the path's left-hand normal
  * @returns {{ positions: Float32Array, openingId: string }}
  */
 export function buildOpeningOutline(opening, pathData, faces = null) {
+  if (isSlabOpening(opening)) return buildSlabOpeningOutline(opening, pathData, faces);
   const { path_position, width_m, height_m, sill_height_m = 0 } = opening;
 
   const { points } = parsePath(pathData);
@@ -51,6 +56,66 @@ export function buildOpeningOutline(opening, pathData, faces = null) {
   const a = rect(faces.near), b = rect(faces.far);
   const joins = a.flatMap((p, i) => [...p, ...b[i]]);
   return { positions: new Float32Array([...loop(a), ...loop(b), ...joins]), openingId: opening.id };   // 12 segments
+}
+
+/** Whether an opening is a slab opening (#258): it has a plan outline (boundary_path_id) rather than a host path. */
+export function isSlabOpening(opening) {
+  return typeof opening?.boundary_path_id === 'string';
+}
+
+/** The path an opening is drawn from: its plan outline for a slab opening, its host wall's path for a wall opening. */
+export function openingPathId(opening) {
+  return isSlabOpening(opening) ? opening.boundary_path_id : opening?.path_id;
+}
+
+/**
+ * A slab opening's plan outline (#258): the boundary path's points in plan, the closing point that repeats the first
+ * dropped. Arcs are tessellated as parsePath tessellates them.
+ *
+ * @param {object} pathData — the opening's boundary path
+ * @returns {Array<{x:number,y:number}>}
+ */
+export function slabOpeningPolygon(pathData) {
+  const pts = parsePath(pathData).points.map((p) => ({ x: p.x, y: p.y }));
+  while (pts.length > 1) {
+    const a = pts[0], b = pts[pts.length - 1];
+    if (Math.hypot(a.x - b.x, a.y - b.y) > 1e-9) break;
+    pts.pop();
+  }
+  return pts;
+}
+
+/**
+ * The outline of a slab opening (#258): the plan polygon at the slab's top and bottom, joined at the corners. Without
+ * `faces` (the host's top and bottom are not known yet) the polygon is drawn once, at the path's own z.
+ *
+ * @param {object} opening
+ * @param {object} pathData — the opening's boundary path
+ * @param {{ top: number, bottom: number }} [faces]
+ * @returns {{ positions: Float32Array, openingId: string }}
+ */
+export function buildSlabOpeningOutline(opening, pathData, faces = null) {
+  const poly = slabOpeningPolygon(pathData);
+  const out = [];
+  const loop = (z) => poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; out.push(p.x, p.y, z, q.x, q.y, z); });
+  if (!faces) {
+    const z = parsePath(pathData).points[0]?.z ?? 0;
+    if (poly.length >= 2) loop(z);
+    return { positions: new Float32Array(out), openingId: opening.id };
+  }
+  if (poly.length >= 2) {
+    loop(faces.top);
+    loop(faces.bottom);
+    for (const p of poly) out.push(p.x, p.y, faces.top, p.x, p.y, faces.bottom);
+  }
+  return { positions: new Float32Array(out), openingId: opening.id };
+}
+
+/** A slab's top and bottom faces, as loadSlab places them: top at elevation_m (default 0), bottom thickness_m below. */
+export function slabFaces(slab) {
+  if (!slab || !(typeof slab.thickness_m === 'number' && slab.thickness_m > 0)) return null;
+  const top = typeof slab.elevation_m === 'number' ? slab.elevation_m : 0;
+  return { top, bottom: top - slab.thickness_m };
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
