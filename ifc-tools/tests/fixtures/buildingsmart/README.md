@@ -29,7 +29,7 @@ The tests are in `ifc-tools/tests/test_ifc_import_report_298.py`.
 From the buildingSMART IFC import certification minimal test set:
 
 - "Object type, occurrence and their properties ... Check that each object retains its original unique identifier (GUID) from the IFC source file." Met for the GUID: every imported entity carries `provenance.global_id` and `provenance.ifc_class`. The tests check this for every imported product.
-- "Spatial breakdown" Partial: the spatial structure is folded into one imported storey (#299).
+- "Spatial breakdown": "Confirm the correct hierarchy for spatial containers (for example, in the Simple-Scene example data: Project > Site > Building > Storey)." Met: the storey survives with its name and elevation as a storey group under Project > Site > Building, and holds the elements it contains. Products these files place directly in the IfcSite (the roof, the geo-reference proxies) go in the default storey `storey-imported`. Tests: `test_ifc_storeys_299.py`.
 - "Spaces: Ensure spatial elements like IfcSpace are imported and correctly placed in the model structure." Not met: OEBF has no space entity yet. Each IfcSpace and IfcSpatialZone is reported as skipped (#300).
 - "Models import" and "General visual geometry check": Partial. Products are now imported rather than dropped, but many become a box of their plan bounding box.
 
@@ -45,7 +45,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 |---|---|---|
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 5 | 4 element, 1 skipped (it has no body shape) |
-| IfcBuildingStorey | 1 | 1 folded: its products go on one imported storey (#299) |
+| IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcFurnishingElement | 1 | 1 element |
 | IfcRoof | 1 | 1 folded: its 2 parts |
 | IfcSite | 1 | 1 folded: the bundle's building |
@@ -61,7 +61,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 |---|---|---|
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 3 | 2 element, 1 skipped (it has no body shape) |
-| IfcBuildingStorey | 1 | 1 folded: its products go on one imported storey (#299) |
+| IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcFlowSegment | 1 | 1 element |
 | IfcFlowTerminal | 2 | 2 element |
 | IfcSite | 1 | 1 folded: the bundle's building |
@@ -75,7 +75,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcBeam | 6 | 6 element |
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 5 | 5 element |
-| IfcBuildingStorey | 1 | 1 folded: its products go on one imported storey (#299) |
+| IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcFooting | 1 | 1 element |
 | IfcRoof | 1 | 1 folded: its 8 parts |
 | IfcSite | 1 | 1 folded: the bundle's building |
@@ -89,7 +89,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 |---|---|---|
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 3 | 3 element |
-| IfcBuildingStorey | 1 | 1 folded: its products go on one imported storey (#299) |
+| IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
 | IfcFurniture | 1 | 1 element |
 | IfcRoof | 1 | 1 folded: its 2 parts |
@@ -108,7 +108,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcAirTerminal | 2 | 2 element |
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 2 | 2 element |
-| IfcBuildingStorey | 1 | 1 folded: its products go on one imported storey (#299) |
+| IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
 | IfcDuctSegment | 1 | 1 element |
 | IfcSite | 2 | 2 folded: the bundle's building |
@@ -122,7 +122,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcBeam | 6 | 6 element |
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 2 | 2 element |
-| IfcBuildingStorey | 1 | 1 folded: its products go on one imported storey (#299) |
+| IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 element |
 | IfcDiscreteAccessory | 2 | 2 element |
 | IfcFooting | 1 | 1 element |
@@ -138,7 +138,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 |---|---|---|
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 2 | 2 element |
-| IfcBuildingStorey | 1 | 1 folded: its products go on one imported storey (#299) |
+| IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
 | IfcEarthworksFill | 1 | 1 element |
 | IfcFurniture | 1 | 1 element |
@@ -158,7 +158,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcAirTerminal | 2 | 2 element |
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 2 | 2 element |
-| IfcBuildingStorey | 1 | 1 folded: its products go on one imported storey (#299) |
+| IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
 | IfcDuctSegment | 1 | 1 element |
 | IfcSite | 2 | 2 folded: the bundle's building |
@@ -172,7 +172,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcBeam | 6 | 6 element |
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 2 | 2 element |
-| IfcBuildingStorey | 1 | 1 folded: its products go on one imported storey (#299) |
+| IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 element |
 | IfcDiscreteAccessory | 2 | 2 element |
 | IfcFooting | 1 | 1 element |

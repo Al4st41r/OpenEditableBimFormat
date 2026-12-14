@@ -1,8 +1,11 @@
 /**
  * ifcImporter.js — Convert IFC STEP text to OEBF entities.
  *
- * Writes path, element, profile, slab and opening JSON files to the bundle via adapter.
- * Returns { projectName, elementIds, slabIds, openingIds, materials, warnings }.
+ * Writes path, element, profile, slab, opening and storey group JSON files to the bundle via adapter.
+ * Returns { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, storeys, materials, warnings }.
+ *
+ * Each IfcBuildingStorey becomes a storey group (groups/<id>.json, as the editor's storey manager writes them) and
+ * each element, slab, door and window contained in it takes it as parent_group_id (#299).
  *
  * Elements are read with ifcShapes.js (#169, #181): a wall's path (its Axis, else the centreline of its footprint,
  * else of a faceted body's base, else its bounding box), thickness and height, its half-space clips (bounded or not,
@@ -21,7 +24,7 @@
 import { parseStep } from './stepParser.js';
 import { topToJson } from '../geometry/wallTop.js';
 import {
-  makeReader, bodyItems, sectionProfile, wallAxis, axisPath, clipPath, footprintAxis, meshAxis, meshPoints, boxAxis,
+  makeReader, placementMatrix, bodyItems, sectionProfile, wallAxis, axisPath, clipPath, footprintAxis, meshAxis, meshPoints, boxAxis,
   slabOutline, bodyPoints, placeOnPath, openingRing, slabCutRings, area,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
@@ -68,7 +71,9 @@ const GREYS = ['#8a8a8a', '#b4b4b4', '#6e6e6e', '#c8c8c8'];
  * @param {string} text  — IFC STEP file content
  * @param {object} adapter  — FsaAdapter or MemoryAdapter
  * @param {{sourceFile?: string}} [options]  — `sourceFile`: the IFC file's name, recorded in each entity's `provenance` (#287)
- * @returns {Promise<{projectName:string, elementIds:string[], slabIds:string[], openingIds:string[], materials:object[], warnings:string[]}>}
+ * @returns {Promise<{projectName:string, elementIds:string[], slabIds:string[], openingIds:string[], objectIds:string[],
+ *   symbolIds:string[], storeys:{id:string, name:string, z_m:number}[], materials:object[], warnings:string[]}>}
+ *   `storeys`: the file's storeys, lowest first, each written as groups/<id>.json (#299)
  */
 export async function importIfcText(text, adapter, { sourceFile: fileName = 'imported.ifc' } = {}) {
   const entities = parseStep(text);
@@ -122,6 +127,10 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     usedIds.add(id);
     return id;
   };
+  // storeys (#299): groups/<id>.json for each, and the storey each product is contained in
+  const spatial = storeyContainment(reader);
+  const storeys = await _writeStoreys(adapter, spatial.storeys);
+  const storeyIdOf = (e) => storeys.byEntity.get(spatial.storeyOf(e.id)) ?? '';
   const walls = new Map();   // IFC entity id -> {elemId, path segments}, for openings
   const slabs = new Map();   // IFC entity id -> {slabId, name}, for slab openings (#258)
   const slabCuts = [];       // [{slabId, rings}] upright solids a boolean cut out of a slab (#258)
@@ -172,7 +181,7 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
         thickness_m:      outline ? _r4(outline.thickness) : 0.2,
         material_id:      outline ? _slabMaterial(reader, e, addMaterial) : '',
         ...(outline ? { elevation_m: _r4(outline.elevation) } : {}),
-        parent_group_id:  '',
+        parent_group_id:  storeyIdOf(e),
         properties:       properties(e),
         provenance:       _provenance(sourceFile, e),
       });
@@ -220,23 +229,93 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
       ...caps,
       start_offset:   0.0,
       end_offset:     0.0,
-      parent_group_id: '',
+      parent_group_id: storeyIdOf(e),
       properties:     properties(e),
       provenance:     _provenance(sourceFile, e),
     });
     elementIds.push(elemId);
-    if (segments) walls.set(e.id, { elemId, pathId, segments, name, thickness: shape?.thickness ?? 0.2 });
+    if (segments) walls.set(e.id, { elemId, pathId, segments, name, thickness: shape?.thickness ?? 0.2, storeyId: storeyIdOf(e) });
   }
 
   const objectIds = [], symbolIds = [];
   const bundle = _bundleProps(entities, psets, warnings);
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
-    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds });
+    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf });
   // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json)
   if (Object.keys(rebuilt.added).length) {
     await adapter.writeJson('ifc/mapping.json', { ...mapping, property_sets: { ...mapping.property_sets, ...rebuilt.added } });
   }
-  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, materials, warnings };
+  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, storeys: storeys.list, materials, warnings };
+}
+
+/**
+ * The file's storeys and what each product is contained in (#299, as ifc_importer): `storeys` is
+ * [{entity, name, z_m}] lowest first (stable), z_m the world Z of the storey's placement, else its Elevation, else 0;
+ * `storeyOf(entityId)` is the IFC id of the storey a product is in, or null. A product goes up its
+ * IfcRelContainedInSpatialStructure, then up IfcRelAggregates (an IfcSpace to its storey, a slab in an IfcRoof to
+ * the roof's storey) to the nearest IfcBuildingStorey.
+ */
+export function storeyContainment(reader) {
+  const contained = new Map(), parentOf = new Map();
+  const storeys = [];
+  for (const [, e] of reader.entities) {
+    if (e.type === 'IFCRELCONTAINEDINSPATIALSTRUCTURE' && e.attrs[5]?.type === 'ref') {
+      for (const r of e.attrs[4] ?? []) if (r?.type === 'ref' && !contained.has(r.id)) contained.set(r.id, e.attrs[5].id);
+    } else if (e.type === 'IFCRELAGGREGATES' && e.attrs[4]?.type === 'ref') {
+      for (const r of e.attrs[5] ?? []) if (r?.type === 'ref' && !parentOf.has(r.id)) parentOf.set(r.id, e.attrs[4].id);
+    } else if (e.type === 'IFCBUILDINGSTOREY') {
+      const name = typeof e.attrs[2] === 'string' && e.attrs[2].trim() ? e.attrs[2].trim() : 'Storey';
+      let z = 0;
+      if (reader.get(e.attrs[5])?.type === 'IFCLOCALPLACEMENT') z = placementMatrix(reader, e.attrs[5])[2][3];
+      else if (typeof e.attrs[9] === 'number') z = e.attrs[9] * reader.scale;
+      storeys.push({ entity: e, name, z_m: _r4(z) });
+    }
+  }
+  storeys.sort((a, b) => a.z_m - b.z_m);
+  const memo = new Map();
+  const up = (id, seen) => {
+    if (id == null || seen.has(id)) return null;
+    seen.add(id);
+    if (reader.entities.get(id)?.type === 'IFCBUILDINGSTOREY') return id;
+    return up(contained.get(id), seen) ?? up(parentOf.get(id), seen);
+  };
+  const storeyOf = (id) => {
+    if (!memo.has(id)) { const seen = new Set([id]); memo.set(id, up(contained.get(id), seen) ?? up(parentOf.get(id), seen)); }
+    return memo.get(id);
+  };
+  return { storeys, storeyOf };
+}
+
+/**
+ * Write each storey as groups/<id>.json (`storey-<name>`, as storeyManager._writeStorey); a storey group the bundle
+ * already has with the same name and elevation (to 1 mm) is reused, so importing a file again does not repeat its
+ * storeys; another file of that id moves the new one to `-2`, `-3`... Returns {list: [{id, name, z_m}], byEntity}.
+ */
+async function _writeStoreys(adapter, storeys) {
+  const list = [], byEntity = new Map(), taken = new Set();
+  for (const s of storeys) {
+    const base = `storey-${_slugify(s.name) || 'unnamed'}`;
+    let id = base;
+    for (let n = 2; ; n++) {
+      if (!taken.has(id)) {
+        let g = null;
+        try { g = await adapter.readJson(`groups/${id}.json`); } catch { /* free */ }
+        if (!g) {
+          await adapter.writeJson(`groups/${id}.json`, {
+            $schema: 'oebf://schema/0.1/group', id, type: 'Group', description: s.name, ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m,
+          });
+          break;
+        }
+        const z = g.z_m ?? g.elevation_m;
+        if (g.ifc_type === 'IfcBuildingStorey' && (g.name ?? g.description) === s.name && typeof z === 'number' && Math.abs(z - s.z_m) <= 0.001) break;
+      }
+      id = `${base}-${n}`;
+    }
+    taken.add(id);
+    byEntity.set(s.entity.id, id);
+    list.push({ id, name: s.name, z_m: s.z_m });
+  }
+  return { list, byEntity };
 }
 
 /**
@@ -436,7 +515,7 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
     symbol_id: symbols.get(key), host_element_id: wall.elemId, path_id: wall.pathId,
     path_position: _r4(box.position + box.width / 2),
     ...(openingId ? { opening_id: openingId } : { base_height_m: _r4(Math.max(box.sill, 0)) }),
-    parameter_overrides: {}, parent_group_id: '',
+    parameter_overrides: {}, parent_group_id: ctx.storeyIdOf?.(filler) || wall.storeyId || '',
     properties: ctx.properties(filler),
     provenance: _provenance(ctx.sourceFile, filler),
   });

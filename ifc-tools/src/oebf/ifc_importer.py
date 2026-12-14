@@ -46,7 +46,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     from_archicad = archicad.is_archicad(model)
     bundle = _bundle_props(project)
     details, grids, levels = _restore_bundle_extensions(bundle, out_dir)
-    group_id = (levels[0]["id"] if levels and isinstance(levels[0], dict) and "id" in levels[0] else DEFAULT_GROUP)
+    storeys = Storeys(model, levels)
+    group_id = storeys.default
 
     elements, slabs = [], []
     groups = {}     # group id -> ids of the entities it holds
@@ -84,11 +85,12 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
                 report.skipped(entity, "an OEBF export wrote it as an object; only doors and windows in openings are "
                                        "re-imported")
                 continue
-            elif _as_slab(entity, oebf_type) and _process_slab(entity, element_id, group_id, out_dir, rebuilt, source_file, slab_cuts):
-                kind, parent = "slab", group_id
-            elif _process_element(entity, element_id, _element_type(entity, oebf_type), group_id, out_dir, rebuilt,
-                                  cut_boxes, source_file):
-                kind, parent = "element", group_id
+            elif _as_slab(entity, oebf_type) and _process_slab(entity, element_id, storeys.of(entity), out_dir, rebuilt,
+                                                               source_file, slab_cuts):
+                kind, parent = "slab", storeys.of(entity)
+            elif _process_element(entity, element_id, _element_type(entity, oebf_type), storeys.of(entity), out_dir,
+                                  rebuilt, cut_boxes, source_file):
+                kind, parent = "element", storeys.of(entity)
             else:
                 report.skipped(entity, "its shape could not be read")
                 continue
@@ -106,7 +108,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
                                          bundle, slab_cuts)
 
     _write_manifest(out_dir, project_name)
-    _write_model(out_dir, elements, junctions, details, grids, levels, slabs=slabs, groups=groups, openings=openings, objects=objects)
+    _write_model(out_dir, elements, junctions, details, grids, storeys.levels, slabs=slabs, groups=groups, openings=openings,
+                 objects=objects)
     _write_profiles(bundle, out_dir)
     placeholder_used = rebuilt.placeholder_used
     _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used)
@@ -240,7 +243,61 @@ def _oebf_id(entity):
     return value if isinstance(value, str) and _SLUG.match(value) else None
 
 
-DEFAULT_GROUP = "storey-imported"
+DEFAULT_GROUP = "storey-imported"   # the storey of elements that are in no IfcBuildingStorey
+
+
+class Storeys:
+    """One storey group per IfcBuildingStorey, with its name and elevation (#299).
+
+    `levels` are the storeys an OEBF export recorded in OEBF_Bundle; an IFC storey with the same name and elevation is
+    that level again, so a round trip keeps its ids. `of(entity)` is the group of the storey that contains the entity
+    (through IfcRelContainedInSpatialStructure, a space or other spatial element under the storey, or the whole it is a
+    part of); an entity in no storey is in `default`: the first recorded level, else DEFAULT_GROUP."""
+
+    def __init__(self, model, levels=()):
+        self.levels = [{"id": lv["id"], "name": lv.get("name") or lv["id"], "elevation": float(lv["elevation"])}
+                       for lv in levels if isinstance(lv, dict) and isinstance(lv.get("id"), str) and _SLUG.match(lv["id"])
+                       and isinstance(lv.get("elevation"), (int, float))]
+        self.default = self.levels[0]["id"] if self.levels else DEFAULT_GROUP
+        self._group = {}   # IFC storey entity id -> group id
+        used, matched = {lv["id"] for lv in self.levels} | {DEFAULT_GROUP}, set()
+        for storey in model.by_type("IfcBuildingStorey"):
+            name = storey.Name or getattr(storey, "LongName", None) or "Storey"
+            z = _storey_elevation(storey)
+            level = next((lv for lv in self.levels if lv["id"] not in matched and lv["name"] == name
+                          and abs(lv["elevation"] - z) < 1e-3), None)
+            if level is None:
+                level = {"id": _fresh(f"storey-{_slugify(name) or 'unnamed'}", used), "name": name, "elevation": z}
+                self.levels.append(level)
+            matched.add(level["id"])
+            self._group[storey.id()] = level["id"]
+
+    def of(self, entity) -> str:
+        node, seen = entity, set()
+        while node is not None and node.id() not in seen:
+            seen.add(node.id())
+            if node.id() in self._group:
+                return self._group[node.id()]
+            node = _container(node) or ifc_element.get_aggregate(node)
+        return self.default
+
+
+def _container(entity):
+    try:
+        return ifc_element.get_container(entity)
+    except Exception:
+        return None
+
+
+def _storey_elevation(storey) -> float:
+    """Metres: the world height of the storey's placement (which places what it holds), else its Elevation, else 0."""
+    scale = rebuild.unit_scale(storey)
+    if storey.ObjectPlacement is not None:
+        try:
+            return round(float(ifcopenshell.util.placement.get_local_placement(storey.ObjectPlacement)[2][3]) * scale, 6)
+        except Exception:
+            pass
+    return round(float(storey.Elevation) * scale, 6) if storey.Elevation is not None else 0.0
 SCHEMA_DIR = Path(__file__).resolve().parents[3] / "spec" / "schema"
 
 
@@ -848,12 +905,22 @@ def _write_manifest(out_dir: Path, project_name: str) -> None:
 
 def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=()) -> None:
     groups = groups or {}
+    levels = [lv for lv in levels if isinstance(lv, dict) and "id" in lv and isinstance(lv.get("elevation"), (int, float))]
+    if DEFAULT_GROUP in groups or (not levels and (elements or slabs)):
+        levels.append({"id": DEFAULT_GROUP, "name": "Imported", "elevation": 0.0})
+    levels.sort(key=lambda lv: lv["elevation"])   # stable: storeys at one height keep the file's order
     storeys = [
         {"type": "Storey", "id": lv["id"], "description": lv.get("name", lv["id"]), "elevation": lv["elevation"], "children": list(groups.get(lv["id"], []))}
-        for lv in levels if isinstance(lv, dict) and "id" in lv and isinstance(lv.get("elevation"), (int, float))
+        for lv in levels
     ]
-    if not storeys and (elements or slabs):
-        storeys = [{"type": "Storey", "id": DEFAULT_GROUP, "description": "Imported", "elevation": 0.0, "children": list(groups.get(DEFAULT_GROUP, []))}]
+    # each storey is also a storey group, as the editor writes them, listed in order in model.json (#299)
+    for lv in levels:
+        if _SLUG.match(str(lv["id"])):
+            (out_dir / "groups" / f"{lv['id']}.json").write_text(json.dumps({
+                "$schema": "oebf://schema/0.1/group", "id": lv["id"], "type": "Group",
+                "description": lv.get("name", lv["id"]), "ifc_type": "IfcBuildingStorey",
+                "name": lv.get("name", lv["id"]), "z_m": lv["elevation"],
+            }, indent=2))
     model_data = {
         "hierarchy": {
             "type": "Project",
@@ -865,6 +932,7 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
                 }],
             }] if storeys else [],
         },
+        "storeys": [lv["id"] for lv in levels if _SLUG.match(str(lv["id"]))],
         "elements": elements,
         "slabs": list(slabs),
         "objects": list(objects),

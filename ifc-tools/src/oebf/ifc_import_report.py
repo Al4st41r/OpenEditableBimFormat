@@ -28,7 +28,7 @@ SKIPPED_CLASSES = (
 
 # Spatial structure: folded into the bundle's hierarchy rather than imported as entities of their own.
 FOLDED_CLASSES = (
-    ("IfcBuildingStorey", "the one imported storey (#299)"),
+    ("IfcBuildingStorey", "a storey group of its own (#299)"),
     ("IfcBuilding", "the bundle's building"),
     ("IfcSite", "the bundle's building"),
     ("IfcFacility", "the bundle's building"),

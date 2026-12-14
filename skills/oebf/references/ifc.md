@@ -41,7 +41,11 @@ property sets become element properties, with an `ifc/mapping.json` that sends t
 to the same sets on export. An element with no layer set but one material (or a profile
 set, a constituent set without fractions or a material list, which give their main
 material) gets a one-layer profile of its thickness. Anything the IFC does not hold falls
-back to a placeholder profile and material. Elements take the first level (or `storey-imported`) as `parent_group_id`,
+back to a placeholder profile and material. Each `IfcBuildingStorey` becomes a storey `Group`
+(`storey-<name>`, with its name and elevation `z_m`, listed in order in `model.json` `storeys`), and
+each element takes the storey that contains it as `parent_group_id`; the CLI puts elements in no storey
+in `storey-imported`, the editor leaves their `parent_group_id` empty. With the CLI, a storey an OEBF export
+recorded keeps its id,
 and a slab with a polyline outline becomes a `Slab` with a closed boundary path.
 An `IfcOpeningElement` that voids an imported wall becomes an `Opening` (position, width, height and
 sill read from its box), and the `IfcDoor` or `IfcWindow` that fills it becomes an `Object` with a box

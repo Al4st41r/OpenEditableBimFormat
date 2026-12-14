@@ -315,9 +315,13 @@ _ifcInput.addEventListener('change', async () => {
   const file = _ifcInput.files[0];
   if (!file || !adapter) return;
   statusBar.textContent = 'Importing IFC…';
+  // model.json is written here with the imported storeys: the automatic sync would rebuild the storey list from the
+  // storey manager, which does not know them until the reload (#299)
+  const wasHeld = _modelSyncHeld;
+  _modelSyncHeld = true;
   try {
     const text = await file.text();
-    const { projectName, elementIds, slabIds, openingIds, objectIds = [], materials } = await importIfcText(text, adapter, { sourceFile: file.name });
+    const { projectName, elementIds, slabIds, openingIds, objectIds = [], storeys = [], materials } = await importIfcText(text, adapter, { sourceFile: file.name });
 
     // Merge imported materials into library
     if (materials.length > 0) {
@@ -336,6 +340,13 @@ _ifcInput.addEventListener('change', async () => {
       model.slabs    = [...new Set([...(model.slabs    ?? []), ...slabIds])];
       if (openingIds.length) model.openings = [...new Set([...(model.openings ?? []), ...openingIds])];   // #181
       if (objectIds.length) model.objects = [...new Set([...(model.objects ?? []), ...objectIds])];   // doors and windows (#189)
+      if (storeys.length) {   // the file's storeys (#299), merged with the bundle's in level order as _applyFrame does
+        const existing = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name, z_m: s.z_m }));
+        const zOf = new Map([...existing, ...storeys].map((s) => [s.id, s.z_m]));
+        const ids = [...new Set([...(model.storeys ?? existing.map((s) => s.id)), ...storeys.map((s) => s.id)])];
+        model.storeys = ids.map((id, i) => ({ id, i })).sort((a, b) => (zOf.get(a.id) ?? 0) - (zOf.get(b.id) ?? 0) || a.i - b.i).map((s) => s.id);
+        if (model.hierarchy) model.hierarchy = syncHierarchyStoreys(model.hierarchy, [...existing, ...storeys]);
+      }
       return model;
     }, { hierarchy: { type: 'Project', id: 'project-root', description: projectName, children: [] }, elements: [], slabs: [], objects: [], arrays: [], junctions: [] });
 
@@ -344,7 +355,8 @@ _ifcInput.addEventListener('change', async () => {
     for (const id of slabIds)    if (!_modelState.slabs.includes(id))    _modelState.slabs.push(id);
 
     await _loadAndRenderBundle(adapter);
-    const imported = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} doors and windows` : ''} from ${file.name}`;
+    _modelSyncHeld = wasHeld;   // the storey manager has the new storeys now
+    const imported = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} doors and windows` : ''}${storeys.length ? `, ${storeys.length} storey${storeys.length === 1 ? '' : 's'}` : ''} from ${file.name}`;
     statusBar.textContent = imported;
     // Offer the junction survey when walls came in (#129): review the distinct junctions, then model their details
     const imports = new Set(elementIds);
@@ -355,6 +367,8 @@ _ifcInput.addEventListener('change', async () => {
     }
   } catch (e) {
     _reportError(`IFC import error: ${e.message}`);
+  } finally {
+    _modelSyncHeld = wasHeld;
   }
   _ifcInput.value = '';
 });
