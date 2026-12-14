@@ -6,7 +6,8 @@
  *
  *   { "type": "plane", "height_at_start_m": 2.4, "height_at_end_m": 5.1 }
  *     heights above the path's first and last points; the plane runs straight between them and is level at right
- *     angles to the line joining them in plan (the common case: the slope runs along the wall).
+ *     angles to the line joining them in plan (the common case: the slope runs along the wall). On a path with no
+ *     horizontal run (a post) it is a level plane at the start height (#288).
  *   { "type": "plane", "point": {x, y, z}, "normal": {x, y, z} }
  *     any plane, in model coordinates; the normal points up, out of the wall.
  *
@@ -45,8 +46,8 @@ const applies = (p, x, y) => !p.boundary || insidePolygon(p.boundary, x, y);
 
 /**
  * The element's top as world planes { point: [x,y,z], n: [a,b,c], boundary? } with c > 0 (the normal points up) and
- * `boundary` a plan polygon [[x, y], ...] for a bounded plane. Planes that are vertical, or a start/end form on a path
- * whose ends coincide in plan, are left out.
+ * `boundary` a plan polygon [[x, y], ...] for a bounded plane. Vertical planes are left out. A start/end form on a path
+ * whose ends coincide in plan (a post) is a level plane at the start height (#288).
  * @param {object|object[]|undefined} top - element.top
  * @param {Array<{x,y,z}>} pathPoints - the element's path, before offsets
  * @returns {Array<{point:number[], n:number[]}>}
@@ -73,7 +74,8 @@ export function topPlanes(top, pathPoints) {
     const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
     const z0 = (a.z ?? 0) + h0, z1 = (b.z ?? 0) + h1;
     if (!(L > 1e-9)) {
-      if (Math.abs(z0 - z1) < 1e-9) out.push(withBoundary({ point: [a.x, a.y, z0], n: [0, 0, 1] }, t));
+      // no horizontal run (a post): level at the start height; height_at_end_m is not used (#288)
+      out.push(withBoundary({ point: [a.x, a.y, z0], n: [0, 0, 1] }, t));
       continue;
     }
     const slope = (z1 - z0) / L;

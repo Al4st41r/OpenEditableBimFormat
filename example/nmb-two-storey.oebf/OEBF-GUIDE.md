@@ -219,7 +219,8 @@ How the optional sweep fields behave:
 - `top` (optional): a sloping top, for a gable, a wall under a mono-pitch roof or a raking
   parapet. `{"type": "plane", "height_at_start_m": 2.4, "height_at_end_m": 5.1}` gives the
   height in metres above the path's first and last points; the top runs straight between
-  them and is level across the wall. For any other plane give a point on it and its normal,
+  them and is level across the wall. On a path with no horizontal run (a post) the top is
+  level at the start height. For any other plane give a point on it and its normal,
   in model coordinates: `{"type": "plane", "point": {"x": 0, "y": 0, "z": 2.4}, "normal":
   {"x": -0.45, "y": 0, "z": 0.89}}`. A list of planes gives a gable: the lowest plane wins at
   each point, so two planes that cross over the wall make a ridge there. When `top` is

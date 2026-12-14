@@ -3,7 +3,8 @@
 `top` is one plane or a list of planes; the wall's top is the lowest of them at each point in plan, and it sets the
 wall's height. A plane is either {"type": "plane", "height_at_start_m", "height_at_end_m"} (heights above the path's
 first and last points, the plane running straight between them and level at right angles to the line joining them in
-plan) or {"type": "plane", "point": {x, y, z}, "normal": {x, y, z}} in model coordinates.
+plan; on a path with no horizontal run, a post, it is level at the start height, #288) or {"type": "plane", "point":
+{x, y, z}, "normal": {x, y, z}} in model coordinates.
 
 Either form may carry a `boundary` (#222): a plan polygon [{x, y}, ...] in model coordinates, at least three points.
 The plane then applies only inside it (an IfcPolygonalBoundedHalfSpace with a vertical prism). The top at a point is
@@ -72,8 +73,7 @@ def planes(top, first, last):
         length = math.hypot(dx, dy)
         z0, z1 = first[2] + h0, last[2] + h1
         if length < 1e-9:
-            if abs(z0 - z1) < 1e-9:
-                out.append(((first[0], first[1], z0), (0.0, 0.0, 1.0), _boundary(t)))
+            out.append(((first[0], first[1], z0), (0.0, 0.0, 1.0), _boundary(t)))
             continue
         slope = (z1 - z0) / length
         n = (-slope * dx / length, -slope * dy / length, 1.0)
