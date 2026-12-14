@@ -194,3 +194,7 @@ done
 If a file is not at the repository root at that commit, find its path in the repository and adjust the URL.
 
 `Ifc4_Revit_ARC.ifc` (13 MB) and `Ifc4_Revit_STR.ifc` (11 MB) need about 1 GB of memory and one to two minutes each. Their tests run only with `OEBF_SLOW=1`.
+
+## Import certification gap analysis
+
+All ten Simple-Scene models in the three schema versions (these nine files and 21 more, not committed) were measured against the full criteria list in `docs/research/2026-12-14-ifc-import-certification-gaps.md`, with issues #319 to #331. The space skip reason above cites #300; the space entity is #302 (#331).
