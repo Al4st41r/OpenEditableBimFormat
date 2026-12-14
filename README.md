@@ -2,7 +2,8 @@
 
 [![CI](https://github.com/Al4st41r/OpenEditableBimFormat/actions/workflows/ci.yml/badge.svg)](https://github.com/Al4st41r/OpenEditableBimFormat/actions/workflows/ci.yml)
 [![Software Licence: Apache-2.0](https://img.shields.io/badge/code-Apache--2.0-blue.svg)](LICENSE)
-[![Format Licence: CC0](https://img.shields.io/badge/format-CC0%201.0-lightgrey.svg)](spec/schema/LICENSE)
+[![Schemas Licence: Apache-2.0](https://img.shields.io/badge/schemas-Apache--2.0-blue.svg)](spec/LICENSE.md)
+[![Specification Licence: CC BY 4.0](https://img.shields.io/badge/spec%20text-CC%20BY%204.0-lightgrey.svg)](LICENSE-docs)
 [![Live Apps](https://img.shields.io/badge/try%20live-architools.drawingtable.net-2a6f97.svg)](https://architools.drawingtable.net/oebf/editor.html?demo=nmb-two-storey)
 
 An open, plain-text BIM bundle format (JSON and SVG) with path-first geometry, first-class construction details and junctions, and direct editing tools for people and language models.
@@ -129,7 +130,7 @@ OEBF models walls, slabs, doors and windows (CSG openings), structural grids, pa
 
 ### Can I use OEBF in commercial or closed-source software?
 
-Yes. The JSON schemas, editing guide template, command vocabulary and example bundles are dedicated to the public domain under CC0 1.0, so anyone can read, write or implement OEBF under any licence with no attribution required. The viewer, editor and CLI code are licensed under Apache-2.0, which includes an explicit patent grant.
+Yes. The code and the JSON schemas are licensed under Apache-2.0, which permits commercial and closed-source use and includes an express patent grant. The specification text (the format guide) and the documentation are licensed under CC BY 4.0: you can copy and adapt them if you give attribution. The bundles you author are your own data.
 
 ---
 
@@ -155,6 +156,7 @@ uv run oebf mcp ../example/terraced-house.oebf               # MCP server on std
 
 ## Documentation and Contributing
 
+- [Specification site](https://al4st41r.github.io/OpenEditableBimFormat/) — getting started, the format guide, an entity reference generated from the schemas, and the schemas at stable URLs (`https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/<name>.schema.json`, catalogue at `schema/catalog.json`) for editor autocompletion.
 - [Bundle and repository layout](docs/bundle-layout.md) — entity directories, schemas and codebase map.
 - [Agent Skill and llms.txt](docs/agent-skill.md) — installing and updating the AI agent skill.
 - [MCP server](docs/mcp.md) — running `oebf mcp` with Claude Code or other MCP clients.
@@ -194,12 +196,11 @@ uv run oebf mcp ../example/terraced-house.oebf               # MCP server on std
 
 ## Licence
 
-OEBF uses separate licences for the software, the file format and the documentation:
-
 | Part | Licence | File |
 |---|---|---|
-| Software (`viewer/`, `ifc-tools/`, `live-server/`, `desktop/`, `scripts/`) | [Apache-2.0](LICENSE) | `LICENSE` |
-| Format (`spec/schema/`, `spec/OEBF-GUIDE-template.md`, `spec/commands.json`, `example/`) | [CC0 1.0](spec/schema/LICENSE) (public domain) | `spec/schema/LICENSE`, `example/LICENSE` |
-| Documentation (`docs/`, `README.md`, `CONTRIBUTING.md`) | [CC BY 4.0](docs/LICENSE) | `docs/LICENSE` |
+| Code (`viewer/`, `ifc-tools/`, `live-server/`, `desktop/`, `scripts/`) | [Apache-2.0](LICENSE) | `LICENSE` |
+| JSON schemas and vocabularies (`spec/schema/`, `spec/commands.json`, `spec/validation-codes.json`) and example bundles (`example/`) | [Apache-2.0](LICENSE) | `LICENSE` |
+| Specification text (`spec/OEBF-GUIDE-template.md` and its copies: `OEBF-GUIDE.md` in each bundle, `skills/oebf/`, `llms.txt`) | [CC BY 4.0](LICENSE-docs) | `LICENSE-docs` |
+| Documentation (`docs/`, `README.md`, `CONTRIBUTING.md`) | [CC BY 4.0](LICENSE-docs) | `LICENSE-docs` |
 
-The schemas and guide are copied into every bundle. Because they are public domain, any `.oebf` bundle you create is your own data with no licence notice or attribution required.
+[`spec/LICENSE.md`](spec/LICENSE.md) gives the licence of each file in `spec/`. The schema and guide copies inside a bundle keep these licences; the rest of a bundle is your own data.

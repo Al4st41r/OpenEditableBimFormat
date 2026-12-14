@@ -1,6 +1,6 @@
 {
   "name": "oebf-viewer",
-  "version": "0.2.207",
+  "version": "0.2.208",
   "description": "Three.js viewer for OEBF building models",
   "license": "Apache-2.0",
   "type": "module",
@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",
+    "marked": "^18.4.1",
     "vite": "6.4.5",
     "vitest": "^4.1.12"
   }

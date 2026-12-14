@@ -67,10 +67,9 @@ cd ../ifc-tools && uv run pytest
 
 ## Licence
 
-OEBF uses three licences according to the part of the repository:
+OEBF uses two licences according to the part of the repository:
 
-- Software (`viewer/`, `ifc-tools/`, `live-server/`, `desktop/`, `scripts/`): Apache-2.0 (`LICENSE`).
-- Format schemas, guide template, command vocabulary and example bundles (`spec/schema/`, `spec/OEBF-GUIDE-template.md`, `spec/commands.json`, `example/`): CC0 1.0 (`spec/schema/LICENSE`, `example/LICENSE`).
-- Documentation (`docs/`, `README.md`, `CONTRIBUTING.md`): CC BY 4.0 (`docs/LICENSE`).
+- Code (`viewer/`, `ifc-tools/`, `live-server/`, `desktop/`, `scripts/`), JSON schemas and vocabularies (`spec/schema/`, `spec/commands.json`, `spec/validation-codes.json`) and example bundles (`example/`): Apache-2.0 (`LICENSE`).
+- Specification text (`spec/OEBF-GUIDE-template.md` and the files generated from it) and documentation (`docs/`, `README.md`, `CONTRIBUTING.md`): CC BY 4.0 (`LICENSE-docs`).
 
 By submitting a contribution, you agree that it is licensed under the licence of the part of the repository you modify.

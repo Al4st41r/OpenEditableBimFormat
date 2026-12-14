@@ -1,3 +1,25 @@
+OEBF documentation and specification text licence
+==================================================
+
+Copyright 2026 the OEBF contributors.
+
+This licence (Creative Commons Attribution 4.0 International, CC BY 4.0)
+applies to the specification text and the documentation:
+
+- spec/OEBF-GUIDE-template.md, and every copy of it (OEBF-GUIDE.md in a
+  bundle, the generated Agent Skill in skills/oebf/ and llms.txt);
+- docs/;
+- README.md and CONTRIBUTING.md.
+
+The code, the JSON schemas (spec/schema/), the machine-readable vocabularies
+(spec/commands.json, spec/validation-codes.json) and the example bundles
+(example/) are licensed under the Apache License, Version 2.0. See LICENSE.
+
+Attribution: "Open Editable BIM Format (OEBF),
+https://github.com/Al4st41r/OpenEditableBimFormat, CC BY 4.0".
+
+-----------------------------------------------------------------------
+
 Attribution 4.0 International
 
 =======================================================================

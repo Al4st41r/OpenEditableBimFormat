@@ -37,3 +37,4 @@ prompt-history.md
 
 # IFC sample files with no licence: used locally by ifc-tools tests, must never be committed
 ifc-tools/tests/fixtures/unlicensed/
+_site/
