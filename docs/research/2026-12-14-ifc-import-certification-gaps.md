@@ -9,6 +9,7 @@
 - With `importIfcText` from `viewer/src/ifc/ifcImporter.js` (browser importer) in Node, into an in-memory adapter, the result written out as a bundle directory.
 
 Each source file was read with IfcOpenShell to count what it holds against each criterion (styles, materials, property and quantity sets, classifications, aggregations, groups, spaces, georeferencing, spatial structure). Each bundle was read back and compared, product by GlobalId. The ten IFC4 files were also imported in turn into one browser bundle. The scripts were kept outside the repository; the nine Building files are in `ifc-tools/tests/fixtures/buildingsmart/` (#298), the other 21 were downloaded to a temporary folder.
+
 **Issues filed:** #319 to #331; one comment on #317.
 
 Statements marked **Inference** are this review's judgement, not measured fact.
