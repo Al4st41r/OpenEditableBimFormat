@@ -306,5 +306,5 @@ def test_a_slab_opening_with_no_shape_is_skipped_with_a_warning(tmp_path, capsys
     ifcopenshell.api.feature.add_feature(ifc, feature=opening, element=slab)
     out = _import(ifc, tmp_path)
     assert slab_openings(out) == [] and "openings" not in load(out / "model.json")
-    assert "skipped opening Shapeless in slab" in capsys.readouterr().out
+    assert "skipped IfcOpeningElement Shapeless: its plan outline in the slab" in capsys.readouterr().out
     assert validate_bundle(out) == []

@@ -15,6 +15,7 @@ from . import archicad_import as archicad
 from . import ifc_reconstruct as rebuild
 from . import ifc_shapes as shapes
 from . import wall_top
+from .ifc_import_report import ImportReport
 
 
 IFC_TO_OEBF = {
@@ -24,7 +25,7 @@ IFC_TO_OEBF = {
     "IfcBeam": "IfcBeam",
     "IfcColumn": "IfcColumn",
     "IfcRoof": "IfcRoof",
-    "IfcCovering": "IfcSlab",   # only MEMBRANE coverings, see _is_membrane_covering
+    "IfcCovering": "IfcSlab",   # a flat covering is a Slab (a MEMBRANE one a membrane slab); others an IfcCovering element
 }
 
 
@@ -54,29 +55,47 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     rebuilt = Rebuilt()   # profiles and property mappings rebuilt from IFC made by other tools
     cut_boxes = {}        # element id -> world points of the solids a boolean cut out of it
     slab_cuts = {}        # slab id -> plan rings (world metres) of the upright solids a boolean cut out of it (#258)
+    report = ImportReport(str(source_file), model.schema)
+    source_file.report = report
     proxies = ([(p, archicad.proxy_type(p)) for p in model.by_type("IfcBuildingElementProxy")] if from_archicad else [])
     proxies = [(p, t) for p, t in proxies if t]
     groups_of_work = [(ifc_type, oebf_type, model.by_type(ifc_type)) for ifc_type, oebf_type in IFC_TO_OEBF.items()]
     groups_of_work += [("IfcBuildingElementProxy", oebf_type, [p for p, t in proxies if t == oebf_type])
                        for oebf_type in dict.fromkeys(t for _, t in proxies)]
-    for ifc_type, oebf_type, entities in groups_of_work:
+    done = {e.id() for _, _, entities in groups_of_work for e in entities}
+    # every other element with a body of its own: footings, stairs, railings, members, plates, furniture... (#298)
+    groups_of_work += [(None, None, [e for e in _other_elements(model, done, report)])]
+    used_element_ids, seen = set(), set()
+    for ifc_type, group_type, entities in groups_of_work:
         for entity in entities:
-            if ifc_type == "IfcCovering" and not _is_membrane_covering(entity):
+            if entity.id() in seen:   # by_type("IfcWall") also returns each IfcWallStandardCase
                 continue
-            element_id = _oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4()))
+            seen.add(entity.id())
+            oebf_type = group_type or _OEBF_TYPE.get(entity.is_a(), entity.is_a())
+            element_id = _fresh(_oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4())), used_element_ids)
             restored = _restore_entity(bundle, element_id, out_dir, _provenance(entity, source_file))
             if restored:
                 kind, parent = restored
                 _warn_if_moved(entity, element_id, out_dir, kind)
-            elif oebf_type == "IfcSlab" and _process_slab(entity, element_id, group_id, out_dir, rebuilt, source_file, slab_cuts):
+            elif ifc_type is not None and not _has_body(entity) and _parts(entity):
+                report.folded(entity, f"its {len(_parts(entity))} parts")   # a roof made of slabs, say
+                continue
+            elif ifc_type is None and _oebf_id(entity):
+                report.skipped(entity, "an OEBF export wrote it as an object; only doors and windows in openings are "
+                                       "re-imported")
+                continue
+            elif _as_slab(entity, oebf_type) and _process_slab(entity, element_id, group_id, out_dir, rebuilt, source_file, slab_cuts):
                 kind, parent = "slab", group_id
-            elif _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, cut_boxes, source_file):
+            elif _process_element(entity, element_id, _element_type(entity, oebf_type), group_id, out_dir, rebuilt,
+                                  cut_boxes, source_file):
                 kind, parent = "element", group_id
             else:
+                report.skipped(entity, "its shape could not be read")
                 continue
             (slabs if kind == "slab" else elements).append(element_id)
             groups.setdefault(parent, []).append(element_id)
             imported[element_id] = entity
+            report.imported(entity, kind, element_id)
 
     if from_archicad:
         done = sum(1 for p, _ in proxies if p in imported.values())
@@ -94,6 +113,77 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     if placeholder_used:
         _write_placeholder_profile(out_dir)
     rebuilt.write(out_dir)
+    for entity in imported.values():
+        # the parts of an imported element (a wall written as parts, #202) are in it
+        for rel in getattr(entity, "IsDecomposedBy", None) or ():
+            for part in rel.RelatedObjects or ():
+                report.folded(part, f"{entity.is_a()} {_oebf_id(entity) or entity.GlobalId}")
+    report.finish(model)
+    return report
+
+
+# The OEBF ifc_type an element of another class is imported with
+_OEBF_TYPE = {"IfcWallStandardCase": "IfcWall", "IfcWallElementedCase": "IfcWall", "IfcSlabStandardCase": "IfcSlab",
+              "IfcSlabElementedCase": "IfcSlab", "IfcBeamStandardCase": "IfcBeam", "IfcColumnStandardCase": "IfcColumn",
+              "IfcMemberStandardCase": "IfcMember", "IfcPlateStandardCase": "IfcPlate"}
+
+# Element classes handled elsewhere: doors and windows with the openings they fill, openings with their hosts
+_HANDLED_LATER = ("IfcDoor", "IfcWindow", "IfcOpeningElement")
+
+
+def _other_elements(model, done, report):
+    """The elements of the classes IFC_TO_OEBF does not list that can be imported as an element of their own: not a
+    door, window or opening (handled with the openings), nor a class skipped by design (reinforcement, a virtual
+    element), nor an aggregate with no body of its own (folded into its parts, which are imported themselves), nor a
+    part of an element that has a body (folded into it). One with no body at all is skipped."""
+    from .ifc_import_report import skip_reason
+    out = []
+    for entity in model.by_type("IfcElement"):
+        if entity.id() in done or any(entity.is_a(c) for c in _HANDLED_LATER) or entity.is_a("IfcFeatureElementSubtraction"):
+            continue
+        reason = skip_reason(entity)
+        if reason:
+            report.skipped(entity, reason)
+            continue
+        whole = _whole(entity)
+        if whole is not None and _has_body(whole):
+            report.folded(entity, f"{whole.is_a()} {whole.Name or whole.GlobalId}")
+            continue
+        if not _has_body(entity):
+            parts = _parts(entity)
+            if parts:
+                report.folded(entity, f"its {len(parts)} part{'s' if len(parts) != 1 else ''}")
+            else:
+                report.skipped(entity, "it has no body shape")
+            continue
+        out.append(entity)
+    return out
+
+
+def _parts(entity) -> list:
+    return [p for rel in getattr(entity, "IsDecomposedBy", None) or () for p in rel.RelatedObjects or ()]
+
+
+def _whole(entity):
+    """The element this one is aggregated into, or None."""
+    for rel in getattr(entity, "Decomposes", None) or ():
+        if rel.is_a("IfcRelAggregates") and rel.RelatingObject.is_a("IfcElement"):
+            return rel.RelatingObject
+    return None
+
+
+def _has_body(entity) -> bool:
+    return any(not item.is_a("IfcCurve") for item, _, _ in rebuild.body_items(entity))
+
+
+def _as_slab(entity, oebf_type) -> bool:
+    """Read as a Slab (a closed outline extruded) first: slabs, roofs written as slabs, and coverings (#298)."""
+    return oebf_type == "IfcSlab" or entity.is_a("IfcCovering")
+
+
+def _element_type(entity, oebf_type) -> str:
+    """The ifc_type of an element read by sweeping: a covering that is not a flat outline stays an IfcCovering."""
+    return "IfcCovering" if entity.is_a("IfcCovering") else oebf_type
 
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -103,8 +193,25 @@ _GLOBAL_ID = re.compile(r"^[0-9A-Za-z_$]{22}$")
 
 
 class _Source(str):
-    """The source file name, carrying the authoring application the file names (#132) to every _provenance call."""
+    """The source file name, carrying the authoring application the file names (#132) to every _provenance call, and
+    the import report (#298) to every place that imports or skips a product."""
     application = None
+    report = None
+
+
+def _skip(source_file, entity, reason, detail=None) -> None:
+    """A product that is not imported: into the import report (#298), which prints the warning, else printed."""
+    report = getattr(source_file, "report", None)
+    if report is not None:
+        report.skipped(entity, reason, detail)
+    else:
+        print(f"  Warning: skipped {_label(entity)}: {reason}" + (f" ({detail})" if detail else ""))
+
+
+def _record(source_file, entity, kind, oebf_id) -> None:
+    report = getattr(source_file, "report", None)
+    if report is not None:
+        report.imported(entity, kind, oebf_id)
 
 
 def _provenance(entity, source_file) -> dict:
@@ -552,7 +659,7 @@ def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, 
         (out_dir / "elements" / f"{element_id}.json").write_text(json.dumps(elem_data, indent=2))
         return element_id
     except Exception as exc:
-        print(f"  Warning: could not process {entity.is_a()} {entity.GlobalId}: {exc}")
+        _skip(source_file, entity, "its shape could not be read", str(exc))
         return None
 
 
@@ -591,7 +698,8 @@ def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None,
         "type": "Slab",
         "description": archicad.description(entity, "IfcSlab"),
         "ifc_type": "IfcSlab",
-        **({"function": "membrane"} if _is_membrane_covering(entity) else {}),
+        **({"function": "membrane"} if _is_membrane_covering(entity) else
+           {"function": "finish"} if entity.is_a("IfcCovering") else {}),
         "boundary_path_id": path_id,
         "thickness_m": round(thickness, 4),
         "material_id": _slab_material(entity, rebuilt),
@@ -861,7 +969,16 @@ def _unused_id(oebf_id, fallback, used, entity):
     (an arrayed object exports several IFC instances under one OebfId). Adds the id returned to `used`."""
     if oebf_id and oebf_id in used:
         print(f"  Warning: {_label(entity)}: id {oebf_id} is already used in this import; using {fallback}")
-    chosen = oebf_id if oebf_id and oebf_id not in used else fallback
+    return _fresh(oebf_id if oebf_id and oebf_id not in used else fallback, used)
+
+
+def _fresh(oebf_id, used):
+    """`oebf_id`, or it with -2, -3... when this import has used it: ids made from GlobalIds are lower case, so two
+    GlobalIds that differ only in case would otherwise write the same file. Adds the id returned to `used`."""
+    chosen, n = oebf_id, 1
+    while chosen in used:
+        n += 1
+        chosen = f"{oebf_id}-{n}"
     used.add(chosen)
     return chosen
 
@@ -993,14 +1110,16 @@ def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file):
     provenance = _provenance(opening, source_file) if source_file else None
     fillers = [f.RelatedBuildingElement for f in (getattr(opening, "HasFillings", None) or [])]
     for filler in fillers:
-        print(f"  Warning: {_label(filler)} fills an opening in slab {slab_id}; doors and windows in slabs are not imported yet")
+        _skip(source_file, filler, "it fills an opening in a slab; doors and windows in slabs are not imported yet", f"slab {slab_id}")
     if _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance):
+        _record(source_file, opening, "opening", opening_id)
         return opening_id
     ring = _opening_ring(opening)
     if ring is None:
-        print(f"  Warning: skipped opening {opening.Name or opening.GlobalId} in slab {slab_id}: its plan outline cannot be read")
+        _skip(source_file, opening, "its plan outline in the slab cannot be read", f"slab {slab_id}")
         return None
     _write_slab_opening(out_dir, opening_id, opening.Name, slab_id, ring, fillers[0].is_a() if fillers else None, provenance)
+    _record(source_file, opening, "opening", opening_id)
     return opening_id
 
 
@@ -1017,7 +1136,11 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
     openings, objects, symbols, placed_fillers, used_ids = [], [], {}, set(), set()
     for rel in model.by_type("IfcRelVoidsElement"):
         wall_id = host_id.get(rel.RelatingBuildingElement.id())
+        if wall_id is None:   # a host folded into its parts (a roof made of one slab, #298) lends the cut to its part
+            in_parts = {host_id[p.id()] for p in _parts(rel.RelatingBuildingElement) if p.id() in host_id}
+            wall_id = in_parts.pop() if len(in_parts) == 1 else None
         if wall_id is None:
+            _skip(source_file, rel.RelatedOpeningElement, "the element it cuts was not imported", _label(rel.RelatingBuildingElement))
             continue
         if _read_slab(out_dir, wall_id) is not None:
             opening_id = _import_slab_void(rel, wall_id, out_dir, used_ids, bundle, source_file)
@@ -1028,20 +1151,23 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
         opening = rel.RelatedOpeningElement
         wall, path = _read_wall(out_dir, wall_id)
         if wall is None:
+            _skip(source_file, opening, "the element it cuts could not be read back", wall_id)
             continue
         points = _points(opening)
         placed = rebuild.place_on_path(points, path["segments"]) if points is not None else None
         if not placed or placed["width"] < 1e-3 or placed["height"] < 1e-3:
-            print(f"  Warning: skipped opening {opening.Name or opening.GlobalId}: its shape is not a box the importer can place")
+            _skip(source_file, opening, "its shape is not a box the importer can place")
             continue
         fillers = [f.RelatedBuildingElement for f in (getattr(opening, "HasFillings", None) or []) if f.RelatedBuildingElement.is_a() in _FILLERS]
         opening_id = _unused_id(_oebf_id(opening), f"opening-{_slugify(opening.GlobalId or str(uuid.uuid4()))}", used_ids, opening)
         _write_opening(out_dir, opening_id, opening.Name, wall_id, wall, placed, fillers[0].is_a() if fillers else None,
                        _provenance(opening, source_file) if source_file else None)
         openings.append(opening_id)
+        _record(source_file, opening, "opening", opening_id)
         for filler in fillers:
             object_id = _import_filler(filler, opening_id, placed, wall_id, wall, path, symbols, out_dir, source_file, used_ids, rebuilt)
             if object_id:
+                _record(source_file, filler, "object", object_id)
                 placed_fillers.add(filler.id())
                 objects.append(object_id)
                 groups.setdefault(wall.get("parent_group_id", group_id), []).append(object_id)
@@ -1073,12 +1199,13 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
         points = _points(filler)
         host = _host_wall(points, walls, rebuilt, out_dir) if points is not None else None
         if host is None:
-            print(f"  Warning: skipped {_label(filler)}: it is in no opening and stands in no imported wall, so it has no host")
+            _skip(source_file, filler, "it is in no opening and stands in no imported wall, so it has no host")
             continue
         wall_id, placed = host
         wall, path = walls[wall_id]
         object_id = _import_filler(filler, None, placed, wall_id, wall, path, symbols, out_dir, source_file, used_ids, rebuilt)
         if object_id:
+            _record(source_file, filler, "object", object_id)
             objects.append(object_id)
             groups.setdefault(wall.get("parent_group_id", group_id), []).append(object_id)
     return openings, objects

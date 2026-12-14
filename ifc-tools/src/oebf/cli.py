@@ -11,10 +11,20 @@ def cli():
 @cli.command()
 @click.argument("ifc_file", type=click.Path(exists=True))
 @click.option("--output", "-o", required=True, help="Output .oebf bundle directory")
-def ifc_import(ifc_file, output):
-    """Import an IFC file into an OEBF bundle."""
+@click.option("--json", "as_json", is_flag=True,
+              help="Print the import report (what each IFC product became) as JSON; warnings go to stderr")
+def ifc_import(ifc_file, output, as_json):
+    """Import an IFC file into an OEBF bundle, and report what each IFC class became."""
+    import contextlib
+    import json
+    import sys
     from .ifc_importer import import_ifc
-    import_ifc(Path(ifc_file), Path(output))
+    with contextlib.redirect_stdout(sys.stderr) if as_json else contextlib.nullcontext():
+        report = import_ifc(Path(ifc_file), Path(output))
+    if as_json:
+        click.echo(json.dumps({"output": output, **report.to_dict()}, indent=2, ensure_ascii=False))
+        return
+    click.echo(report.table())
     click.echo(f"Imported {ifc_file} → {output}")
 
 

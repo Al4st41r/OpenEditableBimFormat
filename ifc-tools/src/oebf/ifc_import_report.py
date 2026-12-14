@@ -1,0 +1,163 @@
+"""What each IFC product became on import (#298): imported as an OEBF entity, folded into another, or skipped with a
+reason. Every IfcProduct in the file gets exactly one outcome, so the summary per class accounts for all of them.
+
+Outcomes:
+- imported: written as an OEBF element, slab, object or opening (`as` names which).
+- folded: not written itself, but held by what was: a storey, a stair whose flights were imported, a wall's parts.
+- skipped: not imported; `reason` says why, and a warning is printed.
+"""
+
+from collections import Counter
+
+# Warnings printed per (class, reason) before the rest are counted in one line: a structural model can hold
+# thousands of reinforcing bars, all skipped for the same reason. The JSON report lists every product.
+WARNINGS_PER_REASON = 10
+
+# Classes that are never imported, with the reason. Checked with is_a(), so a subclass takes its parent's reason.
+SKIPPED_CLASSES = (
+    ("IfcSpace", "OEBF has no space entity yet (#300)"),
+    ("IfcSpatialZone", "OEBF has no space or zone entity yet (#300)"),
+    ("IfcReinforcingElement", "reinforcement (bars, mesh, tendons) is not imported"),
+    ("IfcVirtualElement", "a virtual element is a boundary with no material"),
+    ("IfcPort", "a port is a connection point with no shape"),
+    ("IfcAnnotation", "annotation is drawing content, not part of the model"),
+    ("IfcGrid", "IFC grids are not read; an OEBF export's grids come back from its OEBF_Bundle record"),
+    ("IfcStructuralItem", "structural analysis items are not imported"),
+    ("IfcProjectionElement", "projections are not imported; only openings cut a host"),
+)
+
+# Spatial structure: folded into the bundle's hierarchy rather than imported as entities of their own.
+FOLDED_CLASSES = (
+    ("IfcBuildingStorey", "the one imported storey (#299)"),
+    ("IfcBuilding", "the bundle's building"),
+    ("IfcSite", "the bundle's building"),
+    ("IfcFacility", "the bundle's building"),
+    ("IfcFacilityPart", "the bundle's building"),
+    ("IfcSpatialStructureElement", "the bundle's building"),
+)
+
+
+def skip_reason(entity):
+    for cls, reason in SKIPPED_CLASSES:
+        if _is_a(entity, cls):
+            return reason
+    return None
+
+
+def folded_into(entity):
+    for cls, into in FOLDED_CLASSES:
+        if _is_a(entity, cls):
+            return into
+    return None
+
+
+def _is_a(entity, cls) -> bool:
+    try:
+        return entity.is_a(cls)
+    except Exception:   # a class name the file's schema does not have
+        return False
+
+
+class ImportReport:
+    def __init__(self, source: str, schema: str | None = None):
+        self.source = source
+        self.schema = schema
+        self._outcomes = {}   # entity id -> dict
+        self._warned = Counter()
+
+    def _set(self, entity, outcome: dict) -> None:
+        key = entity.id()
+        previous = self._outcomes.get(key)
+        # An import wins over anything recorded before it (a product folded or skipped by one pass and placed by a
+        # later one); otherwise the first outcome stands.
+        if previous is None or (outcome["outcome"] == "imported" and previous["outcome"] != "imported"):
+            self._outcomes[key] = {
+                "ifc_class": entity.is_a(),
+                "global_id": getattr(entity, "GlobalId", None),
+                "name": getattr(entity, "Name", None),
+                **outcome,
+            }
+
+    def has(self, entity) -> bool:
+        return entity.id() in self._outcomes
+
+    def imported(self, entity, kind: str, oebf_id: str) -> None:
+        """`kind` is element, slab, object or opening."""
+        self._set(entity, {"outcome": "imported", "as": kind, "id": oebf_id})
+
+    def folded(self, entity, into: str) -> None:
+        self._set(entity, {"outcome": "folded", "into": into})
+
+    def skipped(self, entity, reason: str, detail: str | None = None) -> None:
+        """Record a product that is not imported, and print a warning for it. The summary groups products by
+        `reason`, so it names no product; `detail` (the host, say) goes with this product only."""
+        if self.has(entity):
+            return
+        self._set(entity, {"outcome": "skipped", "reason": reason, **({"detail": detail} if detail else {})})
+        key = (entity.is_a(), reason)
+        self._warned[key] += 1
+        if self._warned[key] <= WARNINGS_PER_REASON:
+            label = f"{entity.is_a()} {getattr(entity, 'Name', None) or getattr(entity, 'GlobalId', None) or '#' + str(entity.id())}"
+            print(f"  Warning: skipped {label}: {reason}" + (f" ({detail})" if detail else ""))
+
+    def finish(self, model) -> None:
+        """Give every IfcProduct not yet accounted for an outcome: folded for the spatial structure, skipped (with the
+        reason its class has, or 'not imported') for the rest. Prints the count of warnings held back."""
+        for product in model.by_type("IfcProduct"):
+            if self.has(product):
+                continue
+            reason = skip_reason(product)   # before folded_into: an IfcSpace is spatial structure in IFC2X3 and IFC4
+            into = None if reason else folded_into(product)
+            if into:
+                self.folded(product, into)
+            else:
+                self.skipped(product, reason or "the importer does not read this class")
+        for (cls, reason), n in sorted(self._warned.items()):
+            if n > WARNINGS_PER_REASON:
+                print(f"  Warning: skipped {n - WARNINGS_PER_REASON} more {cls}: {reason}")
+
+    def classes(self) -> list:
+        """One row per IFC class, sorted by class: found, imported (count per OEBF kind), folded, skipped (count per
+        reason)."""
+        rows = {}
+        for o in self._outcomes.values():
+            row = rows.setdefault(o["ifc_class"], {"ifc_class": o["ifc_class"], "found": 0, "imported": {},
+                                                   "folded": 0, "folded_into": {}, "skipped": 0, "reasons": {}})
+            row["found"] += 1
+            if o["outcome"] == "imported":
+                row["imported"][o["as"]] = row["imported"].get(o["as"], 0) + 1
+            elif o["outcome"] == "folded":
+                row["folded"] += 1
+                row["folded_into"][o["into"]] = row["folded_into"].get(o["into"], 0) + 1
+            else:
+                row["skipped"] += 1
+                row["reasons"][o["reason"]] = row["reasons"].get(o["reason"], 0) + 1
+        return [rows[k] for k in sorted(rows)]
+
+    def to_dict(self) -> dict:
+        products = sorted(self._outcomes.values(), key=lambda o: (o["ifc_class"], o.get("global_id") or ""))
+        totals = Counter(o["outcome"] for o in products)
+        return {
+            "source": self.source,
+            "schema": self.schema,
+            "totals": {"found": len(products), "imported": totals["imported"], "folded": totals["folded"],
+                       "skipped": totals["skipped"]},
+            "classes": self.classes(),
+            "products": products,
+        }
+
+    def table(self) -> str:
+        """The summary per IFC class as a plain-text table."""
+        head = ("IFC class", "Found", "Imported as", "Folded", "Skipped", "Why skipped")
+        lines = []
+        for r in self.classes():
+            imported = ", ".join(f"{n} {kind}" for kind, n in sorted(r["imported"].items()))
+            reasons = "; ".join(reason for reason in r["reasons"])
+            lines.append((r["ifc_class"], str(r["found"]), imported, str(r["folded"] or ""), str(r["skipped"] or ""), reasons))
+        widths = [max(len(x[i]) for x in [head, *lines]) for i in range(5)]
+        fmt = lambda row: "  ".join(c.ljust(w) if i in (0, 2) else c.rjust(w) for i, (c, w) in enumerate(zip(row, widths))) \
+            + ("  " + row[5] if row[5] else "")
+        d = self.to_dict()["totals"]
+        out = [fmt(head), fmt(tuple("-" * w for w in widths) + ("",)).rstrip(), *(fmt(x) for x in lines),
+               f"{d['found']} products: {d['imported']} imported, {d['folded']} folded in, {d['skipped']} skipped"]
+        return "\n".join(line.rstrip() for line in out)

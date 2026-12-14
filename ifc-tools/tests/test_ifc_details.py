@@ -336,7 +336,8 @@ def test_a_restored_path_cannot_name_a_file_outside_the_bundle(tmp_path):
 # ── IFC from other tools: rebuilt from what the IFC holds (issue #108) ───────────────────────
 
 def test_a_foreign_wall_gets_its_build_up_from_the_material_layer_set(foreign):
-    elements = [load(p) for p in (foreign / "elements").glob("*.json")]
+    # the walls only: the wall ties, objects in the bundle, come back as elements of their own (#298)
+    elements = [e for e in (load(p) for p in (foreign / "elements").glob("*.json")) if e["ifc_type"] == "IfcWall"]
     ids = {e["profile_id"] for e in elements}
     assert "profile-imported-placeholder" not in ids and len(ids) == 1
     profile = load(foreign / "profiles" / f"{ids.pop()}.json")
@@ -349,7 +350,8 @@ def test_a_foreign_wall_gets_its_build_up_from_the_material_layer_set(foreign):
 
 
 def test_layer_functions_are_guessed_from_their_names(foreign):
-    profile = next(load(p) for p in (foreign / "profiles").glob("profile-imported-*.json") if "placeholder" not in p.name)
+    wall = next(e for e in (load(p) for p in (foreign / "elements").glob("*.json")) if e["ifc_type"] == "IfcWall")
+    profile = load(foreign / "profiles" / f"{wall['profile_id']}.json")
     by_name = {l["name"]: l["function"] for l in profile["assembly"]}
     assert by_name["External Brick Leaf"] == "finish"
     assert by_name["Cavity + PIR"] == "insulation"

@@ -144,6 +144,7 @@ uv run oebf apply ../example/terraced-house.oebf cmds.json --dry-run
 uv run oebf pack ../example/terraced-house.oebf ./terraced-house.oebfz
 uv run oebf unpack ./terraced-house.oebfz ./unpacked.oebf
 uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/
+uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/ --json   # the import report as JSON
 uv run oebf ifc-export ../example/terraced-house.oebf --output ./model.ifc
 uv run oebf mcp ../example/terraced-house.oebf               # MCP server on stdio (docs/mcp.md)
 ```

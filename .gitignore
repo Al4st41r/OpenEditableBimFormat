@@ -34,3 +34,6 @@ prompt-history.md
 # Local build settings (viewer/.env.example documents them)
 .env.local
 .env.*.local
+
+# IFC sample files with no licence: used locally by ifc-tools tests, must never be committed
+ifc-tools/tests/fixtures/unlicensed/

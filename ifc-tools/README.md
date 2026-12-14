@@ -29,7 +29,22 @@ uv sync
 uv run oebf ifc-import model.ifc --output my-model.oebf
 ```
 
-Converts an IFC 4x3 file to an OEBF bundle directory. Walls (`IfcWall`), slabs (`IfcSlab`), building storeys, spaces, and material layer sets are mapped to OEBF entities.
+Converts an IFC file (IFC2X3, IFC4 or IFC4X3) to an OEBF bundle directory, then prints what each IFC class became: the count found, how many were imported and as what (element, slab, object or opening), how many were folded into something else, and how many were skipped and why (#298). Every `IfcProduct` in the file is accounted for, and each skipped product gets a warning.
+
+- Walls, beams, columns and roofs become elements; slabs with a flat outline become slabs.
+- Coverings become slabs (`function` `finish`, or `membrane` for a MEMBRANE covering) when they are a flat outline, else elements with `ifc_type` `IfcCovering`.
+- Every other element with a body of its own (footings, stair flights, railings, members, plates, furniture, proxies, terminals) becomes an element swept from its shape, often its plan bounding box, with its IFC class as `ifc_type`.
+- Doors and windows become objects in the openings they fill; openings become openings.
+- An aggregate with no body of its own (`IfcStair`, `IfcCurtainWall`, `IfcElementAssembly`, a roof made of slabs) is folded into its parts, which are imported. Site, building and storeys are folded into the bundle's hierarchy (one storey for now, #299).
+- Spaces and zones (#300), reinforcement, ports, annotation and products with no shape are skipped, with a reason.
+
+Each imported entity records its source in `provenance` (file, GlobalId, IFC class, authoring application).
+
+```bash
+uv run oebf ifc-import model.ifc --output my-model.oebf --json > report.json
+```
+
+`--json` prints the report as JSON instead of the table (warnings go to stderr): `totals`, one row per class in `classes`, and one entry per product in `products` with its `global_id`, `outcome` (`imported`, `folded` or `skipped`) and the OEBF id, what it was folded into, or the reason it was skipped.
 
 ### Export OEBF → IFC
 

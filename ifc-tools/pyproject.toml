@@ -42,6 +42,7 @@ oebf = "oebf.cli:cli"
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
+markers = ["slow: takes minutes and about 1 GB of memory; runs only with OEBF_SLOW=1"]
 
 [build-system]
 requires = ["hatchling"]
