@@ -1,0 +1,46 @@
+{
+  "$schema": "oebf://schema/0.1/profile",
+  "id": "profile-nmb-glulam-column-ew",
+  "type": "Profile",
+  "description": "NMB glulam column (303) at the external wall, 300 mm square: fire board (346) on the face against the light steel frame, two layers of 311 on the room face",
+  "svg_file": "profiles/profile-nmb-glulam-column-ew.svg",
+  "width": 0.36,
+  "height": null,
+  "origin": {
+    "x": 0.18,
+    "y": 0.0
+  },
+  "alignment": "center",
+  "profile_type": "wall",
+  "height_limit_m": 2.777,
+  "assembly": [
+    {
+      "layer": 1,
+      "name": "Fire board (346)",
+      "material_id": "mat-nmb-fire-board",
+      "thickness": 0.03,
+      "function": "finish"
+    },
+    {
+      "layer": 2,
+      "name": "Glulam column (303)",
+      "material_id": "mat-nmb-glulam",
+      "thickness": 0.3,
+      "function": "structure"
+    },
+    {
+      "layer": 3,
+      "name": "Wall lining board (311)",
+      "material_id": "mat-nmb-wall-lining-board",
+      "thickness": 0.015,
+      "function": "finish"
+    },
+    {
+      "layer": 4,
+      "name": "Wall lining board (311)",
+      "material_id": "mat-nmb-wall-lining-board",
+      "thickness": 0.015,
+      "function": "finish"
+    }
+  ]
+}

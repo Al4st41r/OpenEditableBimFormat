@@ -26,7 +26,7 @@
     {
       "role": "column",
       "kind": "column",
-      "profile_id": "profile-nmb-glulam-column",
+      "profile_id": "profile-nmb-glulam-column-ew",
       "placement": {
         "offset_x_m": 0.434,
         "offset_y_m": 0.0,
@@ -74,10 +74,31 @@
     "extrusion_m": 1.0,
     "regions": [
       {
+        "material_id": "mat-nmb-fire-board",
+        "vertices": [
+          {
+            "x": 0.254,
+            "y": -0.7
+          },
+          {
+            "x": 0.284,
+            "y": -0.7
+          },
+          {
+            "x": 0.284,
+            "y": 0.0
+          },
+          {
+            "x": 0.254,
+            "y": 0.0
+          }
+        ]
+      },
+      {
         "material_id": "mat-nmb-glulam",
         "vertices": [
           {
-            "x": 0.288,
+            "x": 0.284,
             "y": -0.7
           },
           {
@@ -86,11 +107,11 @@
           },
           {
             "x": 0.584,
-            "y": 0.5
+            "y": 0.0
           },
           {
-            "x": 0.288,
-            "y": 0.5
+            "x": 0.284,
+            "y": 0.0
           }
         ]
       },
@@ -102,37 +123,37 @@
             "y": -0.7
           },
           {
-            "x": 0.614,
+            "x": 0.599,
             "y": -0.7
           },
           {
-            "x": 0.614,
-            "y": 0.5
+            "x": 0.599,
+            "y": 0.0
           },
           {
             "x": 0.584,
-            "y": 0.5
+            "y": 0.0
           }
         ]
       },
       {
-        "material_id": "mat-nmb-fire-board",
+        "material_id": "mat-nmb-wall-lining-board",
         "vertices": [
           {
-            "x": 0.258,
+            "x": 0.599,
             "y": -0.7
           },
           {
-            "x": 0.288,
+            "x": 0.614,
             "y": -0.7
           },
           {
-            "x": 0.288,
-            "y": 0.5
+            "x": 0.614,
+            "y": 0.0
           },
           {
-            "x": 0.258,
-            "y": 0.5
+            "x": 0.599,
+            "y": 0.0
           }
         ]
       },
