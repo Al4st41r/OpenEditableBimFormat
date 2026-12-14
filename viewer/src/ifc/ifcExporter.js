@@ -227,7 +227,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
         continue;
       }
       id = gen.placedProduct('IfcOpeningElement', op.description ?? openingId, [c[0], c[1], c[2] + (op.sill_height_m ?? 0)],
-        [c[3], c[4]], across, symbolParts({ parameters: { width_m: op.width_m, depth_m: thickness, height_m: op.height_m } }), ctxId);
+        [c[3], c[4]], across, symbolParts({ parameters: { width_m: op.width_m, depth_m: thickness, height_m: op.height_m } }), ctxId, null, op);
       gen.voids(hostId, id);
     }
     gen.propertySet(id, 'OEBF_Element', { OebfId: openingId });
@@ -274,7 +274,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
         const c = pointAlong(path, along0 + i * stepAlong);
         if (!c) continue;
         const id = gen.placedProduct(ifcClass, name + (many ? ` (${n} of ${nAlong * nUp})` : ''), [c[0], c[1], c[2] + baseZ + j * stepUp],
-          [c[3], c[4]], across, parts, ctxId, symbol.ifc_predefined_type);
+          [c[3], c[4]], across, parts, ctxId, symbol.ifc_predefined_type, n === 1 ? obj : null);
         gen.propertySet(id, 'OEBF_Element', { OebfId: objectId, ...(many ? { Instance: n } : {}) });
         archicad(id, ifcClass, obj.properties);
         contained.get(storeyOf(obj, objectId)).push(id);
@@ -474,6 +474,7 @@ class IfcGen {
   constructor(mapping = null) {
     this.mapping = mapping;
     this._materialCache = new Map();   // material id -> IFCMATERIAL id, shared by the objects' constituent sets
+    this._usedGuids = new Set();   // every GlobalId written in this export (#295)
     this._lines  = [];
     this._nextId = 1;
     this._types  = new Map();   // id -> entity type, for a part's representation type
@@ -519,6 +520,28 @@ class IfcGen {
     );
   }
 
+  /** A fresh GlobalId, recorded so that no later one (fresh or reused from provenance) repeats it. */
+  _newGuid() {
+    let g;
+    do { g = _guid(); } while (this._usedGuids.has(g));
+    this._usedGuids.add(g);
+    return g;
+  }
+
+  /**
+   * The GlobalId of a product built from bundle entity `doc` (#295): its provenance.global_id when that is a valid
+   * 22-character IFC GlobalId not already used in this export, else a fresh one. A copy that kept its provenance
+   * therefore gets a fresh id, the first one in export order keeping the original.
+   */
+  _productGuid(doc) {
+    const g = doc?.provenance?.global_id;
+    if (typeof g === 'string' && /^[0-9A-Za-z_$]{22}$/.test(g) && !this._usedGuids.has(g)) {
+      this._usedGuids.add(g);
+      return g;
+    }
+    return this._newGuid();
+  }
+
   localPlace(placeId) {
     return this._emit(this._id(), 'IFCLOCALPLACEMENT', '$', this._ref(placeId));
   }
@@ -539,7 +562,7 @@ class IfcGen {
 
   project(name, unitsId, ctxId) {
     return this._emit(this._id(), 'IFCPROJECT',
-      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$', '$', '$',
+      `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$', '$', '$',
       `(${this._ref(ctxId)})`, this._ref(unitsId));
   }
 
@@ -548,7 +571,7 @@ class IfcGen {
     const pl    = this.axis2place3d(loc);
     const lp    = this.localPlace(pl);
     return this._emit(this._id(), 'IFCSITE',
-      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
+      `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), '$', '$', '.ELEMENT.', '$', '$', '$', '$');
   }
 
@@ -557,7 +580,7 @@ class IfcGen {
     const pl  = this.axis2place3d(loc);
     const lp  = this.localPlace(pl);
     return this._emit(this._id(), 'IFCBUILDING',
-      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
+      `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), '$', '$', '.ELEMENT.', '$', '$', '$');
   }
 
@@ -566,20 +589,20 @@ class IfcGen {
     const pl  = this.axis2place3d(loc);
     const lp  = this.localPlace(pl);
     return this._emit(this._id(), 'IFCBUILDINGSTOREY',
-      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
+      `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), '$', '$', '.ELEMENT.', `${_f(elev)}`);
   }
 
   aggregate(parentId, childIds) {
     return this._emit(this._id(), 'IFCRELAGGREGATES',
-      `'${_guid()}'`, '$', '$', '$',
+      `'${this._newGuid()}'`, '$', '$', '$',
       this._ref(parentId), this._refs(childIds));
   }
 
   contain(storeyId, productIds) {
     if (!productIds.length) return;
     return this._emit(this._id(), 'IFCRELCONTAINEDINSPATIALSTRUCTURE',
-      `'${_guid()}'`, '$', "'Physical model'", '$',
+      `'${this._newGuid()}'`, '$', "'Physical model'", '$',
       this._refs(productIds), this._ref(storeyId));
   }
 
@@ -743,7 +766,7 @@ class IfcGen {
     const name     = elem.description || 'Wall';
     const stepType = (ifcClass || elem.ifc_type || 'IfcWall').toUpperCase();
     const wallId   = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
+      `'${this._productGuid(elem)}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), prodShape ? this._ref(prodShape) : '$', '$', '$.NOTDEFINED.$');
 
     // Parts: each body in the wall's own frame (a placement relative to the wall's), aggregated by the wall (#202)
@@ -753,7 +776,7 @@ class IfcGen {
       const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(
         this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", kind, `(${this._ref(body)})`))})`);
       return this._emit(this._id(), 'IFCBUILDINGELEMENTPART',
-        `'${_guid()}'`, '$', `'${encodeStepString(`${name} piece ${i + 1}`)}'`, '$', '$',
+        `'${this._newGuid()}'`, '$', `'${encodeStepString(`${name} piece ${i + 1}`)}'`, '$', '$',
         this._ref(plp), this._ref(shape), '$', '.NOTDEFINED.');
     });
     if (partIds.length) this.aggregate(wallId, partIds);
@@ -774,11 +797,11 @@ class IfcGen {
       const usage = this._emit(this._id(), 'IFCMATERIALLAYERSETUSAGE',
         this._ref(layerSet), '.AXIS2.', '.NEGATIVE.', `${_f(originX)}`, '$');
       this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL',
-        `'${_guid()}'`, '$', '$', '$',
+        `'${this._newGuid()}'`, '$', '$', '$',
         `(${this._ref(wallId)})`, this._ref(usage));
       // a part runs its own way, so it takes the layer set itself rather than the wall's usage
       if (partIds.length) {
-        this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${_guid()}'`, '$', '$', '$', this._refs(partIds), this._ref(layerSet));
+        this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${this._newGuid()}'`, '$', '$', '$', this._refs(partIds), this._ref(layerSet));
       }
     }
 
@@ -1039,7 +1062,7 @@ class IfcGen {
     // Slab entity
     const stepType = (kind.ifcClass || slabData.ifc_type || 'IfcSlab').toUpperCase();
     const slabId   = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
+      `'${this._productGuid(slabData)}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
       this._ref(lp), this._ref(prodShape), '$', kind.predefined ?? '$.FLOOR.$');
     this._placements.set(slabId, lp);
 
@@ -1048,7 +1071,7 @@ class IfcGen {
       const matId = this._emit(this._id(), 'IFCMATERIAL',
         `'${encodeStepString(this.materialName(slabData.material_id, matById))}'`, '$', '$');
       this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL',
-        `'${_guid()}'`, '$', '$', '$',
+        `'${this._newGuid()}'`, '$', '$', '$',
         `(${this._ref(slabId)})`, this._ref(matId));
     }
 
@@ -1107,7 +1130,7 @@ class IfcGen {
     const prodShape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(shapeRep)})`);
     const stepType = (kind.ifcClass || slabData.ifc_type || 'IfcSlab').toUpperCase();
     const slabId = this._emit(this._id(), stepType,
-      `'${_guid()}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
+      `'${this._productGuid(slabData)}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
       this._ref(lp), this._ref(prodShape), '$', kind.predefined ?? '$.FLOOR.$');
 
     const mats = new Map();
@@ -1142,7 +1165,7 @@ class IfcGen {
       });
       relating = this._emit(this._id(), 'IFCMATERIALCONSTITUENTSET', setName, '$', this._refs(constituents));
     }
-    this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${_guid()}'`, '$', '$', '$', `(${this._ref(slabId)})`, this._ref(relating));
+    this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${this._newGuid()}'`, '$', '$', '$', `(${this._ref(slabId)})`, this._ref(relating));
     return slabId;
   }
 
@@ -1166,9 +1189,9 @@ class IfcGen {
       this._ref(this.dir3(0, 0, -1)), _f(host.slab.thickness_m + 2 * SLAB_CUT_MARGIN));
     const rep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'", `(${this._ref(solid)})`);
     const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(rep)})`);
-    const id = this._emit(this._id(), 'IFCOPENINGELEMENT', `'${_guid()}'`, '$', `'${encodeStepString(op.description || op.id)}'`,
+    const id = this._emit(this._id(), 'IFCOPENINGELEMENT', `'${this._productGuid(op)}'`, '$', `'${encodeStepString(op.description || op.id)}'`,
       '$', '$', this._ref(lp), this._ref(shape), '$', '.OPENING.');
-    this._emit(this._id(), 'IFCRELVOIDSELEMENT', `'${_guid()}'`, '$', '$', '$', this._ref(host.id), this._ref(id));
+    this._emit(this._id(), 'IFCRELVOIDSELEMENT', `'${this._newGuid()}'`, '$', '$', '$', this._ref(host.id), this._ref(id));
     return id;
   }
 
@@ -1178,9 +1201,10 @@ class IfcGen {
    * A product of class `cls` placed at `base` (the centre of its bottom face, on the path) facing along `tangent`
    * ([x, y] in plan), shifted `across` to the left of it, with `parts` (ifc_openings.symbol_parts) as its SweptSolid
    * body, as ifc_openings._body. `predefined` goes in the class's PredefinedType when it has one. A class that is not
-   * a concrete IFC4 product is written as an IfcBuildingElementProxy, with a warning.
+   * a concrete IFC4 product is written as an IfcBuildingElementProxy, with a warning. `doc` is the bundle entity the
+   * product comes from; its provenance GlobalId is reused (#295).
    */
-  placedProduct(cls, name, base, tangent, across, parts, ctxId, predefined = null) {
+  placedProduct(cls, name, base, tangent, across, parts, ctxId, predefined = null, doc = null) {
     let attrs = productAttributes(cls);
     if (!attrs) {
       console.warn(`IFC export: ${name}: ${cls} is not an IFC4 product class; written as an IfcBuildingElementProxy`);
@@ -1193,7 +1217,7 @@ class IfcGen {
     const rep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'",
       this._refs(parts.map(p => this._partSolid(p))));
     const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(rep)})`);
-    const values = [`'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$', this._ref(lp), this._ref(shape)];
+    const values = [`'${this._productGuid(doc)}'`, '$', `'${encodeStepString(name)}'`, '$', '$', this._ref(lp), this._ref(shape)];
     while (values.length < attrs.count) values.push('$');
     if (predefined && attrs.predefined >= 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(predefined)) {
       values[attrs.predefined] = `.${predefined.toUpperCase()}.`;
@@ -1228,12 +1252,12 @@ class IfcGen {
 
   /** IFCRELVOIDSELEMENT: `openingId` cuts `hostId`. */
   voids(hostId, openingId) {
-    return this._emit(this._id(), 'IFCRELVOIDSELEMENT', `'${_guid()}'`, '$', '$', '$', this._ref(hostId), this._ref(openingId));
+    return this._emit(this._id(), 'IFCRELVOIDSELEMENT', `'${this._newGuid()}'`, '$', '$', '$', this._ref(hostId), this._ref(openingId));
   }
 
   /** IFCRELFILLSELEMENT: `elementId` (a door or window) fills `openingId`. */
   fills(openingId, elementId) {
-    return this._emit(this._id(), 'IFCRELFILLSELEMENT', `'${_guid()}'`, '$', '$', '$', this._ref(openingId), this._ref(elementId));
+    return this._emit(this._id(), 'IFCRELFILLSELEMENT', `'${this._newGuid()}'`, '$', '$', '$', this._ref(openingId), this._ref(elementId));
   }
 
   /** The IFC material name for a material id: the mapping's, else the library's, else the id (#282). */
@@ -1262,7 +1286,7 @@ class IfcGen {
 
   /** IFCRELASSOCIATESMATERIAL from `productIds` to a material definition. */
   associateMaterial(productIds, materialId) {
-    return this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${_guid()}'`, '$', '$', '$', this._refs(productIds), this._ref(materialId));
+    return this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${this._newGuid()}'`, '$', '$', '$', this._refs(productIds), this._ref(materialId));
   }
 
   // ── Property sets ────────────────────────────────────────────────────────
@@ -1275,8 +1299,8 @@ class IfcGen {
     if (!Object.keys(values).length) return null;
     const ids = Object.entries(values).map(([key, value]) => this._emit(this._id(), 'IFCPROPERTYSINGLEVALUE',
       `'${encodeStepString(key)}'`, '$', `IFCTEXT('${encodeStepString(JSON.stringify(value))}')`, '$'));
-    const pset = this._emit(this._id(), 'IFCPROPERTYSET', `'${_guid()}'`, '$', "'OEBF_Bundle'", '$', this._refs(ids));
-    this._emit(this._id(), 'IFCRELDEFINESBYPROPERTIES', `'${_guid()}'`, '$', '$', '$', `(${this._ref(projectId)})`, this._ref(pset));
+    const pset = this._emit(this._id(), 'IFCPROPERTYSET', `'${this._newGuid()}'`, '$', "'OEBF_Bundle'", '$', this._refs(ids));
+    this._emit(this._id(), 'IFCRELDEFINESBYPROPERTIES', `'${this._newGuid()}'`, '$', '$', '$', `(${this._ref(projectId)})`, this._ref(pset));
     return pset;
   }
 
@@ -1293,8 +1317,8 @@ class IfcGen {
         `${type.toUpperCase()}(${_stepValue(v, kind)})`, '$');
     });
     if (!ids.length) return null;
-    const pset = this._emit(this._id(), 'IFCPROPERTYSET', `'${_guid()}'`, '$', `'${encodeStepString(name)}'`, '$', this._refs(ids));
-    this._emit(this._id(), 'IFCRELDEFINESBYPROPERTIES', `'${_guid()}'`, '$', '$', '$', `(${this._ref(productId)})`, this._ref(pset));
+    const pset = this._emit(this._id(), 'IFCPROPERTYSET', `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', this._refs(ids));
+    this._emit(this._id(), 'IFCRELDEFINESBYPROPERTIES', `'${this._newGuid()}'`, '$', '$', '$', `(${this._ref(productId)})`, this._ref(pset));
     return pset;
   }
 
@@ -1349,7 +1373,7 @@ class IfcGen {
       // IFC4 IfcClassificationReference: Location, Identification, Name, ReferencedSource, Description, Sort
       const ref = this._emit(this._id(), 'IFCCLASSIFICATIONREFERENCE', '$', text, text, this._ref(system), '$', '$');
       // IFC4 IfcRelAssociatesClassification: GlobalId, OwnerHistory, Name, Description, RelatedObjects, RelatingClassification
-      this._emit(this._id(), 'IFCRELASSOCIATESCLASSIFICATION', `'${_guid()}'`, '$', '$', '$', this._refs(ids), this._ref(ref));
+      this._emit(this._id(), 'IFCRELASSOCIATESCLASSIFICATION', `'${this._newGuid()}'`, '$', '$', '$', this._refs(ids), this._ref(ref));
     }
   }
 

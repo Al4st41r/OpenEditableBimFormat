@@ -8,8 +8,10 @@ boundary path extruded through its depth (#258). An Object whose
 
 import json
 import math
+import re
 from pathlib import Path
 
+import ifcopenshell.guid
 import ifcopenshell.api.geometry
 import ifcopenshell.api.root
 import ifcopenshell.api.spatial
@@ -137,12 +139,29 @@ def _wall_across(oebf_dir: Path, element: dict):
     return total, -(origin_x - total / 2)
 
 
+_GLOBAL_ID = re.compile(r"^[0-9A-Za-z_$]{22}$")
+
+
+def product_guid(doc, used: set, take: bool = True) -> str:
+    """The GlobalId for a product written from `doc` (#295): the `provenance.global_id` an IFC import recorded, so that
+    IFC -> OEBF -> IFC keeps the GUIDs, else a new one. `used` holds the GlobalIds already given out in this export;
+    a copied entity keeps its provenance, so only the first product to ask gets a repeated id. `take` is False for
+    the further instances of an arrayed object, which always get a new GlobalId."""
+    gid = ((doc or {}).get("provenance") or {}).get("global_id")
+    if take and isinstance(gid, str) and _GLOBAL_ID.match(gid) and gid not in used:
+        used.add(gid)
+        return gid
+    new = ifcopenshell.guid.new()
+    used.add(new)
+    return new
+
+
 # A slab opening's solid reaches this far above the slab's top and below its bottom, so that it cuts cleanly through
 # both faces rather than leaving coincident faces for a viewer's boolean to resolve (#258). It is not read back.
 SLAB_CUT_MARGIN = 0.01   # m
 
 
-def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, body_context):
+def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, body_context, used: set):
     """A slab opening (#258): an IfcOpeningElement (OPENING) voiding the host slab's product (IfcSlab, IfcRoof or an
     IfcCovering MEMBRANE), its body the boundary path extruded straight down through the slab's depth, plus
     SLAB_CUT_MARGIN above and below. Returns the entity, or None (with a warning) when it cannot be written."""
@@ -160,6 +179,7 @@ def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, b
     depth = float(slab["thickness_m"]) + 2 * SLAB_CUT_MARGIN
     entity = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcOpeningElement", predefined_type="OPENING",
                                                  name=op.get("description", opening_id))
+    entity.GlobalId = product_guid(op, used)
     ifcopenshell.api.geometry.edit_object_placement(ifc, product=entity, matrix=[
         [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, top]])
     plan = [{**pc, **{k: pc[k][:2] for k in ("start", "mid", "end") if k in pc}} for pc in pieces]
@@ -176,9 +196,11 @@ def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, b
     return entity
 
 
-def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, body_context, exported: dict, mapping, mat_by_id=None):
+def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, body_context, exported: dict, mapping, mat_by_id=None, used=None):
     """Add the model's openings (as voids in their walls and slabs) and objects. `exported` maps OEBF ids
-    to IFC entities and gains the openings and objects that were written."""
+    to IFC entities and gains the openings and objects that were written. `used` is the set of GlobalIds already given
+    out (#295); it gains the ones written here."""
+    used = set() if used is None else used
     mat_by_id = mat_by_id or {}
     material_cache = {}
     openings = {}
@@ -186,7 +208,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
         op = _read(oebf_dir / "openings" / f"{opening_id}.json")
         host = exported.get(op.get("host_element_id")) if op else None
         if op and "boundary_path_id" in op:
-            entity = _export_slab_opening(ifc, oebf_dir, opening_id, op, host, body_context)
+            entity = _export_slab_opening(ifc, oebf_dir, opening_id, op, host, body_context, used)
             if entity is not None:
                 openings[opening_id] = entity
                 exported[opening_id] = entity
@@ -201,6 +223,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
         centre = point_along(path, op["path_position"] + op["width_m"] / 2)
         entity = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcOpeningElement",
                                                      name=op.get("description", opening_id))
+        entity.GlobalId = product_guid(op, used)
         _box(ifc, entity, body_context, (centre[0], centre[1], centre[2] + op.get("sill_height_m", 0.0)),
              (centre[3], centre[4]), op["width_m"], thickness, op["height_m"], across)
         _set_pset(ifc, entity, "OEBF_Element", {"OebfId": opening_id})
@@ -235,6 +258,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
                 centre = point_along(path, along0 + i * step_along)
                 name = obj.get("description", object_id) + (f" ({n} of {n_along * n_up})" if many else "")
                 entity = ifcopenshell.api.root.create_entity(ifc, ifc_class=ifc_class, name=name)
+                entity.GlobalId = product_guid(obj, used, take=n == 1)   # only the first instance of an array
                 predefined = symbol.get("ifc_predefined_type")
                 if predefined:
                     entity.PredefinedType = predefined
