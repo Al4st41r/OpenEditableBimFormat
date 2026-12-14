@@ -35,7 +35,7 @@
  */
 import { polygonTriangles } from './polygonTriangles.js';
 import { repeatRunSpans } from '../detail-editor/memberShapes.js';
-import { courseRows, lateralRange, pairLayer, isRightAngle, cornerEnd, runsThrough, bondedSpans, bandUnits, teeToothed, cutSpans } from './courseBond.js';
+import { courseRows, lateralRange, pairLayer, isRightAngle, isBondableAngle, cornerEnd, cornerEndLine, cornerCourse, endAt, bondedSpans, bandUnits, teeToothed, cutSpans } from './courseBond.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeightAt } from './wallTop.js';
 
 /**
@@ -533,10 +533,17 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
     // top, #222) does not break the run. A unit that ends at a corner ends on the square frame of its own segment, which
     // may be past the vertex (a unit running through) or short of it, so the mitre frames are not used there. A unit that
     // crosses a straight-through vertex is swept through a frame there, so the clamp to the top can fold at it.
-    const squareAt = (s, j) => {
+    // At a corner that is not a right angle (#290) the end is a line across the layer, v + slope * x from the vertex: the
+    // spans are laid from where it crosses the middle of the layer, and the anchored end unit gets a skewed frame (as an
+    // angled end, _place: profile x moves x * skew along the tangent) whose origin is where the line crosses x = 0, so
+    // the cut lies on the line for every x. Along the run the path distance of the cut is dist[i0] + v + slope * x at a
+    // start (skew = slope) and dist[i1] - v - slope * x at an end (skew = -slope).
+    const squareAt = (s, j, skew = 0) => {
       const a = points[j], d = s - dist[j];
-      return { ...seg[j], origin: { x: a.x + seg[j].tangent.x * d, y: a.y + seg[j].tangent.y * d, z: a.z + seg[j].tangent.z * d } };
+      const f = { ...seg[j], origin: { x: a.x + seg[j].tangent.x * d, y: a.y + seg[j].tangent.y * d, z: a.z + seg[j].tangent.z * d } };
+      return skew ? { ...f, skew } : f;
     };
+    const [xlo, xhi] = lateralRange(shape), xmid = (xlo + xhi) / 2;
     const runs = [];                                                  // [first vertex, last vertex] of each run
     let from = 0;
     for (let k = 1; k < n - 1; k++) if (!bond.straight[k]) { runs.push([from, k]); from = k; }
@@ -544,16 +551,18 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
     rows.forEach((dy, r) => {
       const pts = shape.points.map(p => ({ x: p.x, y: p.y + dy }));
       for (const [i0, i1] of runs) {
-        const sv = bond.next[i0], ev = bond.prev[i1];
-        const lo = dist[i0] + (sv ? sv(r) : 0), hi = dist[i1] - (ev ? ev(r) : 0);
-        for (const [a, b] of cutSpans(bondedSpans(rep, lo, hi, !!sv, !!ev), gapsOf(r))) {
+        const sl = bond.next[i0]?.(r), el = bond.prev[i1]?.(r);
+        const lo = dist[i0] + (sl ? endAt(sl, xmid) : 0), hi = dist[i1] - (el ? endAt(el, xmid) : 0);
+        for (const [a, b] of cutSpans(bondedSpans(rep, lo, hi, !!sl, !!el), gapsOf(r))) {
           // an end that is the free end of the path keeps its cap setting and angled-end frame (as in the plain case)
-          const freeStart = i0 === 0 && !sv && a <= EPS, freeEnd = i1 === n - 1 && !ev && b >= L - EPS;
+          const freeStart = i0 === 0 && !sl && a <= EPS, freeEnd = i1 === n - 1 && !el && b >= L - EPS;
+          // an end anchored on a corner's end line (a skewed cut at an angle that is not a right angle)
+          const lineStart = sl && sl.slope && Math.abs(a - lo) < 1e-7, lineEnd = el && el.slope && Math.abs(b - hi) < 1e-7;
           let j = i0;                                                 // the segment the unit starts on
           while (j < i1 - 1 && dist[j + 1] <= a + EPS) j++;
-          const fs = [freeStart ? frames[0] : squareAt(a, j)];
+          const fs = [freeStart ? frames[0] : lineStart ? squareAt(dist[i0] + sl.v, j, sl.slope) : squareAt(a, j)];
           for (; j < i1 - 1 && dist[j + 1] < b - EPS; j++) fs.push(squareAt(dist[j + 1], j + 1));
-          fs.push(freeEnd ? frames[n - 1] : squareAt(b, j));
+          fs.push(freeEnd ? frames[n - 1] : lineEnd ? squareAt(dist[i1] - el.v, j, -el.slope) : squareAt(b, j));
           _appendSweep(out, fs, pts, { start: !freeStart || caps.start, end: !freeEnd || caps.end }, tris);
         }
       }
@@ -584,18 +593,23 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
 
 /**
  * Where the units of a coursed layer end at each corner, if the layer is to be bonded there (#191, courseBond.js): at
- * every vertex of the path (each a right-angled corner on a horizontal path), at the closing vertex of a closed path
- * (#199) and at a path end that meets a corner
- * junction (options.bonds). A vertex where the path runs straight on (a ridge point added for a sloping top, #222) is no
- * corner: `straight[k]` marks it, and the units run through it. Returns null to keep the old drawing: units split on the
- * mitre frame at a vertex and only clipped by the trim plane at a junction. That is the case when any other vertex is
- * not a plain right-angled corner (an
- * angle, a curve tessellated into many small angles, a slope) or when no corner is bonded at all. A junction end is left
- * to be clipped when the other wall's layer has different course heights (or is not coursed), the walls are not at
- * right angles, or the end is angled; junctionBonds only offers corners (two walls ending at one point), not a T.
+ * every vertex of the path (each a corner on a horizontal path), at the closing vertex of a closed path (#199) and at a
+ * path end that meets a corner junction (options.bonds). A corner is bonded when it is a right angle or, since #290, any
+ * angle between 30 and 150 degrees (isBondableAngle): the units are cut on alternate courses along the corner's
+ * bisector (cornerCourse, cornerEndLine). A vertex where the path runs straight on (a ridge point added for a sloping
+ * top, #222) is no corner: `straight[k]` marks it, and the units run through it. Returns null to keep the old drawing:
+ * units split on the mitre frame at a vertex and only clipped by the trim plane at a junction. That is the case when any
+ * other vertex is not a bondable corner (a curve tessellated into many small angles, a very sharp angle, a slope) or
+ * when no corner is bonded at all. A junction end is left to be clipped when the other wall's layer has different
+ * course heights (or is not coursed), the walls meet at an angle that is not bondable, or the end is angled. A T
+ * (jb.tee) is toothed at a right angle only.
  *
  * `prev[k](r)` and `next[k](r)` give, for the arm that ends at vertex k (the segment before it) and the arm that starts
- * there (the segment after it), the distance from the vertex at which the units of course r end (negative: past the vertex).
+ * there (the segment after it), where the units of course r end, as a line {v, slope} (courseBond.cornerEndLine): the
+ * distance from the vertex along that arm is v + slope * x for profile x (negative: past the vertex). x runs along the
+ * arm's own segment binormal (tangent x Z, as _place lays profile x), whichever way the arm runs from the vertex; the
+ * partner's binormal is likewise its own segment's (at a junction, jb.binormal), so the partner's profile x is its
+ * face coordinate. slope is 0 at a right angle.
  *
  * @returns {{prev: Array, next: Array, straight: boolean[], junctionEnds: string[]}|null}
  */
@@ -608,6 +622,17 @@ function _cornerBonds(points, seg, shape, ctx) {
   const prev = new Array(n).fill(null), next = new Array(n).fill(null);
   const straight = new Array(n).fill(false);
   const plan = (v) => ({ x: v.x, y: v.y });
+  const square = (v) => ({ v, slope: 0 });
+  // the two arms of a corner, a (arriving, through on the first course) and b (leaving)
+  const corner = (a, b) => {
+    const right = isRightAngle(a.dir, b.dir);
+    const ownA = { ...a, range, joint }, ownB = { ...b, range, joint };
+    const partnerA = { ...b, range }, partnerB = { ...a, range };
+    return [
+      (r) => cornerEndLine(ownA, partnerA, cornerCourse(r, true, right)),
+      (r) => cornerEndLine(ownB, partnerB, cornerCourse(r, false, right)),
+    ];
+  };
 
   // corners along the path: the segment before arrives at the vertex, the one after leaves it; the first runs through on
   // even courses
@@ -615,24 +640,19 @@ function _cornerBonds(points, seg, shape, ctx) {
     const a = { dir: { x: -seg[k - 1].tangent.x, y: -seg[k - 1].tangent.y }, binormal: plan(seg[k - 1].binormal) };
     const b = { dir: plan(seg[k].tangent), binormal: plan(seg[k].binormal) };
     if (_straightThrough(seg[k - 1].tangent, seg[k].tangent)) { straight[k] = true; continue; }
-    if (!isRightAngle(a.dir, b.dir)) return null;
-    const ownA = { dir: a.dir, range, joint }, ownB = { dir: b.dir, range, joint };
-    const partnerA = { binormal: b.binormal, range }, partnerB = { binormal: a.binormal, range };
-    prev[k] = (r) => cornerEnd(ownA, partnerA, runsThrough(r, true));
-    next[k] = (r) => cornerEnd(ownB, partnerB, runsThrough(r, false));
+    if (!isBondableAngle(a.dir, b.dir)) return null;
+    [prev[k], next[k]] = corner(a, b);
   }
 
   // a closed path (its last point is its first): the closing vertex is a corner too, the arm that arrives being the last
-  // segment and the arm that leaves the first. A closing angle that is not a right angle leaves the two ends free.
+  // segment and the arm that leaves the first. A closing angle that is not bondable leaves the two ends free.
   const closes = isClosedPath(points);
   let closed = false;
   if (closes) {
     const a = { dir: { x: -seg[n - 2].tangent.x, y: -seg[n - 2].tangent.y }, binormal: plan(seg[n - 2].binormal) };
     const b = { dir: plan(seg[0].tangent), binormal: plan(seg[0].binormal) };
-    if (isRightAngle(a.dir, b.dir)) {
-      const ownA = { dir: a.dir, range, joint }, ownB = { dir: b.dir, range, joint };
-      prev[n - 1] = (r) => cornerEnd(ownA, { binormal: b.binormal, range }, runsThrough(r, true));
-      next[0] = (r) => cornerEnd(ownB, { binormal: a.binormal, range }, runsThrough(r, false));
+    if (isBondableAngle(a.dir, b.dir)) {
+      [prev[n - 1], next[0]] = corner(a, b);
       closed = true;
     }
   }
@@ -642,30 +662,33 @@ function _cornerBonds(points, seg, shape, ctx) {
   for (const [end, k, sgi] of [['start', 0, 0], ['end', n - 1, n - 2]]) {
     const jb = ctx.bonds?.[end];
     if (!jb || jb.courseBond === false || ctx.angled?.[end] || closed) continue;   // courseBond false: the junction's detail is a butt (#267)
+    const own = {
+      dir: end === 'start' ? plan(seg[sgi].tangent) : { x: -seg[sgi].tangent.x, y: -seg[sgi].tangent.y },
+      binormal: plan(seg[sgi].binormal), range, joint,
+    };
     if (jb.tee) {
       // a T (#201): the layer runs into the through wall's leaf on toothed courses, else stops a joint short of it
       const p = jb.tee.partners?.[ctx.index] ?? -1;
       const partnerShape = p >= 0 ? jb.shapes[p] : null;
       if (!partnerShape) continue;
-      const own = { dir: end === 'start' ? plan(seg[sgi].tangent) : { x: -seg[sgi].tangent.x, y: -seg[sgi].tangent.y }, range, joint };
       if (!isRightAngle(own.dir, jb.dir)) continue;
       const [plo, phi] = lateralRange(partnerShape);
       const partner = { binormal: jb.binormal, range: [plo - jb.tee.offset, phi - jb.tee.offset] };
       const partnerRows = courseRows(partnerShape).length;
       // above the through wall's last course there is nothing to stop against: run in
-      const fn = (r) => cornerEnd(own, partner, r >= partnerRows || teeToothed(r));
+      const fn = (r) => square(cornerEnd(own, partner, r >= partnerRows || teeToothed(r)));
       if (end === 'start') next[k] = fn; else prev[k] = fn;
       junctionEnds.push(end);
       continue;
     }
     if (jb.buttLayers?.includes(shape.layer)) continue;                            // this layer, or its partner, ends straight (#273)
-    const own = { dir: end === 'start' ? plan(seg[sgi].tangent) : { x: -seg[sgi].tangent.x, y: -seg[sgi].tangent.y }, range, joint };
-    if (!isRightAngle(own.dir, jb.dir)) continue;
+    if (!jb.dir || !jb.binormal || !isBondableAngle(own.dir, jb.dir)) continue;
     const partnerShape = pairLayer(shape, ctx.index, jb.shapes);
     if (!partnerShape) continue;
-    const partner = { binormal: jb.binormal, range: lateralRange(partnerShape) };
+    const right = isRightAngle(own.dir, jb.dir);
+    const partner = { dir: jb.dir, binormal: jb.binormal, range: lateralRange(partnerShape) };
     const partnerRows = courseRows(partnerShape).length;
-    const fn = (r) => (r >= partnerRows ? 0 : cornerEnd(own, partner, runsThrough(r, jb.throughFirst)));
+    const fn = (r) => (r >= partnerRows ? square(0) : cornerEndLine(own, partner, cornerCourse(r, jb.throughFirst, right)));
     if (end === 'start') next[k] = fn; else prev[k] = fn;
     junctionEnds.push(end);
   }

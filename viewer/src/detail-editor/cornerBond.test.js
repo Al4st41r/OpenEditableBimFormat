@@ -81,9 +81,9 @@ describe('which layers bond at the corner (#267)', () => {
     expect(detailCornerBonds(d, profileOf).size).toBe(0);
   });
 
-  test('two members that are not at right angles do not bond', () => {
+  test('two members at a nearly straight angle do not bond (other angles from 30 to 150 degrees do, #290)', () => {
     const d = detail();
-    d.members[1].placement.rotation_deg = 60;
+    d.members[1].placement.rotation_deg = 10;   // the butting wall arrives from 190 degrees: a corner of 170 degrees
     expect(detailCornerBonds(d, profileOf).size).toBe(0);
   });
 

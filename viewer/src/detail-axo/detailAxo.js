@@ -70,9 +70,12 @@
  * gives several prisms, numbered as a member shape's pieces are. The 2D plan reads w1 from these prisms
  * (drawRole in detailSvg.js), so a region cut below the cut height is drawn seen there, as its wall is.
  *
- * A plan corner of coursed leaves (#267). Two members' coursed layers that meet at a right angle at the detail origin
- * are bonded (detailCornerBonds in detail-editor/cornerBond.js) unless the detail's corner_bond is 'butt': on alternate
- * courses one leaf's corner unit runs through and the other stops a joint short, so the corner interlocks. A member's
+ * A plan corner of coursed leaves (#267). Two members' coursed layers that meet at a right angle, or at an angle between
+ * 30 and 150 degrees (#290), at the detail origin are bonded (detailCornerBonds in detail-editor/cornerBond.js) unless
+ * the detail's corner_bond is 'butt': on alternate courses one leaf's corner unit runs through and the other stops a
+ * joint short, so the corner interlocks. At another angle the lapped courses alternate with courses cut on the
+ * corner's bisector, and the corner units are cut (their plan footprints are not rectangles; each is extruded as it
+ * is drawn, from w0 to w1, like any other member shape). A member's
  * layer_bonds can set a layer 'butt' or 'bonded' on its own (#273). Each layer counts its courses up to its wall's top
  * at the corner (cornerTop), so on the courses above a lower wall the higher wall's leaf runs through the corner.
  *

@@ -14,9 +14,19 @@
  * next course the reverse. The units of each course are then laid from the corner outwards (closers where grids meet),
  * so the joints stagger by the width of S plus a joint, which is the half-bond.
  *
- * Only a plain corner is bonded: two horizontal arms at right angles, layers with the same course height. Anything else
- * (a T, an angle other than 90 degrees, different course heights, a curve) keeps the old behaviour: the units are only
- * clipped by the trim plane (junctions) or split on the mitre frame (path corners).
+ * Only a plain corner is bonded: two horizontal arms, layers with the same course height. Anything else (different
+ * course heights, a curve) keeps the old behaviour: the units are only clipped by the trim plane (junctions) or split on
+ * the mitre frame (path corners). T junctions are toothed (#201, below).
+ *
+ * Corners at other angles (#290). Two arms that meet at an obtuse or acute angle, between MIN_CORNER_ANGLE_DEG and
+ * 180 - MIN_CORNER_ANGLE_DEG (isBondableAngle), are bonded with cut units, not special shapes (BS 4729 squints and
+ * angle bricks are not modelled; owner's decision, #290). The courses alternate: on even courses the arms lap as at a
+ * right angle (one runs through to the other's outer face, the other stops a joint short of its inner face), the unit
+ * ends cut to the other arm's face; on odd courses the units of both arms are cut along the corner's bisector (the
+ * diagonal of S from the inner corner to the outer corner), half a joint either side. cornerCourse says which a course
+ * is; cornerEndLine gives the cut as a line across the layer: v = v0 + slope * x. At a right angle the slope is 0 and
+ * the courses alternate through and stop as before. The cut units are swept and drawn as they are, so the quantities
+ * (measured from the meshes) count them.
  */
 
 const EPS = 1e-9;
@@ -78,6 +88,68 @@ const dot2 = (a, b) => a.x * b.x + a.y * b.y;
 export function isRightAngle(a, b) {
   return Math.abs(dot2(a, b)) < RIGHT_ANGLE_TOLERANCE;
 }
+
+/**
+ * The sharpest (and, as 180 less it, the flattest) corner bonded with cut units (#290): 30 degrees. A sharper corner
+ * would need a sliver of a unit; a flatter one is a curve tessellated into short segments, which is left as before.
+ */
+export const MIN_CORNER_ANGLE_DEG = 30;
+
+/** Whether two plan directions (each away from the corner) make a corner that is bonded: a right angle or one between 30 and 150 degrees. */
+export function isBondableAngle(a, b) {
+  if (isRightAngle(a, b)) return true;
+  return Math.abs(a.x * b.y - a.y * b.x) >= Math.sin((MIN_CORNER_ANGLE_DEG * Math.PI) / 180) - 1e-9;
+}
+
+/**
+ * How an arm's units meet the corner on course r (#290): 'through' or 'stop' (lapped), or 'mitre' (cut on the bisector).
+ * At a right angle the arms take turns to run through (runsThrough); at any other angle even courses lap, the arm
+ * that runs through on the first course running through on each of them, and odd courses are cut on the bisector.
+ * @param {number} r
+ * @param {boolean} throughFirst - this arm runs through on the first course
+ * @param {boolean} right - the corner is a right angle
+ * @returns {'through'|'stop'|'mitre'}
+ */
+export function cornerCourse(r, throughFirst, right) {
+  if (right) return runsThrough(r, throughFirst) ? 'through' : 'stop';
+  if (r % 2 === 1) return 'mitre';
+  return throughFirst ? 'through' : 'stop';
+}
+
+/**
+ * Where the units of one arm end at a corner of any angle (#290), as a line across the layer: the distance from J
+ * along the arm is v0 + slope * x for a point x across the arm (along own.binormal, the axis its layer range is in).
+ * 'through': on the partner layer's face nearest J (its outer face), so the unit covers S; 'stop': a joint (measured
+ * square to the partner's face) beyond its other face; 'mitre': on the diagonal of S from the inner corner (own inner
+ * face on the partner's inner face) to the outer corner, half a joint (square to the diagonal) short of it. At a right
+ * angle the slope is 0 and 'through' and 'stop' give cornerEnd.
+ *
+ * @param {{dir:{x,y}, binormal:{x,y}, range:[number,number], joint:number}} own
+ * @param {{dir?:{x,y}, binormal:{x,y}, range:[number,number]}} partner - dir (away from J) is needed for 'mitre'
+ * @param {'through'|'stop'|'mitre'} how
+ * @returns {{v: number, slope: number}}
+ */
+export function cornerEndLine(own, partner, how) {
+  const k = dot2(partner.binormal, own.dir);                      // sin of the corner angle, signed
+  const m = dot2(partner.binormal, own.binormal);                 // 0 at a right angle
+  const slope = Math.abs(m) < 1e-12 ? 0 : -m / k;
+  const a = partner.range[0] / k, b = partner.range[1] / k;
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  const joint = Math.max(0, own.joint ?? 0);
+  if (how === 'through') return { v: lo, slope };
+  if (how === 'stop') return { v: hi + joint / Math.abs(k), slope };
+  // the partner arm's body lies on the side of own's path where x * (own.binormal . partner.dir) > 0: own's inner face
+  const side = dot2(own.binormal, partner.dir);
+  const [xo, xi] = side > 0 ? [Math.min(...own.range), Math.max(...own.range)] : [Math.max(...own.range), Math.min(...own.range)];
+  const vo = lo + slope * xo, vi = hi + slope * xi;
+  const dx = xi - xo, dv = vi - vo;
+  if (!(Math.abs(dx) > EPS)) return { v: lo, slope };
+  const s = dv / dx;
+  return { v: vo - s * xo + (joint / 2) * (Math.hypot(dx, dv) / Math.abs(dx)), slope: s };
+}
+
+/** The v of an end line at x across the layer. */
+export const endAt = (line, x) => line.v + line.slope * x;
 
 /**
  * Where the units of one arm end at the corner, on each course, as the distance v from J along the arm (negative: past J

@@ -24,12 +24,30 @@
  */
 
 import { signedArea } from '../detail/regionGeometry.js';
-import { bondedSpans, cutSpans } from '../geometry/courseBond.js';
+import { bondedSpans, cutSpans, endAt as endLineAt } from '../geometry/courseBond.js';
 
 /** A unit of a T's through layer (#201) that ends at a gap is a closer: { bonded: 'closer' }, else nothing. */
 function closerMark(u0, u1, gaps) {
   const at = (v, w) => Math.abs(v - w) < 1e-9;
   return gaps.some(([g0, g1]) => at(u1, g0) || at(u0, g1)) ? { bonded: 'closer' } : {};
+}
+
+/**
+ * A plan cell of a unit in v (along the arm, away from the origin) across local y from yA to yB, with its start (the
+ * corner end, at v0 on the mid-line) cut on an end line (#290): v = line.v + line.slope * y. `back` turns v round into
+ * local x for a backward member. With no line, or a square one, the cell is the plain rectangle. The cut end is kept
+ * short of the unit's far end, so a very sharp cut does not fold the cell.
+ * @returns {{ cell: Array<{x, y}>, cut: boolean }}
+ */
+function cornerCell(v0, v1, yA, yB, line, back) {
+  const x = (v) => (back ? -v : v);
+  const cut = !!line && line.slope !== 0;
+  const ends = cut ? [yA, yB].map((y) => Math.min(endLineAt(line, y), v1 - 1e-4)) : [v0, v0];
+  // the corners in increasing local x along each edge, as the plain cells are drawn
+  const cell = back
+    ? [{ x: x(v1), y: yA }, { x: x(ends[0]), y: yA }, { x: x(ends[1]), y: yB }, { x: x(v1), y: yB }]
+    : [{ x: ends[0], y: yA }, { x: v1, y: yA }, { x: v1, y: yB }, { x: ends[1], y: yB }];
+  return { cell, cut };
 }
 
 const DEFAULT_HEIGHT_M = 2.7;
@@ -305,7 +323,10 @@ export function startFromPoint(frame, point) {
  *   runFromM (section only): where the bands start up the member's local y, so they run from runFromM to
  *   runFromM + heightM (default 0). Region layers keep their own heights above the member's base (issue #243).
  *   cornerBonds (plan only): layer key -> LayerBond (detailCornerBonds in cornerBond.js, #267). A bonded coursed layer
- *   is laid from the corner on each course, running through it or stopping short of it in turn. The butting layer of a
+ *   is laid from the corner on each course, running through it or stopping short of it in turn (bonded: 'through' or
+ *   'stop'). At a corner other than a right angle (#290) odd courses are cut on the bisector (bonded: 'mitre'), and the
+ *   corner unit of every course has its corner end cut on the bond's endLine; such a unit is marked cut: true, so it can
+ *   be counted as a cut unit. The bed of joint material ends on the bond's bedLine. The butting layer of a
  *   T (#201) is laid the same way; the through layer of a T (a centred member, a bond with gaps) has its units cut away
  *   over each gap on the courses that have one, and the pieces next to a gap are marked bonded: 'closer'.
  *   cutHeightM (the 2D plan only, not with opts.courses): the detail's cut height. A coursed layer is drawn as the
@@ -383,13 +404,20 @@ export function buildMemberShapes(member, profile, opts = {}) {
       if (!(hi > lo)) return;
       const z = top !== null && rep.up ? { w0: ylo + dy, w1: Math.min(yhi + dy, top), course: r } : {};
       // bonded at the corner (#267): laid from the corner on each course, in v (away from the origin), then turned round
-      const spans = bond
-        ? bondedSpans(rep, bond.end(r), length, true, false).map(([v0, v1]) => (back ? [-v1, -v0] : [v0, v1]))
-        : rep.alongRun ? repeatRunSpans(rep, [x0, x1], back ? x1 - rep.depth : x0, back ? -shift : shift) : [[x0, x1]];
-      const how = bond ? { bonded: bond.through(r) ? 'through' : 'stop' } : {};
+      const how = bond ? { bonded: bond.how ? bond.how(r) : bond.through(r) ? 'through' : 'stop' } : {};
+      if (bond) {
+        // the first unit's corner end is cut on the bond's end line at a corner other than a right angle (#290)
+        const line = bond.endLine?.(r);
+        bondedSpans(rep, bond.end(r), length, true, false).forEach(([v0, v1], k) => {
+          const { cell, cut } = cornerCell(v0, v1, -hi, -lo, k === 0 ? line : null, back);
+          push(cell, { ...z, ...how, ...(cut ? { cut: true } : {}) });
+        });
+        return;
+      }
+      const spans = rep.alongRun ? repeatRunSpans(rep, [x0, x1], back ? x1 - rep.depth : x0, back ? -shift : shift) : [[x0, x1]];
       const gaps = tee ? tee.gaps(r) : [];
       for (const [u0, u1] of gaps.length ? cutSpans(spans, gaps) : spans) {
-        push([{ x: u0, y: -hi }, { x: u1, y: -hi }, { x: u1, y: -lo }, { x: u0, y: -lo }], { ...z, ...how, ...closerMark(u0, u1, gaps) });
+        push([{ x: u0, y: -hi }, { x: u1, y: -hi }, { x: u1, y: -lo }, { x: u0, y: -lo }], { ...z, ...closerMark(u0, u1, gaps) });
       }
     });
     if (made >= MAX_COURSE_SHAPES) warnings.push(`Layer ${info[i].key} of "${member.role}" has more than ${MAX_COURSE_SHAPES} repeated units; showing the first`);
@@ -454,14 +482,17 @@ export function buildMemberShapes(member, profile, opts = {}) {
         if (truncated) warnings.push(`Layer ${info[i].key} of "${member.role}" needs more than ${MAX_UNITS} units; showing ${MAX_UNITS}`);
         // bonded with a coursed layer of another member at the corner (#267): each course is laid from its corner end
         const foundBond = plane === 'plan' && unit.course_m > 0 && unit.height_m > 0 ? opts.cornerBonds?.get(info[i].key) : null;
-        const bond = foundBond && !foundBond.gaps && mode !== 'centred' ? foundBond : null;
+        const bond = foundBond && !foundBond.gaps && mode !== 'centred' ? foundBond : null;   // only in a plan
         // the through layer of a T (#201): its units are cut round the butting layer on toothed courses; its bed stays whole
         const tee = foundBond?.gaps && mode === 'centred' ? foundBond : null;
         if (unit.joint_material_id) {
-          // a bonded bed covers the corner square once: under the layer that runs through on the first course
+          // a bonded bed covers the corner square once: under the layer that runs through on the first course, or at
+          // another angle (#290) under each layer up to the bisector
+          const sloped = bond?.bedLine && bond.bedLine.slope !== 0;
+          const [eb, ea] = sloped ? [endLineAt(bond.bedLine, -b), endLineAt(bond.bedLine, -a)] : [bond?.bedEnd, bond?.bedEnd];
           const bed = !bond ? local : mode === 'backward'
-            ? [{ x: ex0, y: -b }, { x: -bond.bedEnd, y: -b }, { x: -bond.bedEnd, y: -a }, { x: ex0, y: -a }]
-            : [{ x: bond.bedEnd, y: -b }, { x: ex1, y: -b }, { x: ex1, y: -a }, { x: bond.bedEnd, y: -a }];
+            ? [{ x: ex0, y: -b }, { x: -eb, y: -b }, { x: -ea, y: -a }, { x: ex0, y: -a }]
+            : [{ x: eb, y: -b }, { x: ex1, y: -b }, { x: ex1, y: -a }, { x: ea, y: -a }];
           shapes.push({ points: ccw(bed.map((p) => placePoint(placement, p))), materialId: unit.joint_material_id, function: layer.function, layer: i, key: info[i].key, startPoint, bed: true, endHandles });
         }
         // 3D of a plan detail: the wall in courses, each a row of units, every second one offset in a running bond
@@ -473,25 +504,35 @@ export function buildMemberShapes(member, profile, opts = {}) {
           ? [{ x: a, y: u0 }, { x: b, y: u0 }, { x: b, y: u1 }, { x: a, y: u1 }]
           : [{ x: u0, y: -b }, { x: u1, y: -b }, { x: u1, y: -a }, { x: u0, y: -a }]);
         const rowOf = (c) => {
-          if (bond) return orient(bondedSpans({ depth: unit.depth_m, pitchRun: unit.repeat_m }, bond.end(c), run[1], true, false));
           const row = unit.bond === 'running' && c % 2 === 1 ? orient(runningBondSpans(unit, run)) : spans;
           const gaps = tee ? tee.gaps(c) : [];
           return gaps.length ? cutSpans(row, gaps) : row;
+        };
+        // the units of a course as cells: a bonded course is laid from its corner end in v (away from the corner), its
+        // corner unit first, cut on the bond's end line at a corner other than a right angle (#290), then turned round
+        const unitsOf = (c) => {
+          if (!bond) return rowOf(c).map(([u0, u1]) => ({ pts: cell(u0, u1), cut: false, u0, u1 }));
+          const line = bond.endLine?.(c), back = mode === 'backward';
+          return bondedSpans({ depth: unit.depth_m, pitchRun: unit.repeat_m }, bond.end(c), run[1], true, false).map(([v0, v1], k) => {
+            const { cell: pts, cut } = cornerCell(v0, v1, -b, -a, k === 0 ? line : null, back);
+            return { pts, cut, u0: back ? -v1 : v0, u1: back ? -v0 : v1 };
+          });
         };
         // the unit handles measure from the first unit as drawn: a bonded layer's starts at its corner end
         const handleRun = bond ? [bond.end(shown) - (unit.start_m ?? 0), run[1]] : run;
         let made = 0;
         for (let n = 0; n < courses && made < MAX_COURSE_SHAPES; n++) {
           const c = coursed ? n : shown;
-          rowOf(c).forEach(([u0, u1], k) => {
+          unitsOf(c).forEach(({ pts, cut, u0, u1 }, k) => {
             if (made >= MAX_COURSE_SHAPES) return;
             made++;
             const z = coursed ? { w0: c * unit.course_m, w1: Math.min(c * unit.course_m + unit.height_m, opts.wallTop), course: c } : {};
             shapes.push({
-              points: ccw(cell(u0, u1).map((p) => placePoint(placement, p))), materialId: unit.material_id ?? layer.material_id, function: layer.function,
+              points: ccw(pts.map((p) => placePoint(placement, p))), materialId: unit.material_id ?? layer.material_id, function: layer.function,
               layer: i, key: info[i].key, unit: k, ...z, startPoint: n === 0 && k === 0 && !unit.joint_material_id ? startPoint : null,
               ...(n === 0 && k === 0 ? { ...(unit.joint_material_id ? {} : { endHandles }), unitHandles: unitHandles(unit, handleRun, plane === 'plan' && mode === 'backward' ? -1 : 1, plane, placement, (a + b) / 2) } : {}),
-              ...(bond ? { bonded: bond.through(c) ? 'through' : 'stop' } : {}),
+              ...(bond ? { bonded: bond.how ? bond.how(c) : bond.through(c) ? 'through' : 'stop' } : {}),
+              ...(cut ? { cut: true } : {}),
               ...(tee ? closerMark(u0, u1, tee.gaps(c)) : {}),
             });
           });

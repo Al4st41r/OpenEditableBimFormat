@@ -806,13 +806,17 @@ Detail fields:
   course the cut passes through.
 - `corner_bond` — optional, plan details only: `bonded` (the default) or
   `butt`. Where two members end at the detail origin (`extent` `forward` or
-  `backward`) at a right angle and each has a coursed layer of the same
-  material and course height at the corner (a `layer_units` entry with
-  `height_m` and `course_m`, or a profile region layer that repeats along and
-  up the wall), `bonded` interlocks them in a stretcher bond: on one course one
+  `backward`) and each has a coursed layer of the same material and course
+  height at the corner (a `layer_units` entry with `height_m` and `course_m`,
+  or a profile region layer that repeats along and up the wall), `bonded`
+  interlocks them. At a right angle it is a stretcher bond: on one course one
   leaf runs through the corner and the other stops a joint short, on the next
-  the reverse. The member whose `role` names the through wall, else the first,
-  runs through on the first course. `butt` ends every layer straight at its
+  the reverse. At an obtuse or acute corner (30 to 150 degrees) the units are
+  cut, not special shapes: on even courses one leaf runs through and the other
+  stops, both cut to the other leaf's face; on odd courses both are cut along
+  the corner's bisector. The quantities count the cut units. The member whose
+  `role` names the through wall, else the first, runs through on the first
+  course. `butt` ends every layer straight at its
   own end (a movement joint, a cavity barrier). A member's `layer_bonds` can
   override this for single layers: a pair of coursed layers bonds only when
   both layers are `bonded`. A junction using the detail builds its coursed
@@ -850,7 +854,7 @@ Detail fields:
   half a unit for a running bond. For this use only; the profile is unchanged.
 - `members[].layer_bonds[]` — optional, plan details only:
   `{ "layer": 2, "corner_bond": "butt" }` sets how that coursed layer of the
-  member meets a right-angle corner (`bonded` or `butt`), for this use only.
+  member meets a corner (`bonded` or `butt`), for this use only.
   Without an entry a layer takes the detail's `corner_bond`. A pair of coursed
   layers bonds only when both are `bonded`, so the brick outer leaf can bond while
   the block inner leaf butts (wall ties, movement). Unlike `corner_bond` it can

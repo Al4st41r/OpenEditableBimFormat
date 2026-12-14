@@ -2,8 +2,8 @@
  * cornerBond.js
  *
  * Coursed layers of two members of a plan detail bonded at their corner (#267), as the model editor bonds coursed walls
- * at an L junction (#191). The corner arithmetic is courseBond.js's (cornerEnd, runsThrough, bondedSpans, isRightAngle),
- * so the detail and the model agree. Pure: no DOM, no Three.js.
+ * at an L junction (#191). The corner arithmetic is courseBond.js's (cornerEnd, runsThrough, bondedSpans, isBondableAngle,
+ * cornerCourse, cornerEndLine), so the detail and the model agree. Pure: no DOM, no Three.js.
  *
  * A coursed layer here is a band layer drawn as units in courses (member.layer_units with height_m and course_m) or a
  * profile region layer that repeats along the run and up the wall (layerRepeat with depth_m, repeat_x_m and
@@ -12,7 +12,7 @@
  *   - the detail is a plan and both layers are 'bonded' (layerCornerBond: layer_bonds, else corner_bond, default
  *     'bonded');
  *   - each member ends at the detail origin (extent 'forward' or 'backward'; a centred member has no end there) and the
- *     two members run at right angles in plan. Other angles are out of scope (#290) and keep straight layer ends; a
+ *     two members meet at a right angle or at an angle between 30 and 150 degrees in plan (isBondableAngle, #290); a
  *     centred member is a T's through member (below);
  *   - the layers are the same material (the unit's material, else the layer's) with the same course height and base;
  *   - the layers cross, and each layer's own end (its layer_ends near_m, or the member's end for a region layer) lies
@@ -27,6 +27,14 @@
  * the two in the detail, runs through on the first course. Each course is laid from the corner outwards, so the joints
  * stagger by the width of S plus a joint: the half bond of a stretcher bond with 215 mm bricks in a 102.5 mm leaf.
  * Stored layer_ends near_m values are not used for a bonded layer's units, only to find the corner.
+ *
+ * Corners at other angles (#290): no special units (BS 4729 squints, angle bricks); the units are cut. On even courses
+ * the two leaves lap as at a right angle (the first runs through to the other's outer face, the other stops a joint
+ * short of the first's inner face), the corner units cut to the other leaf's face; on odd courses both leaves' units
+ * are cut along the corner's bisector (the diagonal of S), half a joint either side (cornerCourse 'mitre'). Each bond
+ * gives the end of its units as a line across the layer (endLine: v = v0 + slope * local y), which memberShapes.js
+ * cuts the first unit of the course on; end(c) is that line at the layer's mid-line, which the rest of the course is
+ * laid from. A bed of joint material lies under each leaf up to the bisector, so the corner is bedded once.
  *
  * Members of different heights (#273): with opts.topOf, a layer counts its courses up to its member's top. On a course
  * that the partner layer does not reach (above a lower or sloping wall), this layer runs through and covers the corner
@@ -45,8 +53,8 @@
  * the partner's far face, and on the courses the butting layer does not reach the through layer runs on. Settings are
  * as for a corner: the pair toothes only when both layers are 'bonded'. A through layer may have several butting
  * partners (one each side, or two Ts); their gaps accumulate. A layer already bonded at an L corner is not toothed.
- * Still out of scope: Ts at other angles, a butting member whose foot is off the through member's line, a butting
- * member meeting more than one through member, curved members, and section details.
+ * Still out of scope: Ts at other angles, a cross of two centred members, a butting member whose foot is off the
+ * through member's line, a butting member meeting more than one through member, curved members, and section details.
  *
  * Distances along a member's run are measured as v from the member's origin along its arm (away from the origin):
  * local x for a forward member, -local x for a backward one. That is the space buildMemberShapes lays its units in
@@ -55,7 +63,7 @@
 
 import { describeLayers, effectiveOriginX, layerRepeat, isStackedSlab } from './memberShapes.js';
 import { resolveMember } from './referenceOps.js';
-import { isRightAngle, cornerEnd, runsThrough, teeToothed, teeGap } from '../geometry/courseBond.js';
+import { isRightAngle, isBondableAngle, cornerEnd, cornerEndLine, cornerCourse, endAt, runsThrough, teeToothed, teeGap } from '../geometry/courseBond.js';
 
 /** The detail's corner bond setting: 'bonded' (default) or 'butt' (straight ends, eg at a movement joint). */
 export const CORNER_BONDS = ['bonded', 'butt'];
@@ -163,13 +171,32 @@ function partnerOf(own, other, layer) {
 const squareAlong = (arm, partner) => [cornerEnd({ dir: arm.dir, joint: 0 }, partner, true), cornerEnd({ dir: arm.dir, joint: 0 }, partner, false)];
 
 /**
+ * [min, max] of S along an arm at any angle (#290), at the middle of the layer's own width (at a right angle the edges
+ * of S are square to the arm and this is squareAlong).
+ */
+function squareAt(arm, range, partner) {
+  const own = { dir: arm.dir, binormal: arm.across, range, joint: 0 };
+  const mid = (range[0] + range[1]) / 2;
+  return [endAt(cornerEndLine(own, partner, 'through'), mid), endAt(cornerEndLine(own, partner, 'stop'), mid)];
+}
+
+/**
  * @typedef {object} LayerBond
  * @property {(course: number) => boolean} through - whether this layer runs through the corner on that course (always
  *   on a course the partner layer does not reach)
- * @property {(course: number) => number} end      - v where its units end at the corner on that course (the first unit starts there)
- * @property {number} bedEnd                        - v where a joint-material bed under the units ends: over S for the
- *   layer that runs through on the first course, at the inner edge of S for the other, so the bed is not counted twice
- * @property {[number, number]} square             - S along this member's arm, [outer, inner] in v
+ * @property {(course: number) => 'through'|'stop'|'mitre'} how - how its units meet the corner on that course: lapped
+ *   ('through', 'stop') or, at a corner other than a right angle, cut on the bisector on odd courses ('mitre', #290)
+ * @property {(course: number) => number} end      - v where its units end at the corner on that course, at the layer's
+ *   mid-line (the course is laid from there)
+ * @property {(course: number) => {v: number, slope: number}} endLine - the end as a line across the layer: v + slope *
+ *   local y (#290); slope 0 at a right angle
+ * @property {number} bedEnd                        - v where a joint-material bed under the units ends, at the layer's
+ *   mid-line: over S for the layer that runs through on the first course, at the inner edge of S for the other, so the
+ *   bed is not counted twice; at another angle, on the bisector for both
+ * @property {{v: number, slope: number}} bedLine   - the bed's end as a line across the layer (slope 0 at a right angle)
+ * @property {boolean} [angled]                     - the corner is not a right angle (#290)
+ * @property {[number, number]} square             - S along this member's arm, [outer, inner] in v (at the layer's
+ *   mid-line)
  * @property {string} partnerRole
  * @property {number} partnerLayer
  * @property {number} partnerCourses               - how many courses the partner layer has (Infinity: not limited)
@@ -220,14 +247,17 @@ export function detailCornerBonds(detail, profileOf, opts = {}) {
   for (let i = 0; i < members.length; i++) {
     for (let j = i + 1; j < members.length; j++) {
       const [A, B] = [members[i], members[j]].sort((p, q) => throughRank(p) - throughRank(q) || p.index - q.index);
-      if (!isRightAngle(A.arm.dir, B.arm.dir)) continue;
+      if (!isBondableAngle(A.arm.dir, B.arm.dir)) continue;
+      const right = isRightAngle(A.arm.dir, B.arm.dir);
       for (const la of A.layers) {
         if (taken.has(`${A.m.role}:${la.key}`)) continue;
         const candidates = B.layers.filter((lb) => !taken.has(`${B.m.role}:${lb.key}`) && lb.materialId === la.materialId && sameCourses(la, lb));
         candidates.sort((p, q) => (p.key === la.key ? 0 : 1) - (q.key === la.key ? 0 : 1));
         for (const lb of candidates) {
-          const pa = partnerOf(A.arm, B.arm, lb), pb = partnerOf(B.arm, A.arm, la);
-          const sa = squareAlong(A.arm, pa), sb = squareAlong(B.arm, pb);
+          // the partner's dir is needed for a cut on the bisector (#290)
+          const pa = { ...partnerOf(A.arm, B.arm, lb), dir: B.arm.dir }, pb = { ...partnerOf(B.arm, A.arm, la), dir: A.arm.dir };
+          const sa = right ? squareAlong(A.arm, pa) : squareAt(A.arm, la.across, pa);
+          const sb = right ? squareAlong(B.arm, pb) : squareAt(B.arm, lb.across, pb);
           // each layer's own end lies at the corner square, give or take a unit
           const near = (v, [s0, s1], tol) => v >= s0 - tol - EPS && v <= s1 + tol + EPS;
           if (!near(la.near, sa, la.depth) || !near(lb.near, sb, lb.depth)) continue;
@@ -236,10 +266,26 @@ export function detailCornerBonds(detail, profileOf, opts = {}) {
           const setting = layerCornerBond(detail, A.m, la.key) === 'bonded' && layerCornerBond(detail, B.m, lb.key) === 'bonded' ? 'bonded' : 'butt';
           if (setting === 'butt' && !opts.ignoreSettings) break;
           const bond = (own, arm, partner, square, first, partnerRole, partnerLayer, partnerCourses) => {
-            const spec = { dir: arm.dir, joint: Math.max(0, own.pitch - own.depth) };
-            // above the partner's last course the corner square is this layer's to cover (#273)
-            const through = (c) => c >= partnerCourses || runsThrough(c, first);
-            return { through, end: (c) => cornerEnd(spec, partner, through(c)), bedEnd: first ? square[0] : square[1], square, partnerRole, partnerLayer, partnerCourses, setting };
+            const joint = Math.max(0, own.pitch - own.depth);
+            const common = { square, partnerRole, partnerLayer, partnerCourses, setting };
+            if (right) {
+              const spec = { dir: arm.dir, joint };
+              // above the partner's last course the corner square is this layer's to cover (#273)
+              const through = (c) => c >= partnerCourses || runsThrough(c, first);
+              const end = (c) => cornerEnd(spec, partner, through(c));
+              const bedEnd = first ? square[0] : square[1];
+              return { through, how: (c) => (through(c) ? 'through' : 'stop'), end, endLine: (c) => ({ v: end(c), slope: 0 }), bedEnd, bedLine: { v: bedEnd, slope: 0 }, ...common };
+            }
+            // another angle (#290): lapped on even courses, cut on the bisector on odd ones; through above the partner
+            const spec = { dir: arm.dir, binormal: arm.across, range: own.across, joint };
+            const mid = (own.across[0] + own.across[1]) / 2;
+            const how = (c) => (c >= partnerCourses ? 'through' : cornerCourse(c, first, false));
+            const endLine = (c) => cornerEndLine(spec, partner, how(c));
+            const bedLine = cornerEndLine({ ...spec, joint: 0 }, partner, 'mitre');
+            return {
+              angled: true, how, through: (c) => how(c) === 'through', end: (c) => endAt(endLine(c), mid), endLine,
+              bedEnd: endAt(bedLine, mid), bedLine, ...common,
+            };
           };
           if (!out.has(A.m.role)) out.set(A.m.role, new Map());
           if (!out.has(B.m.role)) out.set(B.m.role, new Map());
