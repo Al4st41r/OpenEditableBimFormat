@@ -22,6 +22,9 @@ import { createJournal, journalled } from '../editor/editJournal.js';
 import { isNotFound } from '../editor/storageAdapter.js';
 import { createMcpHandler } from './mcpProtocol.js';
 
+const QUERY_DEFAULT_LIMIT = 200;
+const QUERY_MAX_LIMIT = 5000;
+
 // ── Tool definitions ─────────────────────────────────────────────────────────
 
 /** The palette's wording assumes a person confirms a diff; here the client calls commit. */
@@ -85,6 +88,28 @@ const OWN_TOOLS = [
   },
 ];
 
+/** The query tool, offered only when the server is given a `runQuery` (it needs the Python tools). */
+const QUERY_TOOL = {
+  name: 'query',
+  description: 'Answer a quantity or schedule question with one read-only SQL SELECT (SQLite dialect, json_extract works) '
+    + 'over the bundle held in memory tables: storeys, paths, profiles, elements, slabs, openings, objects, junctions, '
+    + 'spaces, materials, quantities, arrays, grids, details, groups, symbols. Every table has id and json columns. '
+    + 'Derived columns include length_m, height_m, face_area_m2, net_face_area_m2, area_m2, volume_m3, mass_kg, '
+    + 'carbon_kgco2e, storey_id and the bbox min_x..max_z. Call with schema: true (and no sql) for the exact tables '
+    + 'and columns. One statement only. Figures are gross take-off (walls are not trimmed at junctions). The query reads '
+    + 'the bundle as committed on disk: staged changes are not seen until commit.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      sql: { type: 'string', description: 'One SELECT statement, eg "SELECT storey_id, SUM(net_face_area_m2) FROM elements GROUP BY storey_id".' },
+      limit: { type: 'integer', minimum: 1, maximum: QUERY_MAX_LIMIT, description: `Most rows returned (default ${QUERY_DEFAULT_LIMIT}).` },
+      schema: { type: 'boolean', description: 'When true and sql is omitted, list the tables and their columns.' },
+    },
+    required: [],
+    additionalProperties: false,
+  },
+};
+
 /** Every tool the server offers, as MCP tool definitions. */
 export const BUNDLE_MCP_TOOLS = [...PALETTE_TOOLS, ...OWN_TOOLS];
 
@@ -128,6 +153,21 @@ function rewordResult(toolName, r) {
   return { content: text, isError: !!r.isError };
 }
 
+const cell = (v) => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v))
+  .replace(/[\t\r\n]+/g, ' ');
+const notesText = (doc) => (Array.isArray(doc.notes) && doc.notes.length ? `\n\nNotes:\n${doc.notes.map((n) => `- ${n}`).join('\n')}` : '');
+
+/** A runQuery document as text for the client: tab-separated rows, or the table list. */
+function formatQuery(doc) {
+  if (doc.tables) {
+    const lines = Object.entries(doc.tables).map(([t, d]) => `${t}: ${d.description ?? ''}\n  ${(d.columns ?? []).map(([n, ty]) => `${n} ${ty}`).join(', ')}`);
+    return `${lines.join('\n')}${notesText(doc)}`;
+  }
+  const rows = doc.rows ?? [];
+  const body = [(doc.columns ?? []).join('\t'), ...rows.map((r) => r.map(cell).join('\t'))].join('\n');
+  return `${body}\n\n${doc.row_count ?? rows.length} row${(doc.row_count ?? rows.length) === 1 ? '' : 's'}${notesText(doc)}`;
+}
+
 // ── Server ───────────────────────────────────────────────────────────────────
 
 /**
@@ -136,8 +176,11 @@ function rewordResult(toolName, r) {
  * @param {string} [o.name] - shown in serverInfo
  * @param {{ load(): Promise<object|null>, save(state: object): Promise<void> }} [o.history] - keeps the undo history
  *   between server runs; without it the history ends with the process
+ * @param {(q: { sql?: string, limit: number, schema: boolean }) => Promise<object>} [o.runQuery] - runs a read-only SQL
+ *   query over the bundle on disk and returns the parsed JSON document; without it the query tool is not offered
  */
-export function createBundleMcp({ adapter, name, history }) {
+export function createBundleMcp({ adapter, name, history, runQuery }) {
+  const tools = runQuery ? [...BUNDLE_MCP_TOOLS, QUERY_TOOL] : BUNDLE_MCP_TOOLS;
   const store = createStagingStore(adapter);
   const journal = createJournal();
   const writer = journalled(adapter, journal, { raw: true });
@@ -310,7 +353,21 @@ export function createBundleMcp({ adapter, name, history }) {
     return ok(changes.length ? `Dropped ${changes.length} staged change${changes.length === 1 ? '' : 's'}:\n${fileLines(changes)}` : 'Nothing was staged.');
   }
 
-  const own = { validate, commit, undo: () => step('undo'), redo: () => step('redo'), discard };
+  async function query(input) {
+    const { sql, limit = QUERY_DEFAULT_LIMIT, schema = false } = input;
+    if (sql !== undefined && typeof sql !== 'string') return fail('sql must be a string');
+    if (typeof schema !== 'boolean') return fail('schema must be true or false');
+    if (!Number.isInteger(limit) || limit < 1 || limit > QUERY_MAX_LIMIT) return fail(`limit must be an integer from 1 to ${QUERY_MAX_LIMIT}`);
+    if (!sql?.trim() && !schema) return fail('Give sql, or set schema to true to list the tables.');
+    let doc;
+    try { doc = await runQuery(sql?.trim() ? { sql, limit, schema: false } : { limit, schema: true }); }
+    catch (err) { return fail(`The query could not be run: ${err?.message ?? err}`); }
+    if (!doc || typeof doc !== 'object') return fail('The query returned nothing readable.');
+    if (doc.error) return fail(String(doc.error));
+    return ok(formatQuery(doc));
+  }
+
+  const own = { validate, commit, undo: () => step('undo'), redo: () => step('redo'), discard, ...(runQuery ? { query } : {}) };
 
   async function run(toolName, args) {
     await loadHistory();
@@ -337,11 +394,11 @@ export function createBundleMcp({ adapter, name, history }) {
   }
 
   const rpc = createMcpHandler({
-    tools: BUNDLE_MCP_TOOLS,
+    tools,
     call,
     serverInfo: { name: name ? `oebf (${name})` : 'oebf', version: pkg.version },
     instructions: INSTRUCTIONS,
   });
 
-  return { tools: BUNDLE_MCP_TOOLS, call, handle: rpc.handle, store, journal };
+  return { tools, call, handle: rpc.handle, store, journal };
 }

@@ -176,11 +176,11 @@ def mcp(bundle_dir):
         click.echo(f"oebf mcp: dependencies missing; run 'npm install' in {root / 'viewer'}", err=True)
         raise SystemExit(1)
     sys.stdout.flush()
-    raise SystemExit(subprocess.run([node, str(script), str(Path(bundle_dir).resolve())]).returncode)
+    import os
+    # the query tool calls back into this Python, so it needs no uv on PATH
+    env = {**os.environ, "OEBF_PYTHON": sys.executable}
+    raise SystemExit(subprocess.run([node, str(script), str(Path(bundle_dir).resolve())], env=env).returncode)
 
-
-if __name__ == "__main__":
-    cli()
 
 
 @cli.command()
@@ -246,3 +246,76 @@ def junctions(bundle_dir, as_json, write, assigns, overwrite):
         click.echo(f"Wrote {len(found)} junction(s)")
     if parsed:
         click.echo(f"Assigned details to {len(changed)} junction(s)")
+
+
+def _format_cell(v):
+    if v is None:
+        return "NULL"
+    if isinstance(v, float):
+        return format(v, ".10g")
+    return str(v)
+
+
+@cli.command()
+@click.argument("bundle", type=click.Path())
+@click.argument("sql", required=False)
+@click.option("--json", "as_json", is_flag=True,
+              help='Print one JSON document: {"columns", "rows", "row_count", "notes"}, or {"error"} with exit code 1')
+@click.option("--schema", is_flag=True, help="List the tables, what they hold and their columns, instead of running SQL")
+@click.option("--limit", type=click.IntRange(min=0), default=1000, show_default=True,
+              help="Return no more than this many rows (a note gives the full count)")
+def query(bundle, sql, as_json, schema, limit):
+    """Run one read-only SQL statement on a bundle (a folder or a .oebfz archive) loaded into SQLite.
+
+    One table per entity type (elements, slabs, openings, objects, paths, profiles, materials, storeys, spaces,
+    quantities, ...), with derived lengths, areas, volumes, mass and carbon. The figures are a gross take-off: walls
+    are not trimmed at their junctions. See --schema for the tables and columns, eg
+
+    oebf query my-model.oebf "SELECT round(sum(length_m), 2) FROM elements WHERE ifc_type = 'IfcWall'"
+    """
+    import json
+    from .query import run_query, describe, QueryError
+
+    def fail(message):
+        if as_json:
+            click.echo(json.dumps({"error": message}, ensure_ascii=False))
+        else:
+            click.echo(f"oebf query: {message}", err=True)
+        raise SystemExit(1)
+
+    if not schema and not sql:
+        if as_json:
+            fail("no SQL statement given (or use --schema)")
+        raise click.UsageError("give an SQL statement, or --schema to list the tables")
+    try:
+        result = describe(bundle) if schema else run_query(bundle, sql, limit=limit)
+    except QueryError as exc:
+        fail(str(exc))
+    except Exception as exc:   # any other failure still gives the one JSON document the contract promises
+        fail(f"{exc.__class__.__name__}: {exc}")
+    if as_json:
+        click.echo(json.dumps(result, ensure_ascii=False))
+        return
+    for note in result["notes"]:
+        click.echo(f"note: {note}", err=True)
+    if schema:
+        for name, table in result["tables"].items():
+            click.echo(f"{name}: {table['description']}")
+            for col, typ in table["columns"]:
+                click.echo(f"    {col} {typ}")
+            click.echo()
+        return
+    cells = [result["columns"]] + [[_format_cell(v) for v in row] for row in result["rows"]]
+    if result["columns"]:
+        widths = [max(len(r[i]) for r in cells) for i in range(len(result["columns"]))]
+        for k, row in enumerate(cells):
+            click.echo("  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip())
+            if k == 0:
+                click.echo("  ".join("-" * w for w in widths))
+    n = result["row_count"]
+    click.echo(f"{n} row{'' if n == 1 else 's'}" if len(result["rows"]) == n
+               else f"{len(result['rows'])} of {n} rows")
+
+
+if __name__ == "__main__":
+    cli()

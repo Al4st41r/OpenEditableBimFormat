@@ -1206,4 +1206,19 @@ unpacks an archive into a bundle folder, and `oebf pack project.oebf [file.oebfz
 packs a folder into an archive. Unpacking refuses unsafe paths, links and an
 archive over 200 MB once decompressed.
 
+To answer a question about the model without reading every file, use
+`oebf query path/to/project.oebf "<sql>"` (add `--json` for one JSON
+document). It loads the bundle into an in-memory SQLite database, one table
+per entity type (`elements`, `paths`, `profiles`, `slabs`, `openings`,
+`objects`, `junctions`, `spaces`, `materials`, `storeys` and more) with the
+JSON flattened (`properties.fire_rating` becomes `properties_fire_rating`;
+`json_extract(json, '$...')` reads anything else), plus derived columns such
+as `length_m`, `height_m`, `face_area_m2`, `area_m2`, `volume_m3`, `mass_kg`,
+`carbon_kgco2e` and `storey_id`. The `quantities` table has one row per entity,
+layer and material. `--schema` lists the tables and columns. The query is read
+only, one statement. The figures are gross: each wall is measured alone along
+its path, not trimmed at junctions. For example:
+`oebf query project.oebf "SELECT storey_id, count(*) FROM openings WHERE ifc_type = 'IfcDoor' GROUP BY storey_id"`.
+`oebf mcp` offers the same as its `query` tool.
+
 Run all spec tests: `cd viewer && npm test` and `cd ifc-tools && uv run pytest`

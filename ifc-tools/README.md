@@ -83,6 +83,27 @@ uv run oebf pack my-model.oebf [my-model.oebfz]
 
 `unpack` writes the bundle folder (by default `NAME.oebf` beside the archive; the destination must be absent or empty). `pack` writes a Zstd-compressed tar with the folder's name as its leading component, the same layout the editor's Save produces, and the same bytes every time for the same folder. Unpacking refuses absolute paths, `..`, backslashes, links and special files, and an archive that holds more than 200 MB once decompressed (the viewer's limit); nothing is left behind when it refuses. `tools/pack_oebfz.py` is a thin wrapper around `oebf pack`.
 
+### Query a bundle with SQL
+
+```bash
+uv run oebf query my-model.oebf "SELECT ..." [--json] [--limit N]
+uv run oebf query my-model.oebf --schema [--json]
+```
+
+`query` loads a bundle (a folder or a `.oebfz` archive) into an in-memory SQLite database and runs one read-only SQL statement on it (#303). There is one table per entity type (`elements`, `slabs`, `openings`, `objects`, `arrays`, `paths`, `profiles`, `symbols`, `materials`, `junctions`, `spaces`, `grids`, `details`, `groups`), plus `storeys` and `quantities` (one row per entity and material layer). Each entity's JSON is flattened into columns (`properties.fire_rating` becomes `properties_fire_rating`; lists are JSON text) and kept whole in a `json` column for `json_extract`. Derived columns give lengths, face and opening areas, volumes, mass and kg CO2e, and each entity's `storey_id`. `--schema` lists every table and column.
+
+The figures are a gross take-off: each wall is measured on its own along its path and not trimmed at its junctions, so the volume at a corner counts in both walls. The viewer's quantities panel gives net figures.
+
+```bash
+uv run oebf query m.oebf "SELECT round(sum(length_m), 2) FROM elements WHERE ifc_type LIKE 'IfcWall%'"
+uv run oebf query m.oebf "SELECT profile_id, round(sum(net_face_area_m2), 2) AS m2 FROM elements GROUP BY 1"
+uv run oebf query m.oebf "SELECT storey_id, count(*) FROM openings WHERE ifc_type = 'IfcDoor' GROUP BY 1"
+uv run oebf query m.oebf "SELECT material_name, round(sum(carbon_kgco2e)) AS kg FROM quantities GROUP BY 1 ORDER BY 2 DESC"
+uv run oebf query m.oebf "SELECT name, round(net_area_m2, 2) FROM spaces ORDER BY 2 DESC"
+```
+
+The text output is an aligned table, with notes on stderr. `--json` prints one document, `{"columns", "rows", "row_count", "notes"}`, or `{"error"}` with exit code 1. `--limit` (default 1000) caps the rows returned. Statements that write, `ATTACH` or change a `PRAGMA` are refused, as is more than one statement.
+
 ### Survey junctions and assign details
 
 ```bash

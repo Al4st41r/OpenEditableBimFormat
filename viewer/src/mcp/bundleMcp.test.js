@@ -269,6 +269,48 @@ describe('bundleMcp over a MemoryAdapter', () => {
   });
 });
 
+describe('bundleMcp query tool (#303)', () => {
+  const make = (runQuery) => createBundleMcp({ adapter: new MemoryAdapter(tree(EXAMPLE), 'mem'), runQuery });
+
+  it('is absent without runQuery', async () => {
+    const m = make(undefined);
+    expect(m.tools.some((t) => t.name === 'query')).toBe(false);
+    const list = await m.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    expect(list.result.tools.some((t) => t.name === 'query')).toBe(false);
+    expect((await m.call('query', { sql: 'SELECT 1' })).isError).toBe(true);
+  });
+
+  it('is listed and formats a result', async () => {
+    const runQuery = vi.fn(async () => ({ columns: ['id', 'len'], rows: [['a', 1.5], ['b', null]], row_count: 2, notes: ['gross'] }));
+    const m = make(runQuery);
+    const list = await m.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    expect(list.result.tools.some((t) => t.name === 'query')).toBe(true);
+    const r = await m.call('query', { sql: 'SELECT id, len FROM paths' });
+    expect(r.isError).toBe(false);
+    expect(r.content).toContain('id\tlen\na\t1.5\nb\t');
+    expect(r.content).toContain('2 rows');
+    expect(r.content).toContain('- gross');
+    expect(runQuery).toHaveBeenCalledWith({ sql: 'SELECT id, len FROM paths', limit: 200, schema: false });
+  });
+
+  it('turns an error document into a tool error', async () => {
+    const r = await make(async () => ({ error: 'no such table: x' })).call('query', { sql: 'SELECT * FROM x' });
+    expect(r.isError).toBe(true);
+    expect(r.content).toBe('no such table: x');
+  });
+
+  it('lists the tables for schema, and refuses no sql without schema', async () => {
+    const runQuery = vi.fn(async () => ({ tables: { elements: { description: 'Elements', columns: [['id', 'TEXT']] } }, notes: [] }));
+    const m = make(runQuery);
+    expect((await m.call('query', {})).isError).toBe(true);
+    expect(runQuery).not.toHaveBeenCalled();
+    const r = await m.call('query', { schema: true });
+    expect(r.isError).toBe(false);
+    expect(r.content).toContain('elements: Elements');
+    expect((await m.call('query', { sql: 'SELECT 1', limit: 9999 })).isError).toBe(true);
+  });
+});
+
 describe('bundleMcp undo history (#283)', () => {
   let parent;
   let bundle;

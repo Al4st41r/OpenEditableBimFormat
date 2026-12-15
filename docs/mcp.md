@@ -35,6 +35,15 @@ Stdout carries only protocol messages. Warnings, eg ajv's note about the `date` 
 | `commit` | Writes every staged change to disk as one undo step and replies with the files written and the problems found on disk afterwards. |
 | `undo`, `redo` | Undo or redo the last commit made through the server, in this run or an earlier one. |
 | `discard` | Drops every staged change. |
+| `query` | Runs one read-only SQL `SELECT` (SQLite) over tables built from the bundle on disk, eg `elements`, `slabs`, `spaces`, `materials`, with derived columns such as `length_m`, `net_face_area_m2`, `volume_m3` and `carbon_kgco2e`. `schema: true` lists the tables and columns. Optional `limit` (default 200, most 5000). |
+
+### The query tool
+
+`query` answers quantity and schedule questions without reading every file, eg "What is the net wall area on each storey?" (`SELECT storey_id, SUM(net_face_area_m2) FROM elements GROUP BY storey_id`) or "Which materials carry the most embodied carbon?" (`SELECT material_id, SUM(carbon_kgco2e) AS c FROM quantities GROUP BY material_id ORDER BY c DESC`). Call it with `schema: true` first to see the exact tables and columns.
+
+- It reads the bundle as committed on disk. Staged changes are not seen until `commit`.
+- Figures are gross take-off: walls are not trimmed at junctions.
+- It runs the Python tool `oebf query`, so it is offered only with the Python tools: start the server through `oebf mcp`, or have `uv` on the path (the server then runs `uv run oebf query` in `ifc-tools/`). Set `OEBF_PYTHON` to use a given Python that has `oebf` installed instead.
 
 The first five are the palette's tools (`viewer/src/editor/aiTools.js`). The descriptions differ only where the palette says the user confirms a diff.
 

@@ -12,6 +12,7 @@
  * middleware mode with nothing served.
  */
 
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -50,6 +51,23 @@ if (!isBundle) {
   process.exit(2);
 }
 
+const REPO_DIR = path.resolve(VIEWER_DIR, '..');
+
+/** Run `oebf query` on the bundle as committed on disk; resolves to its JSON document, or { error }. */
+function runQuery({ sql, limit, schema }) {
+  const python = process.env.OEBF_PYTHON;
+  const [cmd, ...head] = python
+    ? [python, '-m', 'oebf.cli', 'query']
+    : ['uv', 'run', '--quiet', '--project', path.join(REPO_DIR, 'ifc-tools'), 'oebf', 'query'];
+  const tail = ['--json', '--limit', String(limit), ...(schema ? ['--schema'] : []), '--', bundleDir, ...(schema ? [] : [sql])];
+  return new Promise((resolve) => {
+    execFile(cmd, [...head, ...tail], { maxBuffer: 16 * 1024 * 1024, timeout: 60000, encoding: 'utf8' }, (err, stdout, stderr) => {
+      try { resolve(JSON.parse(stdout)); return; } catch { /* not JSON: report below */ }
+      resolve({ error: String(stderr ?? '').trim() || err?.message || 'The query produced no output.' });
+    });
+  });
+}
+
 const { createServer } = await import('vite');
 const vite = await createServer({
   root: VIEWER_DIR,
@@ -78,7 +96,7 @@ try {
   const { parseErrorReply } = await vite.ssrLoadModule('/src/mcp/mcpProtocol.js');
   const adapter = createNodeFolderAdapter(bundleDir);
   const history = createNodeHistoryStore(bundleDir);
-  server = { mcp: createBundleMcp({ adapter, name: adapter.name, history }), parseErrorReply };
+  server = { mcp: createBundleMcp({ adapter, name: adapter.name, history, runQuery }), parseErrorReply };
 } catch (err) {
   process.stderr.write(`oebf-mcp: could not load the server: ${err?.stack ?? err}\n`);
   await shutdown(1);
