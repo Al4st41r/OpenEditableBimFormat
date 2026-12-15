@@ -65,5 +65,8 @@
   "openings": [
     "opening-door-south-gf",
     "opening-slab-gf-soil-stack"
+  ],
+  "spaces": [
+    "space-living-gf"
   ]
 }

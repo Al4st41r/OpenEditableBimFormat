@@ -99,6 +99,7 @@ describe('createNewBundle: a bundle that validates by itself', () => {
   test('model.json lists details so a saved detail is registered', async () => {
     const model = await createNewBundle('Test').readJson('model.json');
     expect(model.details).toEqual([]);
+    expect(model.spaces).toEqual([]);   // #302
   });
 
   test('the empty materials library declares its schema', async () => {

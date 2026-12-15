@@ -22,13 +22,13 @@ export function elementLabel(id, kind, description) {
 export const SHORTCUTS = [
   ['File', [['Ctrl+S', 'Save (writes every unsaved change from both windows)'], ['Ctrl+Z', 'Undo (only the edits made in this window)'], ['Ctrl+Shift+Z or Ctrl+Y', 'Redo']]],
   ['AI', [['Ctrl+K', 'Edit with AI: type an instruction; Claude reads the bundle and stages edits for you to confirm (your own API key)'], ['Right-click an element', 'Edit with AI, with that element in the context'], ['Esc', 'Cancel the running instruction, then close']]],
-  ['Tools', [['V', 'Select'], ['E', 'Edit the path of the selected element'], ['W', 'Draw a wall'], ['F', 'Draw a floor'], ['S', 'Snapping on or off'], ['Alt (hold)', 'Suspend snapping'], ['Quantities (toolbar)', 'Volume, mass and A1-A3 carbon by material, read-only; Refresh recomputes with unsaved edits']]],
+  ['Tools', [['V', 'Select'], ['E', 'Edit the path of the selected element'], ['W', 'Draw a wall'], ['F', 'Draw a floor'], ['R', 'Place a space (room): click a point inside the room on the active storey; the outline is traced from the walls'], ['Delete', 'Remove the selected space'], ['S', 'Snapping on or off'], ['Alt (hold)', 'Suspend snapping'], ['Quantities (toolbar)', 'Volume, mass and A1-A3 carbon by material, read-only; Refresh recomputes with unsaved edits']]],
   ['Drawing', [['Click', 'Place a point'], ['Double-click or Enter', 'Finish'], ['Esc', 'Cancel'], ['Type x1000y2000', 'Place a point by coordinates']]],
   ['View', [['3', '3D view'], ['2', 'Plan view'], ['Drag', 'Orbit (3D) or pan (plan)'], ['Right-drag', 'Pan'], ['Wheel', 'Zoom'], ['?', 'This help']]],
   ['Two windows', [['Model editor + Workspace', 'The model editor (editor.html) and the workspace (workspace.html) share one bundle state and show each other\'s edits live before Save'], ['Workspace (toolbar)', 'Opens the workspace on this bundle, or brings it forward on the item it shows. Also reached from Edit profile or Edit detail on a selected wall or junction, a detail in the Details tree, or + beside Details'], ['Edit profile / Edit detail', 'Opens or brings forward the workspace on this bundle with that item selected']]],
 ];
 
-const PLAIN = { v: 'select', e: 'edit', w: 'wall', f: 'floor', s: 'snap', 3: 'view3d', 2: 'plan', '?': 'help' };
+const PLAIN = { v: 'select', e: 'edit', w: 'wall', f: 'floor', r: 'space', s: 'snap', 3: 'view3d', 2: 'plan', '?': 'help' };
 
 /**
  * The action a key press asks for, or null.
@@ -36,7 +36,7 @@ const PLAIN = { v: 'select', e: 'edit', w: 'wall', f: 'floor', s: 'snap', 3: 'vi
  * @param {{ key: string, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean, altKey?: boolean }} e
  * @param {{ typing?: boolean, drawing?: boolean }} [state] - typing: focus is in a field; drawing: a drawing tool is
  *   active and reads typed coordinates, so plain keys are left to it
- * @returns {'save'|'ai'|'undo'|'redo'|'select'|'edit'|'wall'|'floor'|'snap'|'view3d'|'plan'|'help'|null}
+ * @returns {'save'|'ai'|'undo'|'redo'|'select'|'edit'|'wall'|'floor'|'space'|'snap'|'view3d'|'plan'|'help'|null}
  */
 export function shortcutFor(e, { typing = false, drawing = false } = {}) {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;

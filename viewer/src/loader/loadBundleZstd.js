@@ -24,6 +24,7 @@ import { buildOpeningOutline, isSlabOpening, openingPathId, slabFaces } from './
 import { loadObjectPlacement } from './loadObject.js';
 import { isMembrane }        from '../membrane.js';
 import { resolveTopAttach } from '../geometry/topAttach.js';
+import { deriveSpaces, readSpaceInputs } from '../spaces/bundleSpaces.js';
 
 // ── Archives ────────────────────────────────────────────────────────────────
 
@@ -149,7 +150,7 @@ export function extractFilesFromTar(tarBytes) {
  * Load an OEBF bundle from a .oebfz File object.
  *
  * @param {File} file
- * @returns {Promise<{ meshes: Array, manifest: object, junctions: Array, arrays: Array, grids: Array }>}
+ * @returns {Promise<{ meshes: Array, manifest: object, junctions: Array, arrays: Array, grids: Array, spaces: Array, derivedSpaces: Array }>}
  */
 export async function loadBundleZstd(file, { courses = coursingOn() } = {}) {
   const fileMap = readArchiveFiles(new Uint8Array(await file.arrayBuffer()));
@@ -297,5 +298,18 @@ export async function loadBundleZstd(file, { courses = coursingOn() } = {}) {
 
   const details = await loadDetails({ readJson, model, junctions, grids, details: detailCtx.details });
 
-  return { meshes, manifest, junctions, arrays, grids, openings, objects, details, materials: materials.materials };
+  // spaces (#302) are seed points; their boundaries are derived from the walls when needed (spaces/bundleSpaces.js)
+  const spaces = [];
+  for (const spaceId of (model.spaces ?? [])) {
+    try {
+      spaces.push(readJson(`spaces/${spaceId}.json`));
+    } catch (err) {
+      console.warn(`[OEBF] Skipping space ${spaceId}: ${err.message}`);
+    }
+  }
+
+  // their boundaries, areas and perimeters, derived from the walls of their storeys (drawn by spaces/spaceOverlay.js)
+  const derivedSpaces = spaces.length ? deriveSpaces(await readSpaceInputs(readJson, model)) : [];
+
+  return { meshes, manifest, junctions, arrays, grids, openings, objects, details, spaces, derivedSpaces, materials: materials.materials };
 }

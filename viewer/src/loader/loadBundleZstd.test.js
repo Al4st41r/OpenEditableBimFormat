@@ -148,5 +148,7 @@ describe('loadBundleZstd: a slab opening (#258)', () => {
     expect(hole.positions.length).toBe(12 * 6);   // slab-gf: top z 0, bottom z -0.15
     expect(Math.min(...[...hole.positions].filter((_, i) => i % 3 === 2))).toBeCloseTo(-0.15, 6);
     expect(r.openings.find((o) => o.openingId === 'opening-door-south-gf').pathData.id).toBe('path-wall-south-gf');
+    expect(r.spaces.map((sp) => sp.id)).toEqual(['space-living-gf']);   // #302
+    expect(r.derivedSpaces.map((d) => [d.space.id, d.status, Math.round(d.net_area_m2 * 1e4) / 1e4])).toEqual([['space-living-gf', 'ok', 41.9531]]);
   });
 });

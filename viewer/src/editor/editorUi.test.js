@@ -22,7 +22,7 @@ describe('shortcutFor', () => {
     expect(shortcutFor(k('y', { ctrlKey: true }))).toBe('redo');
   });
   it('maps the tool and view keys', () => {
-    expect(['v', 'e', 'w', 'f', 's', '3', '2', '?'].map((x) => shortcutFor(k(x)))).toEqual(['select', 'edit', 'wall', 'floor', 'snap', 'view3d', 'plan', 'help']);
+    expect(['v', 'e', 'w', 'f', 'r', 's', '3', '2', '?'].map((x) => shortcutFor(k(x)))).toEqual(['select', 'edit', 'wall', 'floor', 'space', 'snap', 'view3d', 'plan', 'help']);
     expect(shortcutFor(k('W'))).toBe('wall');
   });
   it('leaves keys alone while typing in a field, except save', () => {

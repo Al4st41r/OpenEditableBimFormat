@@ -41,6 +41,8 @@ import { computeInstanceCount } from '../array/arrayDistributor.js';
 import { isAir } from '../materialFill.js';
 import { readJsonOr } from '../editor/storageAdapter.js';
 import { isSlabOpening, slabOpeningPolygon } from '../loader/loadOpening.js';
+import { deriveSpaces, SPACE_STATUS_TEXT } from '../spaces/bundleSpaces.js';
+import { storeyGroupPaths } from '../detail/levelResolver.js';
 
 const EPS = 1e-9;
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -320,14 +322,18 @@ function regionPieceInHoles(piece, holes) {
  *   opening, #258)
  * @param {object[]} [input.details] - detail entities, for a corner whose layer ends come from its detail; the profiles
  *   their members use are looked up in `profiles`
+ * @param {object[]} [input.spaces] - space entities (#302), for the room schedule; their boundaries are derived from
+ *   the walls in `elements` on the storeys of `model` (and its storey `groups`)
+ * @param {object} [input.model] - model.json, for the storeys of the spaces
+ * @param {object[]} [input.groups] - storey group files the hierarchy does not describe
  * @param {Array<{id:string, reason:string}>} [input.skipped] - entities already left out (eg files not found)
  * @returns {{ rows: Array<{ materialId: string, name: string, volumeM3: number, areaM2: number|null, massKg: number|null,
  *   carbonKg: number|null, biogenicKg: number|null }>, totals: { volumeM3: number, massKg: number, carbonKg: number,
  *   biogenicKg: number }, missing: { density: string[], carbon: string[], library: string[] },
  *   skipped: Array<{ id: string, reason: string }>, notes: string[], overlaps: Array<{ from: string, by: string,
- *   kind: 'crossing'|'csg'|'slab', volumeM3: number, junctionId?: string }> }}
+ *   kind: 'crossing'|'csg'|'slab', volumeM3: number, junctionId?: string }>, rooms: ReturnType<typeof roomSchedule> }}
  */
-export function computeQuantities({ materials = [], elements = [], profiles = [], paths = [], slabs = [], arrays = [], objects = [], symbols = [], junctions = [], openings = [], details = [], skipped: given = [] } = {}) {
+export function computeQuantities({ materials = [], elements = [], profiles = [], paths = [], slabs = [], arrays = [], objects = [], symbols = [], junctions = [], openings = [], details = [], spaces = [], model = null, groups = [], skipped: given = [] } = {}) {
   const acc = new Map();        // materialId -> { volumeM3, areaM2 }
   const skipped = [...given];
   const notes = [];
@@ -681,7 +687,42 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
     rows.push(row);
   }
   rows.sort((a, b) => (b.carbonKg ?? -Infinity) - (a.carbonKg ?? -Infinity) || b.volumeM3 - a.volumeM3);
-  return { rows, totals, missing, skipped, notes: [...new Set(notes)], overlaps };
+  const rooms = roomSchedule(spaces?.length ? deriveSpaces({ model: model ?? {}, spaces, elements, paths, profiles, groups }) : []);
+  return { rows, totals, missing, skipped, notes: [...new Set(notes)], overlaps, rooms };
+}
+
+/** What the room schedule shows for a space whose boundary could not be derived. */
+export const ROOM_STATUS_TEXT = SPACE_STATUS_TEXT;
+
+/**
+ * The room schedule (#302): one row per space, in storey order (lowest first) then by number and name, and the total
+ * net area of the spaces that are enclosed.
+ *
+ * @param {Array<object>} derived - deriveSpaces() (spaces/bundleSpaces.js)
+ * @returns {{ rows: Array<{ id: string, name: string, number: string|null, storey: string, storeyId: string,
+ *   status: string, netAreaM2: number|null, grossAreaM2: number|null, perimeterM: number|null }>,
+ *   totalNetAreaM2: number }}
+ */
+export function roomSchedule(derived = []) {
+  const rows = derived.map((d, i) => ({
+    id: d.space?.id,
+    name: d.space?.name ?? d.space?.id,
+    number: d.space?.properties?.number !== undefined && d.space.properties.number !== null ? String(d.space.properties.number) : null,
+    storey: d.storey_name ?? d.storey_id ?? '',
+    storeyId: d.storey_id,
+    status: d.status,
+    netAreaM2: d.net_area_m2,
+    grossAreaM2: d.gross_area_m2,
+    perimeterM: d.net_perimeter_m,
+    _order: [d.elevation_m ?? Infinity, i],
+  }));
+  rows.sort((a, b) => a._order[0] - b._order[0]
+    || String(a.number ?? '').localeCompare(String(b.number ?? ''), 'en-GB', { numeric: true })
+    || String(a.name).localeCompare(String(b.name), 'en-GB')
+    || a._order[1] - b._order[1]);
+  for (const r of rows) delete r._order;
+  const totalNetAreaM2 = rows.reduce((s, r) => s + (r.status === 'ok' && isNum(r.netAreaM2) ? r.netAreaM2 : 0), 0);
+  return { rows, totalNetAreaM2 };
 }
 
 /**
@@ -735,5 +776,14 @@ export async function readQuantityInputs(adapter) {
   const memberProfiles = details.flatMap((d) => (Array.isArray(d.members) ? d.members : []).map((m) => m?.profile_id));
   const profiles = await byId([...elements.map((e) => e.profile_id), ...slabs.map((sl) => sl.profile_id), ...memberProfiles], 'profiles');
   const symbols = await byId([...arrays.map((a) => a.source_id), ...objects.map((o) => o.symbol_id)], 'symbols');
-  return { materials: library.materials ?? [], elements, slabs, arrays, objects, junctions, openings, details, paths, profiles, symbols, skipped };
+  // spaces (#302) for the room schedule, and the storey groups their storeys may be
+  const spaces = await list('spaces', 'spaces');
+  const groups = [];
+  if (spaces.length) {
+    for (const p of storeyGroupPaths(model)) {
+      const g = await read(p);
+      if (g) groups.push(g);
+    }
+  }
+  return { materials: library.materials ?? [], elements, slabs, arrays, objects, junctions, openings, details, paths, profiles, symbols, spaces, model, groups, skipped };
 }

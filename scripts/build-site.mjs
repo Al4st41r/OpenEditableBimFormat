@@ -35,6 +35,7 @@ const FILE_MATCH = {
   element: [`${BUNDLE}elements/element-*.json`],
   object: [`${BUNDLE}objects/object-*.json`],
   opening: [`${BUNDLE}openings/opening-*.json`],
+  space: [`${BUNDLE}spaces/space-*.json`],
   junction: [`${BUNDLE}junctions/junction-*.json`, `!${BUNDLE}junctions/junction-*-geometry.json`],
   'junction-geometry': [`${BUNDLE}junctions/junction-*-geometry.json`],
   array: [`${BUNDLE}arrays/array-*.json`],

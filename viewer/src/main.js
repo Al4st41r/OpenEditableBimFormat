@@ -34,6 +34,7 @@ import { fitPerspective } from './scene/fitCamera.js';
 import { createLiveReload, formatLastUpdated } from './desktop/liveReload.js';
 import { isDesktop, initialBundle, openBundle, readBundleJson, onBundleChanged } from './desktop/tauriBridge.js';
 import { starterFor } from './editor/starters.js';
+import { buildSpaceOverlay } from './spaces/spaceOverlay.js';
 
 renderIcons();
 
@@ -114,12 +115,13 @@ function _clearScene() {
   scene.remove(currentGroup);
   currentGroup.traverse(child => {
     if (child.geometry) child.geometry.dispose();
+    if (child.isSprite) child.material.map?.dispose();   // a space label's canvas (#302)
     if (child.material) child.material.dispose();
   });
   currentGroup = null;
 }
 
-function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], materials = [], objects = [], { frame = true } = {}) {
+function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], materials = [], objects = [], { frame = true, spaces = [] } = {}) {
   _clearScene();
 
   currentGroup = new THREE.Group();
@@ -207,6 +209,10 @@ function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], 
 
   // Frame the whole model (#159); a desktop live reload keeps the user's view
   const box = new THREE.Box3().setFromObject(currentGroup);
+
+  // Spaces (#302): each room's outline and name on its storey, derived from the walls by the loader. Added after the
+  // model is measured, so a label does not widen the framing.
+  if (spaces.length) currentGroup.add(buildSpaceOverlay(spaces));
   if (frame && !box.isEmpty()) {
     fitPerspective(camera, controls.target, box.getBoundingSphere(new THREE.Sphere()));
     controls.update();
@@ -226,7 +232,7 @@ let reloadSource = null;
 async function _loadDesktopBundle({ frame }) {
   reloadSource = () => loadBundle(null, { readJson: (rel) => readBundleJson(rel) });
   const r = await reloadSource();
-  _buildScene(r.meshes, r.manifest, r.junctions, r.arrays, r.grids, r.openings, r.materials, r.objects, { frame });
+  _buildScene(r.meshes, r.manifest, r.junctions, r.arrays, r.grids, r.openings, r.materials, r.objects, { frame, spaces: r.derivedSpaces });
   return r;
 }
 
@@ -289,7 +295,7 @@ async function _loadDemo(id = null) {
     const file = new File([blob], starter.file);
     reloadSource = () => loadBundleZstd(file);
     const result = await reloadSource();
-    _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects);
+    _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects, { spaces: result.derivedSpaces });
     currentDirHandle = null;
     demoBundle = `${starter.id}.oebf`;
     editProfilesBtn.disabled = false;
@@ -313,7 +319,7 @@ onCoursingChange(async () => {
   statusEl.textContent = coursingOn() ? 'Drawing coursing…' : 'Drawing plain layers…';
   try {
     const r = await reloadSource();
-    _buildScene(r.meshes, r.manifest, r.junctions, r.arrays, r.grids, r.openings, r.materials, r.objects, { frame: false });
+    _buildScene(r.meshes, r.manifest, r.junctions, r.arrays, r.grids, r.openings, r.materials, r.objects, { frame: false, spaces: r.derivedSpaces });
   } catch (err) {
     statusEl.textContent = `Error: ${err.message}`;
     console.error(err);
@@ -341,8 +347,8 @@ document.getElementById('open-dir-btn').addEventListener('click', async () => {
     editProfilesBtn.disabled = false;
     statusEl.textContent = 'Loading…';
     reloadSource = () => loadBundle(dirHandle);
-    const { meshes, manifest, junctions, arrays, grids, openings, objects, materials } = await reloadSource();
-    _buildScene(meshes, manifest, junctions, arrays, grids, openings, materials, objects);
+    const { meshes, manifest, junctions, arrays, grids, openings, objects, materials, derivedSpaces } = await reloadSource();
+    _buildScene(meshes, manifest, junctions, arrays, grids, openings, materials, objects, { spaces: derivedSpaces });
   } catch (err) {
     if (err.name !== 'AbortError') {
       statusEl.textContent = `Error: ${err.message}`;
@@ -367,7 +373,7 @@ document.getElementById('open-file-btn').addEventListener('click', () => {
     try {
       reloadSource = () => loadBundleZstd(file);
       const result = await reloadSource();
-      _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects);
+      _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects, { spaces: result.derivedSpaces });
       currentDirHandle = null;
       demoBundle = null;
       editProfilesBtn.disabled = true;

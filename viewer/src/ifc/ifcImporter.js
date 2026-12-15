@@ -2,7 +2,7 @@
  * ifcImporter.js — Convert IFC STEP text to OEBF entities.
  *
  * Writes path, element, profile, slab, opening and storey group JSON files to the bundle via adapter.
- * Returns { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, storeys, materials, warnings }.
+ * Returns { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys, materials, warnings }.
  *
  * Each IfcBuildingStorey becomes a storey group (groups/<id>.json, as the editor's storey manager writes them) and
  * each element, slab, door and window contained in it takes it as parent_group_id (#299).
@@ -18,7 +18,8 @@
  * tested against the IFC fixtures it shares with the Python importer (fixtures/ifc/, sharedFixtures.test.js). An
  * element whose shape cannot be read keeps the old fallback: a path from its first extrusion (else a 1 m stub) and the
  * placeholder profile. A door or window becomes an Object on its wall with a box Symbol of its own size, as in the
- * Python importer (#189). Not read here: bodies the browser cannot mesh (non-faceted BREPs, swept disks).
+ * Python importer (#189). Each IfcSpace becomes a Space (spaces/<id>.json, #302) with a seed point inside its
+ * footprint, on the storey that aggregates it; its boundary is not stored. Not read here: bodies the browser cannot mesh (non-faceted BREPs, swept disks).
  */
 
 import { parseStep } from './stepParser.js';
@@ -30,6 +31,7 @@ import {
 } from './ifcShapes.js';
 import { authoringApplication, ArchicadExtras } from './archicadImport.js';
 import { loadMapping, readPropertySets, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
+import { seedInside, pointInRing } from './seedInside.js';
 
 const IFC_TO_OEBF_TYPE = {
   IFCWALL:              'IfcWall',
@@ -45,7 +47,7 @@ const IFC_TO_OEBF_TYPE = {
 const IFC_CASE = {
   IFCWALL: 'IfcWall', IFCWALLSTANDARDCASE: 'IfcWallStandardCase', IFCSLAB: 'IfcSlab', IFCROOF: 'IfcRoof',
   IFCBEAM: 'IfcBeam', IFCCOLUMN: 'IfcColumn', IFCCOVERING: 'IfcCovering', IFCOPENINGELEMENT: 'IfcOpeningElement',
-  IFCDOOR: 'IfcDoor', IFCWINDOW: 'IfcWindow',
+  IFCDOOR: 'IfcDoor', IFCWINDOW: 'IfcWindow', IFCSPACE: 'IfcSpace',
 };
 const GLOBAL_ID = /^[0-9A-Za-z_$]{22}$/;
 
@@ -72,8 +74,9 @@ const GREYS = ['#8a8a8a', '#b4b4b4', '#6e6e6e', '#c8c8c8'];
  * @param {object} adapter  — FsaAdapter or MemoryAdapter
  * @param {{sourceFile?: string}} [options]  — `sourceFile`: the IFC file's name, recorded in each entity's `provenance` (#287)
  * @returns {Promise<{projectName:string, elementIds:string[], slabIds:string[], openingIds:string[], objectIds:string[],
- *   symbolIds:string[], storeys:{id:string, name:string, z_m:number}[], materials:object[], warnings:string[]}>}
- *   `storeys`: the file's storeys, lowest first, each written as groups/<id>.json (#299)
+ *   symbolIds:string[], spaceIds:string[], storeys:{id:string, name:string, z_m:number}[], materials:object[], warnings:string[]}>}
+ *   `storeys`: the file's storeys, lowest first, each written as groups/<id>.json (#299); `spaceIds`: the Spaces
+ *   written (#302), for model.json spaces[]
  */
 export async function importIfcText(text, adapter, { sourceFile: fileName = 'imported.ifc' } = {}) {
   const entities = parseStep(text);
@@ -241,11 +244,73 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const bundle = _bundleProps(entities, psets, warnings);
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
     { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf });
+  const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, storeys: storeys.list });
   // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json)
   if (Object.keys(rebuilt.added).length) {
     await adapter.writeJson('ifc/mapping.json', { ...mapping, property_sets: { ...mapping.property_sets, ...rebuilt.added } });
   }
-  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, storeys: storeys.list, materials, warnings };
+  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys: storeys.list, materials, warnings };
+}
+
+/**
+ * The (name, number) of an IfcSpace, as ifc_importer._space_names: an OEBF export (OEBF_Element.OebfId set) writes the
+ * room name in Name and the number in LongName; other tools follow the IFC convention of the number in Name and the
+ * room name in LongName. No LongName: Name is the name, and there is no number.
+ */
+export function spaceNames(e, oebfId) {
+  const text = (v) => (typeof v === 'string' ? v.trim() : '');
+  const name = text(e.attrs[2]), longName = text(e.attrs[7]);
+  if (oebfId) return [name || longName || 'Space', longName || null];
+  if (longName) return [longName, name && name !== longName ? name : null];
+  return [name || 'Space', null];
+}
+
+/**
+ * Each IfcSpace as a Space (#302, as ifc_importer._import_spaces): spaces/<id>.json with the room's name and number,
+ * the storey that aggregates (or contains) it, and a seed point inside its footprint (seedInside.js). The boundary is
+ * not stored: readers derive it from the walls. The id is the recorded OEBF id, else `space-<name>`, made unique in
+ * this import and against the bundle's spaces. A space whose footprint cannot be read is skipped with a warning; so is
+ * one in no storey when the file has none (else it takes the lowest storey). Returns the space ids written.
+ */
+async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, storeys }) {
+  const out = [];
+  for (const [, e] of reader.entities) {
+    if (e.type !== 'IFCSPACE') continue;
+    const sets = psets.get(e.id);
+    const oebfId = oebfIdOf(sets);
+    const [name, number] = spaceNames(e, oebfId);
+    const label = `IfcSpace ${typeof e.attrs[2] === 'string' && e.attrs[2] ? e.attrs[2] : `#${e.id}`}`;
+    let ring = null;
+    try { ring = e.attrs[6] ? openingRing(reader, e) : null; } catch { /* skipped below */ }
+    const seed = ring ? seedInside(ring) : null;
+    if (!seed) {
+      warnings.push(`skipped ${label}: its footprint could not be read, so it has no seed point`);
+      continue;
+    }
+    let [sx, sy] = [_r4(seed[0]), _r4(seed[1])];
+    if (!pointInRing([sx, sy], ring)) [sx, sy] = seed;   // rounding to 0.1 mm must not move it out
+    const storeyId = storeyIdOf(e) || storeys[0]?.id;
+    if (!storeyId) {
+      warnings.push(`skipped ${label}: it is in no storey`);
+      continue;
+    }
+    const base = oebfId ?? `space-${_slugify(name) || _slugify(typeof e.attrs[0] === 'string' ? e.attrs[0] : _makeId())}`;
+    let id = base;
+    for (let n = 2; usedIds.has(id) || await _exists(adapter, `spaces/${id}.json`); n++) id = `${base}-${n}`;
+    usedIds.add(id);
+    const props = {};
+    for (const [k, v] of Object.entries(sets?.OEBF_Properties ?? {})) {
+      if (k !== 'id' && ['string', 'number', 'boolean'].includes(typeof v)) props[k] = v;
+    }
+    if (number !== null) props.number = number;
+    const doc = { $schema: 'oebf://schema/0.1/space', id, type: 'Space', name, storey_id: storeyId, seed: { x: sx, y: sy } };
+    if (typeof e.attrs[3] === 'string' && e.attrs[3]) doc.description = e.attrs[3];
+    if (Object.keys(props).length) doc.properties = props;
+    doc.provenance = _provenance(sourceFile, e);
+    await adapter.writeJson(`spaces/${id}.json`, doc);
+    out.push(id);
+  }
+  return out;
 }
 
 /**

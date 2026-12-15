@@ -15,6 +15,7 @@ import { parseStep } from './stepParser.js';
 import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITION, CLASSIFICATION_SOURCE } from './archicadProfile.js';
 import { isSlabOpening } from '../loader/loadOpening.js';
 import { resolveTopAttach } from '../geometry/topAttach.js';
+import { readSpaceInputs, deriveSpaces } from '../spaces/bundleSpaces.js';
 
 const WALL_HEIGHT = 2.7; // default wall height (metres)
 // A slab opening's solid reaches this far above the slab's top and below its bottom, so that it cuts cleanly through
@@ -293,6 +294,10 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
 
   for (const [storeyId, ids] of contained) gen.contain(storeyId, ids);
 
+  // ── Spaces (#302) ──────────────────────────────────────────────────────────
+  // As ifc_exporter._export_spaces: after containment, since a space is aggregated by its storey, not contained in it
+  await exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping });
+
   // ── Junctions ──────────────────────────────────────────────────────────────
   // One OEBF_Junction_<id> set on each exported member of a junction (ifc_exporter._export_junctions)
   for (const junctionId of (model.junctions ?? [])) {
@@ -313,6 +318,65 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
 }
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+const SPACE_PROBLEM = { 'not-enclosed': 'the walls of its storey do not enclose its seed', 'seed-in-wall': 'its seed lies inside a wall' };
+const round6 = v => Math.round(v * 1e6) / 1e6;
+
+/**
+ * One IfcSpace per space model.json lists (#302), as ifc_exporter._export_spaces: aggregated by its storey
+ * (IfcRelAggregates), placed at the storey's elevation. The boundary is derived from the walls of the storey
+ * (spaces/bundleSpaces.js), never read from the bundle: the body is the net boundary extruded to the storey height
+ * (the next storey's elevation, else 2.7 m), with Qto_SpaceBaseQuantities (NetFloorArea, NetPerimeter, and
+ * GrossFloorArea when there is a gross boundary). Name is the space name and LongName its properties.number; the other
+ * properties go into property sets as an element's do, after its OEBF_Element identity set. A space the walls do not
+ * enclose, or whose seed is in a wall, is written with no body or quantities, and a warning. Returns the IFC ids.
+ */
+async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping }) {
+  if (!Array.isArray(model.spaces) || !model.spaces.length) return [];
+  const inputs = await readSpaceInputs((rel) => adapter.readJson(rel), model);
+  const read = new Map(inputs.spaces.map((s) => [s.id, s]));
+  const derived = new Map();
+  try {
+    for (const d of deriveSpaces(inputs)) derived.set(d.space.id, d);
+  } catch (e) {
+    console.warn(`IFC export: the space boundaries could not be derived: ${e.message}`);
+  }
+  const out = [];
+  for (const spaceId of model.spaces) {
+    const space = read.get(spaceId);
+    if (!isObj(space) || !isObj(space.seed)) {
+      console.warn(`IFC export: skipping space ${spaceId}: its file is missing or has no seed`);
+      continue;
+    }
+    const d = derived.get(spaceId) ?? { status: 'not derived', elevation_m: null };
+    const { number, ...props } = isObj(space.properties) ? space.properties : {};
+    let storey = storeyIds.get(space.storey_id);
+    if (storey === undefined) {
+      console.warn(`IFC export: space ${spaceId}: storey "${space.storey_id}" is not exported; the space is placed in the lowest storey`);
+      storey = defaultStorey;
+    }
+    const id = gen.space(space, {
+      name: space.name || spaceId,
+      longName: number === undefined || number === null ? null : String(number),
+      elevation: d.elevation_m ?? 0,
+      boundary: d.status === 'ok' ? d.boundary : null,
+      height: d.height_m,
+      ctxId,
+    });
+    gen.aggregate(storey, [id]);
+    if (d.status === 'ok') {
+      const q = { NetFloorArea: round6(d.net_area_m2), NetPerimeter: round6(d.net_perimeter_m) };
+      if (d.gross_area_m2 !== null && d.gross_area_m2 !== undefined) q.GrossFloorArea = round6(d.gross_area_m2);
+      gen.quantitySet(id, 'Qto_SpaceBaseQuantities', q);
+    } else {
+      console.warn(`IFC export: space ${spaceId} is exported with no body or quantities: ${SPACE_PROBLEM[d.status] ?? d.status}`);
+    }
+    gen.entityPsets(id, 'IfcSpace', spaceId, props, mapping);
+    out.push(id);
+  }
+  return out;
+}
 
 /** A bundle file's JSON, or null when it is missing or cannot be read. */
 async function readOptional(adapter, path) {
@@ -1251,6 +1315,48 @@ class IfcGen {
       this._ref(this.axis2place2d(this.pt2(0, 0))), _f(sx), _f(sy));
     const place = this.axis2place3d(this.pt3(cx, cy, cz - sz / 2));
     return this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(profile), this._ref(place), this._ref(up), _f(sz));
+  }
+
+  /**
+   * An IFCSPACE (#302) for bundle space `doc`, placed at (0, 0, elevation), its GlobalId from the space's provenance
+   * (#295). With a `boundary` ([{x, y}], the net boundary, anticlockwise) its body is that outline extruded up by
+   * `height`; without, it has no representation. CompositionType ELEMENT, as IfcOpenShell writes it.
+   */
+  space(doc, { name, longName = null, elevation = 0, boundary = null, height = 0, ctxId }) {
+    const lp = this.localPlace(this.axis2place3d(this.pt3(0, 0, elevation)));
+    let shape = null;
+    if (boundary?.length >= 3) {
+      const ids = boundary.map(p => this.pt2(p.x, p.y));
+      const curve = this._emit(this._id(), 'IFCPOLYLINE', this._refs([...ids, ids[0]]));
+      const area = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', '$', this._ref(curve));
+      const solid = this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(area), this._ref(this.axis2place3d(this.pt3(0, 0, 0))),
+        this._ref(this.dir3(0, 0, 1)), _f(height));
+      const rep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'", `(${this._ref(solid)})`);
+      shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(rep)})`);
+    }
+    // IFC4 IfcSpace: GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, LongName,
+    // CompositionType, PredefinedType, ElevationWithFlooring
+    const id = this._emit(this._id(), 'IFCSPACE', `'${this._productGuid(doc)}'`, '$', `'${encodeStepString(name)}'`,
+      doc.description ? `'${encodeStepString(doc.description)}'` : '$', '$', this._ref(lp), shape ? this._ref(shape) : '$',
+      longName === null ? '$' : `'${encodeStepString(longName)}'`, '.ELEMENT.', '$', '$');
+    this._placements.set(id, lp);
+    return id;
+  }
+
+  /**
+   * An IFCELEMENTQUANTITY named `name` on `productId`: each name ending in Area as an IFCQUANTITYAREA, ending in
+   * Volume as an IFCQUANTITYVOLUME, anything else as an IFCQUANTITYLENGTH (the Qto_SpaceBaseQuantities kinds).
+   */
+  quantitySet(productId, name, values) {
+    const ids = Object.entries(values).map(([q, v]) => {
+      const type = /Area$/.test(q) ? 'IFCQUANTITYAREA' : /Volume$/.test(q) ? 'IFCQUANTITYVOLUME' : 'IFCQUANTITYLENGTH';
+      // IFC4 IfcQuantityArea / Length / Volume: Name, Description, Unit, Value, Formula
+      return this._emit(this._id(), type, `'${encodeStepString(q)}'`, '$', '$', _f(v), '$');
+    });
+    if (!ids.length) return null;
+    const qto = this._emit(this._id(), 'IFCELEMENTQUANTITY', `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$', this._refs(ids));
+    this._emit(this._id(), 'IFCRELDEFINESBYPROPERTIES', `'${this._newGuid()}'`, '$', '$', '$', `(${this._ref(productId)})`, this._ref(qto));
+    return qto;
   }
 
   /** IFCRELVOIDSELEMENT: `openingId` cuts `hostId`. */

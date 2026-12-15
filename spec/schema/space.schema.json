@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "oebf://schema/0.1/space",
+  "title": "OEBF Space",
+  "description": "A room or other space, stored as a seed point on a storey (#302). Its boundary, net and gross floor areas and perimeter are not stored: readers derive them each time from the walls on that storey (the face of the wall plan that contains the seed). Net is bounded by the wall faces, gross by the wall paths.",
+  "type": "object",
+  "required": ["$schema", "id", "type", "name", "storey_id", "seed"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema":     { "type": "string" },
+    "id":          { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "type":        { "type": "string", "const": "Space" },
+    "name":        { "type": "string", "minLength": 1, "description": "The room name, eg Kitchen." },
+    "description": { "type": "string" },
+    "storey_id":   { "type": "string", "description": "The storey the space is on: a Storey in the model.json hierarchy or a storey Group." },
+    "seed": {
+      "type": "object",
+      "description": "A plan point inside the room, in metres, model coordinates. The boundary is traced round it from the walls of the storey.",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+    },
+    "properties":  { "type": "object", "description": "Free properties, eg number (room number), occupancy or finishes. Exported to IFC as a property set." },
+    "provenance":  { "type": "object", "description": "Where an imported entity came from (#287), written by the IFC importers. format is the source format; file is the name of the file it was read from; global_id is the IFC GlobalId of the product it reproduces; ifc_class is that product's IFC class; application is the authoring application the file names in its IfcApplication (#132). Editing the entity does not change it.", "required": ["format", "file"], "additionalProperties": false, "properties": { "format": { "type": "string", "enum": ["ifc"]}, "file": { "type": "string" }, "global_id": { "type": "string", "pattern": "^[0-9A-Za-z_$]{22}$" }, "ifc_class": { "type": "string" }, "application": { "type": "string" }}}
+  }
+}

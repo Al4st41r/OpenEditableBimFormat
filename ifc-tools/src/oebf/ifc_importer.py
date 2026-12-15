@@ -15,6 +15,7 @@ from . import archicad_import as archicad
 from . import ifc_reconstruct as rebuild
 from . import ifc_shapes as shapes
 from . import wall_top
+from .spaces import point_in_polygon, seed_inside
 from .ifc_import_report import ImportReport
 
 
@@ -33,7 +34,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     model = ifcopenshell.open(str(ifc_path))
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    for sub in ["paths", "profiles", "elements", "materials", "junctions", "arrays", "symbols", "groups", "objects", "openings", "schema", "ifc"]:
+    for sub in ["paths", "profiles", "elements", "materials", "junctions", "arrays", "symbols", "groups", "objects", "openings", "spaces", "schema", "ifc"]:
         (out_dir / sub).mkdir(exist_ok=True)
     _copy_schemas(out_dir)
 
@@ -107,9 +108,11 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file,
                                          bundle, slab_cuts)
 
+    spaces = _import_spaces(model, storeys, out_dir, used_element_ids, groups, source_file)
+
     _write_manifest(out_dir, project_name)
     _write_model(out_dir, elements, junctions, details, grids, storeys.levels, slabs=slabs, groups=groups, openings=openings,
-                 objects=objects)
+                 objects=objects, spaces=spaces)
     _write_profiles(bundle, out_dir)
     placeholder_used = rebuilt.placeholder_used
     _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used)
@@ -903,7 +906,7 @@ def _write_manifest(out_dir: Path, project_name: str) -> None:
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
 
-def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=()) -> None:
+def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=(), spaces=()) -> None:
     groups = groups or {}
     levels = [lv for lv in levels if isinstance(lv, dict) and "id" in lv and isinstance(lv.get("elevation"), (int, float))]
     if DEFAULT_GROUP in groups or (not levels and (elements or slabs)):
@@ -941,6 +944,8 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
     }
     if openings:
         model_data["openings"] = list(openings)
+    if spaces:
+        model_data["spaces"] = list(spaces)
     if details:
         model_data["details"] = list(details)
     if grids:
@@ -1009,6 +1014,54 @@ def _slugify(text: str) -> str:
     text = text.lower().strip()
     text = re.sub(r"[^a-z0-9]+", "-", text)
     return text.strip("-")[:40]
+
+
+# ── spaces (#302) ────────────────────────────────────────────────────────────
+
+def _space_names(entity):
+    """(name, number) of an IfcSpace. An OEBF export (OEBF_Element.OebfId set) writes the room name in Name and the
+    number in LongName; other tools follow the IFC convention of the number in Name and the room name in LongName."""
+    name, long_name = (entity.Name or "").strip(), (getattr(entity, "LongName", None) or "").strip()
+    if _oebf_id(entity):
+        return name or long_name or "Space", long_name or None
+    if long_name:
+        return long_name, (name if name and name != long_name else None)
+    return name or "Space", None
+
+
+def _import_spaces(model, storeys, out_dir, used, groups, source_file) -> list:
+    """Each IfcSpace as a Space (spaces/<id>.json): the room's name and number, the storey that aggregates (or
+    contains) it, and a seed point inside its footprint. The boundary is not stored: readers derive it from the walls.
+    A space whose footprint cannot be read is skipped. Returns the space ids written."""
+    out = []
+    for entity in model.by_type("IfcSpace"):
+        ring = _opening_ring(entity) if entity.Representation else None
+        seed = seed_inside(ring) if ring else None
+        if seed is None:
+            _skip(source_file, entity, "its footprint could not be read, so it has no seed point")
+            continue
+        sx, sy = round(seed[0], 4), round(seed[1], 4)
+        if not point_in_polygon((sx, sy), ring):   # rounding to 0.1 mm must not move it out
+            sx, sy = seed
+        name, number = _space_names(entity)
+        space_id = _fresh(_oebf_id(entity) or f"space-{_slugify(name) or _slugify(entity.GlobalId or str(uuid.uuid4()))}", used)
+        storey_id = storeys.of(entity)
+        groups.setdefault(storey_id, [])   # the storey is written even when it holds no element
+        props = {k: v for k, v in ((_psets(entity).get("OEBF_Properties") or {}).items())
+                 if k != "id" and isinstance(v, (str, int, float, bool))}
+        if number is not None:
+            props["number"] = number
+        doc = {"$schema": "oebf://schema/0.1/space", "id": space_id, "type": "Space", "name": name,
+               "storey_id": storey_id, "seed": {"x": sx, "y": sy}}
+        if entity.Description:
+            doc["description"] = entity.Description
+        if props:
+            doc["properties"] = props
+        doc["provenance"] = _provenance(entity, source_file)
+        (out_dir / "spaces" / f"{space_id}.json").write_text(json.dumps(doc, indent=2))
+        _record(source_file, entity, "space", space_id)
+        out.append(space_id)
+    return out
 
 
 # ── openings, doors and windows (#125, #133) ─────────────────────────────────

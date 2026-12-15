@@ -22,6 +22,7 @@
       "path",
       "profile",
       "slab",
+      "space",
       "symbol"
     ],
     "uriPattern": "oebf://schema/{version}/{type}",

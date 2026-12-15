@@ -104,6 +104,7 @@ export class StoreyManager {
     s.visible = !s.visible;
     s.plane.visible = s.visible;
     this._renderList();
+    this.onVisibilityChange?.(id, s.visible);   // eg the editor hides the storey's spaces (#302)
   }
 
   getActive() {
@@ -150,7 +151,7 @@ export class StoreyManager {
 
       const eyeBtn = document.createElement('button');
       eyeBtn.className = 'tree-item-eye';
-      eyeBtn.title = 'Toggle visibility';
+      eyeBtn.title = 'Show or hide the storey plane and the spaces on the storey';
       eyeBtn.textContent = s.visible ? '●' : '○';
 
       nameSpan.addEventListener('click', () => { this._setActive(s.id); this.onSelect?.(s.id); });

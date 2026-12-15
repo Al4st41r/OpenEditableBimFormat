@@ -1,0 +1,11 @@
+{
+  "$schema": "oebf://schema/0.1/space",
+  "id": "space-living-gf",
+  "type": "Space",
+  "name": "Living Room",
+  "storey_id": "storey-gf",
+  "seed": { "x": 2.7, "y": 4.25 },
+  "properties": {
+    "number": "G01"
+  }
+}

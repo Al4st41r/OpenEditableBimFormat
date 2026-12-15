@@ -2,7 +2,7 @@
 reason. Every IfcProduct in the file gets exactly one outcome, so the summary per class accounts for all of them.
 
 Outcomes:
-- imported: written as an OEBF element, slab, object or opening (`as` names which).
+- imported: written as an OEBF element, slab, object, opening or space (`as` names which).
 - folded: not written itself, but held by what was: a storey, a stair whose flights were imported, a wall's parts.
 - skipped: not imported; `reason` says why, and a warning is printed.
 """
@@ -15,8 +15,7 @@ WARNINGS_PER_REASON = 10
 
 # Classes that are never imported, with the reason. Checked with is_a(), so a subclass takes its parent's reason.
 SKIPPED_CLASSES = (
-    ("IfcSpace", "OEBF has no space entity yet (#300)"),
-    ("IfcSpatialZone", "OEBF has no space or zone entity yet (#300)"),
+    ("IfcSpatialZone", "OEBF has no zone entity yet (#300); spaces are imported (#302)"),
     ("IfcReinforcingElement", "reinforcement (bars, mesh, tendons) is not imported"),
     ("IfcVirtualElement", "a virtual element is a boundary with no material"),
     ("IfcPort", "a port is a connection point with no shape"),
@@ -82,7 +81,7 @@ class ImportReport:
         return entity.id() in self._outcomes
 
     def imported(self, entity, kind: str, oebf_id: str) -> None:
-        """`kind` is element, slab, object or opening."""
+        """`kind` is element, slab, object, opening or space."""
         self._set(entity, {"outcome": "imported", "as": kind, "id": oebf_id})
 
     def folded(self, entity, into: str) -> None:
@@ -106,7 +105,7 @@ class ImportReport:
         for product in model.by_type("IfcProduct"):
             if self.has(product):
                 continue
-            reason = skip_reason(product)   # before folded_into: an IfcSpace is spatial structure in IFC2X3 and IFC4
+            reason = skip_reason(product)   # before folded_into, so a skipped class is never folded as spatial structure
             into = None if reason else folded_into(product)
             if into:
                 self.folded(product, into)

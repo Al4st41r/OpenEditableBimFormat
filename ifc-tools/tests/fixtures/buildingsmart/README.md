@@ -30,7 +30,7 @@ From the buildingSMART IFC import certification minimal test set:
 
 - "Object type, occurrence and their properties ... Check that each object retains its original unique identifier (GUID) from the IFC source file." Met for the GUID: every imported entity carries `provenance.global_id` and `provenance.ifc_class`. The tests check this for every imported product.
 - "Spatial breakdown": "Confirm the correct hierarchy for spatial containers (for example, in the Simple-Scene example data: Project > Site > Building > Storey)." Met: the storey survives with its name and elevation as a storey group under Project > Site > Building, and holds the elements it contains. Products these files place directly in the IfcSite (the roof, the geo-reference proxies) go in the default storey `storey-imported`. Tests: `test_ifc_storeys_299.py`.
-- "Spaces: Ensure spatial elements like IfcSpace are imported and correctly placed in the model structure." Not met: OEBF has no space entity yet. Each IfcSpace and IfcSpatialZone is reported as skipped (#300).
+- "Spaces: Ensure spatial elements like IfcSpace are imported and correctly placed in the model structure." Met for IfcSpace (#302): each becomes a Space on the storey that aggregates it, with its name, number and a seed point inside its footprint; its boundary is derived from the walls, not stored. IfcSpatialZone is still reported as skipped (#300).
 - "Models import" and "General visual geometry check": Partial. Products are now imported rather than dropped, but many become a box of their plan bounding box.
 
 ## What each class became on import
@@ -50,7 +50,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcRoof | 1 | 1 folded: its 2 parts |
 | IfcSite | 1 | 1 folded: the bundle's building |
 | IfcSlab | 3 | 3 element |
-| IfcSpace | 2 | 2 skipped (OEBF has no space entity yet (#300)) |
+| IfcSpace | 2 | 2 space |
 | IfcWall | 4 | 4 element |
 
 ### ifc2x3-Building-Hvac.ifc
@@ -95,8 +95,8 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcRoof | 1 | 1 folded: its 2 parts |
 | IfcSite | 2 | 2 folded: the bundle's building |
 | IfcSlab | 3 | 3 element |
-| IfcSpace | 2 | 2 skipped (OEBF has no space entity yet (#300)) |
-| IfcSpatialZone | 1 | 1 skipped (OEBF has no space or zone entity yet (#300)) |
+| IfcSpace | 2 | 2 space |
+| IfcSpatialZone | 1 | 1 skipped (OEBF has no zone entity yet (#300); spaces are imported (#302)) |
 | IfcWall | 4 | 4 element |
 
 ### ifc4-Building-Hvac.ifc
@@ -145,8 +145,8 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcRoof | 1 | 1 folded: its 2 parts |
 | IfcSite | 2 | 2 folded: the bundle's building |
 | IfcSlab | 3 | 3 element |
-| IfcSpace | 2 | 2 skipped (OEBF has no space entity yet (#300)) |
-| IfcSpatialZone | 1 | 1 skipped (OEBF has no space or zone entity yet (#300)) |
+| IfcSpace | 2 | 2 space |
+| IfcSpatialZone | 1 | 1 skipped (OEBF has no zone entity yet (#300); spaces are imported (#302)) |
 | IfcWall | 4 | 4 element |
 
 ### ifc4x3-Building-Hvac.ifc
@@ -197,4 +197,4 @@ If a file is not at the repository root at that commit, find its path in the rep
 
 ## Import certification gap analysis
 
-All ten Simple-Scene models in the three schema versions (these nine files and 21 more, not committed) were measured against the full criteria list in `docs/research/2026-12-14-ifc-import-certification-gaps.md`, with issues #319 to #331. The space skip reason above cites #300; the space entity is #302 (#331).
+All ten Simple-Scene models in the three schema versions (these nine files and 21 more, not committed) were measured against the full criteria list in `docs/research/2026-12-14-ifc-import-certification-gaps.md`, with issues #319 to #331. The space entity is #302 (#331); spaces are now imported, and only IfcSpatialZone is skipped (#300).

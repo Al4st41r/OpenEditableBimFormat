@@ -11,7 +11,7 @@ import { isNotFound } from './storageAdapter.js';
 /** Folders that hold one JSON entity per file. */
 export const ENTITY_DIRS = [
   'paths', 'profiles', 'symbols', 'groups', 'elements', 'slabs',
-  'junctions', 'arrays', 'grids', 'openings', 'objects', 'details',
+  'junctions', 'arrays', 'grids', 'openings', 'objects', 'details', 'spaces',
 ];
 
 /** Headings (matched case-insensitively against the heading text) of the guide sections that define the format. */

@@ -96,7 +96,10 @@ def test_buildingsmart_storey_survives_with_name_and_elevation(ifc_path, tmp_pat
             assert doc["parent_group_id"] == "storey-00-groundfloor", doc["description"]
     assert rows["storey-00-groundfloor"][2]
     check_parents(out)
-    assert validate_bundle(out) == []
+    # the two IfcSpaces come in as Spaces (#302); the four walls of these files do not enclose them, a warning only
+    problems = validate_bundle(out)
+    assert [p for p in problems if p.code != "space-not-enclosed"] == []
+    assert {p.severity for p in problems} <= {"warning"}
 
 
 def test_ifc4x3_storey_without_elevation_takes_its_placement(tmp_path):

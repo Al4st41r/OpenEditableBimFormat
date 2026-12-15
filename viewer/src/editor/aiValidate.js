@@ -11,6 +11,8 @@ import Ajv from 'ajv';
 import { isNotFound } from './storageAdapter.js';
 import CODES from '../../../spec/validation-codes.json';
 import { isError, formatProblem, pointerToken } from './aiProblems.js';
+import { deriveSpaceBoundary } from '../spaces/spaceBoundary.js';
+import { isBoundingWall, wallFaceOffsets } from '../spaces/bundleSpaces.js';
 
 export { isError, formatProblem, pointerToken };
 
@@ -24,13 +26,14 @@ const MAX_SCHEMA_ERRORS = 5;     // per file, as in validate.py
 const ENTITY_FOLDERS = {
   paths: null, profiles: null, symbols: null, groups: null,
   elements: 'elements', slabs: 'slabs', junctions: 'junctions', arrays: 'arrays',
-  grids: 'grids', openings: 'openings', objects: 'objects', details: 'details',
+  grids: 'grids', openings: 'openings', objects: 'objects', details: 'details', spaces: 'spaces',
 };
 
 /** Folder -> schema name for the entity folders. Junction geometry files share junctions/ (see schemaFor). */
 const SCHEMA_BY_FOLDER = {
   paths: 'path', elements: 'element', slabs: 'slab', junctions: 'junction', arrays: 'array', grids: 'grid',
   openings: 'opening', objects: 'object', details: 'detail', profiles: 'profile', symbols: 'symbol', groups: 'group',
+  spaces: 'space',
 };
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
@@ -119,6 +122,34 @@ function storeyIds(node) {
   if (isObj(node)) {
     if (node.type === 'Storey' && 'id' in node) out.add(node.id);
     for (const child of node.children ?? []) for (const id of storeyIds(child)) out.add(id);
+  }
+  return out;
+}
+
+/** {entity id: storey id} from the children of each Storey in the hierarchy (the nearest Storey above; first wins). */
+function storeyMembers(node, storeyId = null, out = new Map()) {
+  if (isObj(node)) {
+    const sid = node.type === 'Storey' ? node.id : storeyId;
+    for (const child of node.children ?? []) storeyMembers(child, sid, out);
+  } else if (typeof node === 'string' && storeyId && !out.has(node)) {
+    out.set(node, storeyId);
+  }
+  return out;
+}
+
+/**
+ * The walls bounding spaces on a storey (spaces.py space_walls): elements whose ifc_type starts with IfcWall or is
+ * IfcCurtainWall, whose parent_group_id is the storey or which the storey lists (hierarchy or storey group).
+ */
+function spaceWalls(members, elements, paths, profiles, groups, storeyId) {
+  const listed = new Set(isObj(groups[storeyId]) ? groups[storeyId].children ?? [] : []);
+  const out = [];
+  for (const [eid, e] of Object.entries(elements)) {
+    if (!isObj(e) || !isBoundingWall(e)) continue;
+    if (!(e.parent_group_id === storeyId || members.get(eid) === storeyId || listed.has(eid))) continue;
+    const path = paths[e.path_id], profile = profiles[e.profile_id];
+    if (!isObj(path) || !isObj(profile)) continue;
+    out.push({ id: eid, segments: path.segments ?? [], closed: !!path.closed, ...wallFaceOffsets(profile) });
   }
   return out;
 }
@@ -400,6 +431,30 @@ export async function validateBundle(reader) {
       add('element-missing', rel, `host element "${py(host)}" does not exist${why}`, '/host_element_id');
     }
     if (!has(paths, o.path_id)) add('path-missing', rel, `path "${py(o.path_id)}" does not exist`, '/path_id');
+  }
+
+  // ── spaces (#302): the storey must exist; the boundary is derived from its walls, never stored ──
+  {
+    const members = storeyMembers(model.hierarchy);
+    const plans = new Map();
+    for (const [sid, sp] of Object.entries(entities.spaces)) {
+      const rel = `spaces/${sid}.json`, storeyId = sp.storey_id, seed = sp.seed;
+      if (!storeys.has(storeyId)) {
+        add('storey-missing', rel, `storey "${py(storeyId)}" is not a storey in model.json or a storey group`, '/storey_id');
+        continue;
+      }
+      if (!(isObj(seed) && isNum(seed.x) && isNum(seed.y))) continue;   // the schema check reports it
+      let status;
+      try {
+        if (!plans.has(storeyId)) plans.set(storeyId, spaceWalls(members, elements, paths, profiles, entities.groups, storeyId));
+        status = deriveSpaceBoundary(plans.get(storeyId), seed).status;
+      } catch { continue; }   // a wall that cannot be read is reported on the wall
+      if (status === 'not-enclosed') {
+        add('space-not-enclosed', rel, `the walls of storey "${storeyId}" do not enclose the seed (${seed.x}, ${seed.y}), so the space has no boundary or area`, '/seed');
+      } else if (status === 'seed-in-wall') {
+        add('space-seed-in-wall', rel, `the seed (${seed.x}, ${seed.y}) lies inside a wall on storey "${storeyId}"`, '/seed');
+      }
+    }
   }
 
   // ── details ──

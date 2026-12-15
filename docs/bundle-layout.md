@@ -18,6 +18,7 @@ project.oebf/
   details/                 # detail-*.json — reusable 2D/3D construction details
   openings/                # opening-*.json — door and window cuts in walls
   objects/                 # object-*.json — placed doors, windows and fittings
+  spaces/                  # space-*.json — rooms as a seed point; boundary and areas derived from the walls
   arrays/                  # array-*.json — parametric instance distributions
   slabs/                   # slab-*.json — horizontal planar elements
   grids/                   # grid-*.json — structural coordination grids

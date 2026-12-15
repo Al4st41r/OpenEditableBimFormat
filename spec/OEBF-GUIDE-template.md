@@ -15,6 +15,7 @@ Read this before editing any file in this bundle. Every 3D element sweeps a
 | Element | `elements/element-{id}.json` | `id` `type:"Element"` `ifc_type` `path_id` `profile_id` `sweep_mode` `cap_start` `cap_end` `parent_group_id` |
 | Object | `objects/object-{id}.json` | `id` `type:"Object"` `symbol_id` `host_element_id` `path_id` `path_position` `parent_group_id` |
 | Opening | `openings/opening-{id}.json` | `id` `type:"Opening"` `host_element_id`, then in a wall `path_id` `path_position` `width_m` `height_m`, or in a slab `boundary_path_id` |
+| Space | `spaces/space-{id}.json` | `id` `type:"Space"` `name` `storey_id` `seed{x,y}` (the boundary and areas are derived, never stored) |
 | Junction | `junctions/junction-{id}.json` | `id` `type:"Junction"` `elements[]` `rule` `priority[]` (optional: `detail_id` `location` `detail_overrides` `detail_mirrored`) |
 | Array | `arrays/array-{id}.json` | `id` `type:"Array"` `source_id` `path_id` `mode` `alignment` `axes[]` |
 | Symbol | `symbols/symbol-{id}.json` | `id` `type:"Symbol"` `ifc_type` `parameters{}` |
@@ -64,6 +65,7 @@ project.oebf/
 ├── elements/               — one JSON per element
 ├── objects/                — symbol instances (doors, posts)
 ├── openings/               — one JSON per opening
+├── spaces/                 — one JSON per space (room)
 ├── junctions/              — one JSON per junction
 ├── arrays/                 — one JSON per array
 ├── symbols/                — symbol type definitions
@@ -83,7 +85,7 @@ project.oebf/
 - IDs are **unique across all entity types** in the bundle
 - File name matches entity ID: `element-wall-south-gf.json`
 - Prefix convention: `path-` `profile-` `element-` `object-` `opening-`
-  `junction-` `array-` `symbol-` `mat-` `grid-` `detail-`
+  `junction-` `array-` `symbol-` `mat-` `grid-` `detail-` `space-`
 
 ---
 
@@ -151,6 +153,7 @@ After writing a new entity file, add its ID to `model.json`:
 | Element | `elements[]` **and** relevant storey `children[]` |
 | Object | `objects[]` **and** relevant storey `children[]` |
 | Opening | `openings[]` |
+| Space | `spaces[]` |
 | Junction | `junctions[]` |
 | Array | `arrays[]` |
 | Grid | `grids[]` |
@@ -329,6 +332,49 @@ segments, from (4.6, 7.5) to (4.9, 7.8). Register the opening in `openings[]`; t
 registered. The 3D view cuts the outline through the slab, the Quantities panel takes it out
 of the slab, and both IFC exporters write an `IfcOpeningElement` that voids the `IfcSlab`
 (read back as the same Opening on import).
+
+---
+
+## Worked example: add a space (room)
+
+A Space is a room, stored as a name and a seed point on a storey. Only the id, name,
+storey, seed point and optional properties are stored. The boundary, the net and gross
+floor areas and the perimeter are derived from the walls each time the bundle is read;
+never write them into the file.
+
+**Step 1.** Create `spaces/space-living-gf.json` with a seed point anywhere inside the room
+(plan `x` and `y` in metres, not inside a wall):
+
+```json
+{
+  "$schema": "oebf://schema/0.1/space",
+  "id": "space-living-gf",
+  "type": "Space",
+  "name": "Living Room",
+  "storey_id": "storey-gf",
+  "seed": { "x": 2.7, "y": 4.25 },
+  "properties": {
+    "number": "G01"
+  }
+}
+```
+
+**Step 2.** Register it in `model.json`: add `"space-living-gf"` to `spaces[]`. Do not add it to
+a storey's `children[]`; `storey_id` places it.
+
+**How the boundary is found.** The walls that bound a space are the Elements on its storey
+(by `parent_group_id` or the storey's `children[]`) whose `ifc_type` starts with `IfcWall`, or
+is `IfcCurtainWall`. Each wall's two faces are its path offset by the profile: the left face
+`origin.x` to the left of the path, the right face the rest of the width to the right. The
+room is the smallest closed outline of wall faces round the seed point (the net boundary);
+the same trace over the wall paths alone gives the gross boundary. Gaps of up to 10 mm are
+closed. Openings do not break the boundary, so a door does not join two rooms. In the example
+the four 290 mm cavity walls on a 5.4 x 8.5 m path rectangle give a net area of 41.95 m2
+(5.11 x 8.21 m) and a gross area of 45.90 m2. `oebf validate` warns when a seed point is inside
+a wall (`space-seed-in-wall`) or the walls round it do not close (`space-not-enclosed`): add the
+missing wall or move the seed. The editor draws each space's outline and name on its storey,
+the Quantities panel lists a room schedule, and both IFC exporters write an `IfcSpace` from the
+derived boundary (read back as a Space with a seed point inside its footprint).
 
 ---
 

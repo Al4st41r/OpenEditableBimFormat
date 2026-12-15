@@ -534,3 +534,27 @@ describe('loadBundle — a slab opening (#258)', () => {
     expect(openings.map((o) => o.openingId)).toEqual(['opening-door']);
   });
 });
+
+describe('loadBundle — spaces (#302)', () => {
+  const SPACE = { id: 'space-a', type: 'Space', name: 'Room', storey_id: 'storey-gf', seed: { x: 1, y: 1 } };
+
+  test('returns the spaces model.json lists', async () => {
+    const files = bundleFiles({ 'model.json': { ...MODEL, spaces: ['space-a', 'space-missing'] }, 'spaces/space-a.json': SPACE });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { spaces } = await loadBundle(mockDirHandle(files));
+    warn.mockRestore();
+    expect(spaces).toEqual([SPACE]);
+  });
+
+  test('derives each space from the walls of its storey (no walls here: not enclosed)', async () => {
+    const files = bundleFiles({ 'model.json': { ...MODEL, spaces: ['space-a'] }, 'spaces/space-a.json': SPACE });
+    const { derivedSpaces } = await loadBundle(mockDirHandle(files));
+    expect(derivedSpaces.map((d) => [d.space.id, d.status])).toEqual([['space-a', 'not-enclosed']]);
+  });
+
+  test('returns an empty spaces array when model.spaces is absent', async () => {
+    const { spaces, derivedSpaces } = await loadBundle(mockDirHandle(bundleFiles()));
+    expect(spaces).toEqual([]);
+    expect(derivedSpaces).toEqual([]);
+  });
+});

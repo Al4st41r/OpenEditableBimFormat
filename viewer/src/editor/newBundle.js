@@ -37,6 +37,7 @@ export function createNewBundle(projectName) {
     arrays:    [],
     openings:  [],
     details:   [],
+    spaces:    [],
   }, null, 2));
 
   map.set('groups/storey-ground.json', JSON.stringify({

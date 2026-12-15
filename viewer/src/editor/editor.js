@@ -51,6 +51,10 @@ import { GuideManager } from './guideManager.js';
 import { readEntity, writeEntity } from './bundleWriter.js';
 import { WallTool } from './wallTool.js';
 import { FloorTool } from './floorTool.js';
+import { SpaceTool } from './spaceTool.js';
+import { readSpaceInputs, deriveSpaces, SPACE_STATUS_TEXT } from '../spaces/bundleSpaces.js';
+import { buildSpaceOverlay, setSpaceSelected, applySpaceVisibility, disposeSpaceOverlay, spaceLabelText } from '../spaces/spaceOverlay.js';
+import { nextSpaceId, nextSpaceName, newSpace, withSpaceRegistered, withSpaceUnregistered, spaceFieldSpecs, spaceFieldView, applySpaceField } from '../spaces/spaceModel.js';
 import { DEFAULT_FRAME_PARAMS, uniquePrefix, buildFrame } from './frameGenerator.js';
 import { openFramePanel, describeCounts } from './framePanel.js';
 import { computeQuantities, readQuantityInputs } from '../quantities/quantities.js';
@@ -151,6 +155,7 @@ const storeyManager = new StoreyManager(
   document.getElementById('storeys-list'),
   (z) => editorScene.setStoreyZ(z),
 );
+storeyManager.onVisibilityChange = () => _applySpaceVisibility();   // a hidden storey hides its spaces (#302)
 
 // A storey edit is registered in model.json at once (the list, and the hierarchy when there is one, which the resolvers read),
 // so a reopened bundle keeps the new storey and its height.
@@ -248,7 +253,7 @@ function _useSession(s) {
   session = s;
   adapter = journalled(s.adapter, journal);
   _offRemote = onRemoteChange(s.store, (paths) => _onRemoteEdits(paths));
-  _offSessionUi = s.store.onChange(() => { _syncJournalUi(); _scheduleQtyRefresh(); });
+  _offSessionUi = s.store.onChange((change) => { _syncJournalUi(); _scheduleQtyRefresh(); _scheduleSpaceRedraw(change?.paths); });
   // a detail editor or the review page on this bundle asks to show a junction here
   _offFocus = s.sync.on(MSG.FOCUS_JUNCTION, ({ junctionId } = {}) => { if (junctionId) { window.focus(); _focusJunction(junctionId); } });
   // the workspace's Show in model on a profile (#226)
@@ -322,7 +327,7 @@ _ifcInput.addEventListener('change', async () => {
   _modelSyncHeld = true;
   try {
     const text = await file.text();
-    const { projectName, elementIds, slabIds, openingIds, objectIds = [], storeys = [], materials } = await importIfcText(text, adapter, { sourceFile: file.name });
+    const { projectName, elementIds, slabIds, openingIds, objectIds = [], spaceIds = [], storeys = [], materials } = await importIfcText(text, adapter, { sourceFile: file.name });
 
     // Merge imported materials into library
     if (materials.length > 0) {
@@ -341,6 +346,7 @@ _ifcInput.addEventListener('change', async () => {
       model.slabs    = [...new Set([...(model.slabs    ?? []), ...slabIds])];
       if (openingIds.length) model.openings = [...new Set([...(model.openings ?? []), ...openingIds])];   // #181
       if (objectIds.length) model.objects = [...new Set([...(model.objects ?? []), ...objectIds])];   // doors and windows (#189)
+      if (spaceIds?.length) model.spaces = [...new Set([...(model.spaces ?? []), ...spaceIds])];   // IfcSpace as Space (#302)
       if (storeys.length) {   // the file's storeys (#299), merged with the bundle's in level order as _applyFrame does
         const existing = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name, z_m: s.z_m }));
         const zOf = new Map([...existing, ...storeys].map((s) => [s.id, s.z_m]));
@@ -357,7 +363,7 @@ _ifcInput.addEventListener('change', async () => {
 
     await _loadAndRenderBundle(adapter);
     _modelSyncHeld = wasHeld;   // the storey manager has the new storeys now
-    const imported = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} doors and windows` : ''}${storeys.length ? `, ${storeys.length} storey${storeys.length === 1 ? '' : 's'}` : ''} from ${file.name}`;
+    const imported = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} doors and windows` : ''}${spaceIds.length ? `, ${spaceIds.length} space${spaceIds.length === 1 ? '' : 's'}` : ''}${storeys.length ? `, ${storeys.length} storey${storeys.length === 1 ? '' : 's'}` : ''} from ${file.name}`;
     statusBar.textContent = imported;
     // Offer the junction survey when walls came in (#129): review the distinct junctions, then model their details
     const imports = new Set(elementIds);
@@ -771,7 +777,7 @@ async function _bundleIds() {
   const model = await readJsonOr(adapter, 'model.json', {});
   const ids = new Set();
   for (const v of Object.values(model)) if (Array.isArray(v)) for (const id of v) if (typeof id === 'string') ids.add(id);
-  for (const dir of ['elements', 'slabs', 'junctions', 'grids', 'paths', 'profiles', 'groups', 'objects', 'openings', 'arrays', 'details', 'symbols']) {
+  for (const dir of ['elements', 'slabs', 'junctions', 'grids', 'paths', 'profiles', 'groups', 'objects', 'openings', 'arrays', 'details', 'symbols', 'spaces']) {
     for (const name of await adapter.listDir(dir)) ids.add(name.replace(/\.(json|svg)$/, ''));
   }
   for (const s of storeyManager.getAll()) ids.add(s.id);
@@ -975,6 +981,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   _elementRegistry.clear();
   _clearOpenings();
   _clearObjects();
+  if (!keepView) _selectedSpaceId = null;   // an undo or a remote edit keeps the space selected
   resetDepthBias();   // ranks by order of appearance in this bundle, the same on every load
   _modelState.elements.length  = 0;
   _modelState.slabs.length     = 0;
@@ -1147,6 +1154,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   await _loadOpenings(model);
   _cutOpenings();
   await _loadObjects(model);
+  await _redrawSpaces();
   _populateJunctionList();
 
   // Create wall tool bound to this bundle
@@ -1364,6 +1372,7 @@ async function _loadBundleFromAdapter(adapter) {
 function _enableEditorTools() {
   document.getElementById('tool-wall').disabled  = false;
   document.getElementById('tool-floor').disabled = false;
+  document.getElementById('tool-space').disabled = false;
   document.getElementById('tool-frame').disabled = false;
   _qtyBtn.disabled = false;
   document.getElementById('tool-grid').disabled  = false;
@@ -1610,7 +1619,12 @@ canvas.addEventListener('click', (e) => {
   editorScene.modelGroup.traverse(child => {
     if (child.isMesh && child.userData?.elementId) meshCandidates.push(child);
   });
-  const hits = ray.intersectObjects(meshCandidates, false);
+  const hits = ray.intersectObjects([...meshCandidates, ..._spacePickables()], false);
+  // a space (#302): its fill sits a little above the floor, so a click in the room picks it, a click on a wall the wall
+  if (hits[0]?.object.userData.spaceId) {
+    _selectSpace(hits[0].object.userData.spaceId);
+    return;
+  }
   if (hits.length > 0) {
     const elementId = hits[0].object.userData.elementId;
     if (_elementRegistry.has(elementId)) {
@@ -1677,6 +1691,7 @@ function _addMaterialToTree(mat) {
 let _clickPoint = null;   // { elementId, point: { x, y, z } }
 
 function _selectElement(id, { clickPoint = null } = {}) {
+  _deselectSpace();
   _clickPoint = clickPoint ? { elementId: id, point: { x: clickPoint.x, y: clickPoint.y, z: clickPoint.z } } : null;
   _clearProfileShown();
   // Clear edge highlight on previously selected element
@@ -1721,7 +1736,7 @@ function _onPathNodeSelected(nodeInfo) {
   // nodeInfo: { segIdx, role, pos } or null
   if (_suppressNodeSelectedCallback) return;
   if (!nodeInfo) {
-    _showElementProps(_selectedElementId);
+    if (_selectedElementId) _showElementProps(_selectedElementId);   // nothing selected (or a space): the panel stays
     return;
   }
 
@@ -2504,6 +2519,7 @@ async function _undoRedo(kind) {
     editorScene.orthoCamera.updateProjectionMatrix();
     editorScene.requestRender();
     if (selected && _elementRegistry.has(selected)) _selectElement(selected);
+    else if (_selectedSpaceId && _spaces.has(_selectedSpaceId)) _selectSpace(_selectedSpaceId);
     else props.empty('Select an element to see properties.');
     statusBar.textContent = done;
   } catch (e) {
@@ -2559,6 +2575,7 @@ const SHORTCUT_ACTIONS = {
   edit: () => document.getElementById('tool-path-edit').click(),
   wall: () => document.getElementById('tool-wall').click(),
   floor: () => document.getElementById('tool-floor').click(),
+  space: () => document.getElementById('tool-space').click(),
   snap: () => _snapBtn.click(),
   view3d: () => view3dBtn.click(),
   plan: () => viewPlanBtn.click(),
@@ -2660,9 +2677,15 @@ document.addEventListener('keydown', (e) => {
   const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName);
   // a drawing tool reads typed coordinates, so plain letters belong to it while it is active
   const drawing = activeTool && activeTool !== 'path-edit';
+  // Delete removes the selected space (#302); the path tool uses Delete for its nodes
+  if (e.key === 'Delete' && !typing && !activeTool && _selectedSpaceId && adapter && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    _removeSpace(_selectedSpaceId);
+    return;
+  }
   const action = shortcutFor(e, { typing, drawing });
   if (!action) return;
-  const btn = { edit: 'tool-path-edit', wall: 'tool-wall', floor: 'tool-floor' }[action];
+  const btn = { edit: 'tool-path-edit', wall: 'tool-wall', floor: 'tool-floor', space: 'tool-space' }[action];
   if (btn && document.getElementById(btn).disabled) return;
   if (!adapter && action !== 'help') return;
   e.preventDefault();
@@ -2841,6 +2864,7 @@ async function _reloadKeepingView() {
   editorScene.orthoCamera.updateProjectionMatrix();
   editorScene.requestRender();
   if (selected && _elementRegistry.has(selected)) _selectElement(selected);
+  else if (_selectedSpaceId && _spaces.has(_selectedSpaceId)) _selectSpace(_selectedSpaceId);
   else props.empty('Select an element to see properties.');
 }
 // ── Demo mode and a read-only hook for headless checks ────────────────────────
@@ -2877,6 +2901,12 @@ window.__editor = {
   openJunctionDialog: _openJunctionDialog,
   openJunctionSurvey: _openJunctionSurvey,
   openings: () => [..._openings.values()].map((o) => ({ ...o.entity, drawn: !!o.object })),
+  /** Spaces (#302) as drawn: the entity, its derived status and areas, and whether it is shown (its storey visible). */
+  spaces: () => [..._derivedSpaces.values()].map((d) => ({
+    ...d.space, status: d.status, net_area_m2: d.net_area_m2, gross_area_m2: d.gross_area_m2, net_perimeter_m: d.net_perimeter_m,
+    boundary: d.boundary, shown: !!_spaceOverlay?.children.find((g) => g.userData.spaceId === d.space.id)?.visible,
+  })),
+  selectedSpaceId: () => _selectedSpaceId,
   /** X-ray state (#172): how many object parts and outlines sit inside walls, and how many draw through them. */
   xray: () => {
     const parts = [];
@@ -3936,3 +3966,273 @@ renderIcons();
 tidyToolbarSeparators(document.getElementById('toolbar'));
 noteSmallScreen('editor', 'The model editor is made for a larger screen. Here you can open and view a model; the panels open from the strips at each side.');
 enableTreeKeyboard(document.getElementById('scene-tree-body'));
+
+// ── Spaces (#302): a seed point on a storey; the outline, areas and perimeter are derived from the walls each time ──
+const _spaceHolder = new THREE.Group();
+_spaceHolder.name = 'spaces';
+editorScene.overlayGroup.add(_spaceHolder);
+/** The drawn spaces (spaceOverlay.js buildSpaceOverlay), rebuilt whenever a space or a wall it may depend on changes. */
+let _spaceOverlay = null;
+/** space id -> Space entity, as last read */
+const _spaces = new Map();
+/** space id -> deriveSpaces() result, as last derived */
+const _derivedSpaces = new Map();
+let _selectedSpaceId = null;
+let _spaceGen = 0;
+let _spaceTimer = null;
+let spaceTool = null;
+/** The read-only derived rows of the space shown in the panel, updated in place when the walls change. */
+let _spacePropsRefs = null;
+
+/** Files a space's outline depends on: the index, the spaces, the walls, their paths and profiles, and the storeys. */
+const SPACE_INPUTS = /^(model\.json$|spaces\/|elements\/|paths\/|profiles\/|groups\/)/;
+
+/** Redraw the spaces shortly after a change to the files they are derived from (`paths`: the files changed). */
+function _scheduleSpaceRedraw(paths) {
+  if (!adapter) return;
+  if (Array.isArray(paths) && !paths.some((p) => SPACE_INPUTS.test(p))) return;
+  clearTimeout(_spaceTimer);
+  _spaceTimer = setTimeout(() => {
+    _spaceTimer = null;
+    _redrawSpaces().catch((e) => console.warn('[OEBF] spaces not redrawn:', e.message));
+  }, 150);
+}
+
+let _spaceLatest = Promise.resolve();
+/**
+ * Read the spaces and the walls of their storeys through the store (unsaved edits included), derive and draw them.
+ * Resolves once the newest redraw has finished, so a caller can rely on _spaces and _derivedSpaces after it.
+ */
+async function _redrawSpaces() {
+  const gen = ++_spaceGen;
+  const run = _redrawSpacesNow(gen);
+  _spaceLatest = run;
+  await run;
+  for (let seen = run; _spaceLatest !== seen;) { seen = _spaceLatest; await seen; }   // a later redraw superseded it
+}
+
+async function _redrawSpacesNow(gen) {
+  if (!adapter) return;
+  const inputs = await readSpaceInputs((p) => adapter.readJson(p));
+  if (gen !== _spaceGen) return;   // a later redraw has started
+  const derived = deriveSpaces(inputs);
+  _spaces.clear();
+  _derivedSpaces.clear();
+  for (const sp of inputs.spaces) _spaces.set(sp.id, sp);
+  for (const d of derived) _derivedSpaces.set(d.space.id, d);
+  if (_spaceOverlay) { _spaceHolder.remove(_spaceOverlay); disposeSpaceOverlay(_spaceOverlay); }
+  if (_selectedSpaceId && !_spaces.has(_selectedSpaceId)) {
+    _selectedSpaceId = null;
+    if (_spacePropsRefs) { _spacePropsRefs = null; props.empty('Select an element to see properties.'); }
+  }
+  _spaceOverlay = buildSpaceOverlay(derived, { selectedId: _selectedSpaceId });
+  _spaceHolder.add(_spaceOverlay);
+  _applySpaceVisibility();
+  _renderSpaceTree();
+  _updateSpaceDerivedRows();
+  editorScene.requestRender();
+}
+
+function _applySpaceVisibility() {
+  if (!_spaceOverlay) return;
+  const storeys = storeyManager.getAll();
+  applySpaceVisibility(_spaceOverlay, (id) => storeys.find((s) => s.id === id)?.visible);
+  editorScene.requestRender();
+}
+
+/** What a click can pick: the fills of the spaces shown, and the seed discs of those with no outline. */
+function _spacePickables() {
+  const out = [];
+  for (const g of _spaceOverlay?.children ?? []) {
+    if (!g.visible) continue;
+    for (const c of g.children) if (c.isMesh) out.push(c);
+  }
+  return out;
+}
+
+/** The Spaces list in the scene tree: number and name, with a warning for a space whose outline cannot be traced. */
+function _renderSpaceTree() {
+  const list = document.getElementById('spaces-list');
+  list.replaceChildren();
+  for (const [id, space] of _spaces) {
+    const d = _derivedSpaces.get(id);
+    const item = document.createElement('div');
+    item.className = 'tree-item' + (id === _selectedSpaceId ? ' active' : '');
+    item.dataset.spaceId = id;
+    const span = document.createElement('span');
+    span.className = 'tree-item-name';
+    const warn = d && d.status !== 'ok' ? ` (${SPACE_STATUS_TEXT[d.status] ?? d.status})` : '';
+    span.textContent = spaceLabelText(space) + warn;
+    item.title = `${span.textContent}\n${id}`;
+    span.title = item.title;
+    item.appendChild(span);
+    item.addEventListener('click', () => _selectSpace(id));
+    item.addEventListener('contextmenu', (e) => showTreeMenu(e, [
+      { label: 'Select', action: () => _selectSpace(id) },
+      { label: 'Remove…', action: () => _removeSpace(id) },
+      { label: 'Copy id', action: async () => {
+        try { await navigator.clipboard.writeText(id); statusBar.textContent = `Copied ${id}`; }
+        catch { statusBar.textContent = `Could not copy; the id is ${id}`; }
+      } },
+    ]));
+    list.appendChild(item);
+  }
+}
+
+/** Clear the space selection (another thing has been selected). */
+function _deselectSpace() {
+  if (!_selectedSpaceId) return;
+  _selectedSpaceId = null;
+  _spacePropsRefs = null;
+  setSpaceSelected(_spaceOverlay, null);
+  document.querySelectorAll('#spaces-list .tree-item').forEach((i) => i.classList.remove('active'));
+  editorScene.requestRender();
+}
+
+/** Select a space: highlighted in the views and the tree, its fields in the panel. `keepTool`: the Space tool stays on. */
+function _selectSpace(id, { keepTool = false } = {}) {
+  if (!_spaces.has(id)) return;
+  if (_selectedElementId) {
+    _setElementEdgeHighlight(_selectedElementId, false);
+    _selectedElementId = null;
+    document.querySelectorAll('#elements-list .tree-item').forEach((i) => i.classList.remove('active'));
+  }
+  _clickPoint = null;
+  if (pathEditTool) {
+    _suppressNodeSelectedCallback = true;
+    pathEditTool.deactivate();
+    _suppressNodeSelectedCallback = false;
+  }
+  if (activeTool === 'path-edit') _setActiveTool(null, document.getElementById('tool-select'));
+  _selectedSpaceId = id;
+  setSpaceSelected(_spaceOverlay, id);
+  document.querySelectorAll('#spaces-list .tree-item').forEach((i) => i.classList.toggle('active', i.dataset.spaceId === id));
+  editorScene.requestRender();
+  _showSpaceProps(id);
+  if (!keepTool) {
+    document.querySelectorAll('#toolbar button[id^="tool-"]').forEach((b) => b.classList.remove('active'));
+    document.getElementById(activeTool === spaceTool && spaceTool ? 'tool-space' : 'tool-select')?.classList.add('active');
+  }
+}
+
+const _fmt2 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '–');
+
+/** A space's fields (name, number, storey, seed) and what is derived from the walls (areas, perimeter, status). */
+function _showSpaceProps(id) {
+  ++_propsGen;   // an element panel still being built must not replace this one
+  const space = _spaces.get(id);
+  if (!space) { props.empty('Space not found.'); return; }
+  const view = props.begin('Space');
+  const panel = view.fold('properties', 'space.main', 'General', { open: true });
+  _propRow(panel, 'ID', id, true);
+  const storeys = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name }));
+  _fieldRows(panel, spaceFieldSpecs(storeys), spaceFieldView(space), (key, value) => _commitSpaceField(id, key, value), 'space-');
+
+  const derived = view.fold('properties', 'space.derived', 'Derived from the walls', { open: true });
+  const row = (label, key) => {
+    _propRow(derived, label, '', true);
+    const input = derived.lastElementChild.querySelector('input');
+    input.id = `prop-space-${key}`;
+    return input;
+  };
+  _spacePropsRefs = {
+    id,
+    status: row('Status', 'status'),
+    net: row('Net area (m²)', 'net-area'),
+    gross: row('Gross area (m²)', 'gross-area'),
+    perimeter: row('Net perimeter (m)', 'perimeter'),
+  };
+  const note = document.createElement('div');
+  note.className = 'note';
+  note.textContent = 'Net is bounded by the wall faces, gross by the wall paths. Worked out from the walls each time, never stored: move a wall and they follow.';
+  derived.appendChild(note);
+  _updateSpaceDerivedRows();
+
+  const del = document.createElement('button');
+  del.id = 'remove-space-btn';
+  del.textContent = 'Remove space';
+  del.style.cssText = 'padding:4px 10px;cursor:pointer;background:#4a2a2a;color:#f88;border:1px solid #555;border-radius:3px;font-size:12px;margin:8px 0;width:100%';
+  del.addEventListener('click', () => _removeSpace(id));
+  panel.appendChild(del);
+}
+
+/** Put the latest derived values in the panel's read-only rows, without rebuilding it (a field may have the focus). */
+function _updateSpaceDerivedRows() {
+  const refs = _spacePropsRefs;
+  if (!refs || refs.id !== _selectedSpaceId || !refs.status.isConnected) return;
+  const d = _derivedSpaces.get(refs.id);
+  const ok = d?.status === 'ok';
+  refs.status.value = !d ? '' : ok ? 'enclosed' : (SPACE_STATUS_TEXT[d.status] ?? d.status);
+  refs.status.style.color = ok || !d ? '' : '#fc6';
+  refs.net.value = ok ? _fmt2(d.net_area_m2) : '–';
+  refs.gross.value = ok ? _fmt2(d.gross_area_m2) : '–';
+  refs.perimeter.value = ok ? _fmt2(d.net_perimeter_m) : '–';
+}
+
+/** Write one field of a space and redraw it (its outline is traced again round a moved seed or on another storey). */
+function _commitSpaceField(id, key, value) { return journal.track(_commitSpaceFieldNow(id, key, value)); }
+async function _commitSpaceFieldNow(id, key, value) {
+  try {
+    const entity = applySpaceField(await readEntity(adapter, `spaces/${id}.json`), key, value);
+    await writeEntity(adapter, `spaces/${id}.json`, entity);
+    _spaces.set(id, entity);
+    await _redrawSpaces();
+    const d = _derivedSpaces.get(id);
+    statusBar.textContent = d && d.status !== 'ok'
+      ? `${entity.name}: ${SPACE_STATUS_TEXT[d.status] ?? d.status}`
+      : `${key === 'seed_x' ? 'Seed X' : key === 'seed_y' ? 'Seed Y' : key.replace(/_id$/, '').replace(/_/g, ' ')} set${d?.status === 'ok' ? `; net area ${_fmt2(d.net_area_m2)} m²` : ''}`;
+    if (key === 'storey_id' && _selectedSpaceId === id) _showSpaceProps(id);
+  } catch (e) {
+    statusBar.textContent = `Not saved: ${e.message}`;
+  }
+}
+
+/** Place a space at a seed point on the active storey: its file and its model.json entry are one undo step. */
+function _addSpace(point) { return journal.track(_addSpaceNow(point)); }
+async function _addSpaceNow(point) {
+  const storey = storeyManager.getActive();
+  if (!adapter || !storey) { statusBar.textContent = 'Add a storey first: a space is placed on the active storey.'; return; }
+  const id = nextSpaceId([...await _bundleIds()]);
+  const entity = newSpace({ id, name: nextSpaceName([..._spaces.values()]), storeyId: storey.id, seed: point });
+  await writeEntity(adapter, `spaces/${id}.json`, entity);
+  await _updateModelJson((m) => withSpaceRegistered(m, id), {});
+  _selectedSpaceId = id;
+  await _redrawSpaces();
+  _selectSpace(id, { keepTool: activeTool === spaceTool });
+  const d = _derivedSpaces.get(id);
+  statusBar.textContent = d?.status === 'ok'
+    ? `Placed ${entity.name} on ${storey.name}: ${_fmt2(d.net_area_m2)} m² net. Name it in the panel; click again for another, Esc to stop.`
+    : `Placed ${entity.name} on ${storey.name}, but it is ${SPACE_STATUS_TEXT[d?.status] ?? 'not enclosed'}: click inside a room closed by walls, or move its seed in the panel.`;
+}
+
+/** Remove a space: its file and its model.json entry, one undo step. */
+function _removeSpace(id) { return journal.track(_removeSpaceNow(id)); }
+async function _removeSpaceNow(id) {
+  const space = _spaces.get(id);
+  if (!adapter || !space) return;
+  if (!await confirmDialog(`Remove space ${spaceLabelText(space)}?`, { ok: 'Remove', danger: true })) return;
+  await adapter.deleteFile(`spaces/${id}.json`);
+  await _updateModelJson((m) => withSpaceUnregistered(m, id));
+  if (_selectedSpaceId === id) {
+    _selectedSpaceId = null;
+    _spacePropsRefs = null;
+    props.empty('Select an element to see properties.');
+  }
+  await _redrawSpaces();
+  statusBar.textContent = `Removed ${spaceLabelText(space)}`;
+}
+
+document.getElementById('tool-space').addEventListener('click', () => {
+  if (!adapter) return;
+  const storey = storeyManager.getActive();
+  if (!storey) { statusBar.textContent = 'Add a storey first: a space is placed on the active storey.'; return; }
+  if (!spaceTool) {
+    spaceTool = new SpaceTool(editorScene.scene, editorScene.getActiveCamera, editorScene.constructionPlane, canvas);
+    spaceTool.snapFn = _planSnap;
+    spaceTool.onCommit = ([p]) => { _addSpace(p).catch((e) => _reportError(`The space was not placed: ${e.message}`)); };
+    spaceTool.onCancel = () => { document.getElementById('tool-select').click(); statusBar.textContent = 'Space tool off'; };
+  }
+  _setActiveTool(spaceTool, document.getElementById('tool-space'));
+  spaceTool.activate();
+  statusBar.textContent = `Space tool: click inside a room on ${storey.name} to place a space there. Esc to stop.`;
+});

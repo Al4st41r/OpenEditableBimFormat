@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { formatQty, massUnit, quantitiesCsv, QTY_NOTE } from './quantitiesPanel.js';
+import { formatQty, massUnit, quantitiesCsv, QTY_NOTE, roomStatusText } from './quantitiesPanel.js';
 
 vi.mock('../ui/icons.js', () => ({ icon: () => ({}) }));
 
@@ -51,6 +51,31 @@ describe('quantitiesCsv', () => {
       ',Total,1.833333,,2700,645,-2',
       '',
     ]);
+  });
+  it('adds the room schedule after a blank line when the model has spaces (#302)', () => {
+    const csv = quantitiesCsv({
+      rows: [],
+      totals: { volumeM3: 0, massKg: 0, carbonKg: 0, biogenicKg: 0 },
+      rooms: {
+        rows: [
+          { id: 'space-1', name: 'Living Room', number: 'G01', storey: 'Ground Floor', status: 'ok', netAreaM2: 41.953125, grossAreaM2: 45.9, perimeterM: 26.64 },
+          { id: 'space-2', name: 'Hall, front', number: null, storey: 'Ground Floor', status: 'not-enclosed', netAreaM2: null, grossAreaM2: null, perimeterM: null },
+        ],
+        totalNetAreaM2: 41.953125,
+      },
+    });
+    expect(csv.split('\n').slice(2)).toEqual([
+      '',
+      'Space id,Space,Number,Storey,Net area (m2),Gross area (m2),Net perimeter (m),Status',
+      'space-1,Living Room,G01,Ground Floor,41.953125,45.9,26.64,',
+      'space-2,"Hall, front",,Ground Floor,,,,not enclosed',
+      ',Total net area,,,41.953125,,,',
+      '',
+    ]);
+    expect(quantitiesCsv({ rows: [], totals: { volumeM3: 0, massKg: 0, carbonKg: 0, biogenicKg: 0 }, rooms: { rows: [], totalNetAreaM2: 0 } }).split('\n')).toHaveLength(3);
+  });
+  it('names the status of a space whose outline was not traced', () => {
+    expect([roomStatusText('ok'), roomStatusText('not-enclosed'), roomStatusText('seed-in-wall')]).toEqual(['', 'not enclosed', 'seed in wall']);
   });
   it('states the basis of the figures', () => {
     expect(QTY_NOTE).toMatch(/^A1-A3 \(cradle to gate\). .*openings in walls and slabs, junction overlaps \(CSG included\), walls crossing without a junction and walls passing through slabs are deducted/);
@@ -115,6 +140,26 @@ describe('openQuantitiesPanel busy state', () => {
       expect(withOv.some((t) => /^wall-b: .* m³ where it meets wall-a at CSG junction j-1$/.test(t))).toBe(true);
       const without = texts(openQuantitiesPanel({ parent: fakeEl('div'), result: { ...result, overlaps: [] } }).element);
       expect(without.some((t) => t.startsWith('Overlaps deducted'))).toBe(false);
+    } finally { globalThis.document = saved; }
+  });
+  it('shows the room schedule with the total net area, and none without spaces (#302)', async () => {
+    const saved = globalThis.document;
+    globalThis.document = { createElement: fakeEl, addEventListener() {}, removeEventListener() {} };
+    const texts = (n, out = []) => { if (n?.textContent) out.push(n.textContent); (n?.children ?? []).forEach((c) => texts(c, out)); return out; };
+    try {
+      const { openQuantitiesPanel } = await import('./quantitiesPanel.js');
+      const rooms = {
+        rows: [
+          { id: 'space-1', name: 'Living Room', number: 'G01', storey: 'Ground Floor', status: 'ok', netAreaM2: 41.953125, grossAreaM2: 45.9, perimeterM: 26.64 },
+          { id: 'space-2', name: 'Store', number: null, storey: 'Ground Floor', status: 'seed-in-wall', netAreaM2: null, grossAreaM2: null, perimeterM: null },
+        ],
+        totalNetAreaM2: 41.953125,
+      };
+      const shown = texts(openQuantitiesPanel({ parent: fakeEl('div'), result: { ...result, rooms } }).element);
+      expect(shown).toContain('Room schedule (2)');
+      for (const t of ['Living Room', 'G01', 'Ground Floor', '41.95', '45.90', '26.64', 'Store', 'seed in wall', 'Total net area']) expect(shown).toContain(t);
+      const none = texts(openQuantitiesPanel({ parent: fakeEl('div'), result: { ...result, rooms: { rows: [], totalNetAreaM2: 0 } } }).element);
+      expect(none.some((t) => t.startsWith('Room schedule'))).toBe(false);
     } finally { globalThis.document = saved; }
   });
 });

@@ -20,6 +20,7 @@
     "storeys":   { "type": "array", "items": { "type": "string" }, "description": "IDs of storey Group entities, in vertical order." },
     "details":   { "type": "array", "items": { "type": "string" }, "description": "IDs of Detail entities." },
     "arrays":    { "type": "array", "items": { "type": "string" }, "description": "IDs of Array entities." },
+    "spaces":    { "type": "array", "items": { "type": "string" }, "description": "IDs of Space entities (rooms, #302)." },
     "hierarchy": {
       "type": "object",
       "description": "Project hierarchy root node (IfcProject).",

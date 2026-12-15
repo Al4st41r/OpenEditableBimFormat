@@ -27,7 +27,7 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 BSMART = sorted((FIXTURES / "buildingsmart").glob("*.ifc"))
 SAMPLES = pathlib.Path(os.environ.get("OEBF_IFC_SAMPLES") or FIXTURES / "unlicensed")
 FALLBACK = "the importer does not read this class"
-KIND_FOLDER = {"element": "elements", "slab": "slabs", "object": "objects", "opening": "openings"}
+KIND_FOLDER = {"element": "elements", "slab": "slabs", "object": "objects", "opening": "openings", "space": "spaces"}
 
 slow = pytest.mark.skipif(os.environ.get("OEBF_SLOW") != "1", reason="slow and memory-hungry: set OEBF_SLOW=1")
 
@@ -126,8 +126,7 @@ def test_architecture_outcomes(schema, tmp_path):
     classes = by_class(report)
     assert report["totals"]["found"] == (19 if schema == "ifc2x3" else 20)
     space = classes["IfcSpace"]
-    assert space["found"] == 2 and space["skipped"] == 2 and not space["imported"]
-    assert all("#300" in r for r in space["reasons"])
+    assert space["found"] == 2 and space["imported"] == {"space": 2} and not space["skipped"]   # #302
     assert classes["IfcRoof"]["folded"] == 1 and not classes["IfcRoof"]["imported"]
     assert classes["IfcSlab"]["imported"] == {"element": 3}
     assert classes["IfcWall"]["imported"] == {"element": 4}
@@ -167,9 +166,9 @@ def test_cli_json_matches_the_report(tmp_path):
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["output"] == str(out)
-    assert data["totals"] == {"found": 20, "imported": 11, "folded": 5, "skipped": 4}
+    assert data["totals"] == {"found": 20, "imported": 13, "folded": 5, "skipped": 2}
     assert len(data["products"]) == 20
-    assert "Warning: skipped IfcSpace" in result.stderr   # warnings stay off stdout so the JSON parses
+    assert "Warning: skipped IfcSpatialZone" in result.stderr   # warnings stay off stdout so the JSON parses
     expected, _ = run_import(src, tmp_path / "again")
     assert {k: data[k] for k in expected if k != "source"} == {k: v for k, v in expected.items() if k != "source"}
 
@@ -179,9 +178,10 @@ def test_cli_table_and_warnings(tmp_path):
     result = CliRunner().invoke(cli, ["ifc-import", str(src), "-o", str(tmp_path / "t.oebf")])
     assert result.exit_code == 0, result.output
     assert "IFC class" in result.stdout
-    assert "20 products: 11 imported, 5 folded in, 4 skipped" in result.stdout
-    space_warnings = [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpace ")]
-    assert len(space_warnings) == 2 and all("#300" in line for line in space_warnings)
+    assert "20 products: 13 imported, 5 folded in, 2 skipped" in result.stdout
+    assert not [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpace ")]
+    zone_warnings = [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpatialZone ")]
+    assert len(zone_warnings) == 1 and all("#300" in line for line in zone_warnings)
 
 
 # Synthetic models
@@ -211,13 +211,14 @@ def test_a_stair_with_no_body_is_folded_and_its_flight_imported(tmp_path, capsys
     check_valid(out)
 
 
-def test_a_space_is_skipped_with_a_warning(tmp_path, capsys):
+def test_a_space_with_no_footprint_is_skipped_with_a_warning(tmp_path, capsys):
     ifc, _, _, storey = _file()
     space = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSpace", name="Lounge")
     ifcopenshell.api.aggregate.assign_object(ifc, relating_object=storey, products=[space])
     report, _ = _import_synthetic(ifc, tmp_path)
     assert by_class(report)["IfcSpace"]["skipped"] == 1
-    assert "  Warning: skipped IfcSpace Lounge: OEBF has no space entity yet (#300)" in capsys.readouterr().out
+    assert ("  Warning: skipped IfcSpace Lounge: its footprint could not be read, so it has no seed point"
+            in capsys.readouterr().out)
 
 
 def test_warnings_for_one_class_and_reason_are_capped(tmp_path, capsys):
@@ -243,7 +244,7 @@ def test_local_sample_report_is_complete(ifc_path, tmp_path):
     classes = check_complete(ifc_path, report, out)
     check_valid(out)
     if ifc_path.stem.startswith("Ifc2x3_Duplex"):
-        assert report["totals"] == {"found": 295, "imported": 265, "folded": 9, "skipped": 21}
+        assert report["totals"] == {"found": 295, "imported": 286, "folded": 9, "skipped": 0}
         assert classes["IfcStairFlight"]["imported"] == {"element": 2}
         assert classes["IfcStair"]["folded"] == 2
         assert classes["IfcMember"]["imported"] == {"element": 4}
@@ -251,7 +252,7 @@ def test_local_sample_report_is_complete(ifc_path, tmp_path):
         assert classes["IfcCovering"]["imported"] == {"element": 13}
         assert classes["IfcFooting"]["imported"] == {"element": 7}
         assert classes["IfcFurnishingElement"]["imported"] == {"element": 61}
-        assert classes["IfcSpace"]["skipped"] == 21 and all("#300" in r for r in classes["IfcSpace"]["reasons"])
+        assert classes["IfcSpace"]["imported"] == {"space": 21} and classes["IfcSpace"]["skipped"] == 0   # #302
         assert classes["IfcDoor"]["imported"] == {"object": 14}
         assert classes["IfcWindow"]["imported"] == {"object": 24} and classes["IfcWindow"]["skipped"] == 0
         assert classes["IfcOpeningElement"]["imported"] == {"opening": 50} and classes["IfcOpeningElement"]["skipped"] == 0

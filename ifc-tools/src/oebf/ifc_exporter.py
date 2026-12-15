@@ -23,6 +23,7 @@ import ifcopenshell.util.placement
 from . import top_attach
 from . import wall_top
 from . import slab_profile
+from . import spaces as oebf_spaces
 
 # Default wall height when the profile has no explicit height field
 WALL_HEIGHT = 2.7
@@ -88,6 +89,8 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     ifc_openings.export_openings_and_objects(ifc, oebf_dir, model_data, storey, body_context, exported, mapping, mat_by_id,
                                            used_ids)
     _assign_storeys(ifc, oebf_dir, model_data, storeys, storey)
+    # after _assign_storeys: a space is aggregated by its storey, not contained in it
+    _export_spaces(ifc, oebf_dir, model_data, storeys, storey, body_context, mapping, used_ids)
     _export_junctions(ifc, oebf_dir, model_data, exported)
     _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported)
     if target == "archicad":
@@ -1166,6 +1169,73 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
     _assign_property_set(ifc, entity, slab.get("properties", {}), mapping)
     ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[entity])
     return entity
+
+
+# ── spaces (#302) ────────────────────────────────────────────────────────────
+
+def _export_spaces(ifc, oebf_dir, model_data, storeys, default, body_context, mapping, used):
+    """One IfcSpace per space model.json lists, aggregated by its storey (IfcRelAggregates). The boundary is derived
+    from the walls of the storey (spaces.py), never read from the bundle: the body is the net boundary extruded from
+    the storey's elevation to the next storey (else 2.7 m), with Qto_SpaceBaseQuantities. Name is the space name and
+    LongName its properties.number; the other properties go into property sets as an element's do. A space the walls
+    do not enclose, or whose seed is in a wall, is written with no body or quantities, and a warning."""
+    if not model_data.get("spaces"):
+        return []
+    bw = oebf_spaces.BundleWalls(oebf_dir, model_data)
+    out = []
+    for space_id in model_data.get("spaces", []):
+        space = _read_json(oebf_dir / "spaces" / f"{space_id}.json")
+        if not isinstance(space, dict) or not isinstance(space.get("seed"), dict):
+            print(f"  Warning: skipping space {space_id}: its file is missing or has no seed")
+            continue
+        storey_id = space.get("storey_id")
+        try:
+            result = bw.plan(storey_id).derive(space["seed"])
+        except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError) as exc:
+            result = {"status": f"not derived ({exc})"}
+        props = dict(space.get("properties") or {})
+        number = props.pop("number", None)
+        entity = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSpace", name=space.get("name") or space_id)
+        entity.GlobalId = ifc_openings.product_guid(space, used)
+        if number is not None:
+            entity.LongName = str(number)
+        if space.get("description"):
+            entity.Description = space["description"]
+        entity.CompositionType = "ELEMENT"
+        _set_pset(ifc, entity, "OEBF_Element", {"OebfId": space_id})
+        target = storeys.get(storey_id)
+        if target is None:
+            print(f"  Warning: space {space_id}: storey {storey_id!r} is not exported; the space is placed in the lowest storey")
+            target = default
+        ifcopenshell.api.aggregate.assign_object(ifc, relating_object=target, products=[entity])
+        elevation = bw.levels.get(storey_id) or 0.0
+        ifcopenshell.api.geometry.edit_object_placement(
+            ifc, product=entity, matrix=[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, float(elevation)]])
+        if result.get("status") == "ok":
+            height = oebf_spaces.storey_height(bw.levels, storey_id)
+            pts = [ifc.create_entity("IfcCartesianPoint", Coordinates=(float(p["x"]), float(p["y"]))) for p in result["boundary"]]
+            area = ifc.create_entity("IfcArbitraryClosedProfileDef", ProfileType="AREA",
+                                     OuterCurve=ifc.create_entity("IfcPolyline", Points=pts + pts[:1]))
+            solid = ifc.create_entity(
+                "IfcExtrudedAreaSolid", SweptArea=area,
+                Position=ifc.create_entity("IfcAxis2Placement3D",
+                                           Location=ifc.create_entity("IfcCartesianPoint", Coordinates=(0.0, 0.0, 0.0))),
+                ExtrudedDirection=ifc.create_entity("IfcDirection", DirectionRatios=(0.0, 0.0, 1.0)), Depth=float(height))
+            entity.Representation = ifc.create_entity("IfcProductDefinitionShape", Representations=[ifc.create_entity(
+                "IfcShapeRepresentation", ContextOfItems=body_context, RepresentationIdentifier="Body",
+                RepresentationType="SweptSolid", Items=[solid])])
+            quantities = {"NetFloorArea": round(result["net_area_m2"], 6), "NetPerimeter": round(result["net_perimeter_m"], 6)}
+            if result.get("gross_area_m2") is not None:
+                quantities["GrossFloorArea"] = round(result["gross_area_m2"], 6)
+            qto = ifcopenshell.api.pset.add_qto(ifc, product=entity, name="Qto_SpaceBaseQuantities")
+            ifcopenshell.api.pset.edit_qto(ifc, qto=qto, properties=quantities)
+        else:
+            why = {"not-enclosed": "the walls of its storey do not enclose its seed",
+                   "seed-in-wall": "its seed lies inside a wall"}.get(result.get("status"), result.get("status"))
+            print(f"  Warning: space {space_id} is exported with no body or quantities: {why}")
+        _assign_property_set(ifc, entity, props, mapping)
+        out.append(entity)
+    return out
 
 
 def _ifc_value(val):

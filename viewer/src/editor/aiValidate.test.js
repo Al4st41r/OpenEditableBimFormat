@@ -385,3 +385,37 @@ describe('slab openings (#258)', () => {
     expect(problems).toContainEqual(expect.objectContaining({ code: 'element-missing', message: expect.stringContaining('a slab opening needs boundary_path_id') }));
   });
 });
+
+describe('spaces (#302)', () => {
+  const S = 'spaces/space-living-gf.json';
+  const codesFor = (problems) => problems.filter(p => p.path === S).map(p => p.code);
+
+  test('the example space is enclosed and on a storey', async () => {
+    expect(codesFor(await validateBundle(editedBundle(() => {})))).toEqual([]);
+  });
+
+  test('a storey_id that names no storey is storey-missing (an error)', async () => {
+    const problems = await validateBundle(editedBundle(map => setJson(map, S, { ...readMap(map, S), storey_id: 'storey-ghost' })));
+    const p = problems.find(x => x.code === 'storey-missing');
+    expect(p).toMatchObject({ path: S, pointer: '/storey_id', severity: 'error',
+      message: 'storey "storey-ghost" is not a storey in model.json or a storey group' });
+  });
+
+  test('a seed outside the walls is space-not-enclosed (a warning)', async () => {
+    const problems = await validateBundle(editedBundle(map => setJson(map, S, { ...readMap(map, S), seed: { x: -20, y: -20 } })));
+    const p = problems.find(x => x.code === 'space-not-enclosed');
+    expect(p).toMatchObject({ path: S, pointer: '/seed', severity: 'warning',
+      message: 'the walls of storey "storey-gf" do not enclose the seed (-20, -20), so the space has no boundary or area' });
+  });
+
+  test('a seed on a wall path is space-seed-in-wall (a warning)', async () => {
+    const map = loadFiles();
+    const wall = readMap(map, 'elements/element-wall-south-gf.json');
+    const { start, end } = readMap(map, `paths/${wall.path_id}.json`).segments[0];
+    const x = (start.x + end.x) / 2, y = (start.y + end.y) / 2;
+    setJson(map, S, { ...readMap(map, S), seed: { x, y } });
+    const p = (await validateBundle(memoryReader(map))).find(x => x.code === 'space-seed-in-wall');
+    expect(p).toMatchObject({ path: S, pointer: '/seed', severity: 'warning' });
+    expect(p.message).toBe(`the seed (${x}, ${y}) lies inside a wall on storey "storey-gf"`);
+  });
+});

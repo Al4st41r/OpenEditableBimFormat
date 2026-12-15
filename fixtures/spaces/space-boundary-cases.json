@@ -1,0 +1,986 @@
+{
+  "description": "Shared cases for the space boundary derivation (#302), read by viewer/src/spaces/spaceBoundary.test.js and ifc-tools/tests/test_spaces.py. Each wall is a plan path (segments as in a Path entity) with the distance from the path to its left face (left_m) and right face (right_m); left is the left side looking along the path. Net is bounded by the wall faces, gross by the wall paths. Tolerance 1 cm.",
+  "tolerance_m": 0.01,
+  "cases": [
+    {
+      "name": "terraced box, centre-aligned 290 mm walls meeting at their paths",
+      "walls": [
+        {
+          "id": "south",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "west",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "north",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "east",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 0.0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        }
+      ],
+      "seed": {
+        "x": 2.7,
+        "y": 4.25
+      },
+      "expect": {
+        "status": "ok",
+        "net_area_m2": 41.9531,
+        "gross_area_m2": 45.9,
+        "net_perimeter_m": 26.64
+      },
+      "rel_tol": 1e-06
+    },
+    {
+      "name": "box split by a 100 mm internal wall at x = 3 (two T junctions), west room",
+      "walls": [
+        {
+          "id": "south",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "west",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "north",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "east",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 0.0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "internal",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 3,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 3,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.05,
+          "right_m": 0.05
+        }
+      ],
+      "seed": {
+        "x": 1.5,
+        "y": 4
+      },
+      "expect": {
+        "status": "ok",
+        "net_area_m2": 23.02905,
+        "gross_area_m2": 25.5,
+        "net_perimeter_m": 22.03
+      },
+      "rel_tol": 1e-06
+    },
+    {
+      "name": "box split by a 100 mm internal wall at x = 3, east room",
+      "walls": [
+        {
+          "id": "south",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "west",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "north",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "east",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 0.0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "internal",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 3,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 3,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.05,
+          "right_m": 0.05
+        }
+      ],
+      "seed": {
+        "x": 4.2,
+        "y": 4
+      },
+      "expect": {
+        "status": "ok",
+        "net_area_m2": 18.10305,
+        "gross_area_m2": 20.4,
+        "net_perimeter_m": 20.83
+      },
+      "rel_tol": 1e-06
+    },
+    {
+      "name": "east wall path stops 100 mm short of the south wall path: faces still close, path ends are extended to close the gross outline",
+      "walls": [
+        {
+          "id": "south",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "west",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "north",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "east",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 0.1,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        }
+      ],
+      "seed": {
+        "x": 2.7,
+        "y": 4.25
+      },
+      "expect": {
+        "status": "ok",
+        "net_area_m2": 41.9531,
+        "gross_area_m2": 45.9,
+        "net_perimeter_m": 26.64
+      },
+      "rel_tol": 1e-06
+    },
+    {
+      "name": "east wall stops 1 m short: not enclosed",
+      "walls": [
+        {
+          "id": "south",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "west",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "north",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "east",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 1.0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        }
+      ],
+      "seed": {
+        "x": 2.7,
+        "y": 4.25
+      },
+      "expect": {
+        "status": "not-enclosed"
+      }
+    },
+    {
+      "name": "seed on the west wall",
+      "walls": [
+        {
+          "id": "south",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "west",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "north",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "east",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 0.0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        }
+      ],
+      "seed": {
+        "x": 0.0,
+        "y": 4.0
+      },
+      "expect": {
+        "status": "seed-in-wall"
+      }
+    },
+    {
+      "name": "seed outside the building",
+      "walls": [
+        {
+          "id": "south",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "west",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "north",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        },
+        {
+          "id": "east",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 5.4,
+                "y": 8.5,
+                "z": 0
+              },
+              "end": {
+                "x": 5.4,
+                "y": 0.0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.145,
+          "right_m": 0.145
+        }
+      ],
+      "seed": {
+        "x": 10.0,
+        "y": 4.0
+      },
+      "expect": {
+        "status": "not-enclosed"
+      }
+    },
+    {
+      "name": "no walls",
+      "walls": [],
+      "seed": {
+        "x": 1,
+        "y": 1
+      },
+      "expect": {
+        "status": "not-enclosed"
+      }
+    },
+    {
+      "name": "clockwise box with walls entirely to the left of the path (outside): net equals gross",
+      "walls": [
+        {
+          "id": "s",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 4,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.3,
+          "right_m": 0
+        },
+        {
+          "id": "w",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 3,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.3,
+          "right_m": 0
+        },
+        {
+          "id": "n",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 3,
+                "z": 0
+              },
+              "end": {
+                "x": 4,
+                "y": 3,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.3,
+          "right_m": 0
+        },
+        {
+          "id": "e",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 4,
+                "y": 3,
+                "z": 0
+              },
+              "end": {
+                "x": 4,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.3,
+          "right_m": 0
+        }
+      ],
+      "seed": {
+        "x": 2,
+        "y": 1.5
+      },
+      "expect": {
+        "status": "ok",
+        "net_area_m2": 12.0,
+        "gross_area_m2": 12.0,
+        "net_perimeter_m": 14.0
+      },
+      "rel_tol": 1e-06
+    },
+    {
+      "name": "one closed path 6 x 4, 200 mm centred",
+      "walls": [
+        {
+          "id": "ring",
+          "closed": true,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 6,
+                "y": 0,
+                "z": 0
+              }
+            },
+            {
+              "type": "line",
+              "start": {
+                "x": 6,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 6,
+                "y": 4,
+                "z": 0
+              }
+            },
+            {
+              "type": "line",
+              "start": {
+                "x": 6,
+                "y": 4,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 4,
+                "z": 0
+              }
+            },
+            {
+              "type": "line",
+              "start": {
+                "x": 0,
+                "y": 4,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.1,
+          "right_m": 0.1
+        }
+      ],
+      "seed": {
+        "x": 3,
+        "y": 2
+      },
+      "expect": {
+        "status": "ok",
+        "net_area_m2": 22.04,
+        "gross_area_m2": 24.0,
+        "net_perimeter_m": 19.2
+      },
+      "rel_tol": 1e-06
+    },
+    {
+      "name": "D-shaped room: a straight wall and a semicircular arc wall, 200 mm centred (arcs are split into chords, so 0.5 per cent)",
+      "walls": [
+        {
+          "id": "chord",
+          "closed": false,
+          "segments": [
+            {
+              "type": "line",
+              "start": {
+                "x": 4,
+                "y": 0,
+                "z": 0
+              },
+              "end": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.1,
+          "right_m": 0.1
+        },
+        {
+          "id": "arc",
+          "closed": false,
+          "segments": [
+            {
+              "type": "arc",
+              "start": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              "mid": {
+                "x": 2,
+                "y": 2,
+                "z": 0
+              },
+              "end": {
+                "x": 4,
+                "y": 0,
+                "z": 0
+              }
+            }
+          ],
+          "left_m": 0.1,
+          "right_m": 0.1
+        }
+      ],
+      "seed": {
+        "x": 2,
+        "y": 1
+      },
+      "expect": {
+        "status": "ok",
+        "net_area_m2": 5.29075,
+        "gross_area_m2": 6.283185,
+        "net_perimeter_m": 9.563667
+      },
+      "rel_tol": 0.005
+    }
+  ]
+}

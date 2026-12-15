@@ -17,11 +17,13 @@ from pathlib import Path
 
 import jsonschema
 
+from .spaces import SpacePlan, space_walls
+
 # Folder -> key in model.json that lists its entities (None: not listed in the model).
 ENTITY_FOLDERS = {
     "paths": None, "profiles": None, "symbols": None, "groups": None,
     "elements": "elements", "slabs": "slabs", "junctions": "junctions", "arrays": "arrays",
-    "grids": "grids", "openings": "openings", "objects": "objects", "details": "details",
+    "grids": "grids", "openings": "openings", "objects": "objects", "details": "details", "spaces": "spaces",
 }
 
 KIND_BY_IFC = {
@@ -337,6 +339,26 @@ def validate_bundle(bundle_dir) -> list:
             add("element-missing", rel, f'host element "{host}" does not exist{why}', "/host_element_id")
         if o.get("path_id") not in paths:
             add("path-missing", rel, f'path "{o.get("path_id")}" does not exist', "/path_id")
+
+    # ── spaces (#302): the storey must exist; the boundary is derived from its walls, never stored ──
+    plans = {}
+    for sid, sp in entities["spaces"].items():
+        rel, storey_id, seed = f"spaces/{sid}.json", sp.get("storey_id"), sp.get("seed")
+        if storey_id not in storeys:
+            add("storey-missing", rel, f'storey "{storey_id}" is not a storey in model.json or a storey group', "/storey_id")
+            continue
+        if not (isinstance(seed, dict) and all(isinstance(seed.get(a), (int, float)) and not isinstance(seed.get(a), bool) for a in ("x", "y"))):
+            continue      # the schema check reports it
+        try:
+            if storey_id not in plans:
+                plans[storey_id] = SpacePlan(space_walls(model, elements, paths, profiles, entities["groups"], storey_id))
+            status = plans[storey_id].derive(seed)["status"]
+        except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError):
+            continue      # a wall that cannot be read is reported on the wall
+        if status == "not-enclosed":
+            add("space-not-enclosed", rel, f'the walls of storey "{storey_id}" do not enclose the seed ({seed["x"]}, {seed["y"]}), so the space has no boundary or area', "/seed")
+        elif status == "seed-in-wall":
+            add("space-seed-in-wall", rel, f'the seed ({seed["x"]}, {seed["y"]}) lies inside a wall on storey "{storey_id}"', "/seed")
 
     # ── details ──
     for did, d in details.items():

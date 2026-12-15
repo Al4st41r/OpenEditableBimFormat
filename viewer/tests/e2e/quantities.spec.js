@@ -18,9 +18,10 @@ test('Quantities: opens a table by material with totals, refreshes and closes (#
   const panel = page.locator('.qty-panel');
   await expect(panel).toBeVisible();
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
-  await expect(panel.locator('tbody tr')).not.toHaveCount(0);
-  await expect(panel.locator('tbody')).toContainText('Common Brick');
-  await expect(panel.locator('tfoot')).toContainText('Total');
+  const materials = panel.locator('table.qp-table:not(.qp-rooms)');   // the room schedule (#302) is a second table
+  await expect(materials.locator('tbody tr')).not.toHaveCount(0);
+  await expect(materials.locator('tbody')).toContainText('Common Brick');
+  await expect(materials.locator('tfoot')).toContainText('Total');
   await expect(panel.locator('.qp-note')).toHaveText(/^A1-A3 \(cradle to gate\)\. Measured on the 3D model: openings/);
 
   await panel.getByRole('button', { name: 'Refresh' }).click();

@@ -49,6 +49,10 @@ const REFERENCES = {
     file: 'example-door-opening.md',
     when: 'cutting an opening in a wall and placing a door or window in it, or an opening (stair well, rooflight, service) in a slab',
   },
+  'Worked example: add a space (room)': {
+    file: 'example-space.md',
+    when: 'adding a room as a seed point on a storey; how its boundary and areas are derived from the walls',
+  },
   'Worked example: add wall ties (a multi-part symbol in a grid)': {
     file: 'example-wall-ties.md',
     when: 'a symbol built from several parts, repeated in a grid',
@@ -86,7 +90,7 @@ const REFERENCES = {
 const DESCRIPTION =
   'Read, write and check Open Editable BIM Format (OEBF) bundles, which are folders of JSON and SVG ' +
   '(*.oebf, or *.oebfz archives) in which every building element sweeps a profile along a path. Use ' +
-  'when asked to add or change walls, slabs, openings, doors, junctions, construction details, grids or ' +
+  'when asked to add or change walls, slabs, openings, doors, spaces (rooms), junctions, construction details, grids or ' +
   'arrays in an OEBF bundle, to validate one, or to convert between OEBF and IFC.';
 
 const LOOP = `## Edit, validate and fix loop

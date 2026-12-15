@@ -7,6 +7,7 @@
  */
 
 import { icon } from '../ui/icons.js';
+import { SPACE_STATUS_TEXT } from '../spaces/bundleSpaces.js';
 
 export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings in walls and slabs, junction overlaps (CSG included), walls crossing without a junction and walls passing through slabs are deducted; mortar counted where a coursed layer has a joint material.';
 
@@ -39,13 +40,26 @@ const csvCell = (v) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-/** The table as CSV: one row per material and a totals row, in SI units (m3, m2, kg, kgCO2e). */
+/** What the room schedule says of a space's status: nothing when its outline was traced. */
+export const roomStatusText = (status) => (status === 'ok' ? '' : (SPACE_STATUS_TEXT[status] ?? status ?? ''));
+
+/**
+ * The table as CSV: one row per material and a totals row, in SI units (m3, m2, kg, kgCO2e). When the model has spaces
+ * (#302), the room schedule follows after a blank line: a row per space and the total net area (m2, m).
+ */
 export function quantitiesCsv(result) {
   const head = ['Material id', 'Material', 'Volume (m3)', 'Area (m2)', 'Mass (kg)', 'A1-A3 (kgCO2e)', 'Biogenic (kgCO2e)'];
   const lines = [head];
   for (const r of result.rows) lines.push([r.materialId, r.name, r.volumeM3, r.areaM2, r.massKg, r.carbonKg, r.biogenicKg]);
   const t = result.totals;
   lines.push(['', 'Total', t.volumeM3, null, t.massKg, t.carbonKg, t.biogenicKg]);
+  const rooms = result.rooms?.rows ?? [];
+  if (rooms.length) {
+    lines.push([]);
+    lines.push(['Space id', 'Space', 'Number', 'Storey', 'Net area (m2)', 'Gross area (m2)', 'Net perimeter (m)', 'Status']);
+    for (const r of rooms) lines.push([r.id, r.name, r.number, r.storey, r.netAreaM2, r.grossAreaM2, r.perimeterM, roomStatusText(r.status)]);
+    lines.push(['', 'Total net area', '', '', result.rooms.totalNetAreaM2, null, null, '']);
+  }
   return `${lines.map((l) => l.map(csvCell).join(',')).join('\n')}\n`;
 }
 
@@ -55,6 +69,40 @@ const el = (tag, cls, text) => {
   if (text !== undefined) e.textContent = text;
   return e;
 };
+
+/**
+ * The room schedule (#302): a heading, a table with a row per space (name, number, storey, net and gross area,
+ * perimeter, and the status of a space whose outline could not be traced) and the total net area, and a note on
+ * where the figures come from. Nothing when the model has no spaces.
+ * @param {{ rows: object[], totalNetAreaM2: number }|undefined} rooms - computeQuantities().rooms
+ * @returns {HTMLElement[]}
+ */
+export function roomTable(rooms) {
+  if (!rooms?.rows?.length) return [];
+  const table = el('table', 'qp-table qp-rooms');
+  const thead = el('thead');
+  const hr = el('tr');
+  for (const h of ['Space', 'Number', 'Storey', 'Net area (m²)', 'Gross area (m²)', 'Perimeter (m)', 'Status']) hr.append(el('th', null, h));
+  thead.append(hr);
+  const tbody = el('tbody');
+  const fixed = (v) => formatQty(v, { decimals: 2 });
+  for (const r of rooms.rows) {
+    const tr = el('tr', r.status === 'ok' ? null : 'qp-warn');
+    tr.append(el('td', 'qp-name', r.name), el('td', 'qp-name', r.number ?? ''), el('td', 'qp-name', r.storey ?? ''),
+      el('td', 'qp-num', fixed(r.netAreaM2)), el('td', 'qp-num', fixed(r.grossAreaM2)), el('td', 'qp-num', fixed(r.perimeterM)),
+      el('td', 'qp-name', roomStatusText(r.status)));
+    tr.firstChild.title = r.id;
+    tbody.append(tr);
+  }
+  const tfoot = el('tfoot');
+  const tr = el('tr', 'qp-total');
+  tr.append(el('th', 'qp-name', 'Total net area'), el('td', 'qp-num', ''), el('td', 'qp-num', ''), el('td', 'qp-num', fixed(rooms.totalNetAreaM2)),
+    el('td', 'qp-num', ''), el('td', 'qp-num', ''), el('td', 'qp-num', ''));
+  tfoot.append(tr);
+  table.append(thead, tbody, tfoot);
+  return [el('h4', 'qp-subhead', `Room schedule (${rooms.rows.length})`), table,
+    el('p', 'qp-note-rooms', 'Net area inside the wall faces, gross area to the wall paths, perimeter of the net outline; derived from the walls round each space seed. A space that is not enclosed is left out of the total.')];
+}
 
 /**
  * Open the panel.
@@ -133,6 +181,7 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
     table.append(thead, tbody, tfoot);
 
     const notes = [el('p', 'qp-note', QTY_NOTE)];
+    const rooms = roomTable(r.rooms);
     const nameOf = (id) => r.rows.find((x) => x.materialId === id)?.name ?? id;
     const list = (title, items) => {
       if (!items.length) return null;
@@ -157,7 +206,7 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
       list('Overlaps deducted', (r.overlaps ?? []).map(overlapText)),
       list('Approximations', r.notes ?? []),
     ].filter(Boolean);
-    body.replaceChildren(table, ...notes, ...blocks);
+    body.replaceChildren(table, ...notes, ...rooms, ...blocks);
   };
   render();
 
