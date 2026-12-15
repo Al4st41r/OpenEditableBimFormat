@@ -101,6 +101,89 @@ def test_opening_on_a_different_path_from_its_host(bundle):
     assert p.path == SOUTH_OPENING and p.pointer == "/path_id" and severity(p.code) == "warning"
 
 
+def test_opening_wider_than_the_wall_once_an_offset_is_removed(bundle):
+    edit(bundle / SOUTH_WALL, lambda e: e.update(start_offset=0.2, end_offset=0.1))
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(path_position=0.2, width_m=5.2))
+    (p,) = find(bundle, "opening-too-wide")
+    assert p.pointer == "/width_m"
+    assert p.message == ('width_m (5.2) is wider than host element "element-wall-south-gf", whose path is 5.4 m long '
+                         "less its start_offset 0.2 and end_offset 0.1, so the wall is 5.1 m long")
+
+
+def test_opening_in_the_trimmed_end_of_the_wall(bundle):
+    edit(bundle / SOUTH_WALL, lambda e: e.update(start_offset=3.5))
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(path_position=2.25))
+    (p,) = find(bundle, "opening-outside-host")
+    assert p.pointer == "/path_position"
+    assert p.message == ("the opening runs from 2.25 to 3.15 m along the path, but host element "
+                         '"element-wall-south-gf" runs from 3.5 to 5.4 m (path length 5.4 m less start_offset 3.5 and end_offset 0)')
+
+
+def test_opening_past_the_trimmed_end_of_the_wall(bundle):
+    edit(bundle / SOUTH_WALL, lambda e: e.update(end_offset=0.6))
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(path_position=4.2))
+    (p,) = find(bundle, "opening-outside-host")
+    assert p.message == ("the opening runs from 4.2 to 5.1 m along the path, but host element "
+                         '"element-wall-south-gf" runs from 0 to 4.8 m (path length 5.4 m less start_offset 0 and end_offset 0.6)')
+
+
+def test_a_wall_extended_by_a_negative_offset_takes_a_wider_opening(bundle):
+    edit(bundle / SOUTH_WALL, lambda e: e.update(start_offset=-1.0, end_offset=-1.0))
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(path_position=-0.5, width_m=6.0))
+    assert find(bundle, "opening-too-wide") == [] and find(bundle, "opening-outside-host") == []
+
+
+def test_opening_taller_than_the_wall(bundle):
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(sill_height_m=0.9, height_m=2.1))
+    (p,) = find(bundle, "opening-too-tall")
+    assert p.path == SOUTH_OPENING and p.pointer == "/height_m"
+    assert p.message == ('sill_height_m (0.9) + height_m (2.1) puts the top of the opening at 3.0 m, above the 2.7 m height of '
+                         'host element "element-wall-south-gf" (the default, as profile "profile-cavity-250" has no height_limit_m)')
+
+
+def test_opening_taller_than_the_profile_height_limit(bundle):
+    edit(bundle / "profiles" / "profile-cavity-250.json", lambda d: d.update(height_limit_m=2.05))
+    (p,) = find(bundle, "opening-too-tall")
+    assert p.message == ('sill_height_m (0) + height_m (2.1) puts the top of the opening at 2.1 m, above the 2.05 m height of '
+                         'host element "element-wall-south-gf" (profile "profile-cavity-250" height_limit_m)')
+
+
+def test_opening_reaching_the_top_of_the_wall_is_allowed(bundle):
+    edit(bundle / "profiles" / "profile-cavity-250.json", lambda d: d.update(height_limit_m=3.0))
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(sill_height_m=0.9, height_m=2.1))
+    assert find(bundle, "opening-too-tall") == []
+
+
+def test_opening_height_is_not_checked_on_a_wall_with_a_top(bundle):
+    edit(bundle / SOUTH_WALL, lambda e: e.update(top={"type": "plane", "height_at_start_m": 3.5, "height_at_end_m": 3.5}))
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(height_m=3.2))
+    assert find(bundle, "opening-too-tall") == []
+
+
+def second_opening(bundle_dir, **fields):
+    d = load(bundle_dir / SOUTH_OPENING)
+    d.update(id="opening-window-south-gf", ifc_type="IfcWindow", **fields)
+    save(bundle_dir / "openings" / "opening-window-south-gf.json", d)
+
+
+def test_openings_overlapping_along_the_wall_and_in_height(bundle):
+    second_opening(bundle, path_position=2.85, width_m=0.9, sill_height_m=0.9, height_m=1.2)
+    (p,) = find(bundle, "opening-overlap")
+    assert p.path == "openings/opening-window-south-gf.json" and p.pointer == "/path_position"
+    assert p.message == ('overlaps opening "opening-door-south-gf" on host element "element-wall-south-gf" '
+                         "by 0.3 m along the path and 1.2 m in height")
+
+
+def test_a_window_above_a_door_does_not_overlap(bundle):
+    second_opening(bundle, path_position=2.25, width_m=0.9, sill_height_m=2.1, height_m=0.5)
+    assert find(bundle, "opening-overlap") == []
+
+
+def test_openings_side_by_side_do_not_overlap(bundle):
+    second_opening(bundle, path_position=3.15, width_m=0.9, sill_height_m=0, height_m=2.1)
+    assert find(bundle, "opening-overlap") == []
+
+
 # ── junction details ─────────────────────────────────────────────────────────
 
 def test_detail_has_no_member_of_a_kind(bundle):

@@ -108,6 +108,96 @@ describe('openings', () => {
       message: 'the opening runs from -0.5 to 0.4 m along the path, but host element "element-wall-south-gf" runs from 0 to 5.4 m' }]);
   });
 
+  const NAME = 'opening-window-south-gf';
+  const secondOpening = (b, fields) => {
+    b.openings[NAME] = { ...structuredClone(b.openings[SOUTH_OPENING]), id: NAME, ifc_type: 'IfcWindow', ...fields };
+  };
+
+  it('an opening wider than the wall once an offset is removed', () => {
+    const b = fresh();
+    Object.assign(b.elements[SOUTH_WALL], { start_offset: 0.2, end_offset: 0.1 });
+    Object.assign(b.openings[SOUTH_OPENING], { path_position: 0.2, width_m: 5.2 });
+    expect(find(b, 'opening-too-wide')).toEqual([{ code: 'opening-too-wide', path: OPENING_FILE, pointer: '/width_m',
+      message: 'width_m (5.2) is wider than host element "element-wall-south-gf", whose path is 5.4 m long '
+        + 'less its start_offset 0.2 and end_offset 0.1, so the wall is 5.1 m long' }]);
+  });
+
+  it('an opening in the trimmed start of the wall', () => {
+    const b = fresh();
+    b.elements[SOUTH_WALL].start_offset = 3.5;
+    b.openings[SOUTH_OPENING].path_position = 2.25;
+    expect(find(b, 'opening-outside-host')).toEqual([{ code: 'opening-outside-host', path: OPENING_FILE, pointer: '/path_position',
+      message: 'the opening runs from 2.25 to 3.15 m along the path, but host element "element-wall-south-gf" runs from 3.5 to 5.4 m '
+        + '(path length 5.4 m less start_offset 3.5 and end_offset 0)' }]);
+  });
+
+  it('an opening past the trimmed end of the wall', () => {
+    const b = fresh();
+    b.elements[SOUTH_WALL].end_offset = 0.6;
+    b.openings[SOUTH_OPENING].path_position = 4.2;
+    expect(find(b, 'opening-outside-host')).toEqual([{ code: 'opening-outside-host', path: OPENING_FILE, pointer: '/path_position',
+      message: 'the opening runs from 4.2 to 5.1 m along the path, but host element "element-wall-south-gf" runs from 0 to 4.8 m '
+        + '(path length 5.4 m less start_offset 0 and end_offset 0.6)' }]);
+  });
+
+  it('a wall extended by a negative offset takes a wider opening', () => {
+    const b = fresh();
+    Object.assign(b.elements[SOUTH_WALL], { start_offset: -1, end_offset: -1 });
+    Object.assign(b.openings[SOUTH_OPENING], { path_position: -0.5, width_m: 6 });
+    expect(find(b, 'opening-too-wide')).toEqual([]);
+    expect(find(b, 'opening-outside-host')).toEqual([]);
+  });
+
+  it('an opening taller than the wall', () => {
+    const b = fresh();
+    Object.assign(b.openings[SOUTH_OPENING], { sill_height_m: 0.9, height_m: 2.1 });
+    expect(find(b, 'opening-too-tall')).toEqual([{ code: 'opening-too-tall', path: OPENING_FILE, pointer: '/height_m',
+      message: 'sill_height_m (0.9) + height_m (2.1) puts the top of the opening at 3.0 m, above the 2.7 m height of '
+        + 'host element "element-wall-south-gf" (the default, as profile "profile-cavity-250" has no height_limit_m)' }]);
+  });
+
+  it('an opening taller than the profile height limit', () => {
+    const b = fresh();
+    b.profiles['profile-cavity-250'].height_limit_m = 2.05;
+    expect(find(b, 'opening-too-tall')).toEqual([{ code: 'opening-too-tall', path: OPENING_FILE, pointer: '/height_m',
+      message: 'sill_height_m (0) + height_m (2.1) puts the top of the opening at 2.1 m, above the 2.05 m height of '
+        + 'host element "element-wall-south-gf" (profile "profile-cavity-250" height_limit_m)' }]);
+  });
+
+  it('an opening reaching the top of the wall is allowed', () => {
+    const b = fresh();
+    b.profiles['profile-cavity-250'].height_limit_m = 3.0;
+    Object.assign(b.openings[SOUTH_OPENING], { sill_height_m: 0.9, height_m: 2.1 });
+    expect(find(b, 'opening-too-tall')).toEqual([]);
+  });
+
+  it('opening height is not checked on a wall with a top', () => {
+    const b = fresh();
+    b.elements[SOUTH_WALL].top = { type: 'plane', height_at_start_m: 3.5, height_at_end_m: 3.5 };
+    b.openings[SOUTH_OPENING].height_m = 3.2;
+    expect(find(b, 'opening-too-tall')).toEqual([]);
+  });
+
+  it('openings overlapping along the wall and in height', () => {
+    const b = fresh();
+    secondOpening(b, { path_position: 2.85, width_m: 0.9, sill_height_m: 0.9, height_m: 1.2 });
+    expect(find(b, 'opening-overlap')).toEqual([{ code: 'opening-overlap', path: `openings/${NAME}.json`, pointer: '/path_position',
+      message: 'overlaps opening "opening-door-south-gf" on host element "element-wall-south-gf" '
+        + 'by 0.3 m along the path and 1.2 m in height' }]);
+  });
+
+  it('a window above a door does not overlap', () => {
+    const b = fresh();
+    secondOpening(b, { path_position: 2.25, width_m: 0.9, sill_height_m: 2.1, height_m: 0.5 });
+    expect(find(b, 'opening-overlap')).toEqual([]);
+  });
+
+  it('openings side by side do not overlap', () => {
+    const b = fresh();
+    secondOpening(b, { path_position: 3.15, width_m: 0.9, sill_height_m: 0, height_m: 2.1 });
+    expect(find(b, 'opening-overlap')).toEqual([]);
+  });
+
   it('an opening on a different path from its host', () => {
     const b = fresh();
     b.openings[SOUTH_OPENING].path_id = 'path-wall-north-gf';
@@ -321,6 +411,7 @@ describe('robustness', () => {
     const src = readFileSync(join(REPO, 'viewer', 'src', 'editor', 'aiRules.js'), 'utf8');
     const codes = [...src.matchAll(/add\('([a-z-]+)'/g)].map((m) => m[1]).sort();
     expect(codes).toEqual(['detail-kind-missing', 'detail-profile-mismatch', 'detail-rule-mismatch', 'membrane-discontinuous',
-      'opening-outside-host', 'opening-outside-slab', 'opening-path-host', 'opening-too-wide', 'region-overlap']);
+      'opening-outside-host', 'opening-outside-slab', 'opening-overlap', 'opening-path-host', 'opening-too-tall', 'opening-too-wide',
+      'region-overlap']);
   });
 });

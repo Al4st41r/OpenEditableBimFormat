@@ -15,6 +15,7 @@ import { isError, formatProblem, pointerToken } from './aiProblems.js';
 import { deriveSpaceBoundary } from '../spaces/spaceBoundary.js';
 import { isBoundingWall, wallFaceOffsets } from '../spaces/bundleSpaces.js';
 import { checkRules } from './aiRules.js';
+import { checkMemberOverlaps } from './aiMemberOverlaps.js';
 
 export { isError, formatProblem, pointerToken };
 
@@ -240,7 +241,7 @@ async function load(reader, path) {
  *
  * The design rules (tier "rules" in the catalogue: an opening wider than its wall, a detail drawn for another build-up,
  * a membrane that stops at a junction, overlapping detail regions) run too, as `oebf check` (= `oebf validate
- * --rules`); pass { rules: false } for the first tier only, as plain `oebf validate`.
+ * --rules`), and the browser-only rule region-member-overlap (tier "browser-rules"); pass { rules: false } for the first tier only, as plain `oebf validate`.
  */
 export async function validateBundle(reader, { rules = true } = {}) {
   const problems = [];
@@ -565,6 +566,12 @@ export async function validateBundle(reader, { rules = true } = {}) {
   if (rules) {
     const { paths: p, profiles: pr, elements: el, slabs, junctions, details: de, openings } = entities;
     checkRules({ paths: p, profiles: pr, elements: el, slabs, junctions, details: de, openings, materials }, add);
+    // tier "browser-rules": needs the JS member geometry, so oebf check has no twin (#294)
+    try {
+      checkMemberOverlaps({ profiles: pr, details: de, materials }, add);
+    } catch {
+      // malformed data the first tier reports
+    }
   }
 
   const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);

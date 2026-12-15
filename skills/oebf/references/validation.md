@@ -49,10 +49,15 @@ validates the bundle, then runs design rules. It takes `--json` and prints the
 same format; it exits 1 only on an error. The rules are:
 
 - Errors: `opening-too-wide` (the opening's `width_m` is longer than the host
-  element's path) and `opening-outside-host` (`path_position` to
-  `path_position + width_m` is not within the host's path).
+  wall), `opening-outside-host` (`path_position` to `path_position + width_m`
+  is not within the host wall) and `opening-too-tall` (`sill_height_m +
+  height_m` is above the host profile's `height_limit_m`, or 2.7 m when it has
+  none; a wall with a `top` or `top_attach` is not checked yet). The host wall
+  runs along its path from `start_offset` to the path's length less
+  `end_offset`; `path_position` is measured from the start of the path.
 - Warnings: `opening-path-host` (the opening's `path_id` is not the host's
-  `path_id`), `detail-kind-missing` (a junction joins an element of a kind for
+  `path_id`), `opening-overlap` (two openings in one wall overlap both along
+  the path and in height; a window above a door does not), `detail-kind-missing` (a junction joins an element of a kind for
   which its detail has no member), `detail-profile-mismatch` (an element's
   profile layers differ from every member of that kind in the detail; profiles
   with identical band layers count as the same build-up), `detail-rule-mismatch`
@@ -69,7 +74,14 @@ same format; it exits 1 only on an error. The rules are:
 The editor's AI palette and `oebf mcp` run the same rules when they validate:
 a change that adds a rule error is refused, and rule warnings are reported.
 
-The browser checks (AI palette, `oebf mcp`) do not run these rules yet.
+The browser checks also run `region-member-overlap` (warning), which
+`oebf check` cannot: a detail region overlaps the layers of a drawn member
+(not `draw: false`) by more than 0.01 mm², with parameters at their defaults
+and each member at its profile's height. Exempt: a region of a membrane
+material, a region wholly inside the members, a region with a `priority`
+other than 0 (members have 0), the part of a layer in the region's own
+material, and a region that crosses the member's full thickness (a pipe
+through a floor, a coping across a wall's drawn top).
 
 `oebf validate` also takes a saved archive (`.oebfz`, or the older `.oebf.zip`)
 and checks it without unpacking it by hand. `oebf unpack project.oebfz [folder]`

@@ -313,7 +313,7 @@ describe('problem shape and pointers', () => {
 });
 
 describe('catalogue and report', () => {
-  const source = ['./aiValidate.js', './aiRules.js']
+  const source = ['./aiValidate.js', './aiRules.js', './aiMemberOverlaps.js']
     .map((f) => fs.readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8')).join('\n');
   const emitted = new Set([...source.matchAll(/\badd\('([a-z-]+)'/g)].map(m => m[1]));
 

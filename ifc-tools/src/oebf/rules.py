@@ -95,12 +95,107 @@ def check_openings(b, add):
         length = path_length(path) if path else None
         if length is None or not _num(width) or not _num(pos):
             continue
-        if width > length + TOL:
-            add("opening-too-wide", rel, f"width_m ({width}) is wider than host element "
-                f'"{o["host_element_id"]}", whose path is {round(length, 4)} m long', "/width_m")
-        elif pos < -TOL or pos + width > length + TOL:
-            add("opening-outside-host", rel, f"the opening runs from {round(pos, 4)} to {round(pos + width, 4)} m along the path, "
-                f'but host element "{o["host_element_id"]}" runs from 0 to {round(length, 4)} m', "/path_position")
+        so, eo = _offsets(host)
+        end = length - eo
+        if width > (length - so - eo) + TOL:
+            if so or eo:
+                add("opening-too-wide", rel, f"width_m ({width}) is wider than host element "
+                    f'"{o["host_element_id"]}", whose path is {round(length, 4)} m long less its start_offset {_trim(so)} '
+                    f"and end_offset {_trim(eo)}, so the wall is {_trim(length - so - eo)} m long", "/width_m")
+            else:
+                add("opening-too-wide", rel, f"width_m ({width}) is wider than host element "
+                    f'"{o["host_element_id"]}", whose path is {round(length, 4)} m long', "/width_m")
+        elif pos < so - TOL or pos + width > end + TOL:
+            if so or eo:
+                add("opening-outside-host", rel, f"the opening runs from {round(pos, 4)} to {round(pos + width, 4)} m along the path, "
+                    f'but host element "{o["host_element_id"]}" runs from {_trim(so)} to {_trim(end)} m '
+                    f"(path length {_trim(length)} m less start_offset {_trim(so)} and end_offset {_trim(eo)})", "/path_position")
+            else:
+                add("opening-outside-host", rel, f"the opening runs from {round(pos, 4)} to {round(pos + width, 4)} m along the path, "
+                    f'but host element "{o["host_element_id"]}" runs from 0 to {round(length, 4)} m', "/path_position")
+
+
+def _trim(x) -> str:
+    """round(x, 4) as text, a whole number without its .0 (a JSON 0.0 and 0 read alike in the browser port)."""
+    r = round(x, 4)
+    return str(int(r)) if r == int(r) else str(r)
+
+
+def _offsets(element):
+    """An element's start_offset and end_offset (metres removed from each end of its path); 0 when not a number."""
+    so, eo = element.get("start_offset"), element.get("end_offset")
+    return (so if _num(so) else 0), (eo if _num(eo) else 0)
+
+
+DEFAULT_WALL_HEIGHT = 2.7   # m: ifc_exporter.WALL_HEIGHT, a wall whose profile gives no height_limit_m
+
+
+def _wall_opening(b, o):
+    """The wall element hosting an opening (None for a slab opening, or a host that is not a wall)."""
+    if o.get("boundary_path_id"):
+        return None
+    host = b["elements"].get(o.get("host_element_id"))
+    if host is None or _kind(host) != "wall":
+        return None
+    return host
+
+
+def _sill(o):
+    """An opening's sill_height_m: 0 when absent, None when present but not a number."""
+    sill = o.get("sill_height_m")
+    if sill is None:
+        return 0
+    return sill if _num(sill) else None
+
+
+def check_opening_heights(b, add):
+    """A wall opening's top (sill_height_m + height_m) must not be above the wall's height: the profile's
+    height_limit_m (2.7 m when absent or 0). A wall with a sloping `top` or a `top_attach` has no single height, so
+    its openings are not checked."""
+    for oid, o in b["openings"].items():
+        host = _wall_opening(b, o)
+        sill, height = _sill(o), o.get("height_m")
+        if host is None or sill is None or not _num(height):
+            continue
+        if host.get("top") or host.get("top_attach"):
+            continue
+        pid = host.get("profile_id")
+        profile = b["profiles"].get(pid)
+        if profile is None:
+            continue
+        limit = profile.get("height_limit_m")
+        if _num(limit) and limit > 0:
+            wall, source = limit, f'profile "{pid}" height_limit_m'
+        else:
+            wall, source = DEFAULT_WALL_HEIGHT, f'the default, as profile "{pid}" has no height_limit_m'
+        top = sill + height
+        if top > wall + TOL:
+            add("opening-too-tall", f"openings/{oid}.json", f"sill_height_m ({sill}) + height_m ({height}) puts the top of the "
+                f'opening at {round(top, 4)} m, above the {round(wall, 4)} m height of host element "{o["host_element_id"]}" ({source})',
+                "/height_m")
+
+
+def check_opening_overlaps(b, add):
+    """Two openings of one wall should not overlap: they overlap when their spans along the path and their vertical
+    ranges (sill_height_m to sill_height_m + height_m) both overlap, so a window above a door is fine. Reported once
+    per pair, on the later opening id. An opening without a numeric height_m is not compared."""
+    by_host: dict = {}
+    for oid in sorted(b["openings"]):
+        o = b["openings"][oid]
+        sill = _sill(o)
+        if _wall_opening(b, o) is None or sill is None:
+            continue
+        if not (_num(o.get("path_position")) and _num(o.get("width_m")) and _num(o.get("height_m"))):
+            continue
+        by_host.setdefault(o["host_element_id"], []).append((oid, o, sill))
+    for host_id, group in by_host.items():
+        for i, (aid, a, asill) in enumerate(group):
+            for bid, o, bsill in group[i + 1:]:
+                along = min(a["path_position"] + a["width_m"], o["path_position"] + o["width_m"]) - max(a["path_position"], o["path_position"])
+                up = min(asill + a["height_m"], bsill + o["height_m"]) - max(asill, bsill)
+                if along > TOL and up > TOL:
+                    add("opening-overlap", f"openings/{bid}.json", f'overlaps opening "{aid}" on host element "{host_id}" '
+                        f"by {round(along, 4)} m along the path and {round(up, 4)} m in height", "/path_position")
 
 
 def _plan_ring(path: dict):
@@ -308,7 +403,7 @@ def check_region_overlaps(b, add):
                         _pointer("geometry", "regions", rj))
 
 
-RULES = (check_openings, check_slab_openings, check_detail_fit, check_membrane_continuity, check_region_overlaps)
+RULES = (check_openings, check_opening_heights, check_opening_overlaps, check_slab_openings, check_detail_fit, check_membrane_continuity, check_region_overlaps)
 
 
 def check_rules(bundle_dir) -> list:

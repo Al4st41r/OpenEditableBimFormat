@@ -267,14 +267,114 @@ function checkOpenings(b, add) {
     const width = get(o, 'width_m'), pos = get(o, 'path_position');
     const length = truthy(path) ? pathLength(path) : null;
     if (length === null || !num(width) || !num(pos)) continue;
-    if (width > length + TOL) {
-      add('opening-too-wide', rel, `width_m (${pyStr(width)}) is wider than host element `
-        + `"${pyStr(o.host_element_id)}", whose path is ${roundStr(length, 4)} m long`, '/width_m');
-    } else if (pos < -TOL || pos + width > length + TOL) {
-      add('opening-outside-host', rel, `the opening runs from ${roundStr(pos, 4, isFloatJson(pos))} to `
-        + `${roundStr(pos + width, 4, isFloatJson(pos) || isFloatJson(width))} m along the path, `
-        + `but host element "${pyStr(o.host_element_id)}" runs from 0 to ${roundStr(length, 4)} m`, '/path_position');
+    const [so, eo] = offsets(host);
+    const end = length - eo;
+    const off = so !== 0 || eo !== 0;
+    if (width > (length - so - eo) + TOL) {
+      add('opening-too-wide', rel, off
+        ? `width_m (${pyStr(width)}) is wider than host element "${pyStr(o.host_element_id)}", whose path is ${roundStr(length, 4)} m long `
+          + `less its start_offset ${trim(so)} and end_offset ${trim(eo)}, `
+          + `so the wall is ${trim(length - so - eo)} m long`
+        : `width_m (${pyStr(width)}) is wider than host element `
+          + `"${pyStr(o.host_element_id)}", whose path is ${roundStr(length, 4)} m long`, '/width_m');
+    } else if (pos < so - TOL || pos + width > end + TOL) {
+      const run = `the opening runs from ${roundStr(pos, 4, isFloatJson(pos))} to `
+        + `${roundStr(pos + width, 4, isFloatJson(pos) || isFloatJson(width))} m along the path, `;
+      add('opening-outside-host', rel, off
+        ? `${run}but host element "${pyStr(o.host_element_id)}" runs from ${trim(so)} to ${trim(end)} m `
+          + `(path length ${trim(length)} m less start_offset ${trim(so)} and end_offset ${trim(eo)})`
+        : `${run}but host element "${pyStr(o.host_element_id)}" runs from 0 to ${roundStr(length, 4)} m`, '/path_position');
     }
+  }
+}
+
+/** Python `_trim`: round(x, 4) as text, a whole number without its .0. */
+const trim = (x) => String(pyRound(x, 4));
+
+/** An element's start_offset and end_offset (metres removed from each end of its path); 0 when not a number. */
+function offsets(element) {
+  const so = get(element, 'start_offset'), eo = get(element, 'end_offset');
+  return [num(so) ? so : 0, num(eo) ? eo : 0];
+}
+
+const DEFAULT_WALL_HEIGHT = 2.7;   // m: ifc_exporter.WALL_HEIGHT, a wall whose profile gives no height_limit_m
+
+/** The wall element hosting an opening (null for a slab opening, or a host that is not a wall). */
+function wallOpening(b, o) {
+  if (truthy(get(o, 'boundary_path_id'))) return null;
+  const host = lookup(b.elements, get(o, 'host_element_id'));
+  if (host === undefined || host === null || kindOf(host) !== 'wall') return null;
+  return host;
+}
+
+/** An opening's sill_height_m: 0 when absent, null when present but not a number. */
+function sillOf(o) {
+  const sill = get(o, 'sill_height_m');
+  if (sill === null) return 0;
+  return num(sill) ? sill : null;
+}
+
+/**
+ * A wall opening's top (sill_height_m + height_m) must not be above the wall's height: the profile's height_limit_m
+ * (2.7 m when absent or 0). A wall with a sloping `top` or a `top_attach` has no single height, so its openings are
+ * not checked.
+ */
+function checkOpeningHeights(b, add) {
+  for (const oid of ids(b.openings)) {
+    const o = b.openings[oid];
+    const host = wallOpening(b, o);
+    const sill = sillOf(o), height = get(o, 'height_m');
+    if (host === null || sill === null || !num(height)) continue;
+    if (truthy(get(host, 'top')) || truthy(get(host, 'top_attach'))) continue;
+    const pid = get(host, 'profile_id');
+    const profile = lookup(b.profiles, pid);
+    if (profile === undefined || profile === null) continue;
+    const limit = get(profile, 'height_limit_m');
+    let wall, source, wallFloat;
+    if (num(limit) && limit > 0) {
+      wall = limit; wallFloat = isFloatJson(limit); source = `profile "${pyStr(pid)}" height_limit_m`;
+    } else {
+      wall = DEFAULT_WALL_HEIGHT; wallFloat = true; source = `the default, as profile "${pyStr(pid)}" has no height_limit_m`;
+    }
+    const top = sill + height;
+    if (top > wall + TOL) {
+      add('opening-too-tall', `openings/${oid}.json`, `sill_height_m (${pyStr(sill)}) + height_m (${pyStr(height)}) puts the top of the `
+        + `opening at ${roundStr(top, 4, isFloatJson(sill) || isFloatJson(height))} m, above the ${roundStr(wall, 4, wallFloat)} m height of `
+        + `host element "${pyStr(o.host_element_id)}" (${source})`, '/height_m');
+    }
+  }
+}
+
+/**
+ * Two openings of one wall should not overlap: they overlap when their spans along the path and their vertical ranges
+ * (sill_height_m to sill_height_m + height_m) both overlap, so a window above a door is fine. Reported once per pair,
+ * on the later opening id. An opening without a numeric height_m is not compared.
+ */
+function checkOpeningOverlaps(b, add) {
+  const byHost = new Map();
+  for (const oid of Object.keys(b.openings).sort()) {
+    const o = b.openings[oid];
+    const sill = sillOf(o);
+    if (wallOpening(b, o) === null || sill === null) continue;
+    if (!(num(get(o, 'path_position')) && num(get(o, 'width_m')) && num(get(o, 'height_m')))) continue;
+    const key = hkey(o.host_element_id);
+    if (!byHost.has(key)) byHost.set(key, []);
+    byHost.get(key).push({ oid, o, sill });
+  }
+  for (const group of byHost.values()) {
+    group.forEach((a, i) => {
+      for (const { oid: bid, o, sill: bsill } of group.slice(i + 1)) {
+        const aEnd = a.o.path_position + a.o.width_m, bEnd = o.path_position + o.width_m;
+        const along = Math.min(aEnd, bEnd) - Math.max(a.o.path_position, o.path_position);
+        const up = Math.min(a.sill + a.o.height_m, bsill + o.height_m) - Math.max(a.sill, bsill);
+        if (along > TOL && up > TOL) {
+          const fAlong = [a.o.path_position, a.o.width_m, o.path_position, o.width_m].some(isFloatJson);
+          const fUp = [a.sill, a.o.height_m, bsill, o.height_m].some(isFloatJson);
+          add('opening-overlap', `openings/${bid}.json`, `overlaps opening "${a.oid}" on host element "${pyStr(a.o.host_element_id)}" `
+            + `by ${roundStr(along, 4, fAlong)} m along the path and ${roundStr(up, 4, fUp)} m in height`, '/path_position');
+        }
+      }
+    });
   }
 }
 
@@ -513,7 +613,7 @@ function checkRegionOverlaps(b, add) {
   }
 }
 
-const RULES = [checkOpenings, checkSlabOpenings, checkDetailFit, checkMembraneContinuity, checkRegionOverlaps];
+const RULES = [checkOpenings, checkOpeningHeights, checkOpeningOverlaps, checkSlabOpenings, checkDetailFit, checkMembraneContinuity, checkRegionOverlaps];
 const FOLDERS = ['paths', 'profiles', 'elements', 'slabs', 'junctions', 'details', 'openings'];
 
 /**

@@ -1,5 +1,5 @@
 {
-  "$comment": "The problem codes of oebf validate (ifc-tools/src/oebf/validate.py) and its browser port (viewer/src/editor/aiValidate.js). Each code has a severity (error: the bundle is wrong and oebf validate exits 1; warning: a field is ignored or a check could not run) and a hint, one sentence on how to fix it. Codes with \"tier\": \"rules\" are design rules (ifc-tools/src/oebf/rules.py), reported by oebf check or oebf validate --rules, and by the browser port (viewer/src/editor/aiRules.js) in the AI palette and oebf mcp. Source of truth: this file. scripts/sync-schemas.mjs copies it into the Python package.",
+  "$comment": "The problem codes of oebf validate (ifc-tools/src/oebf/validate.py) and its browser port (viewer/src/editor/aiValidate.js). Each code has a severity (error: the bundle is wrong and oebf validate exits 1; warning: a field is ignored or a check could not run) and a hint, one sentence on how to fix it. Codes with \"tier\": \"rules\" are design rules (ifc-tools/src/oebf/rules.py), reported by oebf check or oebf validate --rules, and by the browser port (viewer/src/editor/aiRules.js) in the AI palette and oebf mcp. Codes with \"tier\": \"browser-rules\" are design rules that need the browser's detail geometry, so only the browser runs them (viewer/src/editor/aiMemberOverlaps.js). Source of truth: this file. scripts/sync-schemas.mjs copies it into the Python package.",
   "version": 1,
   "codes": {
     "archive-invalid":         { "severity": "error",   "hint": "Check the file is a .oebfz or .oebf.zip archive made by oebf pack, or pass the bundle folder instead." },
@@ -55,12 +55,15 @@
     "space-seed-in-wall":      { "severity": "warning", "hint": "Move the seed off the wall into the room it names." },
     "opening-too-wide":        { "severity": "error",   "tier": "rules", "hint": "Make width_m no more than the length of the host element's path, or host the opening in a longer wall." },
     "opening-outside-host":    { "severity": "error",   "tier": "rules", "hint": "Set path_position (metres from the path's start to the opening's near edge) so that path_position + width_m lies within the host's path." },
+    "opening-too-tall":        { "severity": "error",   "tier": "rules", "hint": "Lower sill_height_m or height_m so the opening's top is within the wall's height, or raise the host profile's height_limit_m." },
+    "opening-overlap":         { "severity": "warning", "tier": "rules", "hint": "Move one opening along the path (path_position) or up the wall (sill_height_m) so they no longer overlap, or merge them into one opening." },
     "opening-path-host":       { "severity": "warning", "tier": "rules", "hint": "Set the opening's path_id to the path_id of its host element." },
     "opening-outside-slab":    { "severity": "warning", "tier": "rules", "hint": "Move the opening's boundary path inside the outline of its host slab, or host the opening in the slab it lies in." },
     "detail-kind-missing":     { "severity": "warning", "tier": "rules", "hint": "Add a member of that kind to the detail, or assign a detail drawn for the elements this junction joins." },
     "detail-profile-mismatch": { "severity": "warning", "tier": "rules", "hint": "Assign a detail drawn for this build-up, or change the detail member's profile_id to a profile with the same layers." },
     "detail-rule-mismatch":    { "severity": "warning", "tier": "rules", "hint": "Set the junction's rule to the detail's condition.rule, or assign a detail drawn for this rule." },
     "membrane-discontinuous":  { "severity": "warning", "tier": "rules", "hint": "Give the other element a layer in the same membrane material, put the element in priority if it runs through, or draw a region in the membrane material in the junction's detail." },
-    "region-overlap":          { "severity": "warning", "tier": "rules", "hint": "Redraw one region so it stops at the other's edge, remove the duplicate region, or give the region that owns the shared area a higher priority when the overlap is deliberate." }
+    "region-overlap":          { "severity": "warning", "tier": "rules", "hint": "Redraw one region so it stops at the other's edge, remove the duplicate region, or give the region that owns the shared area a higher priority when the overlap is deliberate." },
+    "region-member-overlap":   { "severity": "warning", "tier": "browser-rules", "hint": "Redraw the region so it stops at the member layer's face, or give it a priority other than 0 when it is an item drawn on top of the layer on purpose." }
   }
 }
