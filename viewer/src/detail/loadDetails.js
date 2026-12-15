@@ -17,6 +17,7 @@ import { parsePath } from '../loader/loadPath.js';
 import { detailToGeometry } from './detailToGeometry.js';
 import { withStoreyGroups, loadStoreyGroups } from './levelResolver.js';
 import { cornerContext } from './cornerContext.js';
+import { resolveTopAttach } from '../geometry/topAttach.js';
 
 /**
  * The Detail entities of model.details, in order. One that cannot be read is skipped with a warning.
@@ -83,7 +84,7 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
 
   const elementCache = new Map(); // elementId -> Promise<element>
   const elementFor = (elementId) => {
-    if (!elementCache.has(elementId)) elementCache.set(elementId, readJson(`elements/${elementId}.json`));
+    if (!elementCache.has(elementId)) elementCache.set(elementId, (async () => resolveTopAttach(await readJson(`elements/${elementId}.json`), readJson))());   // #305
     return elementCache.get(elementId);
   };
   const pathCache = new Map(); // elementId -> Promise<points>

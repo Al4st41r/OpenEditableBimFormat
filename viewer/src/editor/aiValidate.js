@@ -325,6 +325,10 @@ export async function validateBundle(reader) {
   for (const [eid, e] of Object.entries(elements)) {
     if (!has(paths, e.path_id)) add('path-missing', `elements/${eid}.json`, `path "${py(e.path_id)}" does not exist`, '/path_id');
     if (!has(profiles, e.profile_id)) add('profile-missing', `elements/${eid}.json`, `profile "${py(e.profile_id)}" does not exist`, '/profile_id');
+    if (typeof e.top_attach === 'string' && e.top_attach) {
+      if (e.top_attach === eid) add('top-attach-missing', `elements/${eid}.json`, 'top_attach names the element itself', '/top_attach');
+      else if (!has(entities.slabs, e.top_attach) && !has(elements, e.top_attach)) add('top-attach-missing', `elements/${eid}.json`, `top_attach "${e.top_attach}" is neither a slab nor an element of the bundle`, '/top_attach');
+    }
   }
   for (const [sid, s] of Object.entries(entities.slabs)) {
     if (!has(paths, s.boundary_path_id)) add('path-missing', `slabs/${sid}.json`, `boundary path "${py(s.boundary_path_id)}" does not exist`, '/boundary_path_id');

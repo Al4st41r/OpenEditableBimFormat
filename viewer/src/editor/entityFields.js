@@ -59,6 +59,10 @@ export function elementFieldSpecs(element, pathData) {
       );
     }
   }
+  // a top attached to a slab or roof above (#305) is set in the JSON; the panel says what it is attached to
+  if (typeof element?.top_attach === 'string' && element.top_attach) {
+    specs.push({ key: 'top_attach_note', kind: 'note', text: `Top attached to the underside of "${element.top_attach}". The wall's top also follows that underside, wherever it is lower than the heights above. Change or remove top_attach in the JSON.` });
+  }
   return specs;
 }
 
@@ -88,7 +92,7 @@ export const TOP_START = 'top_start_m';
 export const TOP_END = 'top_end_m';
 
 /** The fields of an element's ends and top: caps, offsets, top heights and the bent-path note (#187, #222). */
-const END_KEYS = new Set(['cap_start', 'cap_end', 'start_offset', 'end_offset', TOP_START, TOP_END, 'top_bent_note']);
+const END_KEYS = new Set(['cap_start', 'cap_end', 'start_offset', 'end_offset', TOP_START, TOP_END, 'top_bent_note', 'top_attach_note']);
 
 /**
  * Split field specs for the properties panel (#270): `ends` go in the Ends and top section, `main` in General.

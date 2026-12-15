@@ -75,6 +75,16 @@ How the optional sweep fields behave:
   height, as an unbounded plane does; where no plane applies the wall keeps its profile
   height. At each place the path crosses the edge of a boundary, the top steps almost
   vertically.
+- `top_attach` (optional): the id of a Slab or an Element above the wall, whose underside
+  bounds the wall's top: `"top_attach": "slab-roof-clt"`. At load time the underside is added
+  to the wall's `top` planes as one plane that applies along the whole wall, also past the
+  slab's edge in plan. The lowest plane still wins, so any `top` planes you give also apply.
+  A slab's underside is level at `elevation_m` minus `thickness_m`. An element's underside is
+  its profile's lowest point swept along its path; the path must be level (every point at one
+  height, any plan shape) or one straight sloping line in plan with its height changing
+  evenly. Anything else gives no plane and a warning, and the wall keeps its own top or
+  profile height. The IFC exporters clip the wall by the derived plane, as for a `top`
+  plane. Slopes that differ by edge (ridges, hips, valleys) are not supported.
 
 
 **Step 3.** Register in `model.json`:

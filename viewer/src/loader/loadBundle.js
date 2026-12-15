@@ -25,6 +25,7 @@ import { junctionBonds }      from '../geometry/junctionBonds.js';
 import { buildSlabMeshData }   from './loadSlab.js';
 import { usesStackedProfile, buildStackedSlabMeshes } from '../geometry/slabProfile.js';
 import { buildOpeningOutline, isSlabOpening, openingPathId, slabFaces } from './loadOpening.js';
+import { resolveTopAttach } from '../geometry/topAttach.js';
 import { loadObjectPlacement } from './loadObject.js';
 import { loadDetails, detailContext } from '../detail/loadDetails.js';
 import { isMembrane }        from '../membrane.js';
@@ -50,7 +51,8 @@ export async function loadBundle(dirHandle, { readJson = null, courses = coursin
 
   for (const elementId of model.elements) {
     try {
-      const element  = await read(`elements/${elementId}.json`);
+      // a top attached to a slab or roof above (#305) becomes one more top plane
+      const element  = await resolveTopAttach(await read(`elements/${elementId}.json`), read);
       const pathData = await read(`paths/${element.path_id}.json`);
       const profData = await read(`profiles/${element.profile_id}.json`);
 

@@ -264,6 +264,12 @@ def validate_bundle(bundle_dir) -> list:
             add("path-missing", f"elements/{eid}.json", f'path "{e.get("path_id")}" does not exist', "/path_id")
         if e.get("profile_id") not in profiles:
             add("profile-missing", f"elements/{eid}.json", f'profile "{e.get("profile_id")}" does not exist', "/profile_id")
+        ta = e.get("top_attach")
+        if isinstance(ta, str) and ta:
+            if ta == eid:
+                add("top-attach-missing", f"elements/{eid}.json", "top_attach names the element itself", "/top_attach")
+            elif ta not in entities["slabs"] and ta not in elements:
+                add("top-attach-missing", f"elements/{eid}.json", f'top_attach "{ta}" is neither a slab nor an element of the bundle', "/top_attach")
     for sid, s in entities["slabs"].items():
         if s.get("boundary_path_id") not in paths:
             add("path-missing", f"slabs/{sid}.json", f'boundary path "{s.get("boundary_path_id")}" does not exist', "/boundary_path_id")

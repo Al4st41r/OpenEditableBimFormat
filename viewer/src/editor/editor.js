@@ -100,6 +100,7 @@ import { enableTreeKeyboard } from '../ui/treeKeys.js';
 import { showBusy, setBusy, hideBusy, showError } from '../ui/notice.js';
 import { renderIcons } from '../ui/icons.js';
 import * as THREE from 'three';
+import { resolveTopAttach } from '../geometry/topAttach.js';
 
 
 // ── DOM refs ─────────────────────────────────────────────────────────────────
@@ -1268,7 +1269,7 @@ async function _loadBundleFromAdapter(adapter) {
   const prepared = [];   // elements read; swept below, once the junctions are known (#191)
   for (const elementId of (model.elements ?? [])) {
     try {
-      const element       = await adapter.readJson(`elements/${elementId}.json`);
+      const element       = await resolveTopAttach(await adapter.readJson(`elements/${elementId}.json`), (rel) => adapter.readJson(rel));   // #305
       const pathData      = await adapter.readJson(`paths/${element.path_id}.json`);
       const profData      = await adapter.readJson(`profiles/${element.profile_id}.json`);
       const parsedPath    = parsePath(pathData);

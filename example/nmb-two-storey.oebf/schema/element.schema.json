@@ -71,6 +71,10 @@
         { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/topPlane" } }
       ]
     },
+    "top_attach": {
+      "type": "string",
+      "description": "The id of a Slab or an Element above the wall whose underside bounds the wall's top (#305). At load time the underside is added to the wall's top planes as one unbounded plane (the lowest plane still wins): a slab's underside is level at elevation_m - thickness_m; an element's is its profile's lowest point swept along its path, which must be level or one straight sloping line in plan. Absent: the top is as top gives it."
+    },
     "parent_group_id": { "type": "string" },
     "properties":      { "type": "object" },
     "provenance":      { "type": "object", "description": "Where an imported entity came from (#287), written by the IFC importers. format is the source format; file is the name of the file it was read from; global_id is the IFC GlobalId of the product it reproduces (absent for an opening cut by a boolean, which has none of its own); ifc_class is that product's IFC class; application is the authoring application the file names in its IfcApplication (#132). Editing the entity does not change it.", "required": ["format", "file"], "additionalProperties": false, "properties": { "format": { "type": "string", "enum": ["ifc"] }, "file": { "type": "string" }, "global_id": { "type": "string", "pattern": "^[0-9A-Za-z_$]{22}$" }, "ifc_class": { "type": "string" }, "application": { "type": "string" } } }

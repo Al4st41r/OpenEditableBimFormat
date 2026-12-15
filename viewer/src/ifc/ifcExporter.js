@@ -14,6 +14,7 @@ import { loadMapping, mappedClass, propertySets, typedValue, materialName, produ
 import { parseStep } from './stepParser.js';
 import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITION, CLASSIFICATION_SOURCE } from './archicadProfile.js';
 import { isSlabOpening } from '../loader/loadOpening.js';
+import { resolveTopAttach } from '../geometry/topAttach.js';
 
 const WALL_HEIGHT = 2.7; // default wall height (metres)
 // A slab opening's solid reaches this far above the slab's top and below its bottom, so that it cuts cleanly through
@@ -131,7 +132,9 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // ── Elements ───────────────────────────────────────────────────────────────
   for (const elemId of (model.elements ?? [])) {
     try {
-      const elem    = await adapter.readJson(`elements/${elemId}.json`);
+      const raw     = await adapter.readJson(`elements/${elemId}.json`);
+      // a top attached to a slab or roof (#305) is clipped as one more top plane; the bundle keeps the element as written
+      const elem    = await resolveTopAttach(raw, (rel) => adapter.readJson(rel));
       const path    = await adapter.readJson(`paths/${elem.path_id}.json`);
       let   profile = null;
       try { profile = await adapter.readJson(`profiles/${elem.profile_id}.json`); } catch { /* no profile */ }
@@ -143,7 +146,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
         archicad(id, ifcClass, elem.properties);
         contained.get(storeyOf(elem, elemId)).push(id);
         exported.set(elemId, id);
-        bundled.elements[elemId] = elem;
+        bundled.elements[elemId] = raw;
         bundled.paths[elem.path_id] = path;
         bundled.profileIds.add(elem.profile_id);
       }

@@ -23,6 +23,7 @@ import { usesStackedProfile, buildStackedSlabMeshes } from '../geometry/slabProf
 import { buildOpeningOutline, isSlabOpening, openingPathId, slabFaces } from './loadOpening.js';
 import { loadObjectPlacement } from './loadObject.js';
 import { isMembrane }        from '../membrane.js';
+import { resolveTopAttach } from '../geometry/topAttach.js';
 
 // ── Archives ────────────────────────────────────────────────────────────────
 
@@ -171,7 +172,7 @@ export async function loadBundleZstd(file, { courses = coursingOn() } = {}) {
 
   for (const elementId of model.elements) {
     try {
-      const element  = readJson(`elements/${elementId}.json`);
+      const element  = await resolveTopAttach(readJson(`elements/${elementId}.json`), readJson);   // #305
       const pathData = readJson(`paths/${element.path_id}.json`);
       const profData = readJson(`profiles/${element.profile_id}.json`);
       const parsedPath    = parsePath(pathData);

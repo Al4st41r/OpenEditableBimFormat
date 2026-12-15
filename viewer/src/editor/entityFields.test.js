@@ -223,3 +223,14 @@ describe('splitEndFields (#270)', () => {
     expect(main).toEqual(slabFieldSpecs());
   });
 });
+
+describe('top_attach note (#305)', () => {
+  test('an element with top_attach shows a note in the Ends and top section', () => {
+    const specs = elementFieldSpecs({ sweep_mode: 'perpendicular', top_attach: 'slab-roof' });
+    const note = specs.find((s) => s.key === 'top_attach_note');
+    expect(note.kind).toBe('note');
+    expect(note.text).toContain('slab-roof');
+    expect(splitEndFields(specs).ends).toContain(note);
+    expect(elementFieldSpecs({ sweep_mode: 'perpendicular' }).some((s) => s.key === 'top_attach_note')).toBe(false);
+  });
+});

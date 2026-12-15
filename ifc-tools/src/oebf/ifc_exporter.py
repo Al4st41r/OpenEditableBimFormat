@@ -20,6 +20,7 @@ from . import ifc_openings
 from .ifc_shapes import _circle_through, arc_points, section_frame
 import ifcopenshell.api.pset
 import ifcopenshell.util.placement
+from . import top_attach
 from . import wall_top
 from . import slab_profile
 
@@ -107,6 +108,7 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
     except (FileNotFoundError, KeyError) as exc:
         print(f"  Warning: skipping {element_id}: {exc}")
         return None
+    elem = top_attach.resolve(elem, oebf_dir)   # a top attached to a slab or roof above becomes a top plane (#305)
 
     # start_offset / end_offset: metres removed from that end of the path, negative extends (#98, #220); the
     # sloping top (#187) stays on the whole path, as in the viewer

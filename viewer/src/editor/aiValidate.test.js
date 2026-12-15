@@ -241,6 +241,15 @@ describe('problem shape and pointers', () => {
     expect(find(problems, 'profile-missing').pointer).toBe('/profile_id');
   });
 
+  test('top_attach names another slab or element (#305)', async () => {
+    const W = 'elements/element-wall-south-gf.json';
+    expect(find(await validateBundle(edit(W, (d) => { d.top_attach = 'slab-gf'; })), 'top-attach-missing')).toBeUndefined();
+    expect(find(await validateBundle(edit(W, (d) => { d.top_attach = 'element-wall-north-gf'; })), 'top-attach-missing')).toBeUndefined();
+    const ghost = find(await validateBundle(edit(W, (d) => { d.top_attach = 'slab-ghost'; })), 'top-attach-missing', W);
+    expect(ghost.pointer).toBe('/top_attach');
+    expect(find(await validateBundle(edit(W, (d) => { d.top_attach = 'element-wall-south-gf'; })), 'top-attach-missing', W).message).toContain('itself');
+  });
+
   test('junction pointers: element, axis and level', async () => {
     const problems = await validateBundle(edit('junctions/junction-ne-corner.json', (d) => {
       d.elements[1] = 'element-ghost';
