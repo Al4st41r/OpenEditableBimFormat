@@ -1,7 +1,7 @@
 # LLM Edit Benchmark: OEBF Against IFC, Results
 
 **Issue:** #128
-**Date:** 2026-11-20 (terraced house), 2026-11-21 (NMB)
+**Date:** 2026-11-20 (terraced house), 2026-11-21 (NMB), 2026-12-15 (BimDown)
 **Plan and method:** `docs/plans/2026-11-19-llm-edit-benchmark.md`
 **Harness:** `ifc-tools/bench/`
 **Raw results:** `ifc-tools/bench/results/`:
@@ -10,6 +10,7 @@
 - `20261120T224223Z.jsonl`: IFC rerun with the corrected primer.
 - `20261120T225915Z.jsonl`: OEBF with JSON Patch edits.
 - `combined-20261120.jsonl`: OEBF whole-file from the first run, OEBF patch, and the IFC rerun; the generated tables in section 8.
+- `20261215T195023Z.jsonl`: BimDown on the terraced house (7 tasks); `20261215T195023Z-rescored.jsonl` the same replies scored after one check was corrected; `combined-20261215-bimdown.jsonl` the rescored BimDown runs added to `combined-20261120.jsonl` (section 11).
 - `20261121T034307Z.jsonl`: the NMB building, OEBF patch and IFC; `20261121T034307Z-rescored.jsonl` the same replies scored after one check was corrected (section 9).
 
 ---
@@ -302,3 +303,115 @@ Source: `20261121T034307Z-rescored.jsonl`, 120 runs.
 - claude-haiku-5-5 IFC T7 run 1: one new wall
 - claude-haiku-5-5 OEBF-PATCH T7 run 2: from the grid line 2 wall face; to the grid line 3 wall face
 - claude-haiku-5-5 IFC T7 run 3: riser height
+
+---
+
+## 11. BimDown as a Third Format
+
+**Issue:** #301. **Date:** 2026-12-15.
+
+BimDown's README says that in its own benchmark, frontier LLMs did about equally well through IFC, BimDown and Revit, but gives no method or data. The BimDown review (`docs/research/bimdown-comparison.md`) found the terraced house about four times smaller in BimDown than in the OEBF content BimDown can hold. This section tests whether that size difference changes accuracy, output tokens or time.
+
+### Method
+
+- **Fixture:** the hand-written BimDown terraced house from the review (18 files, 3,689 bytes), copied to `ifc-tools/bench/fixtures/terraced-house.bimdown/` with one change: only the ground floor level is kept, as in the OEBF and IFC models, so that T9 adds the first floor. It passes `bimdown validate` (bimdown-cli 0.5.1). The OEBF and IFC fixtures and their checksums are unchanged.
+- **Primer:** `ifc-tools/bench/guides/bimdown-primer.md` (103 lines), written from the BimDown specification shipped in the npm package and the CLI's `schema` output. Like the IFC primer, it covers only what the tasks need. It was not changed after the runs.
+- **Protocol:** whole-file edits, the same reply shape as OEBF whole files (`write`, `delete`, `answer`). BimDown has no patch format for CSV, and its files are small (the largest is 1.2 KB). OEBF patch edits and IFC line edits are the other two protocols.
+- **Gate:** `bimdown validate` on the edited project, then the task's checks. The repair turn gets the validator's messages. All 42 replies passed the gate first time.
+- **Facts:** `bench/bimdown_facts.py` reads the CSV and GeoJSON files directly and gives the same facts as the IFC reader (bounding boxes, layers, hosts, storeys), so the ten tasks' checks run unchanged. A test compares its wall lengths and heights with `bimdown query` and its wall, opening and slab boxes with the IFC fixture's. Two enum materials are reported under the words the checks look for: `concrete` as "blockwork" and `insulation` as "PIR", which is what the fixture means by them.
+- **Tasks:** the same ten tasks, with the seven that BimDown can hold scored for all four formats (T1, T2, T4, T6, T7, T8, T9). T3 (fire rating) cannot be stored, because an unknown CSV column fails validation. T5 (remove the wall ties) is an array BimDown does not have. T10 asks for a stored U-value of 0.18; BimDown holds layer conductivities, which give about 0.27 for the wall without surface resistances. These three are scored for OEBF and IFC only.
+- **Runs:** Opus 5.5 and Haiku 5.5, three runs of each of the seven tasks, 42 runs, through headless Claude Code as before, two at a time. The OEBF (whole files and patch) and IFC runs are those of section 8, from 2026-11-20; they were not repeated.
+- **Reference edits:** `bench/oracle_bimdown.py` has a correct edit for each of the seven tasks; `tests/test_bench_bimdown.py` checks that each succeeds and that common wrong edits fail.
+
+### Results
+
+Over the seven tasks that every format ran (21 runs per model and format):
+
+| | BimDown | OEBF patch | OEBF whole files | IFC |
+|---|---|---|---|---|
+| Opus 5.5, correct first time | 21/21 | 21/21 | 21/21 | 21/21 |
+| Haiku 5.5, correct first time | 21/21 | 18/21 | 19/21 | 15/21 |
+| Haiku 5.5, correct after one repair turn | 21/21 | 18/21 | 19/21 | 17/21 |
+| Opus 5.5, output tokens per task | 1,003 | 2,582 | 3,959 | 2,369 |
+| Haiku 5.5, output tokens per task | 1,426 | 2,559 | 3,517 | 4,433 |
+| Opus 5.5, seconds per task | 9.5 | 22.2 | 31.2 | 20.6 |
+| Haiku 5.5, seconds per task | 6.9 | 11.2 | 14.0 | 19.6 |
+| Prompt tokens per task (both models) | about 6,500 | about 32,000 | about 31,500 | 37,000 to 46,000 |
+
+- **Accuracy: no evidence that size matters for Opus.** It was correct in every run in every format. This agrees with BimDown's statement for a capable model on these tasks, and the ceiling means the tasks cannot tell the formats apart for it.
+- **Accuracy for Haiku: BimDown made no errors.** All 21 runs were correct first time; the other formats had two to six failures each, nearly all on T8 (section 2). On T8 Haiku was correct in 3 of 3 runs in BimDown, 1 of 3 in OEBF whole files, and 0 of 3 in OEBF patch and IFC. **Inference:** the door's `position` is a number in a small file next to the wall's coordinates, so the dependency is easier to see than in OEBF, where the opening and the object are in two further files, and in IFC, where the door sits in a placement chain. This was not tested. Seven tasks and three runs do not support more than that the difference is in BimDown's favour.
+- **Output tokens and time fall, as expected.** Against OEBF patch edits, the smallest of the other three, BimDown needed 44% of the output tokens for Haiku and 39% for Opus, and 62% and 43% of the time. Against IFC the saving is larger for Haiku (32% of the tokens) and smaller for Opus (42%).
+- **The prompt is about a fifth of the size.** The OEBF guide (42,000 characters) is larger than the whole BimDown prompt. Part of the saving in time comes from reading less, not only from writing less; this test does not separate the two.
+
+### What This Does Not Show
+
+- **The BimDown model holds less.** It has no wall ties, no junctions, no details, no properties and no carbon. Three of the ten tasks could not be asked of it at all. A smaller model gives a smaller prompt and smaller edits by construction; this is the trade the review described, not a free saving.
+- **Scoring was corrected once.** In the first scoring, four BimDown T8 runs (Opus 3, Haiku 1) failed on "Padstone NE corner: changed". Each had moved the padstone with the east wall, which is correct. In OEBF the padstone belongs to a junction and follows the corner without an edit, and the IFC export has no padstone, so neither could be penalised. T8 now allows a footing to change, the saved replies were scored again (`20261215T195023Z-rescored.jsonl`), and the first scoring is kept in `20261215T195023Z.jsonl`. Without the correction BimDown has 17 of 21 runs correct for Opus and 20 of 21 for Haiku. The correction was made after seeing the failures, which is a risk of bias; the replies, not the check, show that the models were right.
+- **Moving the grid line.** Three Opus runs also moved grid line 2. The facts do not read grid lines, so this is neither rewarded nor penalised.
+- **Different days and load.** The OEBF and IFC runs are from 2026-11-20 on the same two model names. The BimDown runs used two parallel workers on one machine, so the times may be a little higher than a serial run would give, which favours the other formats.
+- **One fixture and one author.** The BimDown house was written by hand for the review, and the primer by an agent from the specification. A BimDown expert might write both differently. The specification does not say that wall thickness is centred on the line; the facts assume so, as the review did.
+- **Whole-file edits only.** OEBF whole files needed 55% more output than OEBF patch edits. BimDown's whole-file edits are already small, so a row-level protocol would help it much less, but this was not tried.
+- **Small samples.** Three runs per cell; only the totals carry weight, as in section 6.
+
+### Conclusion
+
+The size difference does not change accuracy for Opus and does not hurt it for Haiku on these seven tasks. It does cut output tokens by about 55 to 60% and time by about 40 to 55% against OEBF with patch edits. The cost is content: BimDown cannot hold the three tasks' subjects, and the whole OEBF side that the review lists. This supports the review's reading that a more compact OEBF serialisation is worth weighing (`bimdown-comparison.md`, section 6), but not a change of format: most of the saving comes from what BimDown leaves out.
+
+---
+
+## 12. BimDown Generated Tables
+
+Source: `combined-20261215-bimdown.jsonl`, 222 runs: section 8's 180 and the 42 BimDown runs, rescored.
+
+### Summary
+
+| Model | Format | Runs | Valid first time | Correct first time | Correct after repair | Mean score | Input tokens per task | Output tokens per task |
+|---|---|---|---|---|---|---|---|---|
+| claude-haiku-5-5 | BIMDOWN | 21 | 21/21 | 21/21 | 21/21 | 1.00 | 6,560 | 1,426 |
+| claude-haiku-5-5 | IFC | 30 | 27/30 | 23/30 | 26/30 | 0.96 | 44,541 | 4,056 |
+| claude-haiku-5-5 | OEBF | 30 | 30/30 | 28/30 | 28/30 | 0.97 | 31,460 | 2,688 |
+| claude-haiku-5-5 | OEBF-PATCH | 30 | 30/30 | 27/30 | 27/30 | 0.96 | 33,109 | 1,952 |
+| claude-opus-5-5 | BIMDOWN | 21 | 21/21 | 21/21 | 21/21 | 1.00 | 6,535 | 1,003 |
+| claude-opus-5-5 | IFC | 30 | 30/30 | 30/30 | 30/30 | 1.00 | 37,285 | 2,022 |
+| claude-opus-5-5 | OEBF | 30 | 30/30 | 30/30 | 30/30 | 1.00 | 31,435 | 2,955 |
+| claude-opus-5-5 | OEBF-PATCH | 30 | 30/30 | 30/30 | 30/30 | 1.00 | 31,867 | 1,919 |
+
+### Correct After Repair, by Task
+
+| Task | claude-haiku-5-5 BIMDOWN | claude-haiku-5-5 IFC | claude-haiku-5-5 OEBF | claude-haiku-5-5 OEBF-PATCH | claude-opus-5-5 BIMDOWN | claude-opus-5-5 IFC | claude-opus-5-5 OEBF | claude-opus-5-5 OEBF-PATCH |
+|---|---|---|---|---|---|---|---|---|
+| T1 move | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| T2 resize | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| T3 property | - | 3/3 | 3/3 | 3/3 | - | 3/3 | 3/3 | 3/3 |
+| T4 build-up | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| T5 delete | - | 3/3 | 3/3 | 3/3 | - | 3/3 | 3/3 | 3/3 |
+| T6 add | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| T7 add | 3/3 | 2/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| T8 multi-entity | 3/3 | 0/3 | 1/3 | 0/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| T9 create | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| T10 read | - | 3/3 | 3/3 | 3/3 | - | 3/3 | 3/3 | 3/3 |
+
+### Tasks Every Format Ran (T1, T2, T4, T6, T7, T8, T9)
+
+| Model | Format | Runs | Valid first time | Correct first time | Correct after repair | Output tokens per task | Seconds per task | Prompt tokens per task |
+|---|---|---|---|---|---|---|---|---|
+| claude-haiku-5-5 | BIMDOWN | 21 | 21/21 | 21/21 | 21/21 | 1,426 | 6.9 | 6,560 |
+| claude-haiku-5-5 | IFC | 21 | 19/21 | 15/21 | 17/21 | 4,433 | 19.6 | 45,672 |
+| claude-haiku-5-5 | OEBF | 21 | 21/21 | 19/21 | 19/21 | 3,517 | 14.0 | 31,463 |
+| claude-haiku-5-5 | OEBF-PATCH | 21 | 21/21 | 18/21 | 18/21 | 2,559 | 11.2 | 33,634 |
+| claude-opus-5-5 | BIMDOWN | 21 | 21/21 | 21/21 | 21/21 | 1,003 | 9.5 | 6,535 |
+| claude-opus-5-5 | IFC | 21 | 21/21 | 21/21 | 21/21 | 2,369 | 20.6 | 37,288 |
+| claude-opus-5-5 | OEBF | 21 | 21/21 | 21/21 | 21/21 | 3,959 | 31.2 | 31,438 |
+| claude-opus-5-5 | OEBF-PATCH | 21 | 21/21 | 21/21 | 21/21 | 2,582 | 22.2 | 31,870 |
+
+### Failures
+
+- claude-haiku-5-5 OEBF T8 run 1: door opening did not move; door did not move; Front door — south wall, ground floor: changed; Front door opening — south wall, ground floor: changed
+- claude-haiku-5-5 OEBF T8 run 3: door opening did not move; door did not move; Front door — south wall, ground floor: changed; Front door opening — south wall, ground floor: changed
+- claude-haiku-5-5 IFC T8 run 1: door opening did not move; Front door opening — south wall, ground floor: changed
+- claude-haiku-5-5 IFC T8 run 2: south wall runs 0 to 6.0; north wall runs 0 to 6.0; slab reaches x = 6.0
+- claude-haiku-5-5 IFC T7 run 2: 2.7 high from 0
+- claude-haiku-5-5 IFC T8 run 3: south wall runs 0 to 6.0; north wall runs 0 to 6.0; slab reaches x = 6.0
+- claude-haiku-5-5 OEBF-PATCH T8 run 1: door opening did not move; door did not move; Front door — south wall, ground floor: changed; Front door opening — south wall, ground floor: changed
+- claude-haiku-5-5 OEBF-PATCH T8 run 2: door opening did not move; door did not move; Front door — south wall, ground floor: changed; Front door opening — south wall, ground floor: changed
+- claude-haiku-5-5 OEBF-PATCH T8 run 3: door opening did not move; door did not move; Front door — south wall, ground floor: changed; Front door opening — south wall, ground floor: changed

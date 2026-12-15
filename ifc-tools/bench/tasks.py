@@ -22,6 +22,7 @@ class Task:
     allowed: Callable           # fact -> True when the task may change that element
     checks: Callable            # (before, after, answer) -> [(label, ok, detail)]
     edit: bool = True           # False: a question, answered in text
+    bimdown: bool = True        # False: needs what BimDown cannot hold, so it is scored for OEBF and IFC only (#301)
 
 
 def _one(facts, cls, part):
@@ -173,20 +174,30 @@ nothing = lambda f: False
 TASKS = [
     Task("T1", "move", "Move the front door 300 mm east.", _named("front door"), t1),
     Task("T2", "resize", "Make the front door 2,200 mm high.", _named("front door"), t2),
-    Task("T3", "property", "Set the fire rating of the north wall to REI 90.", _named("north external"), t3),
+    Task("T3", "property", "Set the fire rating of the north wall to REI 90.", _named("north external"), t3,
+         bimdown=False),     # BimDown has no free properties: an unknown column fails validation
     Task("T4", "build-up", "Thicken the cavity insulation in the four ground-floor walls from 75 mm to 100 mm, keeping the "
          "wall centrelines where they are.", lambda f: f.cls in ("IfcWall", "IfcOpeningElement", "IfcMechanicalFastener", "IfcDoor", "IfcSlab"), t4),
-    Task("T5", "delete", "Remove the cavity wall ties from the south wall.", _named("wall ties"), t5),
+    Task("T5", "delete", "Remove the cavity wall ties from the south wall.", _named("wall ties"), t5,
+         bimdown=False),     # the wall ties are an array; BimDown has none
     Task("T6", "add", "Add a window 1,200 mm wide and 1,200 mm high, sill at 900 mm, centred on the north wall.", _named("north external"), t6),
     Task("T7", "add", "Add a 100 mm blockwork internal wall on x = 2.7 m, running from the inside face of the south wall "
          "to the inside face of the north wall, full height.", nothing, t7),
     Task("T8", "multi-entity", "Make the house 600 mm wider by moving the east wall 600 mm east.",
-         _named("east party", "south external", "north external", "slab", "wall ties"), t8),
+         lambda f: _named("east party", "south external", "north external", "slab", "wall ties")(f) or f.cls == "IfcFooting", t8),
+         # the padstone under the north-east corner may follow the corner: in OEBF it is part of a junction and does so by
+         # itself, and the IFC export has none. BimDown holds it as a footing of its own (#301)
     Task("T9", "create", "Add a first floor at 2.7 m with the same four walls as the ground floor.", nothing, t9),
     Task("T10", "read", "What is the total centreline length of the four ground-floor walls, and what is the U-value "
-         "of the south wall?", nothing, t10, edit=False),
+         "of the south wall?", nothing, t10, edit=False,
+         bimdown=False),     # the U-value 0.18 is a stored property; BimDown holds conductivities, which give 0.27
 ]
 BY_ID = {t.id: t for t in TASKS}
+
+
+def format_tasks(fmt: str) -> list:
+    """The tasks a format is scored on: all of them, except that BimDown leaves out those it cannot hold."""
+    return [t for t in suite_tasks() if fmt != "bimdown" or t.bimdown]
 
 
 def suite_tasks() -> list:

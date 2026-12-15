@@ -1,0 +1,5 @@
+id,number,type_id,top_level_id
+w-1,South external wall,wt-cavity-290,lv-gf
+w-2,North external wall,wt-cavity-290,lv-gf
+w-3,East party wall,wt-cavity-290,lv-gf
+w-4,West party wall,wt-cavity-290,lv-gf

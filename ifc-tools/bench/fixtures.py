@@ -30,7 +30,9 @@ OEBF_SKIP_FILES = {"OEBF-GUIDE.md"}
 
 SUITES = {
     "terraced-house": {"source": REPO / "example" / "terraced-house.oebf", "dir": FIXTURES, "name": "terraced-house",
-                       "skip_dirs": set(), "mapping": None, "primer": BENCH / "guides" / "ifc-primer.md"},
+                       "skip_dirs": set(), "mapping": None, "primer": BENCH / "guides" / "ifc-primer.md",
+                       "bimdown_source": REPO / "docs" / "research" / "bimdown-comparison" / "terraced-house-bimdown",
+                       "bimdown_primer": BENCH / "guides" / "bimdown-primer.md"},
     # NMB has no ifc/mapping.json, so its fire_rating and load_bearing would export only to OEBF_Properties, which the
     # fixture strips. The fixture copy gets the terraced house's mapping (the model is not shown ifc/).
     "nmb": {"source": REPO / "example" / "nmb-two-storey.oebf", "dir": FIXTURES / "nmb", "name": "nmb-two-storey",
@@ -38,16 +40,18 @@ SUITES = {
             "primer": BENCH / "guides" / "ifc-primer-nmb.md"},
 }
 
-SUITE = SOURCE = OEBF = IFC = SUMS = PRIMER = None
+SUITE = SOURCE = OEBF = IFC = SUMS = PRIMER = BIMDOWN = BIMDOWN_SOURCE = BIMDOWN_PRIMER = None
 SKIP_DIRS = set()
 
 
 def use(suite: str) -> None:
-    global SUITE, SOURCE, OEBF, IFC, SUMS, PRIMER, SKIP_DIRS
+    global SUITE, SOURCE, OEBF, IFC, SUMS, PRIMER, SKIP_DIRS, BIMDOWN, BIMDOWN_SOURCE, BIMDOWN_PRIMER
     s = SUITES[suite]
     SUITE, SOURCE, PRIMER = suite, s["source"], s["primer"]
     OEBF, IFC, SUMS = s["dir"] / f"{s['name']}.oebf", s["dir"] / f"{s['name']}.ifc", s["dir"] / "checksums.json"
     SKIP_DIRS = OEBF_SKIP_DIRS | s["skip_dirs"]
+    BIMDOWN_SOURCE, BIMDOWN_PRIMER = s.get("bimdown_source"), s.get("bimdown_primer")
+    BIMDOWN = s["dir"] / f"{s['name']}.bimdown" if BIMDOWN_SOURCE else None
 
 
 use("terraced-house")
@@ -103,9 +107,32 @@ def build() -> dict:
     return sums
 
 
+def bimdown_files(root: Path) -> dict[str, str]:
+    """The BimDown project's files as {relative path: text}, sorted, as the model sees them."""
+    return {p.relative_to(root).as_posix(): p.read_text() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def build_bimdown() -> dict:
+    """Write the BimDown fixture (#301) and add its checksum; the OEBF and IFC fixtures and their checksums stay as they
+    are. It is the review's hand-written terraced house (docs/research/bimdown-comparison/) with one change: the project
+    has only the ground floor level, as the OEBF and IFC models have, so that task T9 adds the first floor."""
+    if BIMDOWN_SOURCE is None:
+        raise RuntimeError(f"the {SUITE} suite has no BimDown fixture")
+    if BIMDOWN.exists():
+        shutil.rmtree(BIMDOWN)
+    shutil.copytree(BIMDOWN_SOURCE, BIMDOWN)
+    levels = BIMDOWN / "global" / "level.csv"
+    levels.write_text("".join(ln for ln in levels.read_text().splitlines(keepends=True) if not ln.startswith("lv-ff,")))
+    sums = json.loads(SUMS.read_text())
+    sums["bimdown"] = _digest(BIMDOWN)
+    SUMS.write_text(json.dumps(sums, indent=2) + "\n")
+    return sums
+
+
 def check() -> None:
     """Fail when a fixture has changed since it was built."""
     sums = json.loads(SUMS.read_text())
-    for key, path in (("oebf", OEBF), ("ifc", IFC)):
+    pairs = [("oebf", OEBF), ("ifc", IFC)] + ([("bimdown", BIMDOWN)] if BIMDOWN and "bimdown" in sums else [])
+    for key, path in pairs:
         if _digest(path) != sums[key]:
             raise RuntimeError(f"The {key} fixture has changed since it was built ({path}); rebuild it on purpose.")

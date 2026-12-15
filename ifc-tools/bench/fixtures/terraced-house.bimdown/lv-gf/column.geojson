@@ -1,0 +1,9 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    { "type": "Feature", "properties": { "id": "c-1", "top_offset": 1.2 }, "geometry": { "type": "Point", "coordinates": [0, -1.2] } },
+    { "type": "Feature", "properties": { "id": "c-2", "top_offset": 1.2 }, "geometry": { "type": "Point", "coordinates": [1.8, -1.2] } },
+    { "type": "Feature", "properties": { "id": "c-3", "top_offset": 1.2 }, "geometry": { "type": "Point", "coordinates": [3.6, -1.2] } },
+    { "type": "Feature", "properties": { "id": "c-4", "top_offset": 1.2 }, "geometry": { "type": "Point", "coordinates": [5.4, -1.2] } }
+  ]
+}

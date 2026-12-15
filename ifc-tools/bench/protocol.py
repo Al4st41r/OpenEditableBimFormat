@@ -12,8 +12,10 @@ what the repair turn is given.
 """
 
 import json
+import os
 import re
 import shutil
+import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,11 +28,14 @@ import ifcopenshell.validate
 from oebf.ifc_exporter import export_ifc
 from oebf.validate import validate_bundle
 
+from . import bimdown_facts as BF
 from . import facts as F
 from . import fixtures as FX
-from .fixtures import oebf_files, strip_oebf_psets
+from .fixtures import bimdown_files, oebf_files, strip_oebf_psets
 
 def guide(fmt: str) -> Path:
+    if fmt == "bimdown":
+        return FX.BIMDOWN_PRIMER
     return FX.PRIMER if fmt == "ifc" else FX.OEBF / "OEBF-GUIDE.md"
 
 PROTOCOL = {
@@ -56,6 +61,14 @@ for a file that exists.
 - "delete": the paths of files to remove.
 - "answer": a short plain answer when the task is a question; otherwise a one-line note of what you did.
 Keep every other file as it is. The script is applied to the bundle exactly as shown.""",
+    "bimdown": """You edit a building model held as a BimDown project: a folder of CSV and GeoJSON files. The whole \
+project is below, after a primer on BimDown. Each file starts with a line "=== <path> ===".
+
+Reply with an edit script, as JSON:
+- "write": every file you create or change, each as {"path": <path in the project>, "content": <the file's full new text>}.
+- "delete": the paths of files to remove.
+- "answer": a short plain answer when the task is a question; otherwise a one-line note of what you did.
+Keep every other file as it is. The script is applied to the project exactly as shown.""",
     "ifc": """You edit a building model held as an IFC4 file (STEP physical file, one entity instance per line). The \
 whole file is below, after a primer on the parts of IFC this model uses.
 
@@ -108,7 +121,12 @@ SCHEMAS = {
 }
 
 
+SCHEMAS["bimdown"] = SCHEMAS["oebf"]    # whole files: BimDown's files are small, and CSV has no patch format
+
+
 def model_text(fmt: str) -> str:
+    if fmt == "bimdown":
+        return "\n\n".join(f"=== {path} ===\n{text.rstrip()}" for path, text in bimdown_files(FX.BIMDOWN).items())
     if fmt.startswith("oebf"):
         return "\n\n".join(f"=== {path} ===\n{text.rstrip()}" for path, text in oebf_files(FX.OEBF).items())
     return FX.IFC.read_text()
@@ -205,6 +223,53 @@ def apply_oebf(script: dict, work: Path) -> Outcome:
         return Outcome(False, [f"export: {type(e).__name__}: {e}"], workdir=work)
 
 
+BIMDOWN_CLI = os.environ.get("BIMDOWN_CLI")   # a path to `bimdown`; else `npx bimdown-cli@0.5.1`
+
+
+def bimdown_command() -> list[str]:
+    """The BimDown CLI. It is Node software and not a dependency of this package: install it with
+    `npm install -g bimdown-cli@0.5.1`, or set BIMDOWN_CLI to its path."""
+    if BIMDOWN_CLI:
+        return [BIMDOWN_CLI]
+    found = shutil.which("bimdown")
+    return [found] if found else ["npx", "--yes", "bimdown-cli@0.5.1"]
+
+
+def bimdown_validate(project: Path) -> list[str]:
+    """The problems `bimdown validate` reports (empty when it passes). A reply that deletes or empties a file the
+    validator needs is a problem too, so any non-zero exit with no readable message is reported."""
+    p = subprocess.run(bimdown_command() + ["validate", str(project)], capture_output=True, text=True, timeout=120)
+    if p.returncode == 0:
+        return []
+    lines = [ln.strip() for ln in (p.stdout + "\n" + p.stderr).splitlines() if ln.strip() and not ln.strip().endswith("issue(s) found.")]
+    return [ln.replace(str(project) + "/", "") for ln in lines][:50] or [f"bimdown validate failed (exit {p.returncode})"]
+
+
+def apply_bimdown(script: dict, work: Path) -> Outcome:
+    """Whole-file writes and deletes on a copy of the project, then `bimdown validate`, then the facts."""
+    project = work / "project"
+    shutil.copytree(FX.BIMDOWN, project)
+    try:
+        for w in script["write"]:
+            p = _safe(project, w["path"])
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(w["content"])
+        for rel in script["delete"]:
+            p = _safe(project, rel)
+            if not p.is_file():
+                raise ScriptError(f"delete: no such file {rel}")
+            p.unlink()
+    except ScriptError as e:
+        return Outcome(False, [str(e)], workdir=work)
+    problems = bimdown_validate(project)
+    if problems:
+        return Outcome(False, problems, workdir=work)
+    try:
+        return Outcome(True, [], BF.read(project), work)
+    except Exception as e:   # a file the validator accepts but the facts cannot read
+        return Outcome(False, [f"facts: {type(e).__name__}: {e}"], workdir=work)
+
+
 LINE = re.compile(r"^#(\d+)\s*=\s*([A-Za-z0-9_]+)\s*\(.*\)\s*;\s*$", re.S)
 
 
@@ -273,7 +338,7 @@ def apply(fmt: str, script: dict) -> Outcome:
     facts are all a score needs."""
     work = Path(tempfile.mkdtemp(prefix=f"bench-{fmt}-"))
     try:
-        out = (apply_oebf if fmt.startswith("oebf") else apply_ifc)(script, work)
+        out = {"oebf": apply_oebf, "bimdown": apply_bimdown}.get(fmt.split("-")[0], apply_ifc)(script, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     out.workdir = None

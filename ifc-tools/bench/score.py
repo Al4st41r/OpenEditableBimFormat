@@ -2,25 +2,27 @@
 
 from functools import lru_cache
 
+from . import bimdown_facts as BF
 from . import facts as F
 from . import fixtures as FX
 from .protocol import apply, ScriptError
 from .tasks import by_id
 
 
-def baseline():
-    """Facts of the starting model (the IFC fixture; the OEBF fixture exports to the same facts, see the tests)."""
-    return _baseline(str(FX.IFC))
+def baseline(fmt: str = "ifc"):
+    """Facts of the starting model (the IFC fixture; the OEBF fixture exports to the same facts, see the tests).
+    BimDown holds less of the building (no wall ties), so its facts are read from its own fixture."""
+    return _baseline(str(FX.BIMDOWN), True) if fmt == "bimdown" else _baseline(str(FX.IFC), False)
 
 
 @lru_cache(maxsize=4)
-def _baseline(path):
-    return F.read(path)
+def _baseline(path, bimdown):
+    return BF.read(path) if bimdown else F.read(path)
 
 
 def score(fmt: str, task_id: str, script: dict) -> dict:
     task = by_id(task_id)
-    before = baseline()
+    before = baseline(fmt)
     if not task.edit:
         checks = task.checks(before, before, script.get("answer", ""))
         return _result(True, [], checks, [])

@@ -25,7 +25,7 @@ from . import fixtures as FX
 from .fixtures import BENCH, check
 from .protocol import SCHEMAS, parse_reply, repair_message, system_blocks
 from .score import score
-from .tasks import by_id, suite_tasks
+from .tasks import by_id, format_tasks, suite_tasks
 
 MODELS = ["claude-opus-5-5", "claude-haiku-5-5"]
 EFFORT = "medium"           # the default on both models; stated so the runs are reproducible
@@ -175,7 +175,8 @@ def run(models=MODELS, formats=("oebf", "ifc"), task_ids=None, runs=3, max_token
     done = set()
     if resume and out.exists():
         done = {(d["run"], d["model"], d["format"], d["task"]) for d in map(json.loads, out.read_text().splitlines()) if d.get("suite", "terraced-house") == FX.SUITE}
-    jobs = [(r, m, f, t) for r in range(1, runs + 1) for m in models for f in formats for t in tasks if (r, m, f, t.id) not in done]
+    jobs = [(r, m, f, t) for r in range(1, runs + 1) for m in models for f in formats for t in tasks
+            if (r, m, f, t.id) not in done and t in format_tasks(f)]
     stopped = threading.Event()
     lock = threading.Lock()
 
@@ -213,7 +214,7 @@ def count_prompt_tokens(models=MODELS):
     client = anthropic.Anthropic()
     out = {}
     for model in models:
-        for fmt in ("oebf", "ifc"):
+        for fmt in ("oebf", "ifc", "bimdown"):
             r = client.messages.count_tokens(model=model, system=system_blocks(fmt), messages=[{"role": "user", "content": suite_tasks()[0].instruction}])
             out[(model, fmt)] = r.input_tokens
     return out

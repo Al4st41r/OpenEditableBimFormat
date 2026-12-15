@@ -48,6 +48,29 @@ def per_task(recs):
     return cells
 
 
+def common(recs):
+    """Per model and format, over the tasks that every format in the results ran (BimDown cannot hold three of the ten):
+    runs, correct first time, correct after repair, valid first time, mean output tokens, mean seconds. The prompt sizes
+    differ by format, so they are given too."""
+    formats = {r["format"] for r in recs}
+    ran = {f: {r["task"] for r in recs if r["format"] == f} for f in formats}
+    ids = set.intersection(*ran.values())
+    rows = []
+    for model in sorted({r["model"] for r in recs}):
+        for fmt in sorted(formats):
+            rs = [r for r in recs if r["model"] == model and r["format"] == fmt and r["task"] in ids]
+            if not rs:
+                continue
+            n, tok = len(rs), [_tokens(r) for r in rs]
+            rows.append({"model": model, "format": fmt, "n": n,
+                         "first": sum(1 for r in rs if r["first"]["success"]), "final": sum(1 for r in rs if r["final"]["success"]),
+                         "gate": sum(1 for r in rs if r["first"]["gate"]),
+                         "out": sum(t["output_tokens"] for t in tok) / n,
+                         "secs": sum(sum(x.get("seconds") or 0 for x in r["turns"]) for r in rs) / n,
+                         "prompt": sum(t["input_tokens"] + t["cache_creation_input_tokens"] + t["cache_read_input_tokens"] for t in tok) / n})
+    return sorted(ids, key=lambda t: int(t[1:])), rows
+
+
 def markdown(path) -> str:
     recs = load(path)
     lines = ["# LLM Edit Benchmark: Results", "", f"Source: `{Path(path).name}`, {len(recs)} runs.", "",
@@ -64,6 +87,13 @@ def markdown(path) -> str:
     for t in suite_tasks():
         row = [f"{c[1]}/{c[0]}" if (c := cells.get((t.id, m, f))) else "-" for m, f in combos]
         lines.append(f"| {t.id} {t.kind} | " + " | ".join(row) + " |")
+    if len({r["format"] for r in recs}) > 2 and "bimdown" in {r["format"] for r in recs}:
+        ids, rows = common(recs)
+        lines += ["", f"## Tasks Every Format Ran ({', '.join(ids)})", "",
+                  "| Model | Format | Runs | Valid first time | Correct first time | Correct after repair | Output tokens per task | Seconds per task | Prompt tokens per task |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        lines += [f"| {r['model']} | {r['format'].upper()} | {r['n']} | {r['gate']}/{r['n']} | {r['first']}/{r['n']} | {r['final']}/{r['n']} "
+                  f"| {r['out']:,.0f} | {r['secs']:.1f} | {r['prompt']:,.0f} |" for r in rows]
     lines += ["", "## Failures", ""]
     for r in recs:
         if r["final"]["success"]:

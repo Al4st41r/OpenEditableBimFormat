@@ -1,0 +1,5 @@
+id,type_id,seq,function,material,thickness,conductivity,name
+tl-1,wt-cavity-290,1,finish,brick,0.102,0.7,External Brick Leaf
+tl-2,wt-cavity-290,2,insulation,insulation,0.075,0.022,Cavity + PIR
+tl-3,wt-cavity-290,3,core,concrete,0.1,1.13,Dense Aggregate Block
+tl-4,wt-cavity-290,4,finish,gypsum,0.013,0.4,Gypsum Plaster Skim
