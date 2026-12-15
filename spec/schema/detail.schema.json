@@ -35,6 +35,15 @@
           "extent": { "type": "string", "enum": ["centred", "forward", "backward"], "description": "Drawing aid for the editor canvas, not geometry. How a plan view draws this member relative to its origin along its local x (the direction of travel): centred on it, forward (runs away from it) or backward (arrives at it). Default centred. In a section it also places a slab or roof strip that has length_m." },
           "length_m": { "type": "number", "exclusiveMinimum": 0, "description": "How far the member is drawn in this detail, in metres; a drawing aid only. In a plan, its length along the run (default 0.6). In a section, for a slab or roof profile aligned to a face: the strip's length across the drawing, laid from the insertion point as extent says, in place of the profile's width about its origin (eg a floor that starts at a wall face and stops where the detail does). Ignored for other members in a section." },
           "draw": { "type": "boolean", "default": true, "description": "false: the member is a reference in this detail. It still stands for its element (matching, placement, the tops it gives the regions), but its profile layers are not drawn, in 2D or 3D; the detail's regions draw that build-up instead, eg where they vary it locally (a step, a packer, a gap at a wall). Default true: the member draws its profile." },
+          "drawn_for": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The member's profile as it was when the detail was drawn (#300): its width and the across-size of each layer in assembly order (a band layer's thickness, a region layer's width across the profile), in metres to 0.1 mm. The detail editor writes it on save. oebf check warns (detail-stale) when the profile no longer matches, as the detail's layer_ends, placements, clip and regions were worked out for the old build-up. After checking the detail against the new profile, set it to the current values.",
+            "properties": {
+              "width_m": { "type": "number", "exclusiveMinimum": 0 },
+              "layers": { "type": "array", "items": { "type": "number", "minimum": 0 } }
+            }
+          },
           "insertion": {
             "type": "object",
             "description": "Put the member's insertion point (the origin its placement turns about) on a face or the centre of one layer of its profile, eg the external face of the blockwork. Without it the insertion point is the profile's own origin.",

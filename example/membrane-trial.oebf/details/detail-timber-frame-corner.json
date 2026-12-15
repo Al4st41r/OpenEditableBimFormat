@@ -13,6 +13,7 @@
       "role": "through-wall",
       "kind": "wall",
       "profile_id": "profile-timber-frame",
+      "drawn_for": { "width_m": 0.2352, "layers": [0.02, 0.025, 0.0005, 0.012, 0.14, 0.0002, 0.025, 0.0125] },
       "placement": { "offset_x_m": -0.1176, "offset_y_m": 0, "rotation_deg": 0 },
       "extent": "forward"
     },
@@ -20,6 +21,7 @@
       "role": "butting-wall",
       "kind": "wall",
       "profile_id": "profile-timber-frame",
+      "drawn_for": { "width_m": 0.2352, "layers": [0.02, 0.025, 0.0005, 0.012, 0.14, 0.0002, 0.025, 0.0125] },
       "placement": { "offset_x_m": 0, "offset_y_m": -0.1176, "rotation_deg": 90 },
       "extent": "backward"
     }

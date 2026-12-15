@@ -145,7 +145,7 @@ export function startDetailEditor(hooks = {}) {
   }
 
   // ── derived data ─────────────────────────────────────────────────────────────
-  const validationContext = () => ({ profileIds: bundle.ctx.profileIds, materialIds: bundle.ctx.materialIds });
+  const validationContext = () => ({ profileIds: bundle.ctx.profileIds, materialIds: bundle.ctx.materialIds, profiles: bundle.ctx.profiles });
   const currentDoc = () => display ?? st.doc;
 
   // Layers: view state only; hidden things are not drawn, picked or snapped to, locked ones are drawn but not picked.

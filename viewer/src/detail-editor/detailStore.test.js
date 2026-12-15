@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { loadDetailContext, saveDetail, DetailSaveError, saveProfileEdit } from './detailStore.js';
 import { ServerAdapter, MemoryAdapter } from '../editor/storageAdapter.js';
 import { makeFsAdapter, makeMemoryAdapter, exampleDetail } from './testUtils.js';
+import { drawnFor } from '../editor/aiRules.js';
 import { validateDetail } from './detailValidate.js';
 import { serializeDetail, normaliseDetail } from './detailSerializer.js';
 import { setDescription, addRect } from './detailDocument.js';
@@ -86,6 +87,28 @@ describe('loadDetailContext', () => {
     const c = await loadDetailContext(a);
     expect(c.profileIds).toEqual([]);
     expect(c.warnings.join(' ')).toMatch(/profile-cavity-250/);
+  });
+});
+
+describe('saveDetail drawn_for (#300)', () => {
+  test('stamps each member with its profile as it is now', async () => {
+    const adapter = await makeMemoryAdapter();
+    const c = await loadDetailContext(adapter);
+    const doc = exampleDetail();
+    doc.members[0].drawn_for = { width_m: 0.1, layers: [0.1] };
+    await saveDetail(adapter, doc, { profileIds: c.profileIds, materialIds: c.materialIds, profiles: c.profiles });
+    const stored = await adapter.readJson('details/detail-corner-cavity-butt.json');
+    for (const m of stored.members) expect(m.drawn_for).toEqual(drawnFor(c.profiles[m.profile_id]));
+    expect(stored.members[0].drawn_for.width_m).toBe(0.29);
+  });
+
+  test('keeps the existing record when the profile is not known', async () => {
+    const adapter = await makeMemoryAdapter();
+    const doc = exampleDetail();
+    doc.members[0].drawn_for = { width_m: 0.1, layers: [0.1] };
+    await saveDetail(adapter, doc, { profiles: {} });
+    const stored = await adapter.readJson('details/detail-corner-cavity-butt.json');
+    expect(stored.members[0].drawn_for).toEqual({ width_m: 0.1, layers: [0.1] });
   });
 });
 

@@ -16,6 +16,7 @@
       "role": "roof",
       "kind": "roof",
       "profile_id": "profile-nmb-rf-01",
+      "drawn_for": { "width_m": 1.0, "layers": [0.35, 0.208, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.35,
@@ -27,6 +28,7 @@
       "role": "pipe-wall",
       "kind": "wall",
       "profile_id": "profile-nmb-ip-03-a",
+      "drawn_for": { "width_m": 0.13, "layers": [0.015, 0.015, 0.07, 0.015, 0.015] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,

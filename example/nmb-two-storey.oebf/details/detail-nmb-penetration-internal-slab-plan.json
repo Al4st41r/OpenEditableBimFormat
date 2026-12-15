@@ -16,6 +16,7 @@
       "role": "wall",
       "kind": "wall",
       "profile_id": "profile-nmb-iw-03-a",
+      "drawn_for": { "width_m": 0.35, "layers": [0.003, 0.015, 0.015, 0.05, 0.002, 0.18, 0.002, 0.05, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,
@@ -26,6 +27,7 @@
       "role": "return-wall",
       "kind": "wall",
       "profile_id": "profile-nmb-iw-03-a",
+      "drawn_for": { "width_m": 0.35, "layers": [0.003, 0.015, 0.015, 0.05, 0.002, 0.18, 0.002, 0.05, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,

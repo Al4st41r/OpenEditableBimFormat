@@ -72,9 +72,18 @@ export function validateDetail(doc, ctx) {
   members.forEach((m, i) => {
     const p = `members[${i}]`;
     if (!isObj(m)) { add(p, 'member', 'A member must be an object'); return; }
-    noExtra(m, ['role', 'kind', 'profile_id', 'extent', 'length_m', 'draw', 'insertion', 'layer_ends', 'layer_units', 'layer_bonds', 'layer_starts', 'placement'], p);
+    noExtra(m, ['role', 'kind', 'profile_id', 'drawn_for', 'extent', 'length_m', 'draw', 'insertion', 'layer_ends', 'layer_units', 'layer_bonds', 'layer_starts', 'placement'], p);
     if (m.extent !== undefined && !EXTENTS.includes(m.extent)) add(`${p}.extent`, 'enum', `extent must be one of ${EXTENTS.join(', ')}`);
     if (m.length_m !== undefined && !(isNum(m.length_m) && m.length_m > 0)) add(`${p}.length_m`, 'length', 'length_m must be a number above 0');
+    if (m.drawn_for !== undefined) {
+      const df = m.drawn_for;
+      if (!isObj(df)) add(`${p}.drawn_for`, 'drawn-for', 'drawn_for must be an object');
+      else {
+        noExtra(df, ['width_m', 'layers'], `${p}.drawn_for`);
+        if (df.width_m !== undefined && !(isNum(df.width_m) && df.width_m > 0)) add(`${p}.drawn_for.width_m`, 'drawn-for', 'width_m must be a number above 0');
+        if (df.layers !== undefined && !(Array.isArray(df.layers) && df.layers.every((n) => isNum(n) && n >= 0))) add(`${p}.drawn_for.layers`, 'drawn-for', 'layers must be an array of numbers');
+      }
+    }
     if (m.draw !== undefined && typeof m.draw !== 'boolean') add(`${p}.draw`, 'type', 'draw must be true or false');
     if (typeof m.role !== 'string' || !SLUG.test(m.role)) add(`${p}.role`, 'role', 'role must be lower-case letters, numbers and hyphens');
     else if (seenRoles.has(m.role)) add(`${p}.role`, 'role-duplicate', `Role "${m.role}" is used more than once`);

@@ -17,6 +17,7 @@
       "role": "through-wall",
       "kind": "wall",
       "profile_id": "profile-nmb-ew-01-gf",
+      "drawn_for": { "width_m": 0.582, "layers": [0.02, 0.065, 0.3, 0.001, 0.012, 0.15, 0.001, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,
@@ -27,6 +28,7 @@
       "role": "return-wall",
       "kind": "wall",
       "profile_id": "profile-nmb-ew-01-gf",
+      "drawn_for": { "width_m": 0.582, "layers": [0.02, 0.065, 0.3, 0.001, 0.012, 0.15, 0.001, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,
@@ -38,6 +40,7 @@
       "role": "column",
       "kind": "column",
       "profile_id": "profile-nmb-glulam-column",
+      "drawn_for": { "width_m": 0.36, "layers": [0.015, 0.015, 0.3, 0.015, 0.015] },
       "placement": {
         "offset_x_m": 0.436,
         "offset_y_m": -0.436,

@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { checkRules, pathLength, overlapArea, regionOverlaps } from './aiRules.js';
+import { checkRules, drawnFor, pathLength, overlapArea, regionOverlaps } from './aiRules.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const FOLDERS = ['paths', 'profiles', 'elements', 'slabs', 'junctions', 'details', 'openings'];
@@ -251,6 +251,83 @@ describe('junction details', () => {
   });
 });
 
+describe('stale details (#300)', () => {
+  const thicker = (b) => {
+    const d = b.profiles['profile-cavity-250'];
+    d.assembly[1].thickness = 0.1;
+    d.width = 0.315;
+    d.origin.x = 0.1575;
+  };
+
+  it('the examples record the profiles their details were drawn for', () => {
+    for (const name of ['terraced-house.oebf', 'nmb-two-storey.oebf', 'membrane-trial.oebf']) {
+      for (const [id, d] of Object.entries(loadBundle(name).details)) {
+        expect(d.members.every((m) => 'drawn_for' in m), `${name} ${id}`).toBe(true);
+      }
+    }
+  });
+
+  it('drawnFor gives the width and the across-size of each layer', () => {
+    const b = fresh();
+    expect(drawnFor(b.profiles['profile-cavity-250'])).toEqual({ width_m: 0.29, layers: [0.102, 0.075, 0.1, 0.013] });
+  });
+
+  it('a detail drawn for a thinner wall is stale', () => {
+    const b = fresh();
+    thicker(b);
+    const ps = find(b, 'detail-stale');
+    expect(ps.map((p) => [p.path, p.pointer])).toEqual([[DETAIL_FILE, '/members/0/drawn_for'], [DETAIL_FILE, '/members/1/drawn_for']]);
+    const m = ps[0].message;
+    expect(m).toContain('member "through-wall" was drawn for profile "profile-cavity-250" 0.29 m wide with layers 102, 75, 100, 13 mm');
+    expect(m).toContain('now 0.315 m wide with layers 102, 100, 100, 13 mm');
+    expect(m).toContain('detail "detail-corner-cavity-butt"');
+    expect(m).toContain('placed at junction-ne-corner, junction-nw-corner, junction-se-corner, junction-sw-corner');
+    expect(m).toContain('u_value_W_m2K of "element-wall-east-gf"');
+    expect(m).toContain('may also need recalculating');
+    expect(find(b, 'detail-profile-mismatch')).toEqual([]);
+  });
+
+  it('a restamped detail is no longer stale', () => {
+    const b = fresh();
+    thicker(b);
+    for (const m of b.details[DETAIL].members) m.drawn_for = drawnFor(b.profiles[m.profile_id]);
+    expect(find(b, 'detail-stale')).toEqual([]);
+  });
+
+  it('a layer added to the profile is stale', () => {
+    const b = fresh();
+    b.profiles['profile-cavity-250'].assembly.push({ layer: 5, name: 'Lining', material_id: 'mat-gypsum-plaster', thickness: 0.0125, function: 'finish' });
+    expect(find(b, 'detail-stale', DETAIL_FILE)).toHaveLength(2);
+  });
+
+  it('a section detail off any junction is stale too', () => {
+    const b = fresh();
+    b.profiles['profile-block-leaf-coursed'].assembly[0].vertices[1].x = 0.14;
+    const ps = find(b, 'detail-stale');
+    expect(ps).toHaveLength(1);
+    expect([ps[0].path, ps[0].pointer]).toEqual(['details/detail-wall-cavity-section.json', '/members/1/drawn_for']);
+    expect(ps[0].message).toContain('with layers 100 mm');
+    expect(ps[0].message).toContain('with layers 140 mm');
+    expect(ps[0].message).toContain('placed at no junction');
+  });
+
+  it('a member without a record is not checked', () => {
+    const b = fresh();
+    thicker(b);
+    for (const m of b.details[DETAIL].members) delete m.drawn_for;
+    expect(find(b, 'detail-stale')).toEqual([]);
+  });
+
+  it('a layer end on a removed layer', () => {
+    const b = fresh();
+    b.details[DETAIL].members[0].layer_ends.push({ layer: 7, near_m: 0.1 });
+    b.details[DETAIL].members[1].insertion.layer = 9;
+    const ps = find(b, 'detail-layer-missing');
+    expect(ps.map((p) => p.pointer)).toEqual(['/members/0/layer_ends/4/layer', '/members/1/insertion/layer']);
+    expect(ps[0].message).toBe('member "through-wall" layer_ends names layer 7, but profile "profile-cavity-250" has layers 1, 2, 3, 4, so the setting is ignored');
+  });
+});
+
 describe('membranes', () => {
   const DPC = { layer: 5, name: 'Wall DPC', material_id: 'mat-dpc', thickness: 0.001, function: 'membrane' };
   function addDpcToSouthWall(b) {
@@ -410,7 +487,7 @@ describe('robustness', () => {
   it('every problem is recorded with a literal code', () => {
     const src = readFileSync(join(REPO, 'viewer', 'src', 'editor', 'aiRules.js'), 'utf8');
     const codes = [...src.matchAll(/add\('([a-z-]+)'/g)].map((m) => m[1]).sort();
-    expect(codes).toEqual(['detail-kind-missing', 'detail-profile-mismatch', 'detail-rule-mismatch', 'membrane-discontinuous',
+    expect(codes).toEqual(['detail-kind-missing', 'detail-layer-missing', 'detail-profile-mismatch', 'detail-rule-mismatch', 'detail-stale', 'membrane-discontinuous',
       'opening-outside-host', 'opening-outside-slab', 'opening-overlap', 'opening-path-host', 'opening-too-tall', 'opening-too-wide',
       'region-overlap']);
   });

@@ -118,6 +118,17 @@ describe('serializeDetail', () => {
   });
 });
 
+describe('drawn_for (#300)', () => {
+  test('is kept on a member, right after profile_id', () => {
+    const d = exampleDetail();
+    d.members[0].drawn_for = { width_m: 0.29, layers: [0.102, 0.075, 0.1, 0.013] };
+    const m = serializeDetail(d).members[0];
+    expect(m.drawn_for).toEqual({ width_m: 0.29, layers: [0.102, 0.075, 0.1, 0.013] });
+    expect(Object.keys(m).slice(0, 4)).toEqual(['role', 'kind', 'profile_id', 'drawn_for']);
+    expect('drawn_for' in serializeDetail(d).members[1]).toBe(false);
+  });
+});
+
 describe('round trip', () => {
   test('serialise, parse, serialise is stable (idempotent text)', () => {
     const once = toJsonText(exampleDetail());

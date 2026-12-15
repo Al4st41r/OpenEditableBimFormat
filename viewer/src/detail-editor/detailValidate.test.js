@@ -173,6 +173,21 @@ describe('member extent', () => {
   });
 });
 
+describe('member drawn_for (#300)', () => {
+  test('a record of width and layers is accepted', () => {
+    const d = makeDetail(); d.members[0].drawn_for = { width_m: 0.29, layers: [0.1, 0] };
+    expect(validateDetail(d)).toEqual([]);
+  });
+
+  test.each([
+    ['not an object', 'x'], ['an unknown key', { foo: 1 }], ['width_m zero', { width_m: 0 }],
+    ['layers not an array', { layers: 'a' }], ['a negative layer', { layers: [-1] }],
+  ])('%s is reported', (_n, v) => {
+    const d = makeDetail(); d.members[0].drawn_for = v;
+    expect(validateDetail(d).length).toBeGreaterThan(0);
+  });
+});
+
 describe('member draw (#250)', () => {
   test('true and false are accepted', () => {
     for (const draw of [true, false]) {

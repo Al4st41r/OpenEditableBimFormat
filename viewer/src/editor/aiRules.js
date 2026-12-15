@@ -487,6 +487,114 @@ function checkDetailFit(b, add) {
   }
 }
 
+// ── stale details (#300) ─────────────────────────────────────────────────────
+
+/**
+ * What a detail member records of its profile when the detail is drawn (#300): the profile's width and the across-size
+ * of each layer in assembly order, a band layer's thickness and a region layer's width across the profile (its
+ * vertices' x extent). checkDetailDrawnFor compares the record with the profile as it is now. rules.py drawn_for.
+ */
+export function drawnFor(profile) {
+  const layers = [];
+  for (const layer of iter(get(profile, 'assembly', []))) {
+    if (get(layer, 'type') === 'region') {
+      const xs = iter(get(layer, 'vertices', [])).filter((v) => isDict(v) && num(get(v, 'x'))).map((v) => v.x);
+      layers.push(xs.length ? pyRound(Math.max(...xs) - Math.min(...xs), 4) : 0);
+    } else {
+      const t = get(layer, 'thickness');
+      layers.push(num(t) ? pyRound(t, 4) : 0);
+    }
+  }
+  const width = get(profile, 'width');
+  return { width_m: num(width) ? pyRound(width, 4) : pyRound(layers.reduce((s, v) => s + v, 0), 4), layers };
+}
+
+const mm = (values) => values.map((v) => trim(v * 1000)).join(', ');
+const same = (a, c) => num(a) && num(c) && pyRound(a, 4) === pyRound(c, 4);
+const THERMAL_KEYS = ['u_value', 'thermal_transmittance', 'r_value'];
+
+/**
+ * A detail drawn for one build-up still describes it after the profile changes (#300): each member may record
+ * drawn_for, the profile as it was drawn; a member whose profile no longer matches the record is stale. A member
+ * without the record is not checked. Names the junctions where the detail is placed, and any element using the
+ * profile that carries a thermal property, as information only.
+ */
+function checkDetailDrawnFor(b, add) {
+  const placed = new Map();
+  for (const jid of pySorted(Object.keys(b.junctions))) {
+    const did = get(b.junctions[jid], 'detail_id');
+    if (typeof did === 'string') {
+      if (!placed.has(did)) placed.set(did, []);
+      placed.get(did).push(jid);
+    }
+  }
+  for (const did of ids(b.details)) {
+    const d = b.details[did];
+    iter(get(d, 'members', [])).forEach((m, i) => {
+      const rec = isDict(m) ? get(m, 'drawn_for') : null;
+      const profile = isDict(rec) ? lookup(b.profiles, get(m, 'profile_id')) : null;
+      if (!isDict(profile)) return;
+      const now = drawnFor(profile);
+      const wasW = get(rec, 'width_m'), wasL = get(rec, 'layers');
+      const staleW = wasW !== null && !same(wasW, now.width_m);
+      const staleL = Array.isArray(wasL) && (wasL.length !== now.layers.length || !wasL.every((a, k) => same(a, now.layers[k])));
+      if (!(staleW || staleL)) return;
+      const pid = m.profile_id;
+      let was = num(wasW) ? `${trim(wasW)} m wide` : 'an unrecorded width';
+      if (Array.isArray(wasL) && wasL.every(num)) was += ` with layers ${mm(wasL)} mm`;
+      const where = placed.has(did) ? `placed at ${placed.get(did).join(', ')}` : 'placed at no junction';
+      let msg = `member "${pyStr(get(m, 'role'))}" was drawn for profile "${pyStr(pid)}" ${was}; the profile is now ${trim(now.width_m)} m wide `
+        + `with layers ${mm(now.layers)} mm, so the layer_ends, placements, clip and regions of detail "${did}" may describe `
+        + `the old build-up (${where})`;
+      const found = new Map();
+      for (const eid of Object.keys(b.elements)) {
+        const e = b.elements[eid];
+        if (!pyEq(get(e, 'profile_id'), pid)) continue;
+        const props = get(e, 'properties');
+        for (const k of truthy(props) ? iter(props) : []) {
+          if (typeof k === 'string' && THERMAL_KEYS.some((t) => k.toLowerCase().includes(t))) found.set(`${eid}\u0000${k}`, [eid, k]);
+        }
+      }
+      const thermal = [...found.values()].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0));
+      if (thermal.length) msg += `; ${thermal.map(([eid, k]) => `${k} of "${eid}"`).join(', ')} may also need recalculating`;
+      add('detail-stale', `details/${did}.json`, msg, pointer('members', i, 'drawn_for'));
+    });
+  }
+}
+
+const LAYER_FIELDS = ['layer_ends', 'layer_units', 'layer_bonds', 'layer_starts'];
+
+/**
+ * A detail member's per-layer settings name layers by number; after a layer is removed from the profile a number may
+ * name no layer (#300), and the setting is ignored.
+ */
+function checkDetailLayers(b, add) {
+  for (const did of ids(b.details)) {
+    const d = b.details[did];
+    iter(get(d, 'members', [])).forEach((m, i) => {
+      const profile = lookup(b.profiles, get(m, 'profile_id'));
+      if (!isDict(profile)) return;
+      const have = iter(get(profile, 'assembly', [])).filter(isDict).map((l) => get(l, 'layer'));
+      const names = have.map(pyStr).join(', ');
+      const refs = [];
+      const ins = get(m, 'insertion');
+      if (isDict(ins) && has(ins, 'layer')) refs.push(['insertion', ins.layer, pointer('members', i, 'insertion', 'layer')]);
+      for (const field of LAYER_FIELDS) {
+        const list = get(m, field);
+        iter(truthy(list) ? list : []).forEach((e, k) => {
+          if (isDict(e) && has(e, 'layer')) refs.push([field, e.layer, pointer('members', i, field, k, 'layer')]);
+        });
+      }
+      for (const [field, n, ptr] of refs) {
+        if (!have.some((h) => pyEq(h, n))) {
+          add('detail-layer-missing', `details/${did}.json`, `member "${pyStr(get(m, 'role'))}" ${field} names layer ${pyStr(n)}, but profile `
+            + `"${pyStr(m.profile_id)}" has layers ${names}, so the setting is ignored`, ptr);
+        }
+      }
+    });
+  }
+}
+
 /** material id -> layer name for each membrane layer of a profile (function membrane, or a membrane material). */
 function membranesOf(profile, materials) {
   const out = new Map();
@@ -613,7 +721,8 @@ function checkRegionOverlaps(b, add) {
   }
 }
 
-const RULES = [checkOpenings, checkOpeningHeights, checkOpeningOverlaps, checkSlabOpenings, checkDetailFit, checkMembraneContinuity, checkRegionOverlaps];
+const RULES = [checkOpenings, checkOpeningHeights, checkOpeningOverlaps, checkSlabOpenings, checkDetailFit, checkDetailDrawnFor,
+  checkDetailLayers, checkMembraneContinuity, checkRegionOverlaps];
 const FOLDERS = ['paths', 'profiles', 'elements', 'slabs', 'junctions', 'details', 'openings'];
 
 /**

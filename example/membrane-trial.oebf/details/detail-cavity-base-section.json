@@ -16,6 +16,7 @@
       "role": "through-wall",
       "kind": "wall",
       "profile_id": "profile-cavity-dpc",
+      "drawn_for": { "width_m": 0.315, "layers": [0.102, 0.05, 0.05, 0.1, 0.013, 0.102, 0.1] },
       "insertion": {
         "layer": 1,
         "at": "left-face"
@@ -30,6 +31,7 @@
       "role": "slab",
       "kind": "slab",
       "profile_id": "profile-ground-slab",
+      "drawn_for": { "width_m": 1.0, "layers": [0.15] },
       "placement": {
         "offset_x_m": 0.315,
         "offset_y_m": 0,

@@ -16,6 +16,7 @@
       "role": "wall",
       "kind": "wall",
       "profile_id": "profile-timber-frame",
+      "drawn_for": { "width_m": 0.2352, "layers": [0.02, 0.025, 0.0005, 0.012, 0.14, 0.0002, 0.025, 0.0125] },
       "placement": {
         "offset_x_m": 0,
         "offset_y_m": -2.7,
@@ -26,6 +27,7 @@
       "role": "roof",
       "kind": "slab",
       "profile_id": "profile-flat-roof",
+      "drawn_for": { "width_m": 1.0, "layers": [0.003, 0.15, 0.0002, 0.018] },
       "placement": {
         "offset_x_m": -0.1,
         "offset_y_m": 0.1712,

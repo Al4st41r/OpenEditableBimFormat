@@ -290,6 +290,99 @@ def check_detail_fit(b, add):
             add("detail-rule-mismatch", rel, f'the junction rule is "{j["rule"]}" but detail "{did}" is drawn for "{rule}"', "/rule")
 
 
+def drawn_for(profile: dict) -> dict:
+    """What a detail member records of its profile when the detail is drawn (#300): the profile's width and the
+    across-size of each layer in assembly order, a band layer's thickness and a region layer's width across the
+    profile (its vertices' x extent). check_detail_drawn_for compares the record with the profile as it is now."""
+    layers = []
+    for layer in profile.get("assembly", []):
+        if layer.get("type") == "region":
+            xs = [v.get("x") for v in layer.get("vertices", []) if isinstance(v, dict) and _num(v.get("x"))]
+            layers.append(round(max(xs) - min(xs), 4) if xs else 0)
+        else:
+            t = layer.get("thickness")
+            layers.append(round(t, 4) if _num(t) else 0)
+    width = profile.get("width")
+    return {"width_m": round(width, 4) if _num(width) else round(sum(layers), 4), "layers": layers}
+
+
+def _mm(values) -> str:
+    return ", ".join(_trim(v * 1000) for v in values)
+
+
+def _same(a, b) -> bool:
+    return _num(a) and _num(b) and round(a, 4) == round(b, 4)
+
+
+THERMAL_KEYS = ("u_value", "thermal_transmittance", "r_value")
+
+
+def check_detail_drawn_for(b, add):
+    """A detail drawn for one build-up still describes it after the profile changes (#300): its layer_ends, placements,
+    clip and regions are numbers worked out from the old widths. Each member may record drawn_for, the profile as it
+    was drawn (see drawn_for); a member whose profile no longer matches the record is stale. A member without the
+    record is not checked. The junctions where the detail is placed are named, and any element using the profile
+    that carries a thermal property (a U-value), which may also be out of date, as information only."""
+    placed: dict = {}
+    for jid in sorted(b["junctions"]):
+        did = b["junctions"][jid].get("detail_id")
+        if isinstance(did, str):
+            placed.setdefault(did, []).append(jid)
+    for did, d in b["details"].items():
+        for i, m in enumerate(d.get("members", [])):
+            rec = m.get("drawn_for") if isinstance(m, dict) else None
+            profile = b["profiles"].get(m.get("profile_id")) if isinstance(rec, dict) else None
+            if not isinstance(profile, dict):
+                continue
+            now = drawn_for(profile)
+            was_w, was_l = rec.get("width_m"), rec.get("layers")
+            stale_w = was_w is not None and not _same(was_w, now["width_m"])
+            stale_l = isinstance(was_l, list) and (len(was_l) != len(now["layers"]) or not all(_same(a, c) for a, c in zip(was_l, now["layers"])))
+            if not (stale_w or stale_l):
+                continue
+            pid = m["profile_id"]
+            was = f"{_trim(was_w)} m wide" if _num(was_w) else "an unrecorded width"
+            if isinstance(was_l, list) and all(_num(v) for v in was_l):
+                was += f" with layers {_mm(was_l)} mm"
+            where = f'placed at {", ".join(placed[did])}' if did in placed else "placed at no junction"
+            msg = (f'member "{m.get("role")}" was drawn for profile "{pid}" {was}; the profile is now {_trim(now["width_m"])} m wide '
+                   f'with layers {_mm(now["layers"])} mm, so the layer_ends, placements, clip and regions of detail "{did}" may describe '
+                   f"the old build-up ({where})")
+            thermal = sorted({(eid, k) for eid, e in b["elements"].items() if e.get("profile_id") == pid
+                              for k in (e.get("properties") or {}) if isinstance(k, str) and any(t in k.lower() for t in THERMAL_KEYS)})
+            if thermal:
+                msg += "; " + ", ".join(f'{k} of "{eid}"' for eid, k in thermal) + " may also need recalculating"
+            add("detail-stale", f"details/{did}.json", msg, _pointer("members", i, "drawn_for"))
+
+
+LAYER_FIELDS = ("layer_ends", "layer_units", "layer_bonds", "layer_starts")
+
+
+def check_detail_layers(b, add):
+    """A detail member's per-layer settings (insertion, layer_ends, layer_units, layer_bonds, layer_starts) name layers
+    by number; after a layer is removed from the profile a number may name no layer (#300), and the setting is
+    ignored."""
+    for did, d in b["details"].items():
+        for i, m in enumerate(d.get("members", [])):
+            profile = b["profiles"].get(m.get("profile_id"))
+            if not isinstance(profile, dict):
+                continue
+            have = [l.get("layer") for l in profile.get("assembly", []) if isinstance(l, dict)]
+            names = ", ".join(str(n) for n in have)
+            refs = []
+            ins = m.get("insertion")
+            if isinstance(ins, dict) and "layer" in ins:
+                refs.append(("insertion", ins["layer"], _pointer("members", i, "insertion", "layer")))
+            for field in LAYER_FIELDS:
+                for k, e in enumerate(m.get(field) or []):
+                    if isinstance(e, dict) and "layer" in e:
+                        refs.append((field, e["layer"], _pointer("members", i, field, k, "layer")))
+            for field, n, ptr in refs:
+                if n not in have:
+                    add("detail-layer-missing", f"details/{did}.json", f'member "{m.get("role")}" {field} names layer {n}, but profile '
+                        f'"{m["profile_id"]}" has layers {names}, so the setting is ignored', ptr)
+
+
 def _membranes(profile: dict, materials: dict) -> dict:
     """material id -> layer name for each membrane layer of a profile (function membrane, or a membrane material)."""
     out = {}
@@ -403,7 +496,8 @@ def check_region_overlaps(b, add):
                         _pointer("geometry", "regions", rj))
 
 
-RULES = (check_openings, check_opening_heights, check_opening_overlaps, check_slab_openings, check_detail_fit, check_membrane_continuity, check_region_overlaps)
+RULES = (check_openings, check_opening_heights, check_opening_overlaps, check_slab_openings, check_detail_fit, check_detail_drawn_for,
+         check_detail_layers, check_membrane_continuity, check_region_overlaps)
 
 
 def check_rules(bundle_dir) -> list:

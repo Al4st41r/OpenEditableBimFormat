@@ -149,7 +149,7 @@ Each edit was made by hand on a copy of each format. Both copies of each edit pa
   - the padstone geometry.
 
   These are things BimDown does not hold.
-- **(b)** In BimDown, one `type_layer.csv` row changes and every wall inherits the new thickness. In OEBF, the profile JSON and its SVG change. **The corner detail and the section detail then still describe a 290 mm wall, and neither `oebf validate` nor `oebf check` reports this (#300).**
+- **(b)** In BimDown, one `type_layer.csv` row changes and every wall inherits the new thickness. In OEBF, the profile JSON and its SVG change. **The corner detail and the section detail then still describe a 290 mm wall, and neither `oebf validate` nor `oebf check` reports this (#300).** Since #300, each detail member records the profile it was drawn for (`drawn_for`), and `oebf check` reports `detail-stale` on both members of the corner detail.
 - **(c)** A door in BimDown is one CSV row. In OEBF it is an opening file, an object file and two entries in `model.json`.
 
 ### 4.3 The Same IFC in Both Importers

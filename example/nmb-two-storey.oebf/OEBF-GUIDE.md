@@ -672,6 +672,7 @@ axes and a level). The detail says *what* (members, drawn regions, parameters).
       "role": "through-wall",
       "kind": "wall",
       "profile_id": "profile-cavity-250",
+      "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] },
       "placement": {
         "offset_x_m": 0,
         "offset_y_m": 0,
@@ -718,6 +719,7 @@ axes and a level). The detail says *what* (members, drawn regions, parameters).
       "role": "butting-wall",
       "kind": "wall",
       "profile_id": "profile-cavity-250",
+      "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] },
       "placement": {
         "offset_x_m": 0,
         "offset_y_m": -0.145,
@@ -890,6 +892,13 @@ Detail fields:
   places. On a slab with `length_m` in a section, the run is across the drawing. For this use only. At a butt or mitre corner of two walls the 3D view cuts
   each layer at its `near_m` end when the detail's members fit the walls; without
   them each layer meets the same layer of the other wall in nested L shapes.
+- `members[].drawn_for` — optional `{ "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] }`:
+  the member's profile as the detail was drawn for it, the profile's width and the
+  thickness of each layer in assembly order (a region layer: its width across the
+  profile), in metres to 0.1 mm. The detail editor writes it on save. When you change a
+  profile's layers, `oebf check` reports `detail-stale` for every detail drawn for the old
+  build-up; check its `layer_ends`, placements, `clip` and regions against the new profile,
+  then set `drawn_for` to the values the message gives.
 - `members[].insertion` — optional `{ "layer": 3, "at": "left-face" }`: put the member's
   insertion point on the left face, centre or right face of that profile layer (eg the
   external face of the blockwork) instead of the profile's own origin.
@@ -1194,7 +1203,14 @@ same format; it exits 1 only on an error. The rules are:
   profile layers differ from every member of that kind in the detail; profiles
   with identical band layers count as the same build-up), `detail-rule-mismatch`
   (the junction's rule differs from the detail's `condition.rule`),
-  `membrane-discontinuous` (an element that is not in the junction's `priority`
+  `detail-stale` (a detail member's `drawn_for` no longer matches its
+  profile's width or layers, so the detail's `layer_ends`, placements, clip
+  and regions may describe the old build-up; the message names the profile,
+  the detail and the junctions where it is placed, and any element using the
+  profile with a U-value property that may also need recalculating),
+  `detail-layer-missing` (a member's `insertion`, `layer_ends`, `layer_units`,
+  `layer_bonds` or `layer_starts` names a layer number its profile does not
+  have), `membrane-discontinuous` (an element that is not in the junction's `priority`
   ends there, and a membrane layer of its profile is in no other element of the
   junction and is not drawn as a region in the junction's detail) and
   `region-overlap` (two regions of one detail overlap by more than 0.01 mm²;

@@ -212,6 +212,79 @@ def test_junction_rule_differs_from_the_detail_condition(bundle):
     assert p.path == CORNER and p.pointer == "/rule" and severity(p.code) == "warning"
 
 
+# ── stale details (#300) ─────────────────────────────────────────────────────
+
+def thicker_insulation(d):
+    """The BimDown review's change (#260): the cavity insulation 75 to 100 mm, the wall 0.290 to 0.315 m."""
+    d["assembly"][1]["thickness"] = 0.1
+    d["width"] = 0.315
+    d["origin"]["x"] = 0.1575
+
+
+def test_examples_record_the_profiles_their_details_were_drawn_for():
+    for name in EXAMPLES:
+        for f in (REPO / "example" / name / "details").glob("*.json"):
+            assert all("drawn_for" in m for m in load(f)["members"]), f
+
+
+def test_detail_drawn_for_a_thinner_wall_is_stale(bundle):
+    edit(bundle / "profiles" / "profile-cavity-250.json", thicker_insulation)
+    ps = find(bundle, "detail-stale")
+    assert [(p.path, p.pointer, severity(p.code)) for p in ps] == [
+        (DETAIL, "/members/0/drawn_for", "warning"), (DETAIL, "/members/1/drawn_for", "warning")]
+    m = ps[0].message
+    assert 'member "through-wall" was drawn for profile "profile-cavity-250" 0.29 m wide with layers 102, 75, 100, 13 mm' in m
+    assert "now 0.315 m wide with layers 102, 100, 100, 13 mm" in m
+    assert 'detail "detail-corner-cavity-butt"' in m
+    assert "placed at junction-ne-corner, junction-nw-corner, junction-se-corner, junction-sw-corner" in m
+    assert 'u_value_W_m2K of "element-wall-east-gf"' in m and "may also need recalculating" in m
+    # the same profile id at every element and member, so the build-up check alone does not see it
+    assert find(bundle, "detail-profile-mismatch") == []
+
+
+def test_restamped_detail_is_no_longer_stale(bundle):
+    edit(bundle / "profiles" / "profile-cavity-250.json", thicker_insulation)
+
+    def restamp(d):
+        for m in d["members"]:
+            m["drawn_for"] = {"width_m": 0.315, "layers": [0.102, 0.1, 0.1, 0.013]}
+    edit(bundle / DETAIL, restamp)
+    assert find(bundle, "detail-stale") == []
+
+
+def test_layer_added_to_the_profile_is_stale(bundle):
+    edit(bundle / "profiles" / "profile-cavity-250.json",
+         lambda d: d["assembly"].append({"layer": 5, "name": "Lining", "material_id": "mat-gypsum-plaster", "thickness": 0.0125, "function": "finish"}))
+    assert len(find(bundle, "detail-stale", DETAIL)) == 2
+
+
+def test_a_section_detail_off_any_junction_is_stale_too(bundle):
+    edit(bundle / "profiles" / "profile-block-leaf-coursed.json", lambda d: d["assembly"][0]["vertices"][1].update(x=0.14))
+    (p,) = find(bundle, "detail-stale")
+    assert p.path == "details/detail-wall-cavity-section.json" and p.pointer == "/members/1/drawn_for"
+    assert "with layers 100 mm" in p.message and "with layers 140 mm" in p.message and "placed at no junction" in p.message
+
+
+def test_member_without_a_record_is_not_checked(bundle):
+    edit(bundle / "profiles" / "profile-cavity-250.json", thicker_insulation)
+    edit(bundle / DETAIL, lambda d: [m.pop("drawn_for") for m in d["members"]])
+    assert find(bundle, "detail-stale") == []
+
+
+def test_stale_record_is_valid_against_the_schema(bundle):
+    edit(bundle / "profiles" / "profile-cavity-250.json", thicker_insulation)
+    assert validate_bundle(bundle) == []
+
+
+def test_layer_end_on_a_removed_layer(bundle):
+    edit(bundle / DETAIL, lambda d: d["members"][0]["layer_ends"].append({"layer": 7, "near_m": 0.1}))
+    edit(bundle / DETAIL, lambda d: d["members"][1]["insertion"].update(layer=9))
+    ps = find(bundle, "detail-layer-missing")
+    assert [(p.pointer, severity(p.code)) for p in ps] == [
+        ("/members/0/layer_ends/4/layer", "warning"), ("/members/1/insertion/layer", "warning")]
+    assert 'member "through-wall" layer_ends names layer 7, but profile "profile-cavity-250" has layers 1, 2, 3, 4' in ps[0].message
+
+
 # ── membranes ────────────────────────────────────────────────────────────────
 
 def add_dpc_to_south_wall(bundle_dir):

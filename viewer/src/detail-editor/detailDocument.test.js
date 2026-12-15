@@ -107,6 +107,12 @@ describe('members', () => {
     expect(rot(45.5)).toBe(45.5);
   });
 
+  test('setMemberProfile drops the record of the old profile (#300)', () => {
+    const d = base(); d.members[0].drawn_for = { width_m: 0.3, layers: [0.3] };
+    expect('drawn_for' in D.setMemberProfile(d, 'a', 'p9').members[0]).toBe(false);
+    expect(D.setMemberProfile(d, 'a', d.members[0].profile_id).members[0].drawn_for).toEqual({ width_m: 0.3, layers: [0.3] });
+  });
+
   test('setMemberProfile and setMemberKind', () => {
     expect(D.setMemberProfile(base(), 'a', 'p9').members[0].profile_id).toBe('p9');
     expect(D.setMemberKind(base(), 'a', 'slab').members[0].kind).toBe('slab');

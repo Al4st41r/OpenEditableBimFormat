@@ -31,6 +31,7 @@ axes and a level). The detail says *what* (members, drawn regions, parameters).
       "role": "through-wall",
       "kind": "wall",
       "profile_id": "profile-cavity-250",
+      "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] },
       "placement": {
         "offset_x_m": 0,
         "offset_y_m": 0,
@@ -77,6 +78,7 @@ axes and a level). The detail says *what* (members, drawn regions, parameters).
       "role": "butting-wall",
       "kind": "wall",
       "profile_id": "profile-cavity-250",
+      "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] },
       "placement": {
         "offset_x_m": 0,
         "offset_y_m": -0.145,
@@ -249,6 +251,13 @@ Detail fields:
   places. On a slab with `length_m` in a section, the run is across the drawing. For this use only. At a butt or mitre corner of two walls the 3D view cuts
   each layer at its `near_m` end when the detail's members fit the walls; without
   them each layer meets the same layer of the other wall in nested L shapes.
+- `members[].drawn_for` — optional `{ "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] }`:
+  the member's profile as the detail was drawn for it, the profile's width and the
+  thickness of each layer in assembly order (a region layer: its width across the
+  profile), in metres to 0.1 mm. The detail editor writes it on save. When you change a
+  profile's layers, `oebf check` reports `detail-stale` for every detail drawn for the old
+  build-up; check its `layer_ends`, placements, `clip` and regions against the new profile,
+  then set `drawn_for` to the values the message gives.
 - `members[].insertion` — optional `{ "layer": 3, "at": "left-face" }`: put the member's
   insertion point on the left face, centre or right face of that profile layer (eg the
   external face of the blockwork) instead of the profile's own origin.

@@ -16,6 +16,7 @@
       "role": "through-wall",
       "kind": "wall",
       "profile_id": "profile-cavity-250",
+      "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] },
       "placement": {
         "offset_x_m": 0,
         "offset_y_m": 0,
@@ -62,6 +63,7 @@
       "role": "butting-wall",
       "kind": "wall",
       "profile_id": "profile-cavity-250",
+      "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] },
       "placement": {
         "offset_x_m": 0,
         "offset_y_m": -0.145,

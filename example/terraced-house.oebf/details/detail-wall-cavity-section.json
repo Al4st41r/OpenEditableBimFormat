@@ -8,12 +8,14 @@
       "role": "outer-leaf",
       "kind": "wall",
       "profile_id": "profile-brick-leaf-coursed",
+      "drawn_for": { "width_m": 0.102, "layers": [0.102] },
       "placement": { "offset_x_m": 0, "offset_y_m": 0, "rotation_deg": 0 }
     },
     {
       "role": "inner-leaf",
       "kind": "wall",
       "profile_id": "profile-block-leaf-coursed",
+      "drawn_for": { "width_m": 0.1, "layers": [0.1] },
       "placement": { "offset_x_m": 0.177, "offset_y_m": 0, "rotation_deg": 0 }
     }
   ],

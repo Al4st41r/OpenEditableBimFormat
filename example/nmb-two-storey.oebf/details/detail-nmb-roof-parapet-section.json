@@ -16,6 +16,7 @@
       "role": "parapet-wall",
       "kind": "wall",
       "profile_id": "profile-nmb-ew-01-gf",
+      "drawn_for": { "width_m": 0.582, "layers": [0.02, 0.065, 0.3, 0.001, 0.012, 0.15, 0.001, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,
@@ -26,6 +27,7 @@
       "role": "roof",
       "kind": "roof",
       "profile_id": "profile-nmb-rf-01",
+      "drawn_for": { "width_m": 1.0, "layers": [0.35, 0.208, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.8,
         "offset_y_m": 0.35,

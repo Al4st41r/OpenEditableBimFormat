@@ -17,6 +17,7 @@
       "role": "wall",
       "kind": "column",
       "profile_id": "profile-nmb-glulam-column",
+      "drawn_for": { "width_m": 0.36, "layers": [0.015, 0.015, 0.3, 0.015, 0.015] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,
@@ -27,6 +28,7 @@
       "role": "upstand",
       "kind": "wall",
       "profile_id": "profile-nmb-upstand-col",
+      "drawn_for": { "width_m": 0.36, "layers": [0.36] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": -0.12,
@@ -38,6 +40,7 @@
       "role": "slab",
       "kind": "slab",
       "profile_id": "profile-nmb-fl-02",
+      "drawn_for": { "width_m": 1.0, "layers": [0.025, 0.095, 0.25, 0.003, 0.205] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,

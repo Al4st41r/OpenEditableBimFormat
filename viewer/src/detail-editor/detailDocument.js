@@ -274,7 +274,9 @@ export function rotateMember(doc, role, degrees) {
 export function setMemberProfile(doc, role, profile_id) {
   if (typeof profile_id !== 'string' || profile_id === '') throw new DetailEditError('A member needs a profile_id');
   const d = clone(doc);
-  d.members[memberIndex(d, role)].profile_id = profile_id;
+  const m = d.members[memberIndex(d, role)];
+  if (m.profile_id !== profile_id) delete m.drawn_for;   // the record described the old profile (#300)
+  m.profile_id = profile_id;
   return d;
 }
 

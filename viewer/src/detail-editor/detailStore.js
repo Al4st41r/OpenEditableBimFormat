@@ -10,6 +10,7 @@ import { validateDetail } from './detailValidate.js';
 import { serializeDetail } from './detailSerializer.js';
 import { listLevels, withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
+import { drawnFor } from '../editor/aiRules.js';
 import { readJsonOr } from '../editor/storageAdapter.js';
 
 export class DetailSaveError extends Error {
@@ -89,11 +90,27 @@ export async function loadDetailContext(adapter) {
   };
 }
 
+/** A copy of the detail whose members record the profiles they are saved against (#300). */
+export function stampDrawnFor(doc, profiles) {
+  if (!profiles || !Array.isArray(doc.members)) return doc;
+  return {
+    ...doc,
+    members: doc.members.map((m) => {
+      const profile = profiles[m.profile_id];
+      if (!profile || typeof profile !== 'object') return m;
+      try { return { ...m, drawn_for: drawnFor(profile) }; } catch { return m; }
+    }),
+  };
+}
+
 /**
  * Validate and write details/<id>.json, and add the id to model.details when
  * it is not listed yet. Nothing is written if validation fails.
  *
- * @param {{ profileIds?: string[], materialIds?: string[] }} [validationCtx]
+ * Each member is stamped with drawn_for, its profile as it is now (#300): saving counts as checking the detail against
+ * the profile. A member whose profile is not in validationCtx.profiles keeps the record it has.
+ *
+ * @param {{ profileIds?: string[], materialIds?: string[], profiles?: Object<string, object> }} [validationCtx]
  * @returns {Promise<{ path: string, modelUpdated: boolean }>}
  */
 export async function saveDetail(adapter, doc, validationCtx) {
@@ -101,7 +118,7 @@ export async function saveDetail(adapter, doc, validationCtx) {
   if (messages.length > 0) throw new DetailSaveError(messages);
 
   const path = `details/${doc.id}.json`;
-  await adapter.writeJson(path, serializeDetail(doc));
+  await adapter.writeJson(path, serializeDetail(stampDrawnFor(doc, validationCtx?.profiles)));
 
   const model = await adapter.readJson('model.json');
   let modelUpdated = false;

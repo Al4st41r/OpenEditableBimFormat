@@ -66,6 +66,7 @@ export function serializeDetail(doc) {
   out.members = (doc.members ?? []).map((m) => {
     const o = {
       role: m.role, kind: m.kind, profile_id: m.profile_id,
+      ...(m.drawn_for ? { drawn_for: structuredClone(m.drawn_for) } : {}),
       placement: {
         offset_x_m: m.placement?.offset_x_m, offset_y_m: m.placement?.offset_y_m, rotation_deg: m.placement?.rotation_deg,
       },

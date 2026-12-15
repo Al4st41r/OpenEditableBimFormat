@@ -16,6 +16,7 @@
       "role": "through-wall",
       "kind": "wall",
       "profile_id": "profile-nmb-ew-01-gf",
+      "drawn_for": { "width_m": 0.582, "layers": [0.02, 0.065, 0.3, 0.001, 0.012, 0.15, 0.001, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,
@@ -26,6 +27,7 @@
       "role": "floor",
       "kind": "slab",
       "profile_id": "profile-nmb-fl-01",
+      "drawn_for": { "width_m": 1.0, "layers": [0.02, 0.02, 0.035, 0.008, 0.14, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.293,
         "offset_y_m": 0.0,

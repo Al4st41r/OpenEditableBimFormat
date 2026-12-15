@@ -62,7 +62,14 @@ same format; it exits 1 only on an error. The rules are:
   profile layers differ from every member of that kind in the detail; profiles
   with identical band layers count as the same build-up), `detail-rule-mismatch`
   (the junction's rule differs from the detail's `condition.rule`),
-  `membrane-discontinuous` (an element that is not in the junction's `priority`
+  `detail-stale` (a detail member's `drawn_for` no longer matches its
+  profile's width or layers, so the detail's `layer_ends`, placements, clip
+  and regions may describe the old build-up; the message names the profile,
+  the detail and the junctions where it is placed, and any element using the
+  profile with a U-value property that may also need recalculating),
+  `detail-layer-missing` (a member's `insertion`, `layer_ends`, `layer_units`,
+  `layer_bonds` or `layer_starts` names a layer number its profile does not
+  have), `membrane-discontinuous` (an element that is not in the junction's `priority`
   ends there, and a membrane layer of its profile is in no other element of the
   junction and is not drawn as a region in the junction's detail) and
   `region-overlap` (two regions of one detail overlap by more than 0.01 mm²;
