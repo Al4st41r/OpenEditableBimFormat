@@ -25,6 +25,7 @@ Runs an MCP server (stdio transport) over an OEBF bundle folder, so an MCP clien
 Writes are staged and validated; the client calls the commit tool to write them to disk.
 
   <bundle-folder>  a folder holding model.json or manifest.json, eg example/terraced-house.oebf
+                   The undo history is kept beside it, in .oebf-history/<name>.undo.json (git-ignored).
   --help           show this message
 `;
 
@@ -73,9 +74,11 @@ let server;
 try {
   const { createBundleMcp } = await vite.ssrLoadModule('/src/mcp/bundleMcp.js');
   const { createNodeFolderAdapter } = await vite.ssrLoadModule('/src/mcp/nodeFolderAdapter.js');
+  const { createNodeHistoryStore } = await vite.ssrLoadModule('/src/mcp/nodeHistoryStore.js');
   const { parseErrorReply } = await vite.ssrLoadModule('/src/mcp/mcpProtocol.js');
   const adapter = createNodeFolderAdapter(bundleDir);
-  server = { mcp: createBundleMcp({ adapter, name: adapter.name }), parseErrorReply };
+  const history = createNodeHistoryStore(bundleDir);
+  server = { mcp: createBundleMcp({ adapter, name: adapter.name, history }), parseErrorReply };
 } catch (err) {
   process.stderr.write(`oebf-mcp: could not load the server: ${err?.stack ?? err}\n`);
   await shutdown(1);

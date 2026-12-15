@@ -3,8 +3,12 @@
  *
  * The palette's five tools (aiTools.js) work on a staging store over the bundle: writes are validated and held in
  * memory. `commit` writes them all to the bundle as one undo step, after checking that no staged file has changed on
- * disk since it was read. `undo` and `redo` act on the commits of this server session; `discard` drops what is
- * staged; `validate` reports on one file or the whole staged bundle.
+ * disk since it was read. `undo` and `redo` act on the commits recorded in the undo history; `discard` drops what
+ * is staged; `validate` reports on one file or the whole staged bundle.
+ *
+ * The journal records the bytes each file held, so undo puts a file back exactly as it was laid out. With a
+ * `history` store the steps are loaded on the first call and saved after each change, so they outlive the process
+ * (nodeHistoryStore.js keeps them in a git-ignored file beside the bundle).
  *
  * No node: imports, so the tests can run it over a MemoryAdapter as well as a folder. aiValidate.js needs Vite
  * (import.meta.glob), so this module is loaded through Vite: Vitest, or ssrLoadModule in scripts/mcp/oebf-mcp.mjs.
@@ -64,7 +68,8 @@ const OWN_TOOLS = [
   },
   {
     name: 'undo',
-    description: 'Reverse the last commit made through this server, putting back the files it wrote. Refused while '
+    description: 'Reverse the last commit made through this server (in this or an earlier run), putting back the files it '
+      + 'wrote exactly as they were. Refused while '
       + 'changes are staged (commit or discard them first), or if those files have been changed on disk since.',
     inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
@@ -88,7 +93,8 @@ export const INSTRUCTIONS = [
   'Read OEBF-GUIDE.md first (read_entity "OEBF-GUIDE.md"): it explains the entities, ids and units (metres).',
   'write_entity, delete_entity and apply only stage changes. Each is validated against the schemas and the bundle\'s '
     + 'cross-references, and refused if it would introduce a problem. Call validate to review what is staged, then '
-    + 'commit to write it to disk (one undo step), or discard to drop it. undo and redo act on this session\'s commits.',
+    + 'commit to write it to disk (one undo step), or discard to drop it. undo and redo act on the commits '
+    + 'made through this server, including those of earlier runs.',
 ].join('\n');
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -128,11 +134,34 @@ function rewordResult(toolName, r) {
  * @param {object} o
  * @param {object} o.adapter - the bundle: readJson, readRaw, writeJson, writeRaw, deleteFile, listDir
  * @param {string} [o.name] - shown in serverInfo
+ * @param {{ load(): Promise<object|null>, save(state: object): Promise<void> }} [o.history] - keeps the undo history
+ *   between server runs; without it the history ends with the process
  */
-export function createBundleMcp({ adapter, name }) {
+export function createBundleMcp({ adapter, name, history }) {
   const store = createStagingStore(adapter);
   const journal = createJournal();
-  const writer = journalled(adapter, journal);
+  const writer = journalled(adapter, journal, { raw: true });
+
+  // The undo history from an earlier run, loaded once before the first tool runs. An unreadable file starts afresh.
+  let historyLoaded = null;
+  const loadHistory = () => {
+    historyLoaded ??= (async () => {
+      if (!history) return;
+      try {
+        const state = await history.load();
+        if (state) journal.load(state);
+      } catch (err) {
+        console.error(`oebf mcp: the undo history could not be read, so it starts empty: ${err?.message ?? err}`);
+      }
+    })();
+    return historyLoaded;
+  };
+  /** Save the undo history; '' when saved (or nothing keeps it), else a sentence for the reply. */
+  async function saveHistory() {
+    if (!history) return '';
+    try { await history.save(journal.toJSON()); return ''; }
+    catch (err) { return `\nThe undo history could not be saved (${err?.message ?? err}); it lasts until the server stops.`; }
+  }
 
   // Problems the bundle on disk has, worked out when first needed after each change on disk.
   let baselinePromise = null;
@@ -231,7 +260,8 @@ export function createBundleMcp({ adapter, name }) {
         try { await writer.restore(ops); }
         catch (e) { rollback = ` Putting back the files already written also failed (${e.message}); check the bundle.`; }
         journal.clear();
-        rollback += ' The undo history of this session was cleared.';
+        rollback += ' The undo history was cleared.';
+        rollback += (await saveHistory()).replace('\n', ' ');
       }
       diskChanged();
       return fail(`The commit failed and the files written were put back: ${err.message}.${rollback} The changes are still staged.`);
@@ -247,7 +277,7 @@ export function createBundleMcp({ adapter, name }) {
     lines.push(problems.length
       ? `The bundle on disk has ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problemLines(problems, Infinity)}`
       : 'The bundle on disk has no problems.');
-    return ok(lines.join('\n'));
+    return ok(lines.join('\n') + await saveHistory());
   }
 
   /** undo or redo: restore a journal step, if the files still hold what that step left. */
@@ -268,8 +298,9 @@ export function createBundleMcp({ adapter, name }) {
     }
     try { await writer.restore(ops); }
     finally { diskChanged(); }
+    const saveNote = await saveHistory();
     const files = ops.map((op) => `- ${op.path} (${op.content === null ? 'removed' : op.expected === null ? 'added' : 'rewritten'})`);
-    return ok(`${which === 'undo' ? 'Undid' : 'Redid'} "${label}". Files ${which === 'undo' ? 'restored' : 'written'}:\n${files.join('\n')}`);
+    return ok(`${which === 'undo' ? 'Undid' : 'Redid'} "${label}". Files ${which === 'undo' ? 'restored' : 'written'}:\n${files.join('\n')}${saveNote}`);
   }
 
   async function discard() {
@@ -282,6 +313,7 @@ export function createBundleMcp({ adapter, name }) {
   const own = { validate, commit, undo: () => step('undo'), redo: () => step('redo'), discard };
 
   async function run(toolName, args) {
+    await loadHistory();
     // nothing staged: read the disk afresh, so edits made outside this server are seen
     if (stagedCount() === 0) diskChanged();
     if (Object.hasOwn(own, toolName)) {

@@ -12,6 +12,10 @@
  * step and its undo puts all of them back (#230). `idle()` waits for the tracked actions to finish.
  *
  * No DOM and no adapter specifics: contents are strings (null for "no file").
+ *
+ * By default a JSON file is recorded as parsed content in 2-space layout. `journalled(inner, journal, { raw: true })`
+ * records the bytes the file held instead, so undo puts back a file laid out in any way exactly as it was (the MCP
+ * server, #283). `toJSON()` and `load()` let the steps be kept between sessions.
  */
 
 import { isNotFound } from './storageAdapter.js';
@@ -96,6 +100,37 @@ export function createJournal(limit = 100) {
       return [...step].map(([path, c]) => ({ path, content: c.after, expected: c.before }));
     },
 
+    /**
+     * The undo and redo steps as plain data, for keeping them in a file: `{ undo, redo }`, each a list of steps, a
+     * step a list of `[path, { before, after }]`, oldest first.
+     */
+    toJSON() {
+      const out = (stack) => stack.map((step) => [...step].map(([path, c]) => [path, { before: c.before, after: c.after }]));
+      return { undo: out(undoStack), redo: out(redoStack) };
+    },
+
+    /**
+     * Replace the steps with ones from `toJSON()`. Throws, changing nothing, when `state` is not in that shape.
+     * @param {{ undo: Array, redo: Array }} state
+     */
+    load(state) {
+      const text = (v) => v === null || typeof v === 'string';
+      const steps = (list) => {
+        if (!Array.isArray(list)) throw new Error('undo history: expected a list of steps');
+        return list.map((step) => {
+          if (!Array.isArray(step) || step.length === 0) throw new Error('undo history: a step must list its files');
+          return new Map(step.map((entry) => {
+            const [path, c] = Array.isArray(entry) ? entry : [];
+            if (typeof path !== 'string' || !c || !text(c.before) || !text(c.after)) throw new Error('undo history: a file entry is not { before, after }');
+            return [path, { before: c.before, after: c.after }];
+          }));
+        });
+      };
+      const u = steps(state?.undo);
+      const r = steps(state?.redo);
+      undoStack = u.slice(-limit); redoStack = r; fresh = true; revision = 0; saved = 0; changed();
+    },
+
     /** Forget everything (a different bundle was opened). */
     clear() { undoStack = []; redoStack = []; fresh = true; revision = 0; saved = 0; changed(); },
 
@@ -162,13 +197,20 @@ export function pathOnlyRefresh(ops, ownedPaths) {
 /**
  * An adapter that behaves like `inner` and records every write and delete in `journal`. `restore(ops)` writes a list
  * from journal.undo() or journal.redo() straight to `inner`, without recording it.
+ *
+ * With `raw`, every file is recorded as the text it holds, read back after each write, and restored with writeRaw,
+ * so undo and redo are byte-exact. Without it, JSON is recorded and restored as content in 2-space layout.
+ *
+ * @param {object} inner
+ * @param {ReturnType<typeof createJournal>} journal
+ * @param {{ raw?: boolean }} [opts]
  */
-export function journalled(inner, journal) {
+export function journalled(inner, journal, { raw = false } = {}) {
   // What a file holds before a write: null only when it is not there. Any other failure (a server error) fails the
   // write, since recording it as 'no file' would make undo delete a file that existed (#142).
   const read = async (path) => {
     try {
-      if (!isJson(path)) return await inner.readRaw(path);
+      if (raw || !isJson(path)) return await inner.readRaw(path);
       try { return JSON.stringify(await inner.readJson(path), null, 2); }
       catch (err) { if (err instanceof SyntaxError) return await inner.readRaw(path); throw err; }   // kept as it was
     } catch (err) {
@@ -181,12 +223,12 @@ export function journalled(inner, journal) {
   a.writeJson = async (path, data) => {
     const before = await read(path);
     await inner.writeJson(path, data);
-    journal.record({ path, before, after: JSON.stringify(data, null, 2) });
+    journal.record({ path, before, after: raw ? await read(path) : JSON.stringify(data, null, 2) });
   };
   a.writeRaw = async (path, text) => {
     const before = await read(path);
     await inner.writeRaw(path, text);
-    journal.record({ path, before, after: text });
+    journal.record({ path, before, after: raw ? await read(path) : text });
   };
   a.deleteFile = async (path) => {
     const before = await read(path);
@@ -199,7 +241,7 @@ export function journalled(inner, journal) {
       if (inner.revert && expected !== undefined) { await inner.revert(path, content, expected); continue; }
       if (content === null) {
         try { await inner.deleteFile(path); } catch (err) { if (!isNotFound(err)) throw err; }   // already gone
-      } else if (isJson(path) && parses(content)) await inner.writeJson(path, JSON.parse(content));
+      } else if (!raw && isJson(path) && parses(content)) await inner.writeJson(path, JSON.parse(content));
       else await inner.writeRaw(path, content);
     }
   };

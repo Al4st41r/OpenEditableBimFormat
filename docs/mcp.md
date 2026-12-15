@@ -33,7 +33,7 @@ Stdout carries only protocol messages. Warnings, eg ajv's note about the `date` 
 | `apply` | Runs commands from `spec/commands.json` and keeps `model.json` in step. All commands stage, or none do. |
 | `validate` | Without `path`: lists the staged files, problems the changes add or fix, and problems the bundle already had. With `path`: checks one staged file. |
 | `commit` | Writes every staged change to disk as one undo step and replies with the files written and the problems found on disk afterwards. |
-| `undo`, `redo` | Undo or redo the last commit made in this server session. |
+| `undo`, `redo` | Undo or redo the last commit made through the server, in this run or an earlier one. |
 | `discard` | Drops every staged change. |
 
 The first five are the palette's tools (`viewer/src/editor/aiTools.js`). The descriptions differ only where the palette says the user confirms a diff.
@@ -44,7 +44,8 @@ The first five are the palette's tools (`viewer/src/editor/aiTools.js`). The des
 - **Conflicts.** Before writing, `commit` reads each staged file again from disk. If a file has changed since the server read it, eg it was saved in the editor, nothing is written and the reply names the files. `undo` and `redo` make the same check.
 - **One step.** A commit is recorded in the editor's undo journal (`editJournal.js`) as one step. If a write fails partway through, the files already written are put back and the changes stay staged.
 - **Outside edits.** With nothing staged, the server reads the bundle afresh on each call, so edits made elsewhere are seen.
-- **Undo history.** The history lives in the server process and ends when it stops. Undo restores JSON as equal content in 2-space layout, so a file that was laid out differently can come back reformatted.
+- **Byte-exact undo.** The journal records the text each file held before and after a commit, not its parsed JSON. Undo puts a file back exactly as it was, so a file laid out in another way, eg the example's `model.json`, is not reformatted. Redo writes the files as the commit left them.
+- **Undo history.** The history is kept in `.oebf-history/<name>.undo.json` beside the bundle folder, so it survives a server restart. The `.oebf-history` folder holds a `.gitignore` of `*`, so the history is never committed. It is outside the bundle, so it is not packed or validated. The file names the bundle folder it belongs to; a history for another folder is ignored, and a file that cannot be read starts an empty history. The conflict check still applies: undo refuses if a file has changed on disk since the commit. Undoing everything removes the file.
 
 ## Command Line Equivalent
 
@@ -58,6 +59,7 @@ The first five are the palette's tools (`viewer/src/editor/aiTools.js`). The des
 | Tools, staging, commit and journal | `viewer/src/mcp/bundleMcp.js` |
 | JSON-RPC handling | `viewer/src/mcp/mcpProtocol.js`, shared with the AI evaluation server `viewer/scripts/ai-eval/mcpServer.js` |
 | Folder adapter | `viewer/src/mcp/nodeFolderAdapter.js` |
+| Undo history file | `viewer/src/mcp/nodeHistoryStore.js` |
 | Python launcher | `oebf mcp` in `ifc-tools/src/oebf/cli.py` |
 | Tests | `viewer/src/mcp/*.test.js`, `ifc-tools/tests/test_cli.py` |
 

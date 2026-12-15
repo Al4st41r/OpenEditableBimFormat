@@ -290,3 +290,90 @@ describe('journal.track: an add is one step with its model.json entry (#230)', (
     expect(seen).toEqual(['grids/g.json', null]);
   });
 });
+
+describe('raw journal and persisted steps (#283)', () => {
+  const FOUR = `${JSON.stringify({ a: 1, b: [1, 2] }, null, 4)}`;   // 4-space layout, no final newline
+  const ONE_LINE = '{"a":1,"b":[1,2]}\n';
+
+  it('raw mode records and restores the exact bytes of a JSON file', async () => {
+    for (const layout of [FOUR, ONE_LINE]) {
+      const inner = new MemoryAdapter(new Map([['paths/p.json', layout]]), 'b');
+      const j = createJournal();
+      const a = journalled(inner, j, { raw: true });
+      j.begin();
+      await a.writeJson('paths/p.json', { a: 2 });
+      await a.writeJson('paths/new.json', { n: 1 });
+      expect(await inner.readRaw('paths/p.json')).toBe('{\n  "a": 2\n}');
+      await a.restore(j.undo());
+      expect(await inner.readRaw('paths/p.json')).toBe(layout);
+      await expect(inner.readRaw('paths/new.json')).rejects.toThrow();
+      await a.restore(j.redo());
+      expect(await inner.readRaw('paths/p.json')).toBe('{\n  "a": 2\n}');
+    }
+  });
+
+  it('without raw, a JSON file comes back in 2-space layout (the default is unchanged)', async () => {
+    const inner = new MemoryAdapter(new Map([['p.json', FOUR]]), 'b');
+    const j = createJournal();
+    const a = journalled(inner, j);
+    j.begin();
+    await a.writeJson('p.json', { a: 2 });
+    await a.restore(j.undo());
+    expect(await inner.readRaw('p.json')).toBe(JSON.stringify({ a: 1, b: [1, 2] }, null, 2));
+  });
+
+  it('toJSON and load round trip: undo and redo work on a new journal', async () => {
+    const inner = new MemoryAdapter(new Map([['p.json', FOUR]]), 'b');
+    const j1 = createJournal();
+    const a1 = journalled(inner, j1, { raw: true });
+    j1.begin(); await a1.writeJson('p.json', { a: 2 });
+    j1.begin(); await a1.writeJson('p.json', { a: 3 });
+    j1.undo();   // one undo step and one redo step
+    const state = JSON.parse(JSON.stringify(j1.toJSON()));
+    expect(state.undo).toHaveLength(1);
+    expect(state.redo).toHaveLength(1);
+    expect(state.undo[0][0][0]).toBe('p.json');
+
+    const j2 = createJournal();
+    j2.load(state);
+    expect(j2.canUndo()).toBe(true);
+    expect(j2.canRedo()).toBe(true);
+    expect(j2.toJSON()).toEqual(state);
+    const a2 = journalled(inner, j2, { raw: true });
+    await a2.restore(j2.redo());
+    expect(JSON.parse(await inner.readRaw('p.json'))).toEqual({ a: 3 });
+    await a2.restore(j2.undo());
+    await a2.restore(j2.undo());
+    expect(await inner.readRaw('p.json')).toBe(FOUR);
+    expect(j2.canUndo()).toBe(false);
+  });
+
+  it('load rejects a malformed state and leaves the existing steps alone', () => {
+    const j = createJournal();
+    j.begin(); j.record({ path: 'a', before: null, after: '1' });
+    j.begin(); j.record({ path: 'b', before: null, after: '2' });
+    j.undo();
+    const before = j.toJSON();
+    const bad = [
+      null, {}, { undo: 'x', redo: [] }, { undo: [], redo: null },
+      { undo: [[]], redo: [] },
+      { undo: [[['a', { before: 1, after: null }]]], redo: [] },
+      { undo: [], redo: [[['a', { before: null }]]] },
+      { undo: [[[7, { before: null, after: 'x' }]]], redo: [] },
+      { undo: [[['ok', { before: null, after: 'x' }]]], redo: [[['a']]] },   // good undo, bad redo: nothing changes
+    ];
+    for (const state of bad) expect(() => j.load(state), JSON.stringify(state)).toThrow(/undo history/);
+    expect(j.toJSON()).toEqual(before);
+    expect(j.canRedo()).toBe(true);
+  });
+
+  it('load keeps only the last `limit` undo steps and resets the unsaved flag', () => {
+    const j = createJournal(2);
+    const step = (v) => [['a', { before: null, after: v }]];
+    j.begin(); j.record({ path: 'z', before: null, after: '1' });
+    expect(j.isDirty()).toBe(true);
+    j.load({ undo: [step('1'), step('2'), step('3')], redo: [] });
+    expect(j.isDirty()).toBe(false);
+    expect(j.toJSON().undo.map((s) => s[0][1].after)).toEqual(['2', '3']);
+  });
+});

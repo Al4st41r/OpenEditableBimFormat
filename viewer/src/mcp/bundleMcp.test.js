@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createBundleMcp, BUNDLE_MCP_TOOLS } from './bundleMcp.js';
 import { createNodeFolderAdapter } from './nodeFolderAdapter.js';
 import { MemoryAdapter } from '../editor/storageAdapter.js';
+import { createNodeHistoryStore } from './nodeHistoryStore.js';
 
 const EXAMPLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../example/terraced-house.oebf');
 
@@ -265,5 +266,115 @@ describe('bundleMcp over a MemoryAdapter', () => {
     expect(files.has('elements/element-wall-garden.json')).toBe(false);
     expect((await m.call('commit')).isError).toBe(false);
     expect(files.has('elements/element-wall-garden.json')).toBe(true);
+  });
+});
+
+describe('bundleMcp undo history (#283)', () => {
+  let parent;
+  let bundle;
+  const open = () => {
+    const history = createNodeHistoryStore(bundle);
+    return { history, mcp: createBundleMcp({ adapter: createNodeFolderAdapter(bundle), history }) };
+  };
+  const commitGardenWall = async (m) => {
+    expect((await m.call('apply', { commands: ADD_GARDEN_WALL })).isError).toBe(false);
+    const c = await m.call('commit');
+    expect(c.isError).toBe(false);
+    return c;
+  };
+
+  beforeEach(() => {
+    // the bundle sits in its own parent so that .oebf-history lands in a temp folder that is removed afterwards
+    parent = fs.mkdtempSync(path.join(os.tmpdir(), 'oebf-mcp-hist-'));
+    bundle = path.join(parent, 'house.oebf');
+    fs.cpSync(EXAMPLE, bundle, { recursive: true });
+  });
+  afterEach(() => fs.rmSync(parent, { recursive: true, force: true }));
+
+  it('undo after a commit restores model.json byte for byte, whatever its layout', async () => {
+    const file = path.join(bundle, 'model.json');
+    // a layout the commit will not reproduce: four spaces, no final newline
+    const odd = JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')), null, 4);
+    fs.writeFileSync(file, odd);
+    const { mcp: m } = open();
+    await commitGardenWall(m);
+    expect(fs.readFileSync(file, 'utf8')).not.toBe(odd);
+    expect((await m.call('undo')).isError).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe(odd);
+    expect(fs.existsSync(path.join(bundle, 'elements/element-wall-garden.json'))).toBe(false);
+  });
+
+  it('writes the history beside the bundle with a .gitignore, and nothing inside the bundle', async () => {
+    const { mcp: m, history } = open();
+    const before = tree(bundle);
+    await commitGardenWall(m);
+    expect(history.file).toBe(path.join(parent, '.oebf-history', 'house.oebf.undo.json'));
+    expect(fs.existsSync(history.file)).toBe(true);
+    expect(fs.readFileSync(path.join(parent, '.oebf-history', '.gitignore'), 'utf8')).toBe('*\n');
+    expect([...tree(bundle).keys()].filter((p) => !before.has(p)).sort()).toEqual(['elements/element-wall-garden.json', 'paths/path-wall-garden.json']);
+  });
+
+  it('a second server over the same folder can undo a commit of the first, and redo it', async () => {
+    const first = open().mcp;
+    await commitGardenWall(first);
+    const committed = tree(bundle);
+
+    const second = open().mcp;
+    const u = await second.call('undo');
+    expect(u.isError).toBe(false);
+    expect(u.content).toMatch(/element-wall-garden\.json \(removed\)/);
+    expectSameBundle(tree(bundle), original);
+    for (const [p, text] of tree(bundle)) if (p !== 'model.json') expect(text, p).toBe(original.get(p));
+
+    // a third server sees the redo step the second saved
+    const third = open().mcp;
+    const r = await third.call('redo');
+    expect(r.isError).toBe(false);
+    expectSameBundle(tree(bundle), committed);
+    expect((await third.call('redo')).content).toBe('Nothing to redo.');
+  });
+
+  it('keeps the redo step in the history file after an undo', async () => {
+    const { mcp: m, history } = open();
+    await commitGardenWall(m);
+    await m.call('undo');
+    expect(JSON.parse(fs.readFileSync(history.file, 'utf8')).redo).toHaveLength(1);
+  });
+
+  it('starts with an empty history, not a failure, when the history file is corrupt', async () => {
+    const { history } = open();
+    fs.mkdirSync(path.dirname(history.file), { recursive: true });
+    fs.writeFileSync(history.file, '{ this is not json');
+    const errors = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...a) => errors.push(a.join(' ')));
+    try {
+      const m = open().mcp;
+      const u = await m.call('undo');
+      expect(u.isError).toBe(false);
+      expect(u.content).toBe('Nothing to undo.');
+      expect(errors.join('\n')).toMatch(/undo history could not be read/);
+      // it still works, and the next commit replaces the bad file
+      await commitGardenWall(m);
+      expect(JSON.parse(fs.readFileSync(history.file, 'utf8')).undo).toHaveLength(1);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('ignores a history file that belongs to another bundle', async () => {
+    const { history } = open();
+    await commitGardenWall(open().mcp);
+    const data = JSON.parse(fs.readFileSync(history.file, 'utf8'));
+    fs.writeFileSync(history.file, JSON.stringify({ ...data, bundle: '/elsewhere/house.oebf' }));
+    expect((await open().mcp.call('undo')).content).toBe('Nothing to undo.');
+  });
+
+  it('a failure to save the history is noted in the reply but the commit still succeeds', async () => {
+    const failing = { load: async () => null, save: async () => { throw new Error('disk full'); } };
+    const m = createBundleMcp({ adapter: createNodeFolderAdapter(bundle), history: failing });
+    const c = await commitGardenWall(m);
+    expect(c.content).toMatch(/undo history could not be saved \(disk full\)/);
+    expect(fs.existsSync(path.join(bundle, 'elements/element-wall-garden.json'))).toBe(true);
+    const u = await m.call('undo');
+    expect(u.isError).toBe(false);
+    expect(u.content).toMatch(/could not be saved/);
   });
 });
