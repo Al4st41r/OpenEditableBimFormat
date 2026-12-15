@@ -199,6 +199,17 @@ def test_region_wholly_inside_another_is_exempt(bundle):
     assert find(bundle, "region-overlap") == []
 
 
+def test_regions_with_different_priorities_are_exempt(bundle):
+    # #293: a stated priority says which region owns the shared area, eg a bracket crossing the edge of a leaf
+    bracket = dict(square(0.02, 0.02), priority=1)
+    set_regions(bundle, [square(0, 0), bracket])
+    assert find(bundle, "region-overlap") == []
+    set_regions(bundle, [dict(square(0, 0), priority=2), dict(square(0.02, 0.02), priority=2)])
+    assert len(find(bundle, "region-overlap")) == 1
+    set_regions(bundle, [dict(square(0, 0), priority=0), square(0.02, 0.02)])
+    assert len(find(bundle, "region-overlap")) == 1
+
+
 def test_membrane_region_is_exempt(bundle):
     lib = bundle / "materials" / "library.json"
     edit(lib, lambda d: d["materials"][0].update(category="membrane"))
@@ -346,3 +357,26 @@ def test_warnings_alone_exit_zero():
     doc = json.loads(r.output)
     assert r.exit_code == 0 and doc["ok"] is True and doc["errors"] == 0
     assert doc["warnings"] >= 1
+
+
+# #293: every warning left on the NMB example was reviewed and accepted; the reason is in the junction's description.
+NMB_ACCEPTED = {
+    ("detail-profile-mismatch", "junctions/junction-balcony-connection-plan-2-ff.json", "/elements/1"),
+    ("detail-profile-mismatch", "junctions/junction-balcony-connection-section-3-ff.json", "/elements/1"),
+    ("detail-profile-mismatch", "junctions/junction-core-floor-plan-clt-3-ff.json", "/elements/0"),
+    ("detail-profile-mismatch", "junctions/junction-core-floor-plan-clt-3-ff.json", "/elements/1"),
+    ("detail-profile-mismatch", "junctions/junction-pen-internal-plan-3-ff.json", "/elements/0"),
+    ("detail-profile-mismatch", "junctions/junction-pen-internal-plan-3-ff.json", "/elements/1"),
+    ("detail-profile-mismatch", "junctions/junction-roof-rwp-south.json", "/elements/0"),
+    ("detail-profile-mismatch", "junctions/junction-roof-rwp-south.json", "/elements/1"),
+    ("detail-profile-mismatch", "junctions/junction-roof-svp-riser.json", "/elements/0"),
+    ("detail-profile-mismatch", "junctions/junction-roof-svp-riser.json", "/elements/1"),
+}
+
+
+def test_nmb_example_has_only_the_accepted_warnings():
+    nmb = REPO / "example" / "nmb-two-storey.oebf"
+    got = {(p.code, p.path, p.pointer) for p in check_rules(nmb)}
+    assert got == NMB_ACCEPTED
+    for _, path, _ in NMB_ACCEPTED:
+        assert "Accepted check warning (#293)" in load(nmb / path)["description"]

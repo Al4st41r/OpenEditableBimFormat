@@ -119,7 +119,8 @@
             "x": -0.6,
             "y": -0.158
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-balcony-frame",

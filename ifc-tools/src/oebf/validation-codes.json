@@ -57,6 +57,6 @@
     "detail-profile-mismatch": { "severity": "warning", "tier": "rules", "hint": "Assign a detail drawn for this build-up, or change the detail member's profile_id to a profile with the same layers." },
     "detail-rule-mismatch":    { "severity": "warning", "tier": "rules", "hint": "Set the junction's rule to the detail's condition.rule, or assign a detail drawn for this rule." },
     "membrane-discontinuous":  { "severity": "warning", "tier": "rules", "hint": "Give the other element a layer in the same membrane material, put the element in priority if it runs through, or draw a region in the membrane material in the junction's detail." },
-    "region-overlap":          { "severity": "warning", "tier": "rules", "hint": "Redraw one region so it stops at the other's edge, or remove the duplicate region." }
+    "region-overlap":          { "severity": "warning", "tier": "rules", "hint": "Redraw one region so it stops at the other's edge, remove the duplicate region, or give the region that owns the shared area a higher priority when the overlap is deliberate." }
   }
 }

@@ -2,7 +2,7 @@
   "$schema": "oebf://schema/0.1/junction",
   "id": "junction-pen-internal-plan-3-ff",
   "type": "Junction",
-  "description": "Services boxed in at the grid line 3 CLT wall, plan, y = 4.5 m",
+  "description": "Services boxed in at the grid line 3 CLT wall, plan, y = 4.5 m. Accepted check warning (#293): the NMB detail is drawn for NMB-IW-03-A walls, which this model does not have; it is shown on the grid line 3 CLT wall (NMB-IW-01-A) to demonstrate it, so the wall build-up differs.",
   "elements": [
     "element-wall-clt-3-ff",
     "element-wall-clt-3-gf"

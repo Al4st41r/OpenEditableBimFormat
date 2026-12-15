@@ -357,7 +357,8 @@
             "x": 0.096,
             "y": -0.217
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-steel-bracket",
@@ -378,7 +379,8 @@
             "x": -0.2,
             "y": -0.217
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-gap-sealer",

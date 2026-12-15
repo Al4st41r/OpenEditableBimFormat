@@ -5,7 +5,7 @@
   "description": "Glulam column north, FF (303)",
   "ifc_type": "IfcColumn",
   "path_id": "path-column-north-ff",
-  "profile_id": "profile-nmb-glulam-column",
+  "profile_id": "profile-nmb-glulam-column-ew",
   "sweep_mode": "perpendicular",
   "cap_start": "flat",
   "cap_end": "flat",

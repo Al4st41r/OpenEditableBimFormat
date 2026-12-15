@@ -100,7 +100,9 @@ describe('NMB sections: a reference floor stops at the wall faces (#279)', () =>
     const d = sections.find((x) => x.id === id);
     const wall = d.members.find((m) => m.draw !== false);
     const wx = buildMemberShapes(wall, profiles[wall.profile_id], { plane: 'section' }).bounds;
-    const refs = buildCanvasModel(d, { profiles }).primitives.filter((p) => p.reference);
+    // the floor's reference outline; a reference upstand under the wall (#293) is not a floor
+    const floors = new Set(d.members.filter((m) => m.kind === 'slab' && m.draw === false).map((m) => m.role));
+    const refs = buildCanvasModel(d, { profiles }).primitives.filter((p) => p.reference && floors.has(p.ref.role));
     expect(refs.length).toBeGreaterThan(0);
     for (const p of refs) {
       expect(p.outline, p.id).toBeDefined();

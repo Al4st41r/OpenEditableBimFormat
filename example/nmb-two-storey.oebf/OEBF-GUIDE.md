@@ -1138,7 +1138,9 @@ same format; it exits 1 only on an error. The rules are:
   junction and is not drawn as a region in the junction's detail) and
   `region-overlap` (two regions of one detail overlap by more than 0.01 mm²;
   a region wholly inside another is drawn on top and is exempt, as are
-  regions of a membrane material, as membranes are drawn on top).
+  regions of a membrane material, as membranes are drawn on top, and two
+  regions with different `priority` values, as the higher one owns the
+  shared area by design, eg a bracket that crosses the edge of a leaf).
 
 The browser checks (AI palette, `oebf mcp`) do not run these rules yet.
 

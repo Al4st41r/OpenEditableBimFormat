@@ -2,7 +2,7 @@
   "$schema": "oebf://schema/0.1/junction",
   "id": "junction-balcony-connection-plan-2-ff",
   "type": "Junction",
-  "description": "Balcony connection at the grid line 2 CLT wall, plan",
+  "description": "Balcony connection at the grid line 2 CLT wall, plan. Accepted check warning (#293): the detail is drawn for the facade (NMB-EW-01) and the floor slab; a junction joins elements, not slabs, so the grid line 2 CLT wall stands in to locate the connection, and its IW-01-A build-up is not in the drawing.",
   "elements": [
     "element-wall-south-ff",
     "element-wall-clt-2-ff"

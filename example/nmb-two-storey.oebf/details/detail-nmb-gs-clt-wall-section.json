@@ -5,8 +5,9 @@
   "description": "Internal CLT wall on the ground floor slab, section. NMB Details v1.0 (2023), pp. 66-67. As the column junction, with a 180 mm CLT wall. CLT thickness varies with design.",
   "condition": {
     "rule": "butt",
-    "member_count": 2,
+    "member_count": 3,
     "member_kinds": [
+      "wall",
       "wall",
       "slab"
     ]
@@ -21,6 +22,17 @@
         "offset_y_m": 0.0,
         "rotation_deg": 0
       }
+    },
+    {
+      "role": "upstand",
+      "kind": "wall",
+      "profile_id": "profile-nmb-upstand-int",
+      "placement": {
+        "offset_x_m": 0.0,
+        "offset_y_m": -0.12,
+        "rotation_deg": 0
+      },
+      "draw": false
     },
     {
       "role": "slab",
@@ -115,8 +127,16 @@
             "y": -0.12
           },
           {
-            "x": -0.09,
+            "x": -0.1,
             "y": -0.12
+          },
+          {
+            "x": -0.1,
+            "y": 0.02
+          },
+          {
+            "x": -0.09,
+            "y": 0.02
           },
           {
             "x": -0.09,
@@ -168,7 +188,8 @@
             "x": -0.096,
             "y": 0.084
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-steel-bracket",
@@ -189,7 +210,8 @@
             "x": -0.23,
             "y": -0.11
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-floor-finish",
@@ -300,7 +322,7 @@
         "material_id": "mat-nmb-wall-lining-board",
         "vertices": [
           {
-            "x": 0.09,
+            "x": 0.1,
             "y": -0.12
           },
           {
@@ -314,6 +336,14 @@
           {
             "x": 0.09,
             "y": 1.0
+          },
+          {
+            "x": 0.09,
+            "y": 0.02
+          },
+          {
+            "x": 0.1,
+            "y": 0.02
           }
         ]
       },
@@ -357,7 +387,8 @@
             "x": 0.09,
             "y": 0.084
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-steel-bracket",
@@ -378,7 +409,8 @@
             "x": 0.09,
             "y": -0.11
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-floor-finish",

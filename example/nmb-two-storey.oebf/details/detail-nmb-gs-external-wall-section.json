@@ -5,8 +5,9 @@
   "description": "NMB-EW-01 on the ground floor slab perimeter upstand, section. NMB Details v1.0 (2023), pp. 68-69. Datum is the finished floor level at external ground level. Upstand minimum 150 mm above ground; the facade is a continuous non-load-bearing light steel frame supported from the slab above and seated on the upstand. The DPM connects to the DPC at the top of the upstand. In the example the ground floor wall starts at the top of the upstand.",
   "condition": {
     "rule": "butt",
-    "member_count": 2,
+    "member_count": 3,
     "member_kinds": [
+      "wall",
       "wall",
       "slab"
     ]
@@ -21,6 +22,17 @@
         "offset_y_m": 0.0,
         "rotation_deg": 0
       }
+    },
+    {
+      "role": "upstand",
+      "kind": "wall",
+      "profile_id": "profile-nmb-upstand-ext",
+      "placement": {
+        "offset_x_m": 0.0,
+        "offset_y_m": -0.12,
+        "rotation_deg": 0
+      },
+      "draw": false
     },
     {
       "role": "slab",
@@ -49,11 +61,11 @@
         "vertices": [
           {
             "x": -0.294,
-            "y": -0.144
+            "y": -0.12
           },
           {
             "x": -0.196,
-            "y": -0.144
+            "y": -0.12
           },
           {
             "x": -0.196,
@@ -70,11 +82,11 @@
         "vertices": [
           {
             "x": -0.196,
-            "y": -0.136
+            "y": -0.12
           },
           {
             "x": 0.114,
-            "y": -0.136
+            "y": -0.12
           },
           {
             "x": 0.114,
@@ -120,11 +132,11 @@
           },
           {
             "x": -0.298,
-            "y": -0.144
+            "y": -0.12
           },
           {
             "x": -0.302,
-            "y": -0.144
+            "y": -0.12
           }
         ]
       },

@@ -276,11 +276,18 @@ def _bbox(poly):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _priority(region: dict):
+    p = region.get("priority", 0)
+    return p if _num(p) else 0
+
+
 def check_region_overlaps(b, add):
     """Two regions of one detail should not cover the same area (#279): the drawing shows only the later one, and
     quantities count the shared area twice. A region wholly inside another is exempt: it is drawn on top and owns
     the shared area (the decision in #279, eg a bracket in insulation). A membrane region (a membrane material) is exempt: membranes are drawn on
-    top of what they lap (#127). Parameters take their defaults; a repeated unit is checked once."""
+    top of what they lap (#127). Two regions with different priorities are exempt: the author has said which one owns the shared area
+    (detail.schema.json, region priority), so the overlap is deliberate, eg a bracket that crosses the edge of a leaf (#293).
+    Parameters take their defaults; a repeated unit is checked once."""
     membrane = {mid for mid, m in b["materials"].items() if m.get("category") == "membrane"}
     for did, d in b["details"].items():
         params = d.get("parameters", {}) if isinstance(d.get("parameters"), dict) else {}
@@ -290,6 +297,8 @@ def check_region_overlaps(b, add):
         for n, (ri, p, r, bp) in enumerate(polys):
             for rj, q, s, bq in polys[n + 1:]:
                 if bp[2] <= bq[0] or bq[2] <= bp[0] or bp[3] <= bq[1] or bq[3] <= bp[1]:
+                    continue
+                if _priority(r) != _priority(s):
                     continue
                 area = overlap_area(p, q)
                 inside = area >= min(abs(_area(p)), abs(_area(q))) - OVERLAP_AREA
