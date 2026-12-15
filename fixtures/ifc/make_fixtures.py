@@ -617,7 +617,23 @@ def wall_sloping_l_no_axis():
     }]
 
 
+def wall_box_cut():
+    """A 5 m x 0.3 m wall, 3 m high, whose body is a boolean difference: the wall's extrusion minus a box 1 m wide, 0.6 m deep
+    and 1.5 m high, 0.5 m up and 1.5 m along it (no IfcOpeningElement). It is read as a wall with one cut opening."""
+    ifc, body, _, storey = _file()
+    solid = _extrusion(ifc, _rect(ifc, 5.0, 0.3, (2.5, 0)), 3.0)
+    cutter = _extrusion(ifc, _rect(ifc, 1.0, 0.6, (2.0, 0)), 1.5, _place(ifc, (0, 0, 0.5)))
+    cut = ifc.create_entity("IfcBooleanClippingResult", Operator="DIFFERENCE", FirstOperand=solid, SecondOperand=cutter)
+    wall = _product(ifc, storey, body, "IfcWall", [cut], "Cut wall", rep_type="Clipping")
+    _material(ifc, wall, "Brick")
+    return ifc, [{
+        "ifc_type": "IfcWall", "segments": [[[0, 0, 0], [5, 0, 0]]], "width": 0.3, "height_limit_m": 3.0, "materials": ["mat-brick"],
+        "openings": [{"path_position": 1.5, "width_m": 1.0, "height_m": 1.5, "sill_height_m": 0.5}],
+    }]
+
+
 FIXTURES = {
+    "wall-box-cut.ifc": wall_box_cut,
     "beam-swept-disk.ifc": beam_swept_disk,
     "wall-advanced-brep.ifc": wall_advanced_brep,
     "wall-door-window.ifc": wall_door_window,

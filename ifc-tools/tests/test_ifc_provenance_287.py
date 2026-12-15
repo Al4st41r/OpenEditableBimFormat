@@ -145,3 +145,22 @@ def test_door_properties_come_back_from_its_property_sets(tmp_path):
     ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties={"door_type": "D1"})
     props = _only(_import(ifc, tmp_path), "objects")["properties"]
     assert props["door_type"] == "D1" and props["imported_from_ifc"] is True
+
+
+def test_object_properties_survive_a_round_trip(tmp_path):
+    """An Object's properties are written to its IFC product and read back (OEBF -> IFC -> OEBF)."""
+    ifc, context, _, storey = _file()
+    _box_wall(ifc, storey, context)
+    door = _door(ifc, storey, context, (1.0, 0.0, 0.0))
+    pset = ifcopenshell.api.pset.add_pset(ifc, product=door, name="OEBF_Properties")
+    ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties={"door_type": "D1", "fire_rating_min": 30})
+    first = _import(ifc, tmp_path)
+    ifc_path = tmp_path / "back.ifc"
+    export_ifc(first, ifc_path)
+    written = ifcopenshell.open(str(ifc_path))
+    exported = next(p for p in written.by_type("IfcDoor"))
+    assert ifcopenshell.util.element.get_psets(exported)["OEBF_Properties"]["door_type"] == "D1"
+    second = tmp_path / "second.oebf"
+    import_ifc(ifc_path, second)
+    props = _only(second, "objects")["properties"]
+    assert props["door_type"] == "D1" and props["fire_rating_min"] == 30

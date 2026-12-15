@@ -200,6 +200,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
     """Add the model's openings (as voids in their walls and slabs) and objects. `exported` maps OEBF ids
     to IFC entities and gains the openings and objects that were written. `used` is the set of GlobalIds already given
     out (#295); it gains the ones written here."""
+    from .ifc_exporter import _assign_property_set   # late: ifc_exporter imports this module
     used = set() if used is None else used
     mat_by_id = mat_by_id or {}
     material_cache = {}
@@ -264,6 +265,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
                     entity.PredefinedType = predefined
                 _body(ifc, entity, body_context, (centre[0], centre[1], centre[2] + base_z + j * step_up), (centre[3], centre[4]), parts, across)
                 _set_pset(ifc, entity, "OEBF_Element", {"OebfId": object_id, **({"Instance": n} if many else {})})
+                _assign_property_set(ifc, entity, obj.get("properties", {}), mapping)
                 if cset is not None:
                     ifcopenshell.api.material.assign_material(ifc, products=[entity], material=cset)
                 ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[entity])
