@@ -341,3 +341,40 @@ describe('SfB overlay (#119)', () => {
     }
   });
 });
+
+describe('overlap overlay (region-overlap, #292)', () => {
+  const sq = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  const mats = new Map([['brick', {}], ['ins', {}], ['dpm', { category: 'membrane' }]]);
+  const det = (regions) => ({ geometry: { regions } });
+  const reg = (i) => ({ id: `r${i}`, kind: 'region', materialId: 'brick', regionIndex: i });
+
+  it('marks the two regions of an overlap and leaves the others as none', () => {
+    const d = det([
+      { material_id: 'brick', vertices: sq(0, 0, 0.1, 0.1) },
+      { material_id: 'ins', vertices: sq(0.05, 0, 0.15, 0.1) },
+      { material_id: 'ins', vertices: sq(0.5, 0, 0.6, 0.1) },
+    ]);
+    const member = { id: 'm', kind: 'member', materialId: 'brick', profileId: 'p', layer: 0 };
+    const r = applyOverlay('overlap', { prisms: [reg(0), reg(1), reg(2), member] }, { materials: mats, detail: d });
+    expect(r.colours.get('r0')).toBe('#d62728');
+    expect(r.colours.get('r1')).toBe('#d62728');
+    expect(r.legend.find((e) => e.key === 'overlap').count).toBe(2);
+    expect(r.legend.find((e) => e.key === 'none').count).toBe(2);
+    expect(r.noData).toBe(0);
+  });
+
+  it('exempts what the rule exempts: a region wholly inside another, a membrane, different priorities', () => {
+    const d = det([
+      { material_id: 'brick', vertices: sq(0, 0, 1, 1) },
+      { material_id: 'ins', vertices: sq(0.2, 0.2, 0.4, 0.4) },
+      { material_id: 'dpm', vertices: sq(0.9, 0.5, 1.1, 0.6) },
+      { material_id: 'ins', vertices: sq(-0.1, 0.8, 0.1, 0.9), priority: 1 },
+    ]);
+    const r = applyOverlay('overlap', { prisms: [0, 1, 2, 3].map(reg) }, { materials: mats, detail: d });
+    expect(r.legend.map((e) => e.key)).toEqual(['none']);
+  });
+
+  it('is listed with the other overlays', () => {
+    expect(overlayById('overlap')).toBeTruthy();
+  });
+});

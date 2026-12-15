@@ -10,7 +10,12 @@
  * A solid with no classification at all has "no data" and is drawn hatched grey, so gaps in the tagging show.
  * For overlays where absence is meaningful (a layer that is not a barrier), a classified solid without the field is
  * "none" and drawn light grey.
+ *
+ * The "overlap" overlay is not a classification: it marks the regions that `oebf check` reports as region-overlap
+ * (the same rule, aiRules.js regionOverlaps), so a reviewer sees where two regions cover the same area (#292, #119).
  */
+
+import { regionOverlaps } from '../editor/aiRules.js';
 
 export const NO_DATA = { key: 'no-data', label: 'No data', colour: null };
 /** The colour of a solid that is classified but not part of the overlay. Views draw it faded. */
@@ -179,7 +184,40 @@ export const OVERLAYS = [
       return { ...bin, label: `${bin.label} ${CARBON_BINS[unit].unit}` };
     },
   },
+  {
+    id: 'overlap',
+    label: 'Overlapping regions (oebf check)',
+    absentMeansNone: true,
+    needsClassification: false, // reads the detail's region geometry, not tags
+    valueOf(tags, { prism, detail, materials } = {}) {
+      if (prism?.kind !== 'region' || !Number.isInteger(prism.regionIndex)) return null;
+      return overlappingRegions(detail, materials).has(prism.regionIndex)
+        ? { key: 'overlap', label: 'Overlaps another region (region-overlap)', colour: '#d62728' }
+        : null;
+    },
+  },
 ];
+
+const _overlapCache = new WeakMap();
+
+/**
+ * The indices of the regions of a detail that overlap another region, by the region-overlap design rule (parameters at
+ * their defaults; membrane regions, a region wholly inside another and regions of different priority are exempt).
+ * Cached per detail object. @returns {Set<number>}
+ */
+export function overlappingRegions(detail, materials) {
+  if (!detail || typeof detail !== 'object') return new Set();
+  const hit = _overlapCache.get(detail);
+  if (hit && hit.materials === materials) return hit.set;
+  const entries = materials instanceof Map ? [...materials.entries()] : Object.entries(materials ?? {});
+  const membranes = new Set(entries.filter(([, m]) => m?.category === 'membrane').map(([id]) => id));
+  const set = new Set();
+  try {
+    for (const { i, j } of regionOverlaps(detail, membranes)) { set.add(i); set.add(j); }
+  } catch { /* a region that cannot be read: the validator reports it */ }
+  _overlapCache.set(detail, { materials, set });
+  return set;
+}
 
 export const overlayById = (id) => OVERLAYS.find((o) => o.id === id) ?? null;
 
@@ -203,7 +241,7 @@ export function tagsOf(prism, { materials, profiles, detail } = {}) {
 export function valueFor(overlay, prism, ctx, options) {
   const { tags, classified } = tagsOf(prism, ctx);
   if (!classified && overlay.needsClassification !== false) return NO_DATA;
-  const v = overlay.valueOf(tags, { material: lookup(ctx?.materials, prism.materialId), options });
+  const v = overlay.valueOf(tags, { material: lookup(ctx?.materials, prism.materialId), options, prism, detail: ctx?.detail, materials: ctx?.materials });
   if (v) return v;
   return overlay.absentMeansNone ? { key: 'none', label: 'None', colour: NONE_COLOUR } : NO_DATA;
 }

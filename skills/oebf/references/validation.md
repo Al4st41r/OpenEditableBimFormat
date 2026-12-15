@@ -66,6 +66,9 @@ same format; it exits 1 only on an error. The rules are:
   regions with different `priority` values, as the higher one owns the
   shared area by design, eg a bracket that crosses the edge of a leaf).
 
+The editor's AI palette and `oebf mcp` run the same rules when they validate:
+a change that adds a rule error is refused, and rule warnings are reported.
+
 The browser checks (AI palette, `oebf mcp`) do not run these rules yet.
 
 `oebf validate` also takes a saved archive (`.oebfz`, or the older `.oebf.zip`)

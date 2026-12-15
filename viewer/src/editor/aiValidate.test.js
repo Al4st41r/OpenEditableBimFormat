@@ -313,7 +313,8 @@ describe('problem shape and pointers', () => {
 });
 
 describe('catalogue and report', () => {
-  const source = fs.readFileSync(fileURLToPath(new URL('./aiValidate.js', import.meta.url)), 'utf8');
+  const source = ['./aiValidate.js', './aiRules.js']
+    .map((f) => fs.readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8')).join('\n');
   const emitted = new Set([...source.matchAll(/\badd\('([a-z-]+)'/g)].map(m => m[1]));
 
   test('every code the source emits is in the catalogue', () => {
@@ -321,10 +322,9 @@ describe('catalogue and report', () => {
     for (const c of emitted) expect(CODES.codes, c).toHaveProperty(c);
   });
 
-  test('every catalogue code except archive-invalid and the design rules is emitted by the source', () => {
-    for (const [c, spec] of Object.entries(CODES.codes)) {
-      // the browser port does not run the design rules (tier "rules") yet
-      if (c !== 'archive-invalid' && spec.tier !== 'rules') expect(emitted.has(c), c).toBe(true);
+  test('every catalogue code except archive-invalid is emitted by the source, the design rules included', () => {
+    for (const c of Object.keys(CODES.codes)) {
+      if (c !== 'archive-invalid') expect(emitted.has(c), c).toBe(true);
     }
   });
 
@@ -417,5 +417,25 @@ describe('spaces (#302)', () => {
     const p = (await validateBundle(memoryReader(map))).find(x => x.code === 'space-seed-in-wall');
     expect(p).toMatchObject({ path: S, pointer: '/seed', severity: 'warning' });
     expect(p.message).toBe(`the seed (${x}, ${y}) lies inside a wall on storey "storey-gf"`);
+  });
+});
+
+describe('design rules (#292)', () => {
+  const DOOR = 'openings/opening-door-south-gf.json';
+
+  test('validateBundle runs the design rules: an opening wider than its wall is opening-too-wide (an error)', async () => {
+    const problems = await validateBundle(edit(DOOR, (d) => { d.width_m = 50; }));
+    expect(problems).toContainEqual(expect.objectContaining({ code: 'opening-too-wide', path: DOOR, pointer: '/width_m', severity: 'error' }));
+  });
+
+  test('{ rules: false } runs the first tier only, as oebf validate without --rules', async () => {
+    const problems = await validateBundle(edit(DOOR, (d) => { d.width_m = 50; }), { rules: false });
+    expect(problems.map(p => p.code)).not.toContain('opening-too-wide');
+  });
+
+  test('a rule warning comes with its catalogue hint and severity', async () => {
+    const problems = await validateBundle(edit(DOOR, (d) => { d.path_id = 'path-wall-east-gf'; }));
+    const p = problems.find(x => x.code === 'opening-path-host');
+    expect(p).toMatchObject({ path: DOOR, pointer: '/path_id', severity: 'warning', hint: CODES.codes['opening-path-host'].hint });
   });
 });

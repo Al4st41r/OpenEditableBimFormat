@@ -48,7 +48,7 @@ const OWN_TOOLS = [
   {
     name: 'validate',
     description: 'Check the bundle as staged. With path, check that one file against its schema. Without path, validate the '
-      + 'whole staged bundle (schemas and cross-references) and list the staged files, the problems the staged changes '
+      + 'whole staged bundle (schemas, cross-references and the design rules of oebf check) and list the staged files, the problems the staged changes '
       + 'introduce (there should be none) and the problems the bundle already had.',
     inputSchema: {
       type: 'object',
@@ -116,8 +116,8 @@ export const BUNDLE_MCP_TOOLS = [...PALETTE_TOOLS, ...OWN_TOOLS];
 export const INSTRUCTIONS = [
   'This server edits one OEBF bundle (Open Editable BIM Format): a folder of JSON entities and SVG profiles.',
   'Read OEBF-GUIDE.md first (read_entity "OEBF-GUIDE.md"): it explains the entities, ids and units (metres).',
-  'write_entity, delete_entity and apply only stage changes. Each is validated against the schemas and the bundle\'s '
-    + 'cross-references, and refused if it would introduce a problem. Call validate to review what is staged, then '
+  'write_entity, delete_entity and apply only stage changes. Each is validated against the schemas, the bundle\'s '
+    + 'cross-references and the design rules of oebf check, and refused if it would introduce a problem. Call validate to review what is staged, then '
     + 'commit to write it to disk (one undo step), or discard to drop it. undo and redo act on the commits '
     + 'made through this server, including those of earlier runs.',
 ].join('\n');

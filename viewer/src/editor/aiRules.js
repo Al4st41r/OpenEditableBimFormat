@@ -1,0 +1,534 @@
+/**
+ * aiRules.js — the second tier of validation in the browser: design rules on a bundle that already passes its
+ * schemas and cross-references (#286). A port of ifc-tools/src/oebf/rules.py; the codes, file paths, pointers and
+ * messages are the same, so `oebf check` and the editor report a bundle alike.
+ *
+ * Errors are a model that cannot be built as drawn (an opening wider than its wall); warnings are a design question
+ * for a person (a membrane that stops at a junction). A rule skips any entity whose data it cannot read, and a rule
+ * that throws on malformed data is skipped whole, as check_rules does; the first tier reports those.
+ *
+ * Plain JSON in, no three.js: the module runs in the browser and under Node.
+ */
+
+import { convexParts } from '../geometry/convexParts.js';
+
+const TOL = 1e-6;            // m: an opening may end this far past its wall's end
+const OVERLAP_AREA = 1e-8;   // m² (0.01 mm²): less than this is a shared edge, not an overlap
+
+/** As validate.py KIND_BY_IFC (the same map is private to detail/detailUsage.js). */
+const KIND_BY_IFC = {
+  IfcWall: 'wall', IfcWallStandardCase: 'wall', IfcSlab: 'slab',
+  IfcBeam: 'beam', IfcColumn: 'column', IfcRoof: 'roof',
+};
+
+// ── Python semantics ─────────────────────────────────────────────────────────
+// The rules read JSON as Python does, so that malformed data makes the same rule give up: `.get` on something that
+// is not a dict, a dict lookup with a list or dict key, or arithmetic on a string all throw here as there.
+
+const isDict = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const num = (v) => typeof v === 'number';
+const hasOwn = (d, k) => Object.prototype.hasOwnProperty.call(d, k);
+
+/** Python `d.get(k, dflt)`: throws when d is not a dict (AttributeError) or k cannot be a key (TypeError). */
+function get(d, k, dflt = null) {
+  if (!isDict(d)) throw new TypeError(`.get on ${typeof d}`);
+  return lookup(d, k, dflt);
+}
+
+/** A dict lookup by a value from JSON: lists and dicts cannot be keys; a JSON dict has only string keys. */
+function lookup(d, k, dflt = null) {
+  if (k !== null && typeof k === 'object') throw new TypeError('unhashable key');
+  return typeof k === 'string' && hasOwn(d, k) ? d[k] : dflt;
+}
+
+/** Python == on JSON values: by value, None for a missing key. */
+const pyEq = (a, b) => (a !== null && typeof a === 'object') || (b !== null && typeof b === 'object')
+  ? JSON.stringify(a) === JSON.stringify(b) : (a ?? null) === (b ?? null);
+
+/** Python `in` on a dict, with the same key rules as lookup. */
+const has = (d, k) => lookup(d, k, hasOwn) !== hasOwn;
+
+/** A set key for a hashable JSON value (Python: True == 1, so a boolean keys as its number). */
+function hkey(v) {
+  if (v === null || v === undefined) return 'N';
+  if (typeof v === 'string') return `s:${v}`;
+  if (typeof v === 'number' || typeof v === 'boolean') return `n:${Number(v)}`;
+  throw new TypeError('unhashable');
+}
+
+/** Python iteration over a JSON value: a list, the characters of a string, the keys of a dict. */
+function iter(v) {
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'string') return Array.from(v);
+  if (isDict(v)) return Object.keys(v);
+  throw new TypeError('not iterable');
+}
+
+/** Python truthiness of a JSON value. */
+function truthy(v) {
+  if (v === null || v === undefined) return false;
+  if (Array.isArray(v)) return v.length > 0;
+  if (isDict(v)) return Object.keys(v).length > 0;
+  return Boolean(v);
+}
+
+/** A number for arithmetic, as Python allows it: a number or a boolean. */
+function arith(v) {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'boolean') return Number(v);
+  throw new TypeError('not a number');
+}
+
+/** Python's % on floats: the result takes the sign of the divisor. */
+const mod = (a, n) => ((a % n) + n) % n;
+
+/** Python `round(x, n)` on a float: correctly rounded, a tie to even. */
+function pyRound(x, n) {
+  if (!Number.isFinite(x)) return x;
+  const exact = Math.abs(x).toFixed(100);   // the exact binary value, for any |x| this module rounds
+  const dot = exact.indexOf('.');
+  const rest = exact.slice(dot + 1 + n);
+  if (/^50*$/.test(rest)) {                 // an exact tie: keep the even digit
+    const kept = exact.slice(0, dot + 1 + n).replace('.', '');
+    const last = Number(kept[kept.length - 1]);
+    const down = Number((Number(kept) / 10 ** n).toFixed(n));
+    const v = last % 2 === 0 ? down : Number(((Number(kept) + 1) / 10 ** n).toFixed(n));
+    return x < 0 ? -v : v;
+  }
+  return Number(x.toFixed(n));
+}
+
+/** Python's repr of a float: whole numbers keep `.0`, an exponent from 1e16 and below 1e-4. */
+function floatRepr(x) {
+  if (Object.is(x, -0)) return '-0.0';
+  if (!Number.isFinite(x)) return Number.isNaN(x) ? 'nan' : (x > 0 ? 'inf' : '-inf');
+  const a = Math.abs(x);
+  if (a !== 0 && (a >= 1e16 || a < 1e-4)) {
+    const [m, e] = x.toExponential().split('e');
+    const exp = Number(e);
+    return `${m}e${exp < 0 ? '-' : '+'}${String(Math.abs(exp)).padStart(2, '0')}`;
+  }
+  const s = String(x);
+  return Number.isInteger(x) ? `${s}.0` : s;
+}
+
+/**
+ * Python's `str(round(x, n))`. `isFloat` false is a Python int (a whole JSON number read as one): round gives it back
+ * unchanged. JSON.parse keeps no difference between 4 and 4.0, so a whole JSON number counts as an int.
+ */
+const roundStr = (x, n, isFloat = true) => (isFloat ? floatRepr(pyRound(x, n)) : String(x));
+const isFloatJson = (v) => !Number.isInteger(v);
+
+/** Python's str() of a JSON value in an f-string. */
+function pyStr(v) {
+  if (v === null || v === undefined) return 'None';
+  if (v === true) return 'True';
+  if (v === false) return 'False';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number') return String(v);
+  return pyRepr(v);
+}
+
+function pyRepr(v) {
+  if (typeof v === 'string') {
+    const q = v.includes("'") && !v.includes('"') ? '"' : "'";
+    return q + v.replace(/\\/g, '\\\\').replace(new RegExp(q, 'g'), `\\${q}`) + q;
+  }
+  if (Array.isArray(v)) return `[${v.map(pyRepr).join(', ')}]`;
+  if (isDict(v)) return `{${Object.entries(v).map(([k, x]) => `${pyRepr(k)}: ${pyRepr(x)}`).join(', ')}}`;
+  return pyStr(v);
+}
+
+/** Python's sorted() on keys of one type (mixed types throw, as they do there). */
+function pySorted(keys) {
+  if (keys.every((k) => typeof k === 'string')) return [...keys].sort();
+  if (keys.every((k) => typeof k === 'number' || typeof k === 'boolean')) return [...keys].sort((a, b) => a - b);
+  throw new TypeError('unorderable');
+}
+
+/** An RFC 6901 JSON pointer from tokens; ~ becomes ~0 and / becomes ~1 (validate.py _pointer). */
+const pointer = (...tokens) => tokens.map((t) => `/${String(t).replace(/~/g, '~0').replace(/\//g, '~1')}`).join('');
+
+/** A bundle folder's ids in the order rules.py reads its files: sorted by file name. */
+const ids = (folder) => Object.keys(folder).sort((a, b) => {
+  const x = `${a}.json`, y = `${b}.json`;
+  return x < y ? -1 : x > y ? 1 : 0;
+});
+
+// ── geometry ─────────────────────────────────────────────────────────────────
+
+/**
+ * The length of a path along the straight chord of each segment, as ifc_openings.point_along measures an opening's
+ * path_position; an arc segment is measured along its arc when it gives a centre or a mid point. Null when a segment
+ * cannot be read.
+ */
+export function pathLength(path) {
+  let total = 0;
+  for (const seg of iter(get(path, 'segments', []))) {
+    if (!isDict(seg)) throw new TypeError('segment is not a dict');
+    let pts;
+    if (has(seg, 'start')) pts = [get(seg, 'start'), get(seg, 'end')];
+    else {
+      const raw = get(seg, 'points');
+      const list = truthy(raw) ? raw : [null];
+      if (typeof list === 'string') pts = [list[0], list[list.length - 1]];
+      else if (Array.isArray(list)) pts = [list[0], list[list.length - 1]];
+      else throw new TypeError('points cannot be indexed');
+    }
+    if (!pts.every((p) => isDict(p) && num(get(p, 'x')) && num(get(p, 'y')))) return null;
+    const [s, e] = pts;
+    const z = (p) => { const v = get(p, 'z', 0); return truthy(v) ? arith(v) : 0; };
+    const dz = z(e) - z(s);
+    const chord = Math.sqrt((e.x - s.x) ** 2 + (e.y - s.y) ** 2 + dz ** 2);
+    const mid = get(seg, 'mid');
+    if (get(seg, 'type') === 'arc' && isDict(mid) && num(get(mid, 'x')) && num(get(mid, 'y'))) {
+      total += arcLength(s, mid, e) || chord;
+    } else total += chord;
+  }
+  return total;
+}
+
+/** The length of the circular arc through s, m and e in plan; null when the three points are in line. */
+function arcLength(s, m, e) {
+  const ax = s.x, ay = s.y, bx = m.x, by = m.y, cx = e.x, cy = e.y;
+  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  if (Math.abs(d) < 1e-12) return null;
+  const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+  const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+  const r = Math.hypot(ax - ux, ay - uy);
+  const [a0, a1, a2] = [[ax, ay], [bx, by], [cx, cy]].map(([x, y]) => Math.atan2(y - uy, x - ux));
+  let sweep = mod(a2 - a0, 2 * Math.PI);
+  if (mod(a1 - a0, 2 * Math.PI) > sweep) sweep = 2 * Math.PI - sweep;   // the mid point is on the other side: clockwise
+  return r * sweep;
+}
+
+/** Signed area of a polygon of { x, y }: positive when counter-clockwise (wall_top._area). */
+function area(poly) {
+  let s = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    s += p.x * q.y - q.x * p.y;
+  }
+  return s / 2;
+}
+
+/** The part of a convex polygon where f(x, y) >= 0, f linear (Sutherland-Hodgman; wall_top._clip_half). */
+function clipHalf(poly, f) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    const fp = f(p.x, p.y), fq = f(q.x, q.y);
+    if (fp >= 0) out.push(p);
+    if ((fp >= 0) !== (fq >= 0)) {
+      const u = fp / (fp - fq);
+      out.push({ x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u });
+    }
+  }
+  return out;
+}
+
+/** The area two simple polygons [{ x, y }, ...] share: each is split into convex parts and each pair is clipped. */
+export function overlapArea(a, b) {
+  const pa = convexParts(a.map((p) => ({ x: Number(p.x), y: Number(p.y) })));
+  const pb = convexParts(b.map((p) => ({ x: Number(p.x), y: Number(p.y) })));
+  if (!pa || !pa.length || !pb || !pb.length) return 0;
+  let total = 0;
+  for (const p of pa) {
+    for (const q of pb) {
+      let out = p;
+      for (let k = 0; k < q.length; k++) {
+        const s = q[k], e = q[(k + 1) % q.length];
+        out = clipHalf(out, (x, y) => (e.x - s.x) * (y - s.y) - (e.y - s.y) * (x - s.x));
+        if (out.length < 3) break;
+      }
+      if (out.length >= 3) total += Math.abs(area(out));
+    }
+  }
+  return total;
+}
+
+// ── openings ─────────────────────────────────────────────────────────────────
+
+/**
+ * An opening must fit along its host wall: no wider than the wall's path, and within it. A slab opening (no wall
+ * host) is checked by checkSlabOpenings.
+ */
+function checkOpenings(b, add) {
+  for (const oid of ids(b.openings)) {
+    const o = b.openings[oid];
+    const rel = `openings/${oid}.json`;
+    const host = lookup(b.elements, get(o, 'host_element_id'));
+    if (host === undefined || host === null) continue;
+    if (!pyEq(get(o, 'path_id'), get(host, 'path_id'))) {
+      add('opening-path-host', rel, `path "${pyStr(get(o, 'path_id'))}" is not the path of host element "${pyStr(get(o, 'host_element_id'))}" `
+        + `("${pyStr(get(host, 'path_id'))}"), so the opening is placed along a different line from its wall`, '/path_id');
+    }
+    const path = lookup(b.paths, get(host, 'path_id'));
+    const width = get(o, 'width_m'), pos = get(o, 'path_position');
+    const length = truthy(path) ? pathLength(path) : null;
+    if (length === null || !num(width) || !num(pos)) continue;
+    if (width > length + TOL) {
+      add('opening-too-wide', rel, `width_m (${pyStr(width)}) is wider than host element `
+        + `"${pyStr(o.host_element_id)}", whose path is ${roundStr(length, 4)} m long`, '/width_m');
+    } else if (pos < -TOL || pos + width > length + TOL) {
+      add('opening-outside-host', rel, `the opening runs from ${roundStr(pos, 4, isFloatJson(pos))} to `
+        + `${roundStr(pos + width, 4, isFloatJson(pos) || isFloatJson(width))} m along the path, `
+        + `but host element "${pyStr(o.host_element_id)}" runs from 0 to ${roundStr(length, 4)} m`, '/path_position');
+    }
+  }
+}
+
+/** A closed path's outline in plan as [[x, y]]: the start of each segment, an arc's mid point and a spline's points. */
+function planRing(path) {
+  const ring = [];
+  for (const seg of iter(get(path, 'segments', []))) {
+    if (!isDict(seg)) throw new TypeError('segment is not a dict');
+    let pts;
+    if (has(seg, 'points')) {
+      const raw = get(seg, 'points');
+      if (!truthy(raw)) pts = [];
+      else if (Array.isArray(raw) || typeof raw === 'string') pts = Array.from(raw).slice(0, -1);
+      else throw new TypeError('points cannot be sliced');
+    } else {
+      pts = [get(seg, 'start')];
+      if (get(seg, 'type') === 'arc' && truthy(get(seg, 'mid'))) pts.push(seg.mid);
+    }
+    for (const p of pts) {
+      if (!(isDict(p) && num(get(p, 'x')) && num(get(p, 'y')))) return null;
+      ring.push([p.x, p.y]);
+    }
+  }
+  return ring.length >= 3 ? ring : null;
+}
+
+/** Whether (x, y) is inside the ring or on its edge (within tol). */
+function insideRing(ring, x, y, tol = 1e-6) {
+  let inside = false;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, ay] = ring[i], [bx, by] = ring[(i + 1) % ring.length];
+    const dx = bx - ax, dy = by - ay;
+    const t = dx || dy ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) : 0;
+    if (Math.hypot(ax + t * dx - x, ay + t * dy - y) <= tol) return true;
+    if ((ay > y) !== (by > y) && x < ax + (y - ay) * dx / dy) inside = !inside;
+  }
+  return inside;
+}
+
+/** A slab opening's outline should lie inside its host slab's outline (#258); one that does not cuts nothing there. */
+function checkSlabOpenings(b, add) {
+  for (const oid of ids(b.openings)) {
+    const o = b.openings[oid];
+    const slab = lookup(b.slabs, get(o, 'host_element_id'));
+    const outline = lookup(b.paths, get(o, 'boundary_path_id'));
+    const boundary = lookup(b.paths, get(slab ?? {}, 'boundary_path_id'));
+    if (!has(o, 'boundary_path_id') || !(truthy(slab) && truthy(outline) && truthy(boundary))) continue;
+    const ring = planRing(outline), hostRing = planRing(boundary);
+    if (ring === null || hostRing === null) continue;
+    const out = ring.filter(([x, y]) => !insideRing(hostRing, x, y));
+    if (out.length) {
+      const [x, y] = out[0];
+      add('opening-outside-slab', `openings/${oid}.json`,
+        `${out.length} of the ${ring.length} points of boundary path "${pyStr(o.boundary_path_id)}" lie outside host slab `
+        + `"${pyStr(o.host_element_id)}" (the first at x ${roundStr(x, 4, isFloatJson(x))}, y ${roundStr(y, 4, isFloatJson(y))})`,
+        '/boundary_path_id');
+    }
+  }
+}
+
+// ── junctions and their details ──────────────────────────────────────────────
+
+const kindOf = (element) => lookup(KIND_BY_IFC, get(element, 'ifc_type'), 'other');
+
+/** A profile's band layers as (material, thickness) in order, as a comparable key; null when it is not a profile. */
+function buildUp(profile) {
+  if (!isDict(profile)) return null;
+  const layers = iter(get(profile, 'assembly', [])).filter((l) => isDict(l) && get(l, 'type') !== 'region');
+  return JSON.stringify(layers.map((l) => {
+    const t = get(l, 'thickness');
+    return [hkey(get(l, 'material_id')), pyRound(truthy(t) ? arith(t) : 0, 4)];
+  }));
+}
+
+/**
+ * A junction's detail must be drawn for what the junction joins: a member of each kind of element, drawn for the same
+ * build-up, and for the junction's rule. A detail may have more members than the junction has elements, and one
+ * member may stand for two elements of the same kind, so only a kind with no member at all counts. Warnings.
+ */
+function checkDetailFit(b, add) {
+  for (const jid of ids(b.junctions)) {
+    const j = b.junctions[jid];
+    const detail = lookup(b.details, get(j, 'detail_id'));
+    if (get(j, 'type') !== 'Junction' || detail === undefined || detail === null) continue;
+    const rel = `junctions/${jid}.json`, did = j.detail_id;
+    const members = iter(get(detail, 'members', [])).filter(isDict);
+    iter(get(j, 'elements', [])).forEach((eid, i) => {
+      const e = lookup(b.elements, eid);
+      if (e === undefined || e === null) return;
+      const kind = kindOf(e);
+      const have = members.filter((m) => get(m, 'kind') === kind);
+      if (!have.length) {
+        const kinds = members.map((m) => pyStr(get(m, 'kind'))).sort().join(', ') || 'none';
+        add('detail-kind-missing', rel, `detail "${pyStr(did)}" has no ${kind} member, so it is not drawn for "${pyStr(eid)}" `
+          + `(members: ${kinds})`, `/elements/${i}`);
+        return;
+      }
+      const mine = buildUp(lookup(b.profiles, get(e, 'profile_id')));
+      const ups = new Set(have.map((m) => buildUp(lookup(b.profiles, get(m, 'profile_id')))));
+      if (mine !== null && !ups.has(null) && !ups.has(mine)) {
+        const names = have.map((m) => pyStr(get(m, 'profile_id'))).sort().join(', ');
+        add('detail-profile-mismatch', rel, `element "${pyStr(eid)}" uses profile "${pyStr(get(e, 'profile_id'))}", whose layers differ from `
+          + `every ${kind} member of detail "${pyStr(did)}" (${names}), so the detail was drawn for a different build-up`, `/elements/${i}`);
+      }
+    });
+    const rule = get(get(detail, 'condition', {}), 'rule');
+    if (truthy(rule) && truthy(get(j, 'rule')) && !pyEq(rule, j.rule)) {
+      add('detail-rule-mismatch', rel, `the junction rule is "${pyStr(j.rule)}" but detail "${pyStr(did)}" is drawn for "${pyStr(rule)}"`, '/rule');
+    }
+  }
+}
+
+/** material id -> layer name for each membrane layer of a profile (function membrane, or a membrane material). */
+function membranesOf(profile, materials) {
+  const out = new Map();
+  for (const layer of iter(get(profile, 'assembly', []))) {
+    const mid = get(layer, 'material_id');
+    if (truthy(mid) && (get(layer, 'function') === 'membrane' || get(lookup(materials, mid, {}), 'category') === 'membrane')) {
+      if (!out.has(hkey(mid))) out.set(hkey(mid), [mid, truthy(get(layer, 'name')) ? layer.name : mid]);
+    }
+  }
+  return out;
+}
+
+/**
+ * A membrane must not stop at a junction (#127). An element in the junction's priority runs through, so its membrane
+ * does too. An element that ends at the junction must hand each membrane on: another element of the junction has a
+ * layer in the same material, or the junction's detail draws a region in it to close the gap.
+ */
+function checkMembraneContinuity(b, add) {
+  for (const jid of ids(b.junctions)) {
+    const j = b.junctions[jid];
+    if (get(j, 'type') !== 'Junction') continue;
+    let els = [];
+    iter(get(j, 'elements', [])).forEach((eid, i) => {
+      if (has(b.elements, eid)) els.push([i, eid, lookup(b.profiles, get(b.elements[eid], 'profile_id'))]);
+    });
+    els = els.filter(([, , p]) => isDict(p)).map(([i, eid, p]) => [i, eid, membranesOf(p, b.materials)]);
+    if (els.length < 2) continue;
+    const priority = get(j, 'priority');
+    const through = new Set(iter(truthy(priority) ? priority : []).map(hkey));
+    const found = lookup(b.details, get(j, 'detail_id'));
+    const detail = truthy(found) ? found : {};
+    const drawn = new Set(iter(get(get(detail, 'geometry', {}), 'regions', [])).filter(isDict).map((r) => hkey(get(r, 'material_id'))));
+    for (const [i, eid, mems] of els) {
+      if (through.has(hkey(eid))) continue;
+      const entries = new Map([...mems.values()].map(([mid, name]) => [mid, name]));
+      for (const mid of pySorted([...entries.keys()])) {
+        const k = hkey(mid);
+        if (drawn.has(k) || els.some(([, oid, other]) => oid !== eid && other.has(k))) continue;
+        const how = truthy(detail) ? `detail "${pyStr(j.detail_id)}" draws no region in it` : 'the junction has no detail to draw it';
+        add('membrane-discontinuous', `junctions/${jid}.json`,
+          `membrane "${pyStr(entries.get(mid))}" (${pyStr(mid)}) of "${pyStr(eid)}" stops at this junction: no other element here has a layer in ${pyStr(mid)} and ${how}`,
+          `/elements/${i}`);
+      }
+    }
+  }
+}
+
+// ── detail regions ───────────────────────────────────────────────────────────
+
+/** A region's polygon as [{ x, y }], parameters at their defaults; null when a vertex cannot be read. */
+function regionPolygon(region, params) {
+  const pts = [];
+  for (const v of iter(get(region, 'vertices', []))) {
+    const xy = [];
+    for (const axis of ['x', 'y']) {
+      let c = isDict(v) ? get(v, axis) : null;
+      if (isDict(c)) {
+        const spec = lookup(params, get(c, 'param'), {});
+        const dflt = isDict(spec) ? get(spec, 'default') : null;
+        // value = offset + scale * parameter (detail.schema.json, "coordinate")
+        c = num(dflt) ? arith(get(c, 'offset', 0)) + arith(get(c, 'scale', 1)) * dflt : null;
+      }
+      if (!num(c)) return null;
+      xy.push(c);
+    }
+    pts.push({ x: xy[0], y: xy[1] });
+  }
+  return pts.length >= 3 ? pts : null;
+}
+
+function bbox(poly) {
+  const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+const regionPriority = (region) => { const p = get(region, 'priority', 0); return num(p) ? p : 0; };
+
+/**
+ * The overlapping regions of one detail as [{ i, j, area }] (i < j region indices, area in m²), as
+ * check_region_overlaps judges them: a region wholly inside another, a membrane region (`membraneIds`, a Set of
+ * membrane material ids) and two regions with different priorities are exempt. Parameters take their defaults.
+ */
+export function regionOverlaps(detail, membraneIds) {
+  const params = isDict(get(detail, 'parameters')) ? detail.parameters : {};
+  const regions = get(get(detail, 'geometry', {}), 'regions', []);
+  const polys = [];
+  iter(regions).forEach((r, ri) => {
+    if (!isDict(r)) return;
+    const p = regionPolygon(r, params);
+    if (!p) return;
+    const mid = get(r, 'material_id');
+    hkey(mid);   // an unhashable material id throws, as `not in membrane` does
+    if (typeof mid === 'string' && membraneIds.has(mid)) return;
+    polys.push([ri, p, r, bbox(p)]);
+  });
+  const out = [];
+  for (let n = 0; n < polys.length; n++) {
+    const [ri, p, r, bp] = polys[n];
+    for (const [rj, q, s, bq] of polys.slice(n + 1)) {
+      if (bp[2] <= bq[0] || bq[2] <= bp[0] || bp[3] <= bq[1] || bq[3] <= bp[1]) continue;
+      if (regionPriority(r) !== regionPriority(s)) continue;
+      const shared = overlapArea(p, q);
+      const inside = shared >= Math.min(Math.abs(area(p)), Math.abs(area(q))) - OVERLAP_AREA;
+      if (shared > OVERLAP_AREA && !inside) out.push({ i: ri, j: rj, area: shared });
+    }
+  }
+  return out;
+}
+
+/**
+ * Two regions of one detail should not cover the same area (#279): the drawing shows only the later one, and
+ * quantities count the shared area twice. Exemptions as regionOverlaps.
+ */
+function checkRegionOverlaps(b, add) {
+  const membrane = new Set(Object.keys(b.materials).filter((mid) => get(b.materials[mid], 'category') === 'membrane'));
+  for (const did of ids(b.details)) {
+    const d = b.details[did];
+    const regions = get(get(d, 'geometry', {}), 'regions', []);
+    for (const { i, j, area: shared } of regionOverlaps(d, membrane)) {
+      add('region-overlap', `details/${did}.json`,
+        `regions ${i} (${pyStr(get(regions[i], 'material_id'))}) and ${j} (${pyStr(get(regions[j], 'material_id'))}) overlap by ${roundStr(shared * 1e6, 1)} mm²`,
+        pointer('geometry', 'regions', j));
+    }
+  }
+}
+
+const RULES = [checkOpenings, checkSlabOpenings, checkDetailFit, checkMembraneContinuity, checkRegionOverlaps];
+const FOLDERS = ['paths', 'profiles', 'elements', 'slabs', 'junctions', 'details', 'openings'];
+
+/**
+ * Run every design rule. `b` = { paths, profiles, elements, slabs, junctions, details, openings } each {id: doc},
+ * plus b.materials = {id: material}. `add(code, path, message, pointer)` records a problem. A rule that throws on
+ * malformed data is skipped (the problems it recorded before it threw stay), as check_rules does.
+ */
+export function checkRules(b, add) {
+  const bundle = { materials: isDict(b.materials) ? b.materials : {} };
+  for (const f of FOLDERS) bundle[f] = isDict(b[f]) ? b[f] : {};
+  for (const rule of RULES) {
+    try {
+      rule(bundle, add);
+    } catch {
+      // malformed data the first tier reports; the rule cannot judge it
+    }
+  }
+}

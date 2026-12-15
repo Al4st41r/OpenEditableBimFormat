@@ -1,5 +1,6 @@
 /**
- * aiValidate.js — validate an OEBF bundle in the browser (a port of ifc-tools/src/oebf/validate.py).
+ * aiValidate.js — validate an OEBF bundle in the browser (a port of ifc-tools/src/oebf/validate.py, and with the
+ * design rules of ifc-tools/src/oebf/rules.py through aiRules.js, so the default matches `oebf check`).
  *
  * Problem codes and messages match the Python tool, so the two agree on what is wrong with a bundle.
  * Browser-safe: no Node APIs. The schemas are those in spec/schema/, embedded at build time (the Python tool reads
@@ -13,6 +14,7 @@ import CODES from '../../../spec/validation-codes.json';
 import { isError, formatProblem, pointerToken } from './aiProblems.js';
 import { deriveSpaceBoundary } from '../spaces/spaceBoundary.js';
 import { isBoundingWall, wallFaceOffsets } from '../spaces/bundleSpaces.js';
+import { checkRules } from './aiRules.js';
 
 export { isError, formatProblem, pointerToken };
 
@@ -235,8 +237,12 @@ async function load(reader, path) {
  * Returns Problem[] ({ code, path, pointer, message, hint, severity }) sorted by path, code and pointer, like
  * `oebf validate --json`. hint and severity come from spec/validation-codes.json; pointer is an RFC 6901 pointer into
  * the file ('' for the whole file).
+ *
+ * The design rules (tier "rules" in the catalogue: an opening wider than its wall, a detail drawn for another build-up,
+ * a membrane that stops at a junction, overlapping detail regions) run too, as `oebf check` (= `oebf validate
+ * --rules`); pass { rules: false } for the first tier only, as plain `oebf validate`.
  */
-export async function validateBundle(reader) {
+export async function validateBundle(reader, { rules = true } = {}) {
   const problems = [];
   const add = (code, path, message, pointer = '') => {
     const entry = CODES.codes[code];
@@ -553,6 +559,12 @@ export async function validateBundle(reader) {
       }
       if (!storeys.has(loc.level_id)) add('location-level', rel, `level "${py(loc.level_id)}" is not a storey in model.json`, '/location/level_id');
     }
+  }
+
+  // ── design rules (#286): on the entities as read; each rule skips what it cannot judge ──
+  if (rules) {
+    const { paths: p, profiles: pr, elements: el, slabs, junctions, details: de, openings } = entities;
+    checkRules({ paths: p, profiles: pr, elements: el, slabs, junctions, details: de, openings, materials }, add);
   }
 
   const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);

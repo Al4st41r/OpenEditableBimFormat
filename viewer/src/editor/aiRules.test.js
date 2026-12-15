@@ -1,0 +1,326 @@
+/**
+ * aiRules.test.js — the browser port of the design-rule tier (ifc-tools/src/oebf/rules.py, #286). The cases follow
+ * ifc-tools/tests/test_rules.py: one minimal edit to a copy of the terraced-house example per case. Messages are the
+ * Python output for the same edit, so the two tiers stay word for word alike.
+ */
+import { describe, it, expect } from 'vitest';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { checkRules, pathLength, overlapArea, regionOverlaps } from './aiRules.js';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const FOLDERS = ['paths', 'profiles', 'elements', 'slabs', 'junctions', 'details', 'openings'];
+
+function loadBundle(name) {
+  const dir = join(REPO, 'example', name);
+  const b = {};
+  for (const f of FOLDERS) {
+    b[f] = {};
+    const d = join(dir, f);
+    if (!existsSync(d)) continue;
+    for (const file of readdirSync(d).filter((x) => x.endsWith('.json')).sort()) {
+      const doc = JSON.parse(readFileSync(join(d, file), 'utf8'));
+      if (doc && typeof doc === 'object' && !Array.isArray(doc)) b[f][file.slice(0, -5)] = doc;
+    }
+  }
+  const lib = JSON.parse(readFileSync(join(dir, 'materials', 'library.json'), 'utf8'));
+  b.materials = Object.fromEntries(lib.materials.filter((m) => m && m.id).map((m) => [m.id, m]));
+  return b;
+}
+
+const TERRACED = loadBundle('terraced-house.oebf');
+const fresh = () => structuredClone(TERRACED);
+
+/** The problems as check_rules sorts them: by path, code, pointer. */
+function run(b) {
+  const out = [];
+  checkRules(b, (code, path, message, pointer = '') => out.push({ code, path, pointer, message }));
+  const key = (p) => [p.path, p.code, p.pointer];
+  return out.sort((a, c) => { const x = key(a), y = key(c); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; });
+}
+const find = (b, code, path) => run(b).filter((p) => p.code === code && (path === undefined || p.path === path));
+
+const SOUTH_OPENING = 'opening-door-south-gf';
+const CORNER = 'junction-se-corner';
+const DETAIL = 'detail-corner-cavity-butt';
+const SOUTH_WALL = 'element-wall-south-gf';
+const EAST_WALL = 'element-wall-east-gf';
+const OPENING_FILE = `openings/${SOUTH_OPENING}.json`;
+const CORNER_FILE = `junctions/${CORNER}.json`;
+const DETAIL_FILE = `details/${DETAIL}.json`;
+
+function newProfile(b, pid, fn) {
+  const d = structuredClone(b.profiles['profile-cavity-250']);
+  d.id = pid;
+  if (fn) fn(d);
+  b.profiles[pid] = d;
+  return pid;
+}
+
+describe('the example bundles', () => {
+  it.each(['terraced-house.oebf', 'membrane-trial.oebf'])('%s has no rule problems', (name) => {
+    expect(run(loadBundle(name))).toEqual([]);
+  });
+
+  it('nmb-two-storey gives the same problems as oebf check', () => {
+    const expected = [
+      ["detail-profile-mismatch", "junctions/junction-balcony-connection-plan-2-ff.json", "/elements/1", "element \"element-wall-clt-2-ff\" uses profile \"profile-nmb-iw-01-a\", whose layers differ from every wall member of detail \"detail-nmb-balcony-connection-plan\" (profile-nmb-ew-01-gf), so the detail was drawn for a different build-up"],
+      ["detail-profile-mismatch", "junctions/junction-balcony-connection-section-3-ff.json", "/elements/1", "element \"element-wall-clt-3-ff\" uses profile \"profile-nmb-iw-01-a\", whose layers differ from every wall member of detail \"detail-nmb-balcony-connection-section\" (profile-nmb-ew-01-gf), so the detail was drawn for a different build-up"],
+      ["detail-profile-mismatch", "junctions/junction-core-floor-plan-clt-3-ff.json", "/elements/0", "element \"element-wall-clt-3-ff\" uses profile \"profile-nmb-iw-01-a\", whose layers differ from every wall member of detail \"detail-nmb-core-floor-plan\" (profile-nmb-iw-02-a), so the detail was drawn for a different build-up"],
+      ["detail-profile-mismatch", "junctions/junction-core-floor-plan-clt-3-ff.json", "/elements/1", "element \"element-wall-clt-3-gf\" uses profile \"profile-nmb-iw-01-a-gf\", whose layers differ from every wall member of detail \"detail-nmb-core-floor-plan\" (profile-nmb-iw-02-a), so the detail was drawn for a different build-up"],
+      ["detail-profile-mismatch", "junctions/junction-pen-internal-plan-3-ff.json", "/elements/0", "element \"element-wall-clt-3-ff\" uses profile \"profile-nmb-iw-01-a\", whose layers differ from every wall member of detail \"detail-nmb-penetration-internal-slab-plan\" (profile-nmb-iw-03-a, profile-nmb-iw-03-a), so the detail was drawn for a different build-up"],
+      ["detail-profile-mismatch", "junctions/junction-pen-internal-plan-3-ff.json", "/elements/1", "element \"element-wall-clt-3-gf\" uses profile \"profile-nmb-iw-01-a-gf\", whose layers differ from every wall member of detail \"detail-nmb-penetration-internal-slab-plan\" (profile-nmb-iw-03-a, profile-nmb-iw-03-a), so the detail was drawn for a different build-up"],
+      ["detail-profile-mismatch", "junctions/junction-roof-rwp-south.json", "/elements/0", "element \"element-parapet-south\" uses profile \"profile-nmb-ew-01-parapet\", whose layers differ from every wall member of detail \"detail-nmb-penetration-roof-rwp-section\" (profile-nmb-ip-03-a), so the detail was drawn for a different build-up"],
+      ["detail-profile-mismatch", "junctions/junction-roof-rwp-south.json", "/elements/1", "element \"element-wall-south-ff\" uses profile \"profile-nmb-ew-01-ff\", whose layers differ from every wall member of detail \"detail-nmb-penetration-roof-rwp-section\" (profile-nmb-ip-03-a), so the detail was drawn for a different build-up"],
+      ["detail-profile-mismatch", "junctions/junction-roof-svp-riser.json", "/elements/0", "element \"element-wall-shaft-ff\" uses profile \"profile-nmb-iw-05-a\", whose layers differ from every wall member of detail \"detail-nmb-penetration-roof-svp-section\" (profile-nmb-ip-03-a), so the detail was drawn for a different build-up"],
+      ["detail-profile-mismatch", "junctions/junction-roof-svp-riser.json", "/elements/1", "element \"element-wall-shaft-gf\" uses profile \"profile-nmb-iw-05-a\", whose layers differ from every wall member of detail \"detail-nmb-penetration-roof-svp-section\" (profile-nmb-ip-03-a), so the detail was drawn for a different build-up"],
+    ].map(([code, path, pointer, message]) => ({ code, path, pointer, message }));
+    expect(run(loadBundle('nmb-two-storey.oebf'))).toEqual(expected);
+  });
+});
+
+describe('openings', () => {
+  it('an opening wider than the wall path', () => {
+    const b = fresh();
+    b.openings[SOUTH_OPENING].width_m = 5.5;
+    expect(run(b)).toEqual([{ code: 'opening-too-wide', path: OPENING_FILE, pointer: '/width_m',
+      message: 'width_m (5.5) is wider than host element "element-wall-south-gf", whose path is 5.4 m long' }]);
+  });
+
+  it('an opening exactly as wide as the wall is allowed', () => {
+    const b = fresh();
+    Object.assign(b.openings[SOUTH_OPENING], { width_m: 5.4, path_position: 0 });
+    expect(run(b)).toEqual([]);
+  });
+
+  it('an opening that runs past the end', () => {
+    const b = fresh();
+    Object.assign(b.openings[SOUTH_OPENING], { path_position: 4.8, width_m: 0.9 });
+    expect(run(b)).toEqual([{ code: 'opening-outside-host', path: OPENING_FILE, pointer: '/path_position',
+      message: 'the opening runs from 4.8 to 5.7 m along the path, but host element "element-wall-south-gf" runs from 0 to 5.4 m' }]);
+  });
+
+  it('an opening with a negative position', () => {
+    const b = fresh();
+    b.openings[SOUTH_OPENING].path_position = -0.5;
+    expect(run(b)).toEqual([{ code: 'opening-outside-host', path: OPENING_FILE, pointer: '/path_position',
+      message: 'the opening runs from -0.5 to 0.4 m along the path, but host element "element-wall-south-gf" runs from 0 to 5.4 m' }]);
+  });
+
+  it('an opening on a different path from its host', () => {
+    const b = fresh();
+    b.openings[SOUTH_OPENING].path_id = 'path-wall-north-gf';
+    expect(run(b)).toEqual([{ code: 'opening-path-host', path: OPENING_FILE, pointer: '/path_id',
+      message: 'path "path-wall-north-gf" is not the path of host element "element-wall-south-gf" ("path-wall-south-gf"), so the opening is placed along a different line from its wall' }]);
+  });
+
+  it('a slab opening outside its slab', () => {
+    const b = fresh();
+    for (const s of b.paths['path-opening-slab-gf-soil-stack'].segments) { s.start.x += 10; s.end.x += 10; }
+    expect(run(b)).toEqual([{ code: 'opening-outside-slab', path: 'openings/opening-slab-gf-soil-stack.json', pointer: '/boundary_path_id',
+      message: '4 of the 4 points of boundary path "path-opening-slab-gf-soil-stack" lie outside host slab "slab-gf" (the first at x 14.6, y 7.5)' }]);
+  });
+
+  it('a whole JSON coordinate prints as Python prints an int', () => {
+    const b = fresh();
+    for (const s of b.paths['path-opening-slab-gf-soil-stack'].segments) {
+      for (const p of [s.start, s.end]) { p.x = Math.round(p.x * 10); p.y = Math.round(p.y * 10); }
+    }
+    const [p] = find(b, 'opening-outside-slab');
+    expect(p.message).toContain('(the first at x 46, y 75)');
+  });
+});
+
+describe('junction details', () => {
+  it('a detail with no member of a kind', () => {
+    const b = fresh();
+    b.elements[EAST_WALL].ifc_type = 'IfcColumn';
+    const ps = find(b, 'detail-kind-missing', CORNER_FILE);
+    expect(ps.map((p) => p.pointer)).toEqual(['/elements/1']);
+    expect(ps[0].message).toBe('detail "detail-corner-cavity-butt" has no column member, so it is not drawn for "element-wall-east-gf" (members: wall, wall)');
+  });
+
+  it('a detail drawn for a different build-up', () => {
+    const b = fresh();
+    b.elements[SOUTH_WALL].profile_id = newProfile(b, 'profile-cavity-275', (d) => { d.assembly[1].thickness = 0.1; });
+    expect(find(b, 'detail-profile-mismatch', CORNER_FILE).map((p) => p.pointer)).toEqual(['/elements/0']);
+  });
+
+  it('the same layers under another id do not mismatch', () => {
+    const b = fresh();
+    b.elements[SOUTH_WALL].profile_id = newProfile(b, 'profile-cavity-250-copy');
+    expect(find(b, 'detail-profile-mismatch')).toEqual([]);
+  });
+
+  it('a junction rule that differs from the detail condition', () => {
+    const b = fresh();
+    b.junctions[CORNER].rule = 'mitre';
+    expect(run(b)).toEqual([{ code: 'detail-rule-mismatch', path: CORNER_FILE, pointer: '/rule',
+      message: 'the junction rule is "mitre" but detail "detail-corner-cavity-butt" is drawn for "butt"' }]);
+  });
+});
+
+describe('membranes', () => {
+  const DPC = { layer: 5, name: 'Wall DPC', material_id: 'mat-dpc', thickness: 0.001, function: 'membrane' };
+  function addDpcToSouthWall(b) {
+    b.elements[SOUTH_WALL].profile_id = newProfile(b, 'profile-cavity-250-dpc', (d) => d.assembly.push({ ...DPC }));
+  }
+
+  it('the membrane of a butting element stops at the junction', () => {
+    const b = fresh();
+    addDpcToSouthWall(b);
+    const ps = find(b, 'membrane-discontinuous', CORNER_FILE);
+    expect(ps.map((p) => p.pointer)).toEqual(['/elements/0']);
+    expect(ps[0].message).toBe('membrane "Wall DPC" (mat-dpc) of "element-wall-south-gf" stops at this junction: no other element here has a layer in mat-dpc and detail "detail-corner-cavity-butt" draws no region in it');
+  });
+
+  it('the membrane of an element in the priority runs through', () => {
+    const b = fresh();
+    addDpcToSouthWall(b);
+    b.junctions[CORNER].priority = [SOUTH_WALL];
+    expect(find(b, 'membrane-discontinuous', CORNER_FILE)).toEqual([]);
+  });
+
+  it('a membrane that continues in another element', () => {
+    const b = fresh();
+    addDpcToSouthWall(b);
+    b.elements[EAST_WALL].profile_id = newProfile(b, 'profile-cavity-250-dpc-east', (d) => d.assembly.push({ ...DPC }));
+    expect(find(b, 'membrane-discontinuous', CORNER_FILE)).toEqual([]);
+  });
+
+  it('a detail region in the membrane material suppresses it', () => {
+    const b = fresh();
+    addDpcToSouthWall(b);
+    b.details[DETAIL].geometry.regions.push({ material_id: 'mat-dpc', vertices: [{ x: 0, y: 0 }, { x: 0.1, y: 0 }, { x: 0.1, y: 0.001 }] });
+    expect(find(b, 'membrane-discontinuous', CORNER_FILE)).toEqual([]);
+  });
+});
+
+describe('region overlap', () => {
+  const square = (x, y, s = 0.04, material = 'mat-mortar-general') => ({ material_id: material,
+    vertices: [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }] });
+  const withRegions = (regions, b = fresh()) => { b.details[DETAIL].geometry.regions = regions; return b; };
+
+  it('overlapping regions', () => {
+    expect(run(withRegions([square(0, 0), square(0.02, 0.02)]))).toEqual([{ code: 'region-overlap', path: DETAIL_FILE,
+      pointer: '/geometry/regions/1', message: 'regions 0 (mat-mortar-general) and 1 (mat-mortar-general) overlap by 400.0 mm²' }]);
+  });
+
+  it('regions sharing an edge do not overlap', () => {
+    expect(find(withRegions([square(0, 0), square(0.04, 0), square(0, 0.04)]), 'region-overlap')).toEqual([]);
+  });
+
+  it('a region wholly inside another is exempt', () => {
+    expect(find(withRegions([square(0, 0, 0.1), square(0.02, 0.02, 0.03)]), 'region-overlap')).toEqual([]);
+    expect(find(withRegions([square(0.02, 0.02, 0.03), square(0, 0, 0.1)]), 'region-overlap')).toEqual([]);
+  });
+
+  it('regions with different priorities are exempt', () => {
+    expect(find(withRegions([square(0, 0), { ...square(0.02, 0.02), priority: 1 }]), 'region-overlap')).toEqual([]);
+    expect(find(withRegions([{ ...square(0, 0), priority: 2 }, { ...square(0.02, 0.02), priority: 2 }]), 'region-overlap')).toHaveLength(1);
+    expect(find(withRegions([{ ...square(0, 0), priority: 0 }, square(0.02, 0.02)]), 'region-overlap')).toHaveLength(1);
+  });
+
+  it('a membrane region is exempt', () => {
+    const b = fresh();
+    const mid = Object.keys(b.materials)[0];
+    b.materials[mid].category = 'membrane';
+    expect(mid).not.toBe('mat-mortar-general');
+    expect(find(withRegions([square(0, 0), square(0.02, 0.02, 0.04, mid)], b), 'region-overlap')).toEqual([]);
+  });
+
+  it('parametric vertices use the parameter default', () => {
+    const b = fresh();
+    const w = { param: 'w', offset: 0.02 };
+    b.details[DETAIL].parameters = { w: { default: 0.04, min: 0.01, max: 0.1 } };
+    withRegions([square(0, 0), { material_id: 'mat-mortar-general',
+      vertices: [{ x: 0.02, y: 0.02 }, { x: w, y: 0.02 }, { x: w, y: w }, { x: 0.02, y: w }] }], b);
+    const [hit] = find(b, 'region-overlap');
+    expect(hit.message).toContain('400.0 mm²');
+  });
+
+  it('parametric vertex scale and offset are applied', () => {
+    const b = fresh();
+    b.details[DETAIL].parameters = { w: { default: 0.5 } };
+    withRegions([square(0, 0), { material_id: 'mat-mortar-general',
+      vertices: [{ x: 0, y: 0 }, { x: { param: 'w', offset: 0.1, scale: 2 }, y: 0 }, { x: 0, y: 0.04 }] }], b);
+    const [hit] = find(b, 'region-overlap');
+    expect(hit.message).toContain('mm²');
+    expect(hit.message).not.toContain('1.1');
+  });
+
+  it('regionOverlaps gives the pairs and the shared area of one detail', () => {
+    const detail = { geometry: { regions: [square(0, 0), square(0.02, 0.02), square(0.5, 0.5)] } };
+    const [o] = regionOverlaps(detail, new Set());
+    expect(o.i).toBe(0);
+    expect(o.j).toBe(1);
+    expect(o.area).toBeCloseTo(0.0004, 12);
+    expect(regionOverlaps(detail, new Set(['mat-mortar-general']))).toEqual([]);
+  });
+});
+
+describe('geometry helpers', () => {
+  const line = (x0, y0, x1, y1, z0 = 0, z1 = 0) => ({ type: 'line', start: { x: x0, y: y0, z: z0 }, end: { x: x1, y: y1, z: z1 } });
+
+  it('the length of lines, with a rise', () => {
+    expect(pathLength({ segments: [line(0, 0, 3, 0), line(3, 0, 3, 4)] })).toBeCloseTo(7);
+    expect(pathLength({ segments: [line(0, 0, 3, 0, 0, 4)] })).toBeCloseTo(5);
+  });
+
+  it('the length of a semicircle arc either way round', () => {
+    expect(pathLength({ segments: [{ type: 'arc', start: { x: 1, y: 0 }, mid: { x: 0, y: 1 }, end: { x: -1, y: 0 } }] })).toBeCloseTo(Math.PI);
+    expect(pathLength({ segments: [{ type: 'arc', start: { x: -1, y: 0 }, mid: { x: 0, y: 1 }, end: { x: 1, y: 0 } }] })).toBeCloseTo(Math.PI);
+  });
+
+  it('the length of an unreadable segment is null', () => {
+    expect(pathLength({ segments: [{ type: 'line', start: { x: 0, y: 0 } }] })).toBeNull();
+  });
+
+  const sq = (x, y, s = 1) => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }];
+
+  it('the overlap of offset, disjoint and touching squares', () => {
+    expect(overlapArea(sq(0, 0), sq(0.5, 0))).toBeCloseTo(0.5);
+    expect(overlapArea(sq(0, 0), sq(0.5, 0.5))).toBeCloseTo(0.25);
+    expect(overlapArea(sq(0, 0), sq(2, 0))).toBe(0);
+    expect(overlapArea(sq(0, 0), sq(1, 0))).toBeLessThan(1e-12);
+  });
+
+  it('the overlap of an L shape and a square', () => {
+    const ell = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]].map(([x, y]) => ({ x, y }));
+    expect(overlapArea(ell, sq(0.5, 0.5))).toBeCloseTo(0.75);
+    expect(overlapArea(ell, sq(1, 1))).toBeLessThan(1e-12);
+    expect(overlapArea(ell, sq(0, 0, 2))).toBeCloseTo(3);
+  });
+});
+
+describe('robustness', () => {
+  it('a malformed opening does not throw', () => {
+    const b = fresh();
+    Object.assign(b.openings[SOUTH_OPENING], { width_m: 'wide', path_position: null });
+    expect(find(b, 'opening-too-wide')).toEqual([]);
+  });
+
+  it('malformed entities do not throw', () => {
+    const b = fresh();
+    b.paths['path-wall-south-gf'].segments = [{ type: 'line' }];
+    b.details[DETAIL].geometry.regions = [{ vertices: 'nope' }, 7, { material_id: 'm', vertices: Array(3).fill({ x: 'a', y: 1 }) }];
+    Object.assign(b.junctions[CORNER], { elements: 'x', priority: 5 });
+    delete b.elements[EAST_WALL];   // a file that is not JSON is not loaded
+    expect(() => run(b)).not.toThrow();
+  });
+
+  it('a rule that throws is skipped and the others still run', () => {
+    const b = fresh();
+    b.junctions[CORNER].priority = 5;         // set(5) throws in check_membrane_continuity
+    b.openings[SOUTH_OPENING].width_m = 5.5;
+    expect(run(b).map((p) => p.code)).toEqual(['opening-too-wide']);
+  });
+
+  it('every problem is recorded with a literal code', () => {
+    const src = readFileSync(join(REPO, 'viewer', 'src', 'editor', 'aiRules.js'), 'utf8');
+    const codes = [...src.matchAll(/add\('([a-z-]+)'/g)].map((m) => m[1]).sort();
+    expect(codes).toEqual(['detail-kind-missing', 'detail-profile-mismatch', 'detail-rule-mismatch', 'membrane-discontinuous',
+      'opening-outside-host', 'opening-outside-slab', 'opening-path-host', 'opening-too-wide', 'region-overlap']);
+  });
+});

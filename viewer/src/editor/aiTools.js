@@ -50,8 +50,10 @@ export const AI_TOOLS = [
   {
     name: 'write_entity',
     description: 'Create or replace one whole JSON file of the bundle. content is the complete file as a JSON object, '
-      + 'including "$schema", "id" and "type". The file is validated against spec/schema and the bundle cross-references; '
-      + 'if the write would introduce a problem the bundle did not already have, it is rejected and nothing is staged. '
+      + 'including "$schema", "id" and "type". The file is validated against spec/schema, the bundle cross-references and the design '
+      + 'rules (an opening that does not fit its wall, a detail drawn for another build-up, a membrane that stops at a '
+      + 'junction); if the write would introduce an error the bundle did not already have, it is rejected and nothing is '
+      + 'staged, and new warnings are reported. '
       + 'The write is staged only: the user confirms the diff before anything is saved. This does not register a new entity in '
       + 'model.json; write model.json too, or use apply.',
     input_schema: {

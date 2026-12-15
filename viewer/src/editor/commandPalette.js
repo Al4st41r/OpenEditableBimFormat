@@ -36,6 +36,19 @@ export function changeKind({ before, after }) {
 }
 
 /**
+ * The "Warnings it introduces" section of a write tool's result (aiTools.js warningNote), as one line of at most
+ * four problems, or '' when there is none.
+ */
+export function introducedWarnings(content) {
+  const at = content.indexOf('\nWarnings it introduces (');
+  if (at < 0) return '';
+  const lines = content.slice(at + 1).split('\n');
+  const items = lines.slice(1).filter((l) => l.trim());
+  const more = items.length > 4 ? ` (and ${items.length - 4} more)` : '';
+  return `${lines[0]} ${items.slice(0, 4).join(' ')}${more}`.trim();
+}
+
+/**
  * @param {object} o
  * @param {HTMLDialogElement} o.dialog
  * @param {(opts: { focusPaths: string[] }) => Promise<{ system: string, tokens: number, store: object, execute: Function }>} o.prepare
@@ -160,7 +173,12 @@ export function createCommandPalette({ dialog, prepare, commit, canOpen = () => 
         onToolStart: ({ label }) => { addLine('ai-tool', `${label}…`); },
         onToolDone: ({ name, isError, label, content }) => {
           if (isError) addLine('ai-tool ai-error', `${label}: ${content.split('\n').slice(0, 4).join(' ')}`);
-          else if (name === 'write_entity' || name === 'delete_entity' || name === 'apply') renderDiffs();
+          else if (name === 'write_entity' || name === 'delete_entity' || name === 'apply') {
+            // warnings (eg a design rule: a membrane that stops at a junction) do not block a change; show them
+            const warnings = introducedWarnings(content);
+            if (warnings) addLine('ai-tool ai-warning', `${label}: ${warnings}`);
+            renderDiffs();
+          }
         },
       });
       status.remove();
