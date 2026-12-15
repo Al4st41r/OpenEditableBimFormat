@@ -317,5 +317,37 @@ def query(bundle, sql, as_json, schema, limit):
                else f"{len(result['rows'])} of {n} rows")
 
 
+@cli.command()
+@click.argument("a", type=click.Path())
+@click.argument("b", type=click.Path())
+@click.option("--json", "as_json", is_flag=True,
+              help='Print one JSON document: {"a", "b", "identical", "summary", "entities"}, or {"error"} with exit code 2')
+def diff(a, b, as_json):
+    """Compare two bundles (folders or .oebfz archives): entities added, removed and changed, field by field.
+
+    Changed paths, profiles and openings also get a plain sentence, eg "moved 0.6 m east". Exit code 0 when the
+    bundles are identical, 1 when they differ, 2 when one cannot be read.
+
+    oebf diff before.oebf after.oebf
+    """
+    import json
+    from .diff import diff_bundles, format_diff_text
+
+    try:
+        result = diff_bundles(a, b)
+    except Exception as exc:   # unreadable folder or archive, or a refused archive
+        message = f"{exc.__class__.__name__}: {exc}" if not str(exc) else str(exc)
+        if as_json:
+            click.echo(json.dumps({"error": message}, ensure_ascii=False))
+        else:
+            click.echo(f"oebf diff: {message}", err=True)
+        raise SystemExit(2)
+    if as_json:
+        click.echo(json.dumps({"a": a, "b": b, **result}, ensure_ascii=False))
+    else:
+        click.echo(format_diff_text(result), nl=False)
+    raise SystemExit(0 if result["identical"] else 1)
+
+
 if __name__ == "__main__":
     cli()

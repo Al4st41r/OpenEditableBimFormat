@@ -1252,4 +1252,14 @@ its path, not trimmed at junctions. For example:
 `oebf query project.oebf "SELECT storey_id, count(*) FROM openings WHERE ifc_type = 'IfcDoor' GROUP BY storey_id"`.
 `oebf mcp` offers the same as its `query` tool.
 
+To see what changed between two versions of a bundle in model terms, use
+`oebf diff before.oebf after.oebf` (folders or `.oebfz` archives; add `--json`
+for one JSON document). It lists the added, removed and changed entities by id
+and type, each changed field as a JSON pointer with its old and new value, the
+lines added and removed in SVG files, and a summary of geometry changes such as
+`moved 0.6 m east` for a path, `layers 2 → 3` for a profile or
+`moved 0.3 m along its path` for an opening. It exits 0 when the bundles are
+the same and 1 when they differ. `oebf mcp` offers a `diff` tool that shows the
+staged changes the same way before you commit them.
+
 Run all spec tests: `cd viewer && npm test` and `cd ifc-tools && uv run pytest`

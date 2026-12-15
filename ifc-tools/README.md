@@ -104,6 +104,29 @@ uv run oebf query m.oebf "SELECT name, round(net_area_m2, 2) FROM spaces ORDER B
 
 The text output is an aligned table, with notes on stderr. `--json` prints one document, `{"columns", "rows", "row_count", "notes"}`, or `{"error"}` with exit code 1. `--limit` (default 1000) caps the rows returned. Statements that write, `ATTACH` or change a `PRAGMA` are refused, as is more than one statement.
 
+### Compare two bundles
+
+```bash
+uv run oebf diff before.oebf after.oebf [--json]
+```
+
+`diff` compares two bundles (folders or `.oebfz` archives) and lists the entities added, removed and changed (#304). Files are matched by entity `id`, so a renamed or moved file is still the same entity. A changed entity lists its field changes as RFC 6901 pointers, and gets a plain sentence where one applies: a path that moved or was reshaped, a changed length, profile layers and thickness, `*_m` dimensions, an opening's `path_position`. Formatting-only changes are not reported. Dotfiles and the `schema/` folder are ignored. SVG and other text files report added and removed line counts.
+
+Exit codes: 0 when the bundles are identical, 1 when they differ, 2 when a bundle cannot be read (the message goes to stderr; with `--json` it is `{"error": ...}`). `--json` prints one document: `a` and `b` (the arguments), then `identical`, `summary` and `entities`.
+
+```
+~ Path path-wall-south-gf  paths/path-wall-south-gf.json
+    moved 0.6 m east
+    /segments/0/end/x: 5.4 → 6
+    /segments/0/start/x: 0 → 0.6
++ Element element-x  elements/element-x.json
+- Opening opening-y  openings/opening-y.json
+~ SVG profiles/p.svg  +2 −1 lines
+2 changed, 1 added, 1 removed
+```
+
+The algorithm is specified in `docs/plans/2026-12-15-oebf-diff.md`. The JavaScript port and the Python code share the conformance cases in `spec/diff-cases.json`.
+
 ### Survey junctions and assign details
 
 ```bash

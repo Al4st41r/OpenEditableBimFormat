@@ -60,7 +60,7 @@ const ADD_GARDEN_WALL = [
 describe('bundleMcp tools', () => {
   it('offers the palette tools and its own, with no wording about a user confirming', () => {
     expect(BUNDLE_MCP_TOOLS.map((t) => t.name)).toEqual([
-      'list_entities', 'read_entity', 'write_entity', 'delete_entity', 'apply', 'validate', 'commit', 'undo', 'redo', 'discard',
+      'list_entities', 'read_entity', 'write_entity', 'delete_entity', 'apply', 'validate', 'diff', 'commit', 'undo', 'redo', 'discard',
     ]);
     for (const t of BUNDLE_MCP_TOOLS) {
       expect(t.description, t.name).not.toMatch(/the user/i);
@@ -69,12 +69,31 @@ describe('bundleMcp tools', () => {
     expect(BUNDLE_MCP_TOOLS.find((t) => t.name === 'write_entity').description).toMatch(/until you call commit/);
   });
 
+  it('diff reports staged changes in model terms, and says when nothing is staged', async () => {
+    expect((await call('diff')).content).toBe('Nothing is staged.');
+    const moved = newPath('path-wall-south-gf');
+    const orig = readDisk('paths/path-wall-south-gf.json');
+    const shift = (pt) => ({ ...pt, x: pt.x + 0.6 });
+    moved.segments = orig.segments.map((s) => ({ ...s, start: shift(s.start), end: shift(s.end) }));
+    moved.description = orig.description;
+    expect((await call('write_entity', { path: 'paths/path-wall-south-gf.json', content: moved })).isError).toBe(false);
+    await call('write_entity', { path: 'paths/path-wall-garden.json', content: newPath() });
+    const d = await call('diff');
+    expect(d.isError).toBe(false);
+    expect(d.content).toContain('~ Path path-wall-south-gf  paths/path-wall-south-gf.json');
+    expect(d.content).toContain('    moved 0.6 m east');
+    expect(d.content).toContain('/segments/0/start/x: ');
+    expect(d.content).toContain('+ Path path-wall-garden  paths/path-wall-garden.json');
+    expect(d.content).toMatch(/1 changed, 1 added, 0 removed\n$/);
+    expect(onDisk('paths/path-wall-garden.json')).toBe(false);
+  });
+
   it('answers initialize with instructions that mention the guide and commit', async () => {
     const r = await mcp.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     expect(r.result.instructions).toMatch(/OEBF-GUIDE\.md/);
     expect(r.result.instructions).toMatch(/commit/);
     const list = await mcp.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-    expect(list.result.tools).toHaveLength(10);
+    expect(list.result.tools).toHaveLength(11);
   });
 });
 

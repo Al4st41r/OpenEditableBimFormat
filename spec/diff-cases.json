@@ -1,0 +1,510 @@
+{
+  "description": "Conformance cases for oebf diff (#304). Each case gives two file maps (path to text, or null for absent), the result document and the text output. Read by ifc-tools/tests/test_diff.py and viewer/src/diff/bundleDiff.test.js. Spec: docs/plans/2026-12-15-oebf-diff.md",
+  "cases": [
+    {
+      "name": "formatting only",
+      "a": {
+        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+      },
+      "b": {
+        "paths/path-a.json": "{\"$schema\": \"oebf://schema/0.1/path\", \"id\": \"path-a\", \"type\": \"Path\", \"closed\": false, \"segments\": [{\"type\": \"line\", \"start\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"end\": {\"x\": 5.4, \"y\": 0, \"z\": 0}}]}"
+      },
+      "expected": {
+        "identical": true,
+        "summary": {
+          "added": 0,
+          "removed": 0,
+          "changed": 0
+        },
+        "entities": []
+      },
+      "text": "No differences\n"
+    },
+    {
+      "name": "path moved east",
+      "a": {
+        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+      },
+      "b": {
+        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0.6,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 6.0,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+      },
+      "expected": {
+        "identical": false,
+        "summary": {
+          "added": 0,
+          "removed": 0,
+          "changed": 1
+        },
+        "entities": [
+          {
+            "status": "changed",
+            "type": "Path",
+            "id": "path-a",
+            "path": "paths/path-a.json",
+            "changes": [
+              {
+                "op": "replace",
+                "pointer": "/segments/0/end/x",
+                "old": 5.4,
+                "new": 6.0
+              },
+              {
+                "op": "replace",
+                "pointer": "/segments/0/start/x",
+                "old": 0,
+                "new": 0.6
+              }
+            ],
+            "geometry": [
+              "moved 0.6 m east"
+            ]
+          }
+        ]
+      },
+      "text": "~ Path path-a  paths/path-a.json\n    moved 0.6 m east\n    /segments/0/end/x: 5.4 → 6\n    /segments/0/start/x: 0 → 0.6\n1 changed, 0 added, 0 removed\n"
+    },
+    {
+      "name": "path moved in three axes",
+      "a": {
+        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+      },
+      "b": {
+        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0.6,\n        \"y\": -0.3,\n        \"z\": -0.1\n      },\n      \"end\": {\n        \"x\": 6.0,\n        \"y\": -0.3,\n        \"z\": -0.1\n      }\n    }\n  ]\n}"
+      },
+      "expected": {
+        "identical": false,
+        "summary": {
+          "added": 0,
+          "removed": 0,
+          "changed": 1
+        },
+        "entities": [
+          {
+            "status": "changed",
+            "type": "Path",
+            "id": "path-a",
+            "path": "paths/path-a.json",
+            "changes": [
+              {
+                "op": "replace",
+                "pointer": "/segments/0/end/x",
+                "old": 5.4,
+                "new": 6.0
+              },
+              {
+                "op": "replace",
+                "pointer": "/segments/0/end/y",
+                "old": 0,
+                "new": -0.3
+              },
+              {
+                "op": "replace",
+                "pointer": "/segments/0/end/z",
+                "old": 0,
+                "new": -0.1
+              },
+              {
+                "op": "replace",
+                "pointer": "/segments/0/start/x",
+                "old": 0,
+                "new": 0.6
+              },
+              {
+                "op": "replace",
+                "pointer": "/segments/0/start/y",
+                "old": 0,
+                "new": -0.3
+              },
+              {
+                "op": "replace",
+                "pointer": "/segments/0/start/z",
+                "old": 0,
+                "new": -0.1
+              }
+            ],
+            "geometry": [
+              "moved 0.6 m east, 0.3 m south, 0.1 m down"
+            ]
+          }
+        ]
+      },
+      "text": "~ Path path-a  paths/path-a.json\n    moved 0.6 m east, 0.3 m south, 0.1 m down\n    /segments/0/end/x: 5.4 → 6\n    /segments/0/end/y: 0 → -0.3\n    /segments/0/end/z: 0 → -0.1\n    /segments/0/start/x: 0 → 0.6\n    /segments/0/start/y: 0 → -0.3\n    /segments/0/start/z: 0 → -0.1\n1 changed, 0 added, 0 removed\n"
+    },
+    {
+      "name": "path stretched",
+      "a": {
+        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+      },
+      "b": {
+        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 6.0,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+      },
+      "expected": {
+        "identical": false,
+        "summary": {
+          "added": 0,
+          "removed": 0,
+          "changed": 1
+        },
+        "entities": [
+          {
+            "status": "changed",
+            "type": "Path",
+            "id": "path-a",
+            "path": "paths/path-a.json",
+            "changes": [
+              {
+                "op": "replace",
+                "pointer": "/segments/0/end/x",
+                "old": 5.4,
+                "new": 6.0
+              }
+            ],
+            "geometry": [
+              "reshaped: 1 of 2 points moved, the furthest 0.6 m",
+              "length 5.4 m → 6 m"
+            ]
+          }
+        ]
+      },
+      "text": "~ Path path-a  paths/path-a.json\n    reshaped: 1 of 2 points moved, the furthest 0.6 m\n    length 5.4 m → 6 m\n    /segments/0/end/x: 5.4 → 6\n1 changed, 0 added, 0 removed\n"
+    },
+    {
+      "name": "path gains a segment",
+      "a": {
+        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+      },
+      "b": {
+        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    },\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 4,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+      },
+      "expected": {
+        "identical": false,
+        "summary": {
+          "added": 0,
+          "removed": 0,
+          "changed": 1
+        },
+        "entities": [
+          {
+            "status": "changed",
+            "type": "Path",
+            "id": "path-a",
+            "path": "paths/path-a.json",
+            "changes": [
+              {
+                "op": "add",
+                "pointer": "/segments/1",
+                "new": {
+                  "type": "line",
+                  "start": {
+                    "x": 5.4,
+                    "y": 0,
+                    "z": 0
+                  },
+                  "end": {
+                    "x": 5.4,
+                    "y": 4,
+                    "z": 0
+                  }
+                }
+              }
+            ],
+            "geometry": [
+              "points 2 → 4",
+              "length 5.4 m → 9.4 m"
+            ]
+          }
+        ]
+      },
+      "text": "~ Path path-a  paths/path-a.json\n    points 2 → 4\n    length 5.4 m → 9.4 m\n    /segments/1: + {\"type\":\"line\",\"start\":{\"x\":5.4,\"y\":0,\"z\":0},\"end\":{\"x\":5.4,\"y\":4,\"z\":0}}\n1 changed, 0 added, 0 removed\n"
+    },
+    {
+      "name": "profile gains a layer, SVG redrawn",
+      "a": {
+        "profiles/profile-p.json": "{\n  \"id\": \"profile-p\",\n  \"type\": \"Profile\",\n  \"width\": 0.202,\n  \"assembly\": [\n    {\n      \"layer\": 1,\n      \"name\": \"Brick\",\n      \"thickness\": 0.102\n    },\n    {\n      \"layer\": 2,\n      \"name\": \"Block\",\n      \"thickness\": 0.1\n    }\n  ]\n}",
+        "profiles/profile-p.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\">\n<rect x=\"0\" width=\"0.102\"/>\n<rect x=\"0.102\" width=\"0.1\"/>\n</svg>\n"
+      },
+      "b": {
+        "profiles/profile-p.json": "{\n  \"id\": \"profile-p\",\n  \"type\": \"Profile\",\n  \"width\": 0.277,\n  \"assembly\": [\n    {\n      \"layer\": 1,\n      \"name\": \"Brick\",\n      \"thickness\": 0.102\n    },\n    {\n      \"layer\": 2,\n      \"name\": \"PIR\",\n      \"thickness\": 0.075\n    },\n    {\n      \"layer\": 3,\n      \"name\": \"Block\",\n      \"thickness\": 0.1\n    }\n  ]\n}",
+        "profiles/profile-p.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\">\r\n<rect x=\"0\" width=\"0.102\"/>\r\n<rect x=\"0.102\" width=\"0.075\"/>\r\n<rect x=\"0.177\" width=\"0.1\"/>\r\n</svg>"
+      },
+      "expected": {
+        "identical": false,
+        "summary": {
+          "added": 0,
+          "removed": 0,
+          "changed": 2
+        },
+        "entities": [
+          {
+            "status": "changed",
+            "type": "Profile",
+            "id": "profile-p",
+            "path": "profiles/profile-p.json",
+            "changes": [
+              {
+                "op": "replace",
+                "pointer": "/assembly/1/name",
+                "old": "Block",
+                "new": "PIR"
+              },
+              {
+                "op": "replace",
+                "pointer": "/assembly/1/thickness",
+                "old": 0.1,
+                "new": 0.075
+              },
+              {
+                "op": "add",
+                "pointer": "/assembly/2",
+                "new": {
+                  "layer": 3,
+                  "name": "Block",
+                  "thickness": 0.1
+                }
+              },
+              {
+                "op": "replace",
+                "pointer": "/width",
+                "old": 0.202,
+                "new": 0.277
+              }
+            ],
+            "geometry": [
+              "layers 2 → 3",
+              "thickness 0.202 m → 0.277 m"
+            ]
+          },
+          {
+            "status": "changed",
+            "type": "SVG",
+            "id": "profiles/profile-p.svg",
+            "path": "profiles/profile-p.svg",
+            "lines": {
+              "added": 2,
+              "removed": 1
+            },
+            "geometry": []
+          }
+        ]
+      },
+      "text": "~ Profile profile-p  profiles/profile-p.json\n    layers 2 → 3\n    thickness 0.202 m → 0.277 m\n    /assembly/1/name: \"Block\" → \"PIR\"\n    /assembly/1/thickness: 0.1 → 0.075\n    /assembly/2: + {\"layer\":3,\"name\":\"Block\",\"thickness\":0.1}\n    /width: 0.202 → 0.277\n~ SVG profiles/profile-p.svg  +2 −1 lines\n2 changed, 0 added, 0 removed\n"
+    },
+    {
+      "name": "opening moved, element replaced, file renamed",
+      "a": {
+        "model.json": "{\n  \"id\": \"model\",\n  \"type\": \"Model\",\n  \"elements\": [\n    \"element-a\",\n    \"element-b\"\n  ],\n  \"openings\": [\n    \"opening-d\"\n  ]\n}",
+        "openings/opening-d.json": "{\n  \"id\": \"opening-d\",\n  \"type\": \"Opening\",\n  \"path_position\": 2.25,\n  \"width_m\": 0.9,\n  \"height_m\": 2.1,\n  \"tags\": [\n    \"door\"\n  ]\n}",
+        "elements/element-b.json": "{\n  \"id\": \"element-b\",\n  \"type\": \"Element\"\n}",
+        "elements/element-a.json": "{\n  \"id\": \"element-a\",\n  \"type\": \"Element\",\n  \"path_id\": \"path-a\"\n}",
+        "manifest.json": "{\n  \"format\": \"oebf\",\n  \"format_version\": \"0.1\"\n}"
+      },
+      "b": {
+        "model.json": "{\n  \"type\": \"Model\",\n  \"elements\": [\n    \"element-c\",\n    \"element-a\"\n  ],\n  \"openings\": [\n    \"opening-d\"\n  ],\n  \"id\": \"model\"\n}",
+        "openings/door.json": "{\n  \"id\": \"opening-d\",\n  \"type\": \"Opening\",\n  \"path_position\": 2.55,\n  \"width_m\": 0.9,\n  \"height_m\": 2.1,\n  \"tags\": [\n    \"door\"\n  ]\n}",
+        "elements/element-c.json": "{\n  \"id\": \"element-c\",\n  \"type\": \"Element\"\n}",
+        "elements/element-a.json": "{\n  \"id\": \"element-a\",\n  \"type\": \"Element\",\n  \"path_id\": \"path-b\"\n}",
+        "manifest.json": "{\n  \"format\": \"oebf\",\n  \"format_version\": \"0.2\"\n}",
+        "elements/element-b.json": null
+      },
+      "expected": {
+        "identical": false,
+        "summary": {
+          "added": 1,
+          "removed": 1,
+          "changed": 4
+        },
+        "entities": [
+          {
+            "status": "changed",
+            "type": "Element",
+            "id": "element-a",
+            "path": "elements/element-a.json",
+            "changes": [
+              {
+                "op": "replace",
+                "pointer": "/path_id",
+                "old": "path-a",
+                "new": "path-b"
+              }
+            ],
+            "geometry": []
+          },
+          {
+            "status": "removed",
+            "type": "Element",
+            "id": "element-b",
+            "path": "elements/element-b.json"
+          },
+          {
+            "status": "added",
+            "type": "Element",
+            "id": "element-c",
+            "path": "elements/element-c.json"
+          },
+          {
+            "status": "changed",
+            "type": "JSON",
+            "id": "manifest.json",
+            "path": "manifest.json",
+            "changes": [
+              {
+                "op": "replace",
+                "pointer": "/format_version",
+                "old": "0.1",
+                "new": "0.2"
+              }
+            ],
+            "geometry": []
+          },
+          {
+            "status": "changed",
+            "type": "Model",
+            "id": "model",
+            "path": "model.json",
+            "changes": [
+              {
+                "op": "remove",
+                "pointer": "/elements/1",
+                "old": "element-b"
+              },
+              {
+                "op": "add",
+                "pointer": "/elements/0",
+                "new": "element-c"
+              }
+            ],
+            "geometry": []
+          },
+          {
+            "status": "changed",
+            "type": "Opening",
+            "id": "opening-d",
+            "path": "openings/door.json",
+            "old_path": "openings/opening-d.json",
+            "changes": [
+              {
+                "op": "replace",
+                "pointer": "/path_position",
+                "old": 2.25,
+                "new": 2.55
+              }
+            ],
+            "geometry": [
+              "moved 0.3 m along its path"
+            ]
+          }
+        ]
+      },
+      "text": "~ Element element-a  elements/element-a.json\n    /path_id: \"path-a\" → \"path-b\"\n- Element element-b  elements/element-b.json\n+ Element element-c  elements/element-c.json\n~ JSON manifest.json\n    /format_version: \"0.1\" → \"0.2\"\n~ Model model  model.json\n    /elements/1: − \"element-b\"\n    /elements/0: + \"element-c\"\n~ Opening opening-d  openings/door.json (was openings/opening-d.json)\n    moved 0.3 m along its path\n    /path_position: 2.25 → 2.55\n4 changed, 1 added, 1 removed\n"
+    },
+    {
+      "name": "fields, id arrays, escaping",
+      "a": {
+        "objects/obj-1.json": "{\n  \"id\": \"obj-1\",\n  \"type\": \"Object\",\n  \"height_m\": 2.7,\n  \"flag\": true,\n  \"props\": {\n    \"a/b\": 1,\n    \"t~x\": \"q\"\n  },\n  \"items\": [\n    {\n      \"id\": \"k1\",\n      \"v\": 1\n    },\n    {\n      \"id\": \"k2\",\n      \"v\": 2\n    }\n  ],\n  \"misc\": [\n    1,\n    2,\n    3\n  ]\n}"
+      },
+      "b": {
+        "objects/obj-1.json": "{\n  \"id\": \"obj-1\",\n  \"type\": \"Object\",\n  \"height_m\": 3,\n  \"flag\": 1,\n  \"props\": {\n    \"a/b\": 1.0000000001,\n    \"t~x\": null\n  },\n  \"items\": [\n    {\n      \"id\": \"k2\",\n      \"v\": 3\n    },\n    {\n      \"id\": \"k3\",\n      \"v\": 0\n    }\n  ],\n  \"misc\": [\n    1,\n    5\n  ]\n}"
+      },
+      "expected": {
+        "identical": false,
+        "summary": {
+          "added": 0,
+          "removed": 0,
+          "changed": 1
+        },
+        "entities": [
+          {
+            "status": "changed",
+            "type": "Object",
+            "id": "obj-1",
+            "path": "objects/obj-1.json",
+            "changes": [
+              {
+                "op": "replace",
+                "pointer": "/flag",
+                "old": true,
+                "new": 1
+              },
+              {
+                "op": "replace",
+                "pointer": "/height_m",
+                "old": 2.7,
+                "new": 3
+              },
+              {
+                "op": "remove",
+                "pointer": "/items/0",
+                "old": {
+                  "id": "k1",
+                  "v": 1
+                }
+              },
+              {
+                "op": "replace",
+                "pointer": "/items/0/v",
+                "old": 2,
+                "new": 3
+              },
+              {
+                "op": "add",
+                "pointer": "/items/1",
+                "new": {
+                  "id": "k3",
+                  "v": 0
+                }
+              },
+              {
+                "op": "replace",
+                "pointer": "/misc/1",
+                "old": 2,
+                "new": 5
+              },
+              {
+                "op": "remove",
+                "pointer": "/misc/2",
+                "old": 3
+              },
+              {
+                "op": "replace",
+                "pointer": "/props/t~0x",
+                "old": "q",
+                "new": null
+              }
+            ],
+            "geometry": [
+              "height_m 2.7 m → 3 m"
+            ]
+          }
+        ]
+      },
+      "text": "~ Object obj-1  objects/obj-1.json\n    height_m 2.7 m → 3 m\n    /flag: true → 1\n    /height_m: 2.7 → 3\n    /items/0: − {\"id\":\"k1\",\"v\":1}\n    /items/0/v: 2 → 3\n    /items/1: + {\"id\":\"k3\",\"v\":0}\n    /misc/1: 2 → 5\n    /misc/2: − 3\n    /props/t~0x: \"q\" → null\n1 changed, 0 added, 0 removed\n"
+    },
+    {
+      "name": "repeated entity id matched by path",
+      "a": {
+        "elements/a.json": "{\n  \"id\": \"element-x\",\n  \"type\": \"Element\"\n}"
+      },
+      "b": {
+        "elements/a.json": "{\n  \"id\": \"element-x\",\n  \"type\": \"Element\"\n}",
+        "elements/b.json": "{\n  \"id\": \"element-x\",\n  \"type\": \"Element\"\n}"
+      },
+      "expected": {
+        "identical": false,
+        "summary": {
+          "added": 1,
+          "removed": 0,
+          "changed": 0
+        },
+        "entities": [
+          {
+            "status": "added",
+            "type": "Element",
+            "id": "element-x",
+            "path": "elements/b.json"
+          }
+        ]
+      },
+      "text": "+ Element element-x  elements/b.json\n0 changed, 1 added, 0 removed\n"
+    }
+  ]
+}

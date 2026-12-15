@@ -12,6 +12,7 @@
 import { AI_TOOLS } from './aiTools.js';
 import { runAgent, createClient, isCancel, describeError, AI_MODELS, DEFAULT_MODEL, API_KEY_STORAGE, MODEL_STORAGE } from './aiAgent.js';
 import { unifiedDiff, diffStats } from './aiDiff.js';
+import { summariseStaged } from '../diff/bundleDiff.js';
 
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -107,6 +108,14 @@ export function createCommandPalette({ dialog, prepare, commit, canOpen = () => 
     const changes = session ? await session.store.changes() : [];
     staged = changes.length;
     diffs.replaceChildren();
+    // the edits in model terms (entities, geometry, field counts), above the per-file diffs
+    let summary = [];
+    try { summary = summariseStaged(changes); } catch { /* the per-file diffs still show */ }
+    if (summary.length) {
+      const list = el('ul', { class: 'ai-summary' });
+      for (const line of summary) list.append(el('li', { class: `ai-sum-${{ '+': 'add', '-': 'del', '~': 'chg' }[line[0]]}`, text: line }));
+      diffs.append(list);
+    }
     for (const c of changes) {
       const lines = unifiedDiff(c.before, c.after);
       const { added, removed } = diffStats(lines);

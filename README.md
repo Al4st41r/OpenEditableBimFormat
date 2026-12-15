@@ -149,6 +149,7 @@ uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/ --json   # the 
 uv run oebf ifc-export ../example/terraced-house.oebf --output ./model.ifc
 uv run oebf mcp ../example/terraced-house.oebf               # MCP server on stdio (docs/mcp.md)
 uv run oebf query ../example/terraced-house.oebf "SELECT sum(length_m) FROM elements"   # SQL over the model
+uv run oebf diff before.oebf after.oebf                                  # what changed between two bundles
 ```
 
 `oebf apply` validates the result before writing and leaves the bundle untouched if any command introduces an error.

@@ -85,6 +85,8 @@ test('an AI edit is staged, shown as a diff, written on Confirm and undone by on
   await expect(palette.locator('.ai-tool').first()).toContainText(`Reading elements/${WALL}.json`);
   await expect(palette.locator('.ai-diffs summary')).toContainText(`elements/${WALL}.json`);
   await expect(palette.locator('pre.ai-diff .add')).toContainText('South wall (AI)');
+  // the model-terms summary (#304) above the file diffs: one changed field of the wall
+  await expect(palette.locator('.ai-summary li')).toHaveText([`~ Element ${WALL} (1 field)`]);
 
   // the request: the focused wall is in the system prompt; the model and the tools are as built
   expect(requests[0].model).toBe('claude-opus-5-5');

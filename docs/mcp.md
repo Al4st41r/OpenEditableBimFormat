@@ -32,6 +32,7 @@ Stdout carries only protocol messages. Warnings, eg ajv's note about the `date` 
 | `delete_entity` | Stages a deletion, on the same terms. |
 | `apply` | Runs commands from `spec/commands.json` and keeps `model.json` in step. All commands stage, or none do. |
 | `validate` | Without `path`: lists the staged files, problems the changes add or fix, and problems the bundle already had. With `path`: checks one staged file. |
+| `diff` | Shows the staged changes in model terms: added, removed and changed entities by id and type, the changed fields as JSON pointers with old and new values, and geometry summaries (eg `moved 0.6 m east`). Replies `Nothing is staged.` when there are none. Same output as `oebf diff`. |
 | `commit` | Writes every staged change to disk as one undo step and replies with the files written and the problems found on disk afterwards. |
 | `undo`, `redo` | Undo or redo the last commit made through the server, in this run or an earlier one. |
 | `discard` | Drops every staged change. |

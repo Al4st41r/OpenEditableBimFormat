@@ -20,6 +20,7 @@ import { validateEntity, validateBundle, newProblems, problemKey, formatProblem 
 import { applyCommands } from '../editor/aiCommands.js';
 import { createJournal, journalled } from '../editor/editJournal.js';
 import { isNotFound } from '../editor/storageAdapter.js';
+import { diffStaged, formatDiffText } from '../diff/bundleDiff.js';
 import { createMcpHandler } from './mcpProtocol.js';
 
 const QUERY_DEFAULT_LIMIT = 200;
@@ -56,6 +57,12 @@ const OWN_TOOLS = [
       required: [],
       additionalProperties: false,
     },
+  },
+  {
+    name: 'diff',
+    description: 'Show the staged changes in model terms: added, removed and changed entities by id and type, the changed '
+      + 'fields as JSON pointers with old and new values, and geometry summaries (eg path moved 0.6 m east).',
+    inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
     name: 'commit',
@@ -353,6 +360,11 @@ export function createBundleMcp({ adapter, name, history, runQuery }) {
     return ok(changes.length ? `Dropped ${changes.length} staged change${changes.length === 1 ? '' : 's'}:\n${fileLines(changes)}` : 'Nothing was staged.');
   }
 
+  async function diff() {
+    const changes = await store.changes();
+    return ok(changes.length ? formatDiffText(diffStaged(changes)) : 'Nothing is staged.');
+  }
+
   async function query(input) {
     const { sql, limit = QUERY_DEFAULT_LIMIT, schema = false } = input;
     if (sql !== undefined && typeof sql !== 'string') return fail('sql must be a string');
@@ -367,7 +379,7 @@ export function createBundleMcp({ adapter, name, history, runQuery }) {
     return ok(formatQuery(doc));
   }
 
-  const own = { validate, commit, undo: () => step('undo'), redo: () => step('redo'), discard, ...(runQuery ? { query } : {}) };
+  const own = { validate, diff, commit, undo: () => step('undo'), redo: () => step('redo'), discard, ...(runQuery ? { query } : {}) };
 
   async function run(toolName, args) {
     await loadHistory();
