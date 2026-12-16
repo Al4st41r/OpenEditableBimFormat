@@ -3,7 +3,7 @@
 
 From the OEBF Format Guide v0.1.0.
 
-Instead of writing files by hand, write a list of commands and let the tool apply them. The commands are catalogued in `spec/commands.json` (each with its parameters and an example): `add_path`, `add_element`, `set_element_profile` and `remove_element`.
+Instead of writing files by hand, write a list of commands and let the tool apply them. The commands are catalogued in `spec/commands.json` (each with its parameters and an example): `add_path`, `add_element`, `set_element_profile`, `remove_element`, `add_opening` and `add_object`.
 
 ```json
 {
@@ -20,3 +20,5 @@ oebf apply path/to/project.oebf commands.json --dry-run  # check only
 ```
 
 The commands run on a copy of the bundle. The copy is validated, and only if it has no problem the bundle did not already have are the changes written back. If any command fails, or the result would be invalid, the bundle is left exactly as it was and the tool says why.
+
+**By a point.** `add_opening` and `add_object` accept `point`, an `[x, y]` plan centre on the wall, instead of `path_position`; the tool projects it onto the host's path and rejects one off the wall or past its end, giving the nearest valid point. `add_object` with `opening_id` is centred on the opening.

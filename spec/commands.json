@@ -39,6 +39,39 @@
         "element_id": { "type": "slug", "required": true }
       },
       "example": { "command": "remove_element", "element_id": "element-wall-garden" }
+    },
+    "add_opening": {
+      "description": "Cut an opening through a wall and list it in the model. Place it by path_position (metres from the start of the host's path to the opening's start edge) or by point (a plan point at the centre of the opening, projected onto the host's path); give one, not both. A point further from the path than the wall's face (half its thickness for a centred profile), or an opening that would run past an end of the wall, is rejected with the nearest valid position.",
+      "parameters": {
+        "id":              { "type": "slug",   "required": true,  "description": "New opening id, for example opening-door-garden" },
+        "host_element_id": { "type": "slug",   "required": true,  "description": "An existing wall element. The opening takes its path_id" },
+        "width_m":         { "type": "number", "required": true,  "description": "Width along the wall in metres, more than 0" },
+        "height_m":        { "type": "number", "required": true,  "description": "Height in metres, more than 0" },
+        "sill_height_m":   { "type": "number", "required": false, "description": "Height of the bottom above the host path. Default 0" },
+        "path_position":   { "type": "number", "required": false, "description": "Metres along the host path to the opening's start edge" },
+        "point":           { "type": "point",  "required": false, "description": "[x, y] in metres: the plan centre of the opening, on the wall. A z is ignored" },
+        "ifc_type":        { "type": "string", "required": false, "description": "Default IfcOpeningElement" },
+        "description":     { "type": "string", "required": false }
+      },
+      "example": { "command": "add_opening", "id": "opening-door-garden", "host_element_id": "element-wall-garden", "point": [2.7, 8.5], "width_m": 0.9, "height_m": 2.1, "description": "Garden gate opening" }
+    },
+    "add_object": {
+      "description": "Place a symbol (a door, window or other object) on a wall and list it in the model and its storey. With opening_id it is centred on that opening; otherwise place it by path_position (metres along the host path to the object's centre) or by point (a plan point, projected onto the host's path), with the same checks as add_opening.",
+      "parameters": {
+        "id":                  { "type": "slug",   "required": true,  "description": "New object id, for example object-door-garden" },
+        "symbol_id":           { "type": "slug",   "required": true,  "description": "An existing symbol" },
+        "host_element_id":     { "type": "slug",   "required": true,  "description": "An existing wall element. The object takes its path_id" },
+        "opening_id":          { "type": "slug",   "required": false, "description": "An existing opening in the same wall (it may be added earlier in the same list). The object is centred on it: do not also give path_position or point" },
+        "path_position":       { "type": "number", "required": false, "description": "Metres along the host path to the object's centre" },
+        "point":               { "type": "point",  "required": false, "description": "[x, y] in metres: the plan centre of the object, on the wall. A z is ignored" },
+        "description":         { "type": "string", "required": false },
+        "ifc_type":            { "type": "string", "required": false, "description": "Default: the symbol's ifc_type, else IfcBuildingElementProxy" },
+        "parent_group_id":     { "type": "slug",   "required": false, "description": "The storey or group to put it in. Default: the host element's" },
+        "base_height_m":       { "type": "number", "required": false, "description": "Height of the base above the host path. Ignored in an opening" },
+        "parameter_overrides": { "type": "object", "required": false },
+        "properties":          { "type": "object", "required": false }
+      },
+      "example": { "command": "add_object", "id": "object-door-garden", "symbol_id": "symbol-door-single", "host_element_id": "element-wall-garden", "opening_id": "opening-door-garden", "description": "Garden gate", "ifc_type": "IfcDoor" }
     }
   }
 }

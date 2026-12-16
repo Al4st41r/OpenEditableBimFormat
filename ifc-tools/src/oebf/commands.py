@@ -8,12 +8,14 @@ already have are the changes written back. A command that fails leaves the bundl
 
 import filecmp
 import json
+import math
 import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .rules import path_length
 from .validate import validate_bundle
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -34,6 +36,10 @@ class Result:
 
 def catalogue() -> dict:
     return json.loads(CATALOGUE.read_text())["commands"]
+
+
+def _is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def _read(path: Path):
@@ -60,9 +66,10 @@ def _check_params(cmd: dict, spec: dict, index: int):
             "string": isinstance(value, str),
             "boolean": isinstance(value, bool),
             "object": isinstance(value, dict),
+            "number": _is_num(value),
+            "point": isinstance(value, list) and len(value) in (2, 3) and all(_is_num(n) for n in value),
             "points": isinstance(value, list) and len(value) >= 2 and all(
-                isinstance(p, list) and len(p) in (2, 3) and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in p)
-                for p in value),
+                isinstance(p, list) and len(p) in (2, 3) and all(_is_num(n) for n in p) for p in value),
         }.get(kind, True)
         if not ok:
             raise CommandError(f"command {index} ({name}): {key} is not a valid {kind}")
@@ -178,8 +185,244 @@ def _remove_element(b: Path, c: dict) -> str:
     return f"removed element {c['element_id']}"
 
 
+# ── placing on a wall: add_opening and add_object ───────────────────────────
+
+TOL = 1e-6          # m: as rules.TOL, an opening may end this far past its wall's end
+ARC_STEPS = 64      # chords an arc is split into when a point is projected onto it
+
+
+def _fmt(x) -> str:
+    """round(x, 4) as text, a whole number without its .0 (the same text in the browser port)."""
+    r = round(x, 4) + 0.0
+    return str(int(r)) if r == int(r) else str(r)
+
+
+def _pt(p) -> str:
+    return f"({_fmt(p[0])}, {_fmt(p[1])})"
+
+
+def _arc_points(s, m, e):
+    """ARC_STEPS + 1 plan points along the circular arc through s, m and e, and the arc length between two of them;
+    None when the three points are in line."""
+    ax, ay, bx, by, cx, cy = s["x"], s["y"], m["x"], m["y"], e["x"], e["y"]
+    d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    if abs(d) < 1e-12:
+        return None
+    ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
+    uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d
+    r = math.hypot(ax - ux, ay - uy)
+    a0, a1, a2 = (math.atan2(py - uy, px - ux) for px, py in ((ax, ay), (bx, by), (cx, cy)))
+    sweep = (a2 - a0) % (2 * math.pi)
+    if (a1 - a0) % (2 * math.pi) > sweep:     # the mid point is on the other side: the arc runs clockwise
+        sweep -= 2 * math.pi
+    return [(ux + r * math.cos(a0 + sweep * i / ARC_STEPS), uy + r * math.sin(a0 + sweep * i / ARC_STEPS))
+            for i in range(ARC_STEPS + 1)], r * abs(sweep) / ARC_STEPS
+
+
+def _pieces(path: dict):
+    """The path as plan chords [(a, b, start s, length along)], measured as rules.path_length measures a
+    path_position: a segment along its straight chord (with its rise), an arc along its arc."""
+    out, acc = [], 0.0
+    for seg in path.get("segments", []):
+        ends = [seg.get("start"), seg.get("end")] if "start" in seg else [(seg.get("points") or [None])[0], (seg.get("points") or [None])[-1]]
+        if not all(isinstance(q, dict) and _is_num(q.get("x")) and _is_num(q.get("y")) for q in ends):
+            raise CommandError(f"path {path.get('id')} has a segment without a start and an end, so a point cannot be placed on it")
+        s, e = ends
+        mid = seg.get("mid")
+        arc = _arc_points(s, mid, e) if seg.get("type") == "arc" and isinstance(mid, dict) and _is_num(mid.get("x")) and _is_num(mid.get("y")) else None
+        if arc:
+            pts, step = arc
+            for p, q in zip(pts, pts[1:]):
+                out.append((p, q, acc, step))
+                acc += step
+        else:
+            dz = (e.get("z", 0.0) or 0.0) - (s.get("z", 0.0) or 0.0)
+            L = math.sqrt((e["x"] - s["x"]) ** 2 + (e["y"] - s["y"]) ** 2 + dz ** 2)
+            out.append(((s["x"], s["y"]), (e["x"], e["y"]), acc, L))
+            acc += L
+    return out
+
+
+def _project(path: dict, point):
+    """(distance from the path in plan, distance along it, nearest plan point) for a plan point."""
+    best = None
+    for a, b, s0, L in _pieces(path):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        q = dx * dx + dy * dy
+        t = 0.0 if q < 1e-18 else min(1.0, max(0.0, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / q))
+        near = (a[0] + dx * t, a[1] + dy * t)
+        d = math.dist(point[:2], near)
+        if best is None or d < best[0] - 1e-12:
+            best = (d, s0 + L * t, near)
+    if best is None:
+        raise CommandError(f"path {path.get('id')} has no segments")
+    return best
+
+
+def _point_at(path: dict, s: float):
+    """The plan point at distance s along the path (clamped to its ends)."""
+    pieces = _pieces(path)
+    for a, b, s0, L in pieces:
+        if s <= s0 + L or (a, b, s0, L) == pieces[-1]:
+            t = 0.0 if L < 1e-12 else min(1.0, max(0.0, (s - s0) / L))
+            return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+
+
+def _wall(b: Path, host_id: str):
+    """The host element, its path and the element's start and end along the path (after its offsets)."""
+    f = b / "elements" / f"{host_id}.json"
+    if not f.exists():
+        raise CommandError(f"element {host_id} does not exist")
+    host = _read(f)
+    pf = b / "paths" / f"{host.get('path_id')}.json"
+    if not host.get("path_id") or not pf.exists():
+        raise CommandError(f"element {host_id} has no path to place on")
+    path = _read(pf)
+    length = path_length(path)
+    if length is None:
+        raise CommandError(f"path {path.get('id')} has a segment that cannot be measured")
+    so = host.get("start_offset") if _is_num(host.get("start_offset")) else 0.0
+    eo = host.get("end_offset") if _is_num(host.get("end_offset")) else 0.0
+    return host, path, so, length - eo
+
+
+def _reach(b: Path, host: dict):
+    """How far from the path the wall's further face is (half its thickness for a centred profile), and a note."""
+    pf = b / "profiles" / f"{host.get('profile_id')}.json"
+    prof = _read(pf) if host.get("profile_id") and pf.exists() else {}
+    width = prof.get("width")
+    if not (_is_num(width) and width > 0):
+        width = sum(l["thickness"] for l in prof.get("assembly", []) if isinstance(l, dict) and _is_num(l.get("thickness")))
+    if not width > 0:
+        raise CommandError(f"cannot tell how thick element {host['id']} is (profile {host.get('profile_id')} gives no width); give path_position instead of point")
+    ox = (prof.get("origin") or {}).get("x")
+    ox = ox if _is_num(ox) and 0 <= ox <= width else width / 2
+    reach = max(ox, width - ox)
+    note = f"half its {_fmt(width)} m thickness" if abs(reach - width / 2) < 1e-9 else f"its further face, the profile being {_fmt(width)} m thick"
+    return reach, note
+
+
+def _along(b: Path, host: dict, path: dict, point) -> float:
+    """The distance along the host path of a plan point on the wall; CommandError with the nearest point if off it."""
+    reach, note = _reach(b, host)
+    d, s, near = _project(path, point)
+    if d > reach + TOL:
+        raise CommandError(
+            f"point {_pt(point)} is {_fmt(d)} m from the path of element {host['id']}; it must be within {_fmt(reach)} m "
+            f"({note}). The nearest point on the path is {_pt(near)}, {_fmt(s)} m along {path['id']}")
+    return s
+
+
+def _place_hint(path, lo, hi, what):
+    return (f"{what} between {_fmt(lo)} and {_fmt(hi)} m along {path['id']}, "
+            f"that is between {_pt(_point_at(path, lo))} and {_pt(_point_at(path, hi))}")
+
+
+def _register(b: Path, key: str, entity_id: str):
+    model = _read(b / "model.json")
+    model.setdefault(key, []).append(entity_id)
+    _write(b / "model.json", model)
+
+
+def _add_opening(b: Path, c: dict) -> str:
+    if ("path_position" in c) == ("point" in c):
+        raise CommandError("give either path_position or point, not both" if "point" in c else "give path_position or point")
+    for key in ("width_m", "height_m"):
+        if c[key] <= 0:
+            raise CommandError(f"{key} must be more than 0")
+    if (b / "openings" / f"{c['id']}.json").exists():
+        raise CommandError(f"opening {c['id']} already exists")
+    host, path, lo, hi = _wall(b, c["host_element_id"])
+    w = c["width_m"]
+    if w > hi - lo + TOL:
+        raise CommandError(f"an opening {_fmt(w)} m wide does not fit in element {host['id']}, which runs from "
+                           f"{_fmt(lo)} to {_fmt(hi)} m along {path['id']} ({_fmt(hi - lo)} m)")
+    if "point" in c:
+        centre = _along(b, host, path, c["point"])
+        pos = centre - w / 2
+        if pos < lo - TOL or pos + w > hi + TOL:
+            raise CommandError(
+                f"an opening {_fmt(w)} m wide centred at {_fmt(centre)} m along {path['id']} would run from {_fmt(pos)} to "
+                f"{_fmt(pos + w)} m, past the end of element {host['id']} ({_fmt(lo)} to {_fmt(hi)} m). "
+                + _place_hint(path, lo + w / 2, hi - w / 2, "Centre it"))
+        how = f"centred at {_pt(c['point'][:2])}"
+    else:
+        pos = c["path_position"]
+        if pos < lo - TOL or pos + w > hi + TOL:
+            raise CommandError(
+                f"the opening would run from {_fmt(pos)} to {_fmt(pos + w)} m along {path['id']}, past the end of element "
+                f"{host['id']} ({_fmt(lo)} to {_fmt(hi)} m); give a path_position between {_fmt(lo)} and {_fmt(hi - w)}")
+        how = "by path_position"
+    pos = round(pos, 6) + 0.0
+    _write(b / "openings" / f"{c['id']}.json", {
+        "$schema": "oebf://schema/0.1/opening", "id": c["id"], "type": "Opening",
+        **({"description": c["description"]} if "description" in c else {}),
+        "host_element_id": host["id"], "path_id": path["id"], "path_position": pos,
+        "width_m": w, "height_m": c["height_m"], "sill_height_m": c.get("sill_height_m", 0.0),
+        "ifc_type": c.get("ifc_type", "IfcOpeningElement"),
+    })
+    _register(b, "openings", c["id"])
+    return f"added opening {c['id']} in {host['id']} at {_fmt(pos)} m along {path['id']} ({how})"
+
+
+def _add_object(b: Path, c: dict) -> str:
+    placed = [k for k in ("opening_id", "path_position", "point") if k in c]
+    if len(placed) != 1:
+        raise CommandError("give one of opening_id, path_position or point" if not placed else
+                           f"give only one of opening_id, path_position or point (got {', '.join(placed)})")
+    if (b / "objects" / f"{c['id']}.json").exists():
+        raise CommandError(f"object {c['id']} already exists")
+    sf = b / "symbols" / f"{c['symbol_id']}.json"
+    if not sf.exists():
+        raise CommandError(f"symbol {c['symbol_id']} does not exist")
+    symbol = _read(sf)
+    host, path, lo, hi = _wall(b, c["host_element_id"])
+    if "opening_id" in c:
+        of = b / "openings" / f"{c['opening_id']}.json"
+        if not of.exists():
+            raise CommandError(f"opening {c['opening_id']} does not exist")
+        o = _read(of)
+        if o.get("host_element_id") != host["id"]:
+            raise CommandError(f"opening {c['opening_id']} is in {o.get('host_element_id')}, not {host['id']}")
+        if not (_is_num(o.get("path_position")) and _is_num(o.get("width_m"))):
+            raise CommandError(f"opening {c['opening_id']} has no path_position and width_m to centre on")
+        centre = o["path_position"] + o["width_m"] / 2
+        how = f"in {c['opening_id']}"
+    else:
+        if "point" in c:
+            centre = _along(b, host, path, c["point"])
+            how = f"at {_pt(c['point'][:2])}"
+        else:
+            centre = c["path_position"]
+            how = "by path_position"
+        if centre < lo - TOL or centre > hi + TOL:
+            raise CommandError(f"{_fmt(centre)} m along {path['id']} is past the end of element {host['id']} "
+                               f"({_fmt(lo)} to {_fmt(hi)} m). " + _place_hint(path, lo, hi, "Place it"))
+    centre = round(centre, 6) + 0.0
+    model = _read(b / "model.json")
+    parent = c.get("parent_group_id") or host.get("parent_group_id") or (_first_storey(model.get("hierarchy")) or {}).get("id")
+    if not parent:
+        raise CommandError("the model has no storey; give parent_group_id")
+    children, save_parent = _parent_children(b, model, parent)
+    _write(b / "objects" / f"{c['id']}.json", {
+        "$schema": "oebf://schema/0.1/object", "id": c["id"], "type": "Object",
+        **({"description": c["description"]} if "description" in c else {}),
+        "ifc_type": c.get("ifc_type") or symbol.get("ifc_type") or "IfcBuildingElementProxy",
+        "symbol_id": c["symbol_id"], "host_element_id": host["id"], "path_id": path["id"], "path_position": centre,
+        **({"opening_id": c["opening_id"]} if "opening_id" in c else {}),
+        "parameter_overrides": c.get("parameter_overrides", {}), "parent_group_id": parent,
+        **({"base_height_m": c["base_height_m"]} if "base_height_m" in c else {}),
+        **({"properties": c["properties"]} if "properties" in c else {}),
+    })
+    children.append(c["id"])
+    save_parent()
+    _register(b, "objects", c["id"])
+    return f"added object {c['id']} to {parent}, {how}, centred at {_fmt(centre)} m along {path['id']}"
+
+
 HANDLERS = {"add_path": _add_path, "add_element": _add_element,
-            "set_element_profile": _set_element_profile, "remove_element": _remove_element}
+            "set_element_profile": _set_element_profile, "remove_element": _remove_element,
+            "add_opening": _add_opening, "add_object": _add_object}
 
 
 # ── applying ─────────────────────────────────────────────────────────────────

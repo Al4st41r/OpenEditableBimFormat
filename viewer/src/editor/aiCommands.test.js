@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { NotFoundError } from './storageAdapter.js';
 import { applyCommands, COMMAND_CATALOGUE } from './aiCommands.js';
 import { validateBundle } from './aiValidate.js';
+import CASES from '../../../spec/command-cases.json';
 
 const BUNDLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../example/terraced-house.oebf');
 
@@ -35,7 +36,7 @@ const j = (store, p) => JSON.parse(store.map.get(p));
 
 describe('applyCommands', () => {
   test('exports the catalogue', () => {
-    expect(Object.keys(COMMAND_CATALOGUE.commands)).toEqual(['add_path', 'add_element', 'set_element_profile', 'remove_element']);
+    expect(Object.keys(COMMAND_CATALOGUE.commands)).toEqual(['add_path', 'add_element', 'set_element_profile', 'remove_element', 'add_opening', 'add_object']);
   });
 
   test('add_path and add_element write what the Python tool writes', async () => {
@@ -116,5 +117,24 @@ describe('applyCommands', () => {
       .rejects.toThrow('path path-wall-south-gf already exists');
     await expect(applyCommands(store, [{ command: 'add_element', id: 'element-new', path_id: 'path-none', profile_id: 'profile-cavity-250', description: 'x' }]))
       .rejects.toThrow('path_id path-none does not exist');
+  });
+});
+
+describe('command conformance cases (spec/command-cases.json)', () => {
+  test.each(CASES.cases.map(c => [c.name, c]))('%s', async (_name, kase) => {
+    const store = seededStore();
+    for (const [file, data] of Object.entries(kase.setup ?? {})) await store.writeJson(file, data);
+    const expected = kase.expected;
+    if ('error' in expected) {
+      await expect(applyCommands(store, kase.commands)).rejects.toThrow(new RegExp(`^${expected.error.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+      return;
+    }
+    const { messages } = await applyCommands(store, kase.commands);
+    expect(messages).toEqual(expected.messages);
+    for (const [file, data] of Object.entries(expected.files ?? {})) expect(j(store, file)).toEqual(data);
+    const model = j(store, 'model.json');
+    for (const [key, list] of Object.entries(expected.model ?? {})) {
+      for (const id of list) expect(model[key]).toContain(id);
+    }
   });
 });

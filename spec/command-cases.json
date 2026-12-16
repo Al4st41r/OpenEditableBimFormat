@@ -1,0 +1,531 @@
+{
+  "description": "Conformance cases for add_opening and add_object in the command language (spec/commands.json, #306). Each case runs its commands on example/terraced-house.oebf and gives either the messages, the new entity files and the model.json lists they join, or the exact error. Read by ifc-tools/tests/test_commands.py and viewer/src/editor/aiCommands.test.js.",
+  "cases": [
+    {
+      "name": "window by a point on the south wall's centreline",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "point": [
+            1.2,
+            0
+          ],
+          "width_m": 1.2,
+          "height_m": 1.2,
+          "sill_height_m": 0.9,
+          "description": "Living room window"
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added opening opening-w01 in element-wall-south-gf at 3.6 m along path-wall-south-gf (centred at (1.2, 0))"
+        ],
+        "files": {
+          "openings/opening-w01.json": {
+            "$schema": "oebf://schema/0.1/opening",
+            "id": "opening-w01",
+            "type": "Opening",
+            "description": "Living room window",
+            "host_element_id": "element-wall-south-gf",
+            "path_id": "path-wall-south-gf",
+            "path_position": 3.6,
+            "width_m": 1.2,
+            "height_m": 1.2,
+            "sill_height_m": 0.9,
+            "ifc_type": "IfcOpeningElement"
+          }
+        },
+        "model": {
+          "openings": [
+            "opening-w01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a point inside the wall but off the centreline is projected onto it",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "point": [
+            1.2,
+            -0.1
+          ],
+          "width_m": 1.2,
+          "height_m": 1.2,
+          "sill_height_m": 0.9
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added opening opening-w01 in element-wall-south-gf at 3.6 m along path-wall-south-gf (centred at (1.2, -0.1))"
+        ],
+        "files": {
+          "openings/opening-w01.json": {
+            "$schema": "oebf://schema/0.1/opening",
+            "id": "opening-w01",
+            "type": "Opening",
+            "host_element_id": "element-wall-south-gf",
+            "path_id": "path-wall-south-gf",
+            "path_position": 3.6,
+            "width_m": 1.2,
+            "height_m": 1.2,
+            "sill_height_m": 0.9,
+            "ifc_type": "IfcOpeningElement"
+          }
+        },
+        "model": {
+          "openings": [
+            "opening-w01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "window by path_position",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "path_position": 3.6,
+          "width_m": 1.2,
+          "height_m": 1.2,
+          "sill_height_m": 0.9,
+          "ifc_type": "IfcOpeningElement"
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added opening opening-w01 in element-wall-south-gf at 3.6 m along path-wall-south-gf (by path_position)"
+        ],
+        "files": {
+          "openings/opening-w01.json": {
+            "$schema": "oebf://schema/0.1/opening",
+            "id": "opening-w01",
+            "type": "Opening",
+            "host_element_id": "element-wall-south-gf",
+            "path_id": "path-wall-south-gf",
+            "path_position": 3.6,
+            "width_m": 1.2,
+            "height_m": 1.2,
+            "sill_height_m": 0.9,
+            "ifc_type": "IfcOpeningElement"
+          }
+        },
+        "model": {
+          "openings": [
+            "opening-w01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an opening and a door in it, added in one list",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-d02",
+          "host_element_id": "element-wall-north-gf",
+          "point": [
+            4.2,
+            8.5
+          ],
+          "width_m": 0.9,
+          "height_m": 2.1,
+          "description": "Back door opening"
+        },
+        {
+          "command": "add_object",
+          "id": "object-door-d02",
+          "symbol_id": "symbol-door-single",
+          "host_element_id": "element-wall-north-gf",
+          "opening_id": "opening-d02",
+          "description": "Back door",
+          "properties": {
+            "fire_rating": "FD30"
+          }
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added opening opening-d02 in element-wall-north-gf at 3.75 m along path-wall-north-gf (centred at (4.2, 8.5))",
+          "added object object-door-d02 to storey-gf, in opening-d02, centred at 4.2 m along path-wall-north-gf"
+        ],
+        "files": {
+          "openings/opening-d02.json": {
+            "$schema": "oebf://schema/0.1/opening",
+            "id": "opening-d02",
+            "type": "Opening",
+            "description": "Back door opening",
+            "host_element_id": "element-wall-north-gf",
+            "path_id": "path-wall-north-gf",
+            "path_position": 3.75,
+            "width_m": 0.9,
+            "height_m": 2.1,
+            "sill_height_m": 0.0,
+            "ifc_type": "IfcOpeningElement"
+          },
+          "objects/object-door-d02.json": {
+            "$schema": "oebf://schema/0.1/object",
+            "id": "object-door-d02",
+            "type": "Object",
+            "description": "Back door",
+            "ifc_type": "IfcDoor",
+            "symbol_id": "symbol-door-single",
+            "host_element_id": "element-wall-north-gf",
+            "path_id": "path-wall-north-gf",
+            "path_position": 4.2,
+            "opening_id": "opening-d02",
+            "parameter_overrides": {},
+            "parent_group_id": "storey-gf",
+            "properties": {
+              "fire_rating": "FD30"
+            }
+          }
+        },
+        "model": {
+          "openings": [
+            "opening-d02"
+          ],
+          "objects": [
+            "object-door-d02"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an object by a point takes the symbol's ifc_type and the host's storey",
+      "commands": [
+        {
+          "command": "add_object",
+          "id": "object-tie-north",
+          "symbol_id": "symbol-wall-tie",
+          "host_element_id": "element-wall-north-gf",
+          "point": [
+            1.0,
+            8.6
+          ],
+          "base_height_m": 0.45
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added object object-tie-north to storey-gf, at (1, 8.6), centred at 1 m along path-wall-north-gf"
+        ],
+        "files": {
+          "objects/object-tie-north.json": {
+            "$schema": "oebf://schema/0.1/object",
+            "id": "object-tie-north",
+            "type": "Object",
+            "ifc_type": "IfcMechanicalFastener",
+            "symbol_id": "symbol-wall-tie",
+            "host_element_id": "element-wall-north-gf",
+            "path_id": "path-wall-north-gf",
+            "path_position": 1.0,
+            "parameter_overrides": {},
+            "parent_group_id": "storey-gf",
+            "base_height_m": 0.45
+          }
+        },
+        "model": {
+          "objects": [
+            "object-tie-north"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a point beyond the wall's face is rejected with the nearest point",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "point": [
+            1.2,
+            0.5
+          ],
+          "width_m": 1.2,
+          "height_m": 1.2
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_opening): point (1.2, 0.5) is 0.5 m from the path of element element-wall-south-gf; it must be within 0.145 m (half its 0.29 m thickness). The nearest point on the path is (1.2, 0), 4.2 m along path-wall-south-gf"
+      }
+    },
+    {
+      "name": "a point whose opening would run past the end of the wall is rejected with the range",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "point": [
+            0.3,
+            0
+          ],
+          "width_m": 1.2,
+          "height_m": 1.2
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_opening): an opening 1.2 m wide centred at 5.1 m along path-wall-south-gf would run from 4.5 to 5.7 m, past the end of element element-wall-south-gf (0 to 5.4 m). Centre it between 0.6 and 4.8 m along path-wall-south-gf, that is between (4.8, 0) and (0.6, 0)"
+      }
+    },
+    {
+      "name": "a path_position that runs past the end is rejected",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "path_position": 4.5,
+          "width_m": 1.2,
+          "height_m": 1.2
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_opening): the opening would run from 4.5 to 5.7 m along path-wall-south-gf, past the end of element element-wall-south-gf (0 to 5.4 m); give a path_position between 0 and 4.2"
+      }
+    },
+    {
+      "name": "an opening wider than the wall is rejected",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "path_position": 0,
+          "width_m": 6,
+          "height_m": 1.2
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_opening): an opening 6 m wide does not fit in element element-wall-south-gf, which runs from 0 to 5.4 m along path-wall-south-gf (5.4 m)"
+      }
+    },
+    {
+      "name": "both path_position and point is rejected",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "path_position": 1,
+          "point": [
+            1,
+            0
+          ],
+          "width_m": 1,
+          "height_m": 1
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_opening): give either path_position or point, not both"
+      }
+    },
+    {
+      "name": "neither path_position nor point is rejected",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "width_m": 1,
+          "height_m": 1
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_opening): give path_position or point"
+      }
+    },
+    {
+      "name": "a point that is not [x, y] is rejected",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "point": [
+            1
+          ],
+          "width_m": 1,
+          "height_m": 1
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_opening): point is not a valid point"
+      }
+    },
+    {
+      "name": "a width that is not a number is rejected",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-w01",
+          "host_element_id": "element-wall-south-gf",
+          "point": [
+            1,
+            0
+          ],
+          "width_m": "1",
+          "height_m": 1
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_opening): width_m is not a valid number"
+      }
+    },
+    {
+      "name": "an object in an opening of another wall is rejected",
+      "commands": [
+        {
+          "command": "add_object",
+          "id": "object-door-x",
+          "symbol_id": "symbol-door-single",
+          "host_element_id": "element-wall-north-gf",
+          "opening_id": "opening-door-south-gf"
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_object): opening opening-door-south-gf is in element-wall-south-gf, not element-wall-north-gf"
+      }
+    },
+    {
+      "name": "an object with an opening and a point is rejected",
+      "commands": [
+        {
+          "command": "add_object",
+          "id": "object-door-x",
+          "symbol_id": "symbol-door-single",
+          "host_element_id": "element-wall-south-gf",
+          "opening_id": "opening-door-south-gf",
+          "point": [
+            2.7,
+            0
+          ]
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_object): give only one of opening_id, path_position or point (got opening_id, point)"
+      }
+    },
+    {
+      "name": "an object past the end of its wall is rejected",
+      "commands": [
+        {
+          "command": "add_object",
+          "id": "object-x",
+          "symbol_id": "symbol-wall-tie",
+          "host_element_id": "element-wall-south-gf",
+          "path_position": 6
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_object): 6 m along path-wall-south-gf is past the end of element element-wall-south-gf (0 to 5.4 m). Place it between 0 and 5.4 m along path-wall-south-gf, that is between (5.4, 0) and (0, 0)"
+      }
+    },
+    {
+      "name": "a point on a curved wall is measured along the arc",
+      "setup": {
+        "paths/path-wall-bay.json": {
+          "$schema": "oebf://schema/0.1/path",
+          "id": "path-wall-bay",
+          "type": "Path",
+          "description": "Semicircular bay, radius 1.5 m, south of the front wall",
+          "closed": false,
+          "segments": [
+            {
+              "type": "arc",
+              "start": {
+                "x": 1.2,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "mid": {
+                "x": 2.7,
+                "y": -1.5,
+                "z": 0.0
+              },
+              "end": {
+                "x": 4.2,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          ]
+        }
+      },
+      "commands": [
+        {
+          "command": "add_element",
+          "id": "element-wall-bay",
+          "path_id": "path-wall-bay",
+          "profile_id": "profile-cavity-250",
+          "description": "Bay wall"
+        },
+        {
+          "command": "add_opening",
+          "id": "opening-bay",
+          "host_element_id": "element-wall-bay",
+          "point": [
+            2.7,
+            -1.6
+          ],
+          "width_m": 0.9,
+          "height_m": 1.2,
+          "sill_height_m": 0.9
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added element element-wall-bay to storey-gf",
+          "added opening opening-bay in element-wall-bay at 1.9062 m along path-wall-bay (centred at (2.7, -1.6))"
+        ],
+        "files": {
+          "openings/opening-bay.json": {
+            "$schema": "oebf://schema/0.1/opening",
+            "id": "opening-bay",
+            "type": "Opening",
+            "host_element_id": "element-wall-bay",
+            "path_id": "path-wall-bay",
+            "path_position": 1.906194,
+            "width_m": 0.9,
+            "height_m": 1.2,
+            "sill_height_m": 0.9,
+            "ifc_type": "IfcOpeningElement"
+          }
+        },
+        "model": {
+          "openings": [
+            "opening-bay"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an existing opening id is rejected",
+      "commands": [
+        {
+          "command": "add_opening",
+          "id": "opening-door-south-gf",
+          "host_element_id": "element-wall-south-gf",
+          "point": [
+            1.2,
+            0
+          ],
+          "width_m": 1,
+          "height_m": 1
+        }
+      ],
+      "expected": {
+        "error": "command 1 (add_opening): opening opening-door-south-gf already exists"
+      }
+    }
+  ]
+}

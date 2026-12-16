@@ -49,6 +49,9 @@ it; one with no `opening_id` has its centre at its own `path_position`.
 **Step 3.** Register in `model.json`: add `"object-door-d02"` to `objects[]`
 and `storey-gf > children[]`, and add `"opening-d02"` to `openings[]`.
 
+The `add_opening` and `add_object` commands (see *Commands*) do the three steps and the
+registration in one go, and accept a plan point on the wall in place of `path_position`.
+
 **An opening in a slab.** A stair well, rooflight or service opening is an Opening whose
 `host_element_id` names a Slab. It has no `path_id`, `path_position`, `width_m`, `height_m`
 or `sill_height_m`. In their place, `boundary_path_id` names a closed Path that gives the

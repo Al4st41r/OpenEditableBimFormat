@@ -9,6 +9,7 @@
 
 import CATALOGUE from '../../../spec/commands.json';
 import { isNotFound } from './storageAdapter.js';
+import { pathLength } from './aiRules.js';
 
 export const COMMAND_CATALOGUE = CATALOGUE;
 
@@ -25,6 +26,8 @@ const TYPE_CHECKS = {
   string: v => typeof v === 'string',
   boolean: v => typeof v === 'boolean',
   object: isObj,
+  number: isNumber,
+  point: v => Array.isArray(v) && (v.length === 2 || v.length === 3) && v.every(isNumber),
   points: v => Array.isArray(v) && v.length >= 2
     && v.every(p => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(isNumber)),
 };
@@ -171,9 +174,265 @@ async function removeElement(store, c) {
   return `removed element ${c.element_id}`;
 }
 
+// ── Placing on a wall: add_opening and add_object ───────────────────────────
+
+const TOL = 1e-6;      // m: as rules.TOL, an opening may end this far past its wall's end
+const ARC_STEPS = 64;  // chords an arc is split into when a point is projected onto it
+
+const round = (x, n) => Number(x.toFixed(n)) + 0;
+
+/** round(x, 4) as text, a whole number without its .0 (the same text as commands.py). */
+function fmt(x) {
+  const r = round(x, 4);
+  return String(r);
+}
+
+const pt = p => `(${fmt(p[0])}, ${fmt(p[1])})`;
+const mod = (a, n) => ((a % n) + n) % n;
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const orZero = v => (v ? v : 0);
+
+/** ARC_STEPS + 1 plan points along the arc through s, m and e and the arc length between two of them; null if in line. */
+function arcPoints(s, m, e) {
+  const ax = s.x, ay = s.y, bx = m.x, by = m.y, cx = e.x, cy = e.y;
+  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  if (Math.abs(d) < 1e-12) return null;
+  const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+  const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+  const r = Math.hypot(ax - ux, ay - uy);
+  const [a0, a1, a2] = [[ax, ay], [bx, by], [cx, cy]].map(([x, y]) => Math.atan2(y - uy, x - ux));
+  let sweep = mod(a2 - a0, 2 * Math.PI);
+  if (mod(a1 - a0, 2 * Math.PI) > sweep) sweep -= 2 * Math.PI;   // the arc runs clockwise
+  const pts = [];
+  for (let i = 0; i <= ARC_STEPS; i++) {
+    pts.push([ux + r * Math.cos(a0 + sweep * i / ARC_STEPS), uy + r * Math.sin(a0 + sweep * i / ARC_STEPS)]);
+  }
+  return { pts, step: r * Math.abs(sweep) / ARC_STEPS };
+}
+
+const isXY = q => isObj(q) && isNumber(q.x) && isNumber(q.y);
+
+/** The path as plan chords [a, b, start s, length along], measured as path_length measures a path_position. */
+function pieces(path) {
+  const out = [];
+  let acc = 0;
+  for (const seg of path.segments ?? []) {
+    const ends = has(seg, 'start') ? [seg.start, seg.end]
+      : [(seg.points?.length ? seg.points : [null])[0], (seg.points?.length ? seg.points : [null]).at(-1)];
+    if (!ends.every(isXY)) {
+      throw new CommandError(`path ${path.id} has a segment without a start and an end, so a point cannot be placed on it`);
+    }
+    const [s, e] = ends;
+    const mid = seg.mid;
+    const arc = seg.type === 'arc' && isXY(mid) ? arcPoints(s, mid, e) : null;
+    if (arc) {
+      for (let i = 0; i < arc.pts.length - 1; i++) {
+        out.push([arc.pts[i], arc.pts[i + 1], acc, arc.step]);
+        acc += arc.step;
+      }
+    } else {
+      const dz = orZero(e.z ?? 0) - orZero(s.z ?? 0);
+      const L = Math.sqrt((e.x - s.x) ** 2 + (e.y - s.y) ** 2 + dz ** 2);
+      out.push([[s.x, s.y], [e.x, e.y], acc, L]);
+      acc += L;
+    }
+  }
+  return out;
+}
+
+/** [distance from the path in plan, distance along it, nearest plan point] for a plan point. */
+function project(path, point) {
+  let best = null;
+  for (const [a, b, s0, L] of pieces(path)) {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const q = dx * dx + dy * dy;
+    const t = q < 1e-18 ? 0 : Math.min(1, Math.max(0, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / q));
+    const near = [a[0] + dx * t, a[1] + dy * t];
+    const d = Math.hypot(point[0] - near[0], point[1] - near[1]);
+    if (best === null || d < best[0] - 1e-12) best = [d, s0 + L * t, near];
+  }
+  if (best === null) throw new CommandError(`path ${path.id} has no segments`);
+  return best;
+}
+
+/** The plan point at distance s along the path (clamped to its ends). */
+function pointAt(path, s) {
+  const ps = pieces(path);
+  for (let i = 0; i < ps.length; i++) {
+    const [a, b, s0, L] = ps[i];
+    if (s <= s0 + L || i === ps.length - 1) {
+      const t = L < 1e-12 ? 0 : Math.min(1, Math.max(0, (s - s0) / L));
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+  }
+  return null;
+}
+
+/** The host element, its path and the element's start and end along the path (after its offsets). */
+async function wall(store, hostId) {
+  const f = `elements/${hostId}.json`;
+  if (!(await exists(store, f))) throw new CommandError(`element ${hostId} does not exist`);
+  const host = await store.readJson(f);
+  const pf = `paths/${host.path_id}.json`;
+  if (!host.path_id || !(await exists(store, pf))) throw new CommandError(`element ${hostId} has no path to place on`);
+  const path = await store.readJson(pf);
+  const length = pathLength(path);
+  if (length === null) throw new CommandError(`path ${path.id} has a segment that cannot be measured`);
+  const so = isNumber(host.start_offset) ? host.start_offset : 0;
+  const eo = isNumber(host.end_offset) ? host.end_offset : 0;
+  return { host, path, lo: so, hi: length - eo };
+}
+
+/** How far from the path the wall's further face is (half its thickness for a centred profile), and a note. */
+async function reach(store, host) {
+  const pf = `profiles/${host.profile_id}.json`;
+  const prof = host.profile_id && (await exists(store, pf)) ? await store.readJson(pf) : {};
+  let width = prof.width;
+  if (!(isNumber(width) && width > 0)) {
+    width = (prof.assembly ?? []).filter(l => isObj(l) && isNumber(l.thickness)).reduce((a, l) => a + l.thickness, 0);
+  }
+  if (!(width > 0)) {
+    throw new CommandError(`cannot tell how thick element ${host.id} is (profile ${host.profile_id ?? 'None'} gives no width); give path_position instead of point`);
+  }
+  let ox = isObj(prof.origin) ? prof.origin.x : undefined;
+  ox = isNumber(ox) && ox >= 0 && ox <= width ? ox : width / 2;
+  const r = Math.max(ox, width - ox);
+  const note = Math.abs(r - width / 2) < 1e-9 ? `half its ${fmt(width)} m thickness`
+    : `its further face, the profile being ${fmt(width)} m thick`;
+  return { reach: r, note };
+}
+
+/** The distance along the host path of a plan point on the wall; throws with the nearest point if off it. */
+async function along(store, host, path, point) {
+  const { reach: r, note } = await reach(store, host);
+  const [d, s, near] = project(path, point);
+  if (d > r + TOL) {
+    throw new CommandError(
+      `point ${pt(point)} is ${fmt(d)} m from the path of element ${host.id}; it must be within ${fmt(r)} m `
+      + `(${note}). The nearest point on the path is ${pt(near)}, ${fmt(s)} m along ${path.id}`);
+  }
+  return s;
+}
+
+const placeHint = (path, lo, hi, what) =>
+  `${what} between ${fmt(lo)} and ${fmt(hi)} m along ${path.id}, `
+  + `that is between ${pt(pointAt(path, lo))} and ${pt(pointAt(path, hi))}`;
+
+async function register(store, key, id) {
+  const model = await store.readJson('model.json');
+  if (!Array.isArray(model[key])) model[key] = [];
+  model[key].push(id);
+  await store.writeJson('model.json', model);
+}
+
+async function addOpening(store, c) {
+  if (has(c, 'path_position') === has(c, 'point')) {
+    throw new CommandError(has(c, 'point') ? 'give either path_position or point, not both' : 'give path_position or point');
+  }
+  for (const key of ['width_m', 'height_m']) {
+    if (c[key] <= 0) throw new CommandError(`${key} must be more than 0`);
+  }
+  if (await exists(store, `openings/${c.id}.json`)) throw new CommandError(`opening ${c.id} already exists`);
+  const { host, path, lo, hi } = await wall(store, c.host_element_id);
+  const w = c.width_m;
+  if (w > hi - lo + TOL) {
+    throw new CommandError(`an opening ${fmt(w)} m wide does not fit in element ${host.id}, which runs from `
+      + `${fmt(lo)} to ${fmt(hi)} m along ${path.id} (${fmt(hi - lo)} m)`);
+  }
+  let pos, how;
+  if (has(c, 'point')) {
+    const centre = await along(store, host, path, c.point);
+    pos = centre - w / 2;
+    if (pos < lo - TOL || pos + w > hi + TOL) {
+      throw new CommandError(
+        `an opening ${fmt(w)} m wide centred at ${fmt(centre)} m along ${path.id} would run from ${fmt(pos)} to `
+        + `${fmt(pos + w)} m, past the end of element ${host.id} (${fmt(lo)} to ${fmt(hi)} m). `
+        + placeHint(path, lo + w / 2, hi - w / 2, 'Centre it'));
+    }
+    how = `centred at ${pt(c.point.slice(0, 2))}`;
+  } else {
+    pos = c.path_position;
+    if (pos < lo - TOL || pos + w > hi + TOL) {
+      throw new CommandError(
+        `the opening would run from ${fmt(pos)} to ${fmt(pos + w)} m along ${path.id}, past the end of element `
+        + `${host.id} (${fmt(lo)} to ${fmt(hi)} m); give a path_position between ${fmt(lo)} and ${fmt(hi - w)}`);
+    }
+    how = 'by path_position';
+  }
+  pos = round(pos, 6);
+  await store.writeJson(`openings/${c.id}.json`, {
+    $schema: 'oebf://schema/0.1/opening', id: c.id, type: 'Opening',
+    ...('description' in c ? { description: c.description } : {}),
+    host_element_id: host.id, path_id: path.id, path_position: pos,
+    width_m: w, height_m: c.height_m, sill_height_m: c.sill_height_m ?? 0.0,
+    ifc_type: c.ifc_type ?? 'IfcOpeningElement',
+  });
+  await register(store, 'openings', c.id);
+  return `added opening ${c.id} in ${host.id} at ${fmt(pos)} m along ${path.id} (${how})`;
+}
+
+async function addObject(store, c) {
+  const placed = ['opening_id', 'path_position', 'point'].filter(k => has(c, k));
+  if (placed.length !== 1) {
+    throw new CommandError(!placed.length ? 'give one of opening_id, path_position or point'
+      : `give only one of opening_id, path_position or point (got ${placed.join(', ')})`);
+  }
+  if (await exists(store, `objects/${c.id}.json`)) throw new CommandError(`object ${c.id} already exists`);
+  const sf = `symbols/${c.symbol_id}.json`;
+  if (!(await exists(store, sf))) throw new CommandError(`symbol ${c.symbol_id} does not exist`);
+  const symbol = await store.readJson(sf);
+  const { host, path, lo, hi } = await wall(store, c.host_element_id);
+  let centre, how;
+  if (has(c, 'opening_id')) {
+    const of = `openings/${c.opening_id}.json`;
+    if (!(await exists(store, of))) throw new CommandError(`opening ${c.opening_id} does not exist`);
+    const o = await store.readJson(of);
+    if (o.host_element_id !== host.id) {
+      throw new CommandError(`opening ${c.opening_id} is in ${o.host_element_id ?? 'None'}, not ${host.id}`);
+    }
+    if (!(isNumber(o.path_position) && isNumber(o.width_m))) {
+      throw new CommandError(`opening ${c.opening_id} has no path_position and width_m to centre on`);
+    }
+    centre = o.path_position + o.width_m / 2;
+    how = `in ${c.opening_id}`;
+  } else {
+    if (has(c, 'point')) {
+      centre = await along(store, host, path, c.point);
+      how = `at ${pt(c.point.slice(0, 2))}`;
+    } else {
+      centre = c.path_position;
+      how = 'by path_position';
+    }
+    if (centre < lo - TOL || centre > hi + TOL) {
+      throw new CommandError(`${fmt(centre)} m along ${path.id} is past the end of element ${host.id} `
+        + `(${fmt(lo)} to ${fmt(hi)} m). ${placeHint(path, lo, hi, 'Place it')}`);
+    }
+  }
+  centre = round(centre, 6);
+  const model = await store.readJson('model.json');
+  const parent = c.parent_group_id || host.parent_group_id || firstStorey(model.hierarchy)?.id;
+  if (!parent) throw new CommandError('the model has no storey; give parent_group_id');
+  const { children, save } = await parentChildren(store, model, parent);
+  await store.writeJson(`objects/${c.id}.json`, {
+    $schema: 'oebf://schema/0.1/object', id: c.id, type: 'Object',
+    ...('description' in c ? { description: c.description } : {}),
+    ifc_type: c.ifc_type || symbol.ifc_type || 'IfcBuildingElementProxy',
+    symbol_id: c.symbol_id, host_element_id: host.id, path_id: path.id, path_position: centre,
+    ...('opening_id' in c ? { opening_id: c.opening_id } : {}),
+    parameter_overrides: c.parameter_overrides ?? {}, parent_group_id: parent,
+    ...('base_height_m' in c ? { base_height_m: c.base_height_m } : {}),
+    ...('properties' in c ? { properties: c.properties } : {}),
+  });
+  children.push(c.id);
+  await save();
+  await register(store, 'objects', c.id);
+  return `added object ${c.id} to ${parent}, ${how}, centred at ${fmt(centre)} m along ${path.id}`;
+}
+
 const HANDLERS = {
   add_path: addPath, add_element: addElement,
   set_element_profile: setElementProfile, remove_element: removeElement,
+  add_opening: addOpening, add_object: addObject,
 };
 
 /**
