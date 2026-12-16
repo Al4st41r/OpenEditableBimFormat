@@ -69,10 +69,12 @@ Existing BIM formats are built for specialist desktop applications, not for insp
 
 OEBF stores a building as a directory bundle (`.oebf`) or Zstandard archive (`.oebfz`) with one JSON file per entity and one SVG file per profile:
 
-- **Path-first geometry:** every linear element sweeps a 2D cross-section profile (layered bands, polygonal regions and coursed units such as bricks or studs) along a 3D path (polyline, arc, bezier or spline).
+- **Path-first geometry:** every linear element sweeps a 2D cross-section profile (layered bands, polygonal regions and coursed units such as bricks or studs) along a 3D path (polyline, arc, bezier or spline). Coursed layers show in the 2D views and, on request, in 3D; they bond at right-angle, obtuse and acute corners with cut units ([decision record](docs/decisions/2026-12-14-angled-corner-bonds.md)). A wall top can slope or follow the underside of a slab or roof (`top_attach`).
+- **Rooms from a seed point:** a space stores a name, a storey and one seed point. Its boundary, net and gross areas and perimeter are derived from the walls each time, so they never go stale.
 - **First-class junctions and details:** where elements meet is stored as a named entity with explicit trim rules (butt, mitre or custom geometry) and a reusable 2D and 3D construction detail placed by grid location and level.
 - **Readable and self-describing:** human-readable slug IDs (`element-wall-south-gf`, not GUIDs), metres throughout, right-hand Z-up coordinates, embedded JSON Schemas and an embedded `OEBF-GUIDE.md` in every bundle.
-- **Deterministic validation and round-trip IFC:** `oebf validate --json` and `oebf check` verify schemas, cross-references and design rules; IFC 4x3 import and export run both in the browser and through the Python CLI (IfcOpenShell).
+- **Deterministic validation and round-trip IFC:** `oebf validate --json` and `oebf check` verify schemas, cross-references and design rules; IFC 4x3 import and export run both in the browser and through the Python CLI (IfcOpenShell). An imported GlobalId is written back on export, and the Python import reports what each IFC class became and keeps the building storeys.
+- **Queries and reviewable edits:** `oebf query` runs SQL over a bundle, with derived lengths, areas, volumes and carbon. `oebf diff` compares two bundles. `oebf mcp` undoes a commit byte for byte and keeps its undo history beside the bundle, so it survives a restart ([docs/mcp.md](docs/mcp.md)).
 
 See [docs/bundle-layout.md](docs/bundle-layout.md) for the full bundle directory structure and repository layout.
 
@@ -88,7 +90,7 @@ See [docs/bundle-layout.md](docs/bundle-layout.md) for the full bundle directory
 | **Junctions and details** | First-class entities with parametric 2D/3D details and analytical overlays | None (implicit geometry intersections) | Joins derived at build time; not stored | None | None |
 | **Materials and carbon** | Project material library with density, conductivity and kg CO₂e | Supported via property sets and material layers | Fixed 15-material enum; no carbon fields | Carried from host authoring tools | Dedicated LifeCycleAssessment toolkit |
 | **Direct LLM editing** | Designed for direct file edits, JSON Patch, Agent Skill and MCP server | Verbose numbered references; error-prone for smaller models | Compact CSV/GeoJSON with an Agent Skill | Requires API or connector | Requires C# / scripting environment |
-| **Interoperability** | IFC 4x3 import and export (browser and Python CLI) | Industry exchange standard | IFC import/export, glTF, DXF, PDF and Revit add-in | Connectors for Revit, Rhino, Grasshopper, Archicad, Blender, etc | Adapters for Revit, Rhino, ETABS, GSA, SPECKLE, etc |
+| **Interoperability** | IFC 4x3 import and export (browser and Python CLI); Archicad through IFC; not buildingSMART certified | Industry exchange standard | IFC import/export, glTF, DXF, PDF and Revit add-in | Connectors for Revit, Rhino, Grasshopper, Archicad, Blender, etc | Adapters for Revit, Rhino, ETABS, GSA, SPECKLE, etc |
 
 For a measured side-by-side comparison of OEBF and BimDown on the same building, see [docs/research/bimdown-comparison.md](docs/research/bimdown-comparison.md). For tool-level positioning against Revit, Archicad, Bonsai and FreeCAD, see [docs/competitive-analysis.md](docs/competitive-analysis.md).
 
@@ -114,11 +116,11 @@ With JSON Patch edits, OEBF required roughly half the output tokens and half the
 
 ### Can an LLM edit an OEBF bundle directly?
 
-Yes. Every entity is a small, self-contained JSON file with a descriptive filename and `$schema` field, and every bundle embeds `OEBF-GUIDE.md`. Agents can edit files directly, apply validated batches via `oebf apply`, or connect over MCP with `oebf mcp <bundle>`. Running `oebf validate --json` and `oebf check --json` gives structured pointers and hints for self-correction.
+Yes. Every entity is a small, self-contained JSON file with a descriptive filename and `$schema` field, and every bundle embeds `OEBF-GUIDE.md`. Agents can edit files directly, apply validated batches via `oebf apply`, query the model with `oebf query`, or connect over MCP with `oebf mcp <bundle>`, where an edit can be undone byte for byte. Running `oebf validate --json` and `oebf check --json` gives structured pointers and hints for self-correction.
 
 ### Does OEBF replace IFC?
 
-No. IFC is the international exchange standard for whole-building coordination across disciplines. OEBF is an authoring and editing format focused on plain-text clarity, construction build-ups, junctions and AI workflows. Both the browser editor and the Python CLI import from and export to IFC 4x3 so models can round-trip with Revit, FreeCAD, Bonsai and BIMvision.
+No. IFC is the international exchange standard for whole-building coordination across disciplines. OEBF is an authoring and editing format focused on plain-text clarity, construction build-ups, junctions and AI workflows. Both the browser editor and the Python CLI import from and export to IFC 4x3 so models can round-trip with Revit, FreeCAD, Bonsai and BIMvision, and with Archicad ([docs/archicad.md](docs/archicad.md)).
 
 ### Why a directory of files instead of a single file?
 
@@ -126,7 +128,11 @@ Splitting entities into separate files keeps each edit local, produces readable 
 
 ### What can OEBF model today, and what is out of scope?
 
-OEBF models walls, slabs, doors and windows (CSG openings), structural grids, parametric arrays, layered and coursed cross-section profiles, sloping wall tops, first-class junctions, 2D/3D construction details with analytical overlays and embodied carbon quantities. Rooms/spaces, stairs, MEP systems and full architectural drawing sheets are not yet supported (see the [open issue tracker](https://github.com/Al4st41r/OpenEditableBimFormat/issues)).
+OEBF models walls, slabs, doors and windows (CSG openings), structural grids, parametric arrays, layered and coursed cross-section profiles, sloping wall tops, first-class junctions, 2D/3D construction details with analytical overlays and embodied carbon quantities, and rooms (spaces) derived from the walls. Stairs, MEP systems and full architectural drawing sheets are not yet supported (see the [open issue tracker](https://github.com/Al4st41r/OpenEditableBimFormat/issues)).
+
+### Is the IFC import certified?
+
+No. OEBF is not a buildingSMART certified IFC application. The [certification gap report](docs/research/2026-12-14-ifc-import-certification-gaps.md) imported the 30 buildingSMART Simple-Scene files in IFC2X3, IFC4 and IFC4.3. Both importers read all 30 without an error, but neither would be eligible today: of the 13 criteria scored, the Python importer passes one, partly passes five and fails seven, and the browser importer passes one, partly passes three and fails nine. Colours, georeferencing, quantity sets, assemblies and groups are not kept, and all geometry that is not a sweep is approximated. The report lists the gaps and the issues that track them. Until every test file imports and exports successfully, OEBF is not published to PyPI or npm.
 
 ### Can I use OEBF in commercial or closed-source software?
 
@@ -144,7 +150,7 @@ uv run oebf check ../example/terraced-house.oebf             # validation plus d
 uv run oebf apply ../example/terraced-house.oebf cmds.json --dry-run
 uv run oebf pack ../example/terraced-house.oebf ./terraced-house.oebfz
 uv run oebf unpack ./terraced-house.oebfz ./unpacked.oebf
-uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/
+uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/   # prints a report of what each IFC class became
 uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/ --json   # the import report as JSON
 uv run oebf ifc-export ../example/terraced-house.oebf --output ./model.ifc
 uv run oebf mcp ../example/terraced-house.oebf               # MCP server on stdio (docs/mcp.md)
