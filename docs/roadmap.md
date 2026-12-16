@@ -93,7 +93,7 @@ Each milestone is a GitHub milestone; its open issues are the plan. Issues waiti
 
 ### Backlog (no milestone)
 
-- Junction survey follow-up: stacked walls and wall-to-slab junctions (#310). The survey itself (#129) was delivered 2026-12-12.
+- Junction survey follow-up: stacked walls and wall-to-slab junctions (#310), delivered 2026-12-16. Left: markers for section junctions without a location (#344); one junction per layered floor build-up (#345).
 - Archicad import and export (#132).
 - Detail game (#131).
 - Parametric grid frame generator (#104): sliders set bays, spacing, storeys and roof, and Apply writes ordinary entities (grid, storeys, columns, beams, slabs). Open questions: whether the frame stays linked to its sliders, columns as elements or an array, and how manual edits survive a regenerate. Needs column and beam profiles in the default library first.

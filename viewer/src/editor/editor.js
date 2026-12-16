@@ -3204,25 +3204,31 @@ async function _createJunctionNow(id, spec) {
 // ── Junction survey: find where walls meet, group by type, apply a detail per type (#129) ──
 
 /**
- * The survey's inputs: every element and slab as a polyline of its path's segment ends with its IFC type and profile,
- * the profile widths, and the bundle's junctions. IFC types and widths are read once per load.
+ * The survey's inputs: every element and slab as a polyline of its path's segment ends with its IFC type and profile
+ * (slabs with their elevation and thickness, #310), the profile widths and heights, and the bundle's junctions.
+ * Entities and profiles are read once per load.
  */
 async function _surveyInputs() {
-  const cache = (_bundleCtx._survey ??= { ifcTypes: new Map(), widths: new Map() });
+  const cache = (_bundleCtx._survey ??= { ifcTypes: new Map(), slabLevels: new Map(), profiles: new Map() });
   const elements = [];
   for (const [id, reg] of _elementRegistry) {
     if (!reg.pathData || (reg.kind !== 'element' && reg.kind !== 'slab')) continue;
     if (!cache.ifcTypes.has(id)) {
       const entity = await readEntity(adapter, reg.kind === 'slab' ? `slabs/${id}.json` : `elements/${id}.json`).catch(() => null);
       cache.ifcTypes.set(id, entity?.ifc_type ?? (reg.kind === 'slab' ? 'IfcSlab' : null));
+      if (reg.kind === 'slab') cache.slabLevels.set(id, { elevation_m: entity?.elevation_m, thickness_m: entity?.thickness_m });
     }
-    elements.push({ id, ifc_type: cache.ifcTypes.get(id), profile_id: reg.profileId ?? null, points: pathPolyline(reg.pathData) });
+    const el = { id, ifc_type: cache.ifcTypes.get(id), profile_id: reg.profileId ?? null, points: pathPolyline(reg.pathData) };
+    elements.push(reg.kind === 'slab' ? { ...el, ...cache.slabLevels.get(id) } : el);
   }
   const profiles = {};
   for (const pid of new Set(elements.map((e) => e.profile_id).filter(Boolean))) {
-    if (!cache.widths.has(pid)) cache.widths.set(pid, (await readEntity(adapter, `profiles/${pid}.json`).catch(() => null))?.width ?? null);
-    const width = cache.widths.get(pid);
-    if (typeof width === 'number') profiles[pid] = { width };
+    if (!cache.profiles.has(pid)) {
+      const p = await readEntity(adapter, `profiles/${pid}.json`).catch(() => null);
+      cache.profiles.set(pid, { width: p?.width ?? null, height: p?.height_limit_m ?? null });
+    }
+    const { width, height } = cache.profiles.get(pid);
+    profiles[pid] = { width, height };
   }
   const junctions = (_bundleCtx.junctions ?? []).filter((j) => Array.isArray(j.elements));
   return { elements, profiles, junctions };
@@ -3370,7 +3376,8 @@ async function _openJunctionSurvey() {
 
       newDetail.addEventListener('click', () => {
         _openDetailEditor(null);
-        statusBar.textContent = `Model the detail for "${typeLabel(group)}" in the workspace, then come back to the junction survey and apply it.`;
+        const kind = group.plane ? `${group.plane} detail` : 'detail';
+        statusBar.textContent = `Model the ${kind} for "${typeLabel(group)}" in the workspace, then come back to the junction survey and apply it.`;
       });
     }
   };
@@ -3870,7 +3877,7 @@ async function _commitEntityField(id, reg, entityPath, key, value) {
   try {
     const entity = applyFieldValue(await readEntity(adapter, entityPath), key, value);
     await writeEntity(adapter, entityPath, entity);
-    if (key === 'ifc_type') _bundleCtx?._survey?.ifcTypes.delete(id);   // the junction survey reads it again (#129)
+    if (['ifc_type', 'elevation_m', 'thickness_m'].includes(key)) _bundleCtx?._survey?.ifcTypes.delete(id);   // the junction survey reads it again (#129, #310)
     if (reg.kind === 'slab') {
       if (['material_id', 'thickness_m', 'elevation_m'].includes(key)) await _reRenderElement(id, reg.pathData);
     } else {

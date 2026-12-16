@@ -1,29 +1,49 @@
 /**
  * junctionSurvey.js (#129)
  *
- * Finds where walls meet (L corners, T junctions, crossings, straight joints),
- * gives every junction a type key and groups the junctions by that key, so a
- * detail can be modelled once and applied to every matching location.
+ * Finds where walls meet (L corners, T junctions, crossings, straight joints), where
+ * one wall stands on another (stacked, #310) and where walls meet slabs (wall on
+ * slab, slab on wall, slab edge at a wall; #310), gives every junction a type key
+ * and groups the junctions by that key, so a detail can be modelled once and
+ * applied to every matching location.
  *
  * The rules are fixed by fixtures/junction-survey/README.md, which a Python twin
  * (ifc-tools/src/oebf/junction_survey.py) also follows: keep the two identical.
  * Pure: no DOM, no three.js. Inputs are never mutated.
  *
  * Elements: `{ id, ifc_type, profile_id, points: [{x, y, z}] }`, where `points`
- * is the path's polyline of segment end points (see `pathPolyline`).
- * Profiles: `{ [id]: { width } }`.
+ * is the path's polyline of segment end points (see `pathPolyline`). A slab or
+ * roof also has `elevation_m` (its top) and `thickness_m`; its points are its boundary.
+ * Profiles: `{ [id]: { width, height } }`, height being the profile's height_limit_m.
  */
 
 import { elementKind } from './detailUsage.js';
 import { MEET_TOLERANCE_M } from './junctionPosition.js';
+import { DEFAULT_WALL_HEIGHT_M } from '../loader/loadProfile.js';
 
 /** Base tolerance, metres. */
 export const TOL = MEET_TOLERANCE_M;
+/** The largest gap between a lower element's top and an upper one's base for them to count as stacked (a floor zone). */
+export const STACK_GAP_M = 0.6;
 
 const STRAIGHT_DEG = 175;
 const PARALLEL_EPS = 1e-9;
+const RUN_DEG = 5;
+const SAMPLE_M = 0.1;
 
-const TOPOLOGY_NAME = { L: 'L corner', T: 'T junction', X: 'crossing', I: 'straight joint' };
+const TOPOLOGY_NAME = {
+  L: 'L corner', T: 'T junction', X: 'crossing', I: 'straight joint',
+  S: 'stacked junction', ON: 'wall on slab', UNDER: 'slab on wall', EDGE: 'slab edge at wall',
+};
+/** Topologies whose key keeps the elements' order (joined with '>'). */
+const ORDERED = new Set(['T', 'S', 'ON', 'UNDER', 'EDGE']);
+const SECTION = new Set(['S', 'ON', 'UNDER', 'EDGE']);
+const PLAN = new Set(['L', 'T', 'X', 'I']);
+
+/** 'plan', 'section' or null: the kind of detail a junction of this topology wants. */
+export function topologyPlane(topology) {
+  return PLAN.has(topology) ? 'plan' : SECTION.has(topology) ? 'section' : null;
+}
 
 /**
  * A path's polyline of segment end points (an arc counts as its chord).
@@ -45,12 +65,29 @@ export function pathPolyline(pathData) {
 }
 
 const isWall = (el) => elementKind(el) === 'wall';
+const isUpright = (el) => ['wall', 'column'].includes(elementKind(el)) && usable(el);
 const usable = (el) => Array.isArray(el?.points) && el.points.length >= 2;
 const baseLevel = (el) => Math.min(...el.points.map((p) => p.z ?? 0));
 const halfWidth = (el, profiles) => {
   const w = profiles?.[el?.profile_id]?.width;
   return typeof w === 'number' && Number.isFinite(w) ? w / 2 : 0;
 };
+const height = (el, profiles) => {
+  const h = profiles?.[el?.profile_id]?.height;
+  return typeof h === 'number' && Number.isFinite(h) && h > 0 ? h : DEFAULT_WALL_HEIGHT_M;
+};
+const topLevel = (el, profiles) => baseLevel(el) + height(el, profiles);
+
+/** A slab's (or roof's) closed boundary, or null when it is not a usable slab-like element. */
+function slabBoundary(el) {
+  const k = elementKind(el);
+  if ((k !== 'slab' && k !== 'roof') || typeof el.thickness_m !== 'number' || !Array.isArray(el.points)) return null;
+  const pts = el.points.slice();
+  if (pts.length > 1 && pts[0].x === pts.at(-1).x && pts[0].y === pts.at(-1).y) pts.pop();
+  return pts.length >= 3 ? pts : null;
+}
+const slabTop = (s) => (typeof s.elevation_m === 'number' ? s.elevation_m : 0);
+const slabBottom = (s) => slabTop(s) - s.thickness_m;
 const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
 const planLength = (el) => {
   let len = 0;
@@ -174,15 +211,130 @@ function crossing(a, b) {
 }
 
 /**
- * Classifies how two walls meet (README rules 1, 3, 5, 6, 7): null when either
- * is not a wall or they do not meet. The "existing junction" skip is the caller's business.
- * @returns {{ topology: 'L'|'T'|'X'|'I', elements: string[], priority: string[], point: {x, y, z}, angle_deg: number }|null}
+ * Whether segment v shares a run with the reference segment u (README "Shared run"):
+ * the run's point on u, or null.
+ */
+function sharedRun([p0, p1], [q0, q1], tol) {
+  if (acuteAngle([p0, p1], [q0, q1]) > RUN_DEG) return null;
+  const L = dist(p0, p1);
+  if (L === 0) return null;
+  const d = unit(p1.x - p0.x, p1.y - p0.y);
+  const tq0 = (q0.x - p0.x) * d.x + (q0.y - p0.y) * d.y;
+  const tq1 = (q1.x - p0.x) * d.x + (q1.y - p0.y) * d.y;
+  const lo = Math.max(0, Math.min(tq0, tq1));
+  const hi = Math.min(L, Math.max(tq0, tq1));
+  if (hi - lo <= TOL) return null;
+  const m = { x: p0.x + (d.x * (lo + hi)) / 2, y: p0.y + (d.y * (lo + hi)) / 2 };
+  const v = unit(q1.x - q0.x, q1.y - q0.y);
+  if (Math.abs(cross(v, { x: m.x - q0.x, y: m.y - q0.y })) > tol) return null;
+  return m;
+}
+
+/** Distance from p to the segment (a, b). */
+function distToSegment(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/** Even-odd point in polygon (README "Wall over a slab"). */
+function inside(p, poly) {
+  let inn = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inn = !inn;
+  }
+  return inn;
+}
+
+/** The wall's length over a slab boundary and the middle covered sample (README "Wall over a slab"). */
+function coverage(wall, poly, tol) {
+  const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
+  const covered = [];
+  let length = 0;
+  for (const [a, b] of segments(wall)) {
+    const len = dist(a, b);
+    const n = Math.max(1, Math.ceil(len / SAMPLE_M));
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n;
+      const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      if (inside(p, poly) || edges.some(([e0, e1]) => distToSegment(p, e0, e1) <= tol)) {
+        covered.push(p);
+        length += len / n;
+      }
+    }
+  }
+  return { length, point: covered[Math.floor(covered.length / 2)] ?? null };
+}
+
+function stacked(a, b, profiles) {
+  const [lower, upper] = baseLevel(b) < baseLevel(a) ? [b, a] : [a, b];
+  const gap = baseLevel(upper) - topLevel(lower, profiles);
+  if (gap < -TOL || gap > STACK_GAP_M) return null;
+  const tol = TOL + Math.max(halfWidth(lower, profiles), halfWidth(upper, profiles));
+  for (const u of segments(lower)) {
+    for (const v of segments(upper)) {
+      const m = sharedRun(u, v, tol);
+      if (!m) continue;
+      return {
+        topology: 'S',
+        elements: [lower.id, upper.id],
+        priority: [lower.id],
+        point: point(m.x, m.y, topLevel(lower, profiles)),
+        angle_deg: null,
+      };
+    }
+  }
+  return null;
+}
+
+function wallAndSlab(wall, slab, poly, profiles) {
+  const tol = TOL + halfWidth(wall, profiles);
+  const base = baseLevel(wall), top = topLevel(wall, profiles);
+  const sTop = slabTop(slab), sBottom = slabBottom(slab);
+  const result = (topology, priority, p, z) => ({
+    topology, elements: [wall.id, slab.id], priority: [priority.id], point: point(p.x, p.y, z), angle_deg: null,
+  });
+  const onOrUnder = Math.abs(base - sTop) <= TOL || Math.abs(top - sBottom) <= TOL ? coverage(wall, poly, tol) : null;
+  if (Math.abs(base - sTop) <= TOL && onOrUnder.length > TOL) return result('ON', slab, onOrUnder.point, sTop);
+  if (Math.abs(top - sBottom) <= TOL && onOrUnder.length > TOL) return result('UNDER', slab, onOrUnder.point, sBottom);
+  if (sBottom <= top + TOL && sTop >= base - TOL) {
+    const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
+    for (const u of segments(wall)) {
+      for (const v of edges) {
+        const m = sharedRun(u, v, tol);
+        if (m) return result('EDGE', wall, m, sTop);
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Classifies how two elements meet (README "Classifying a pair"): plan junctions between walls
+ * at the same level, stacked walls or columns, and walls meeting slabs. Null when they do not
+ * meet. The "existing junction" skip is the caller's business.
+ * @returns {{ topology: 'L'|'T'|'X'|'I'|'S'|'ON'|'UNDER'|'EDGE', elements: string[], priority: string[], point: {x, y, z}, angle_deg: number|null }|null}
  */
 export function classifyPair(a, b, profiles) {
-  if (!isWall(a) || !isWall(b) || !usable(a) || !usable(b)) return null;
-  if (Math.abs(baseLevel(a) - baseLevel(b)) > TOL) return null;
-  const tol = TOL + Math.max(halfWidth(a, profiles), halfWidth(b, profiles));
-  return endToEnd(a, b, tol) ?? endOnSegment(a, b, tol) ?? crossing(a, b);
+  if (!a || !b) return null;
+  if (isUpright(a) && isUpright(b)) {
+    const overlap = Math.min(topLevel(a, profiles), topLevel(b, profiles)) - Math.max(baseLevel(a), baseLevel(b));
+    if (overlap >= Math.min(height(a, profiles), height(b, profiles)) / 2) {
+      if (!isWall(a) || !isWall(b)) return null;   // plan junctions are between walls
+      const tol = TOL + Math.max(halfWidth(a, profiles), halfWidth(b, profiles));
+      return endToEnd(a, b, tol) ?? endOnSegment(a, b, tol) ?? crossing(a, b);
+    }
+    return stacked(a, b, profiles);
+  }
+  for (const [w, s] of [[a, b], [b, a]]) {
+    if (isWall(w) && usable(w)) {
+      const poly = slabBoundary(s);
+      if (poly) return wallAndSlab(w, s, poly, profiles);
+    }
+  }
+  return null;
 }
 
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -201,14 +353,14 @@ export function junctionKey(junction, ctx = {}) {
   const members = ids.map((id) => els.get(id));
   const [a, b] = members;
 
-  const c = classifyPair(a, b, ctx.profiles);   // the junction's own order; the base-level skip applies
+  const c = classifyPair(a, b, ctx.profiles);   // the junction's own order; the level tests apply
   const topology = c?.topology ?? '?';
-  const angle = c ? String(c.angle_deg) : '-';
+  const angle = c && c.angle_deg != null ? String(c.angle_deg) : '-';
 
   const kinds = members.map((m) => elementKind(m)).sort().join('+');
 
   let profiles;
-  if (c?.topology === 'T') {
+  if (ORDERED.has(c?.topology)) {
     profiles = c.elements.map((id) => els.get(id)?.profile_id || '-').join('>');
   } else {
     profiles = [a, b].map((m) => m?.profile_id || '-').sort().join('+');
@@ -217,12 +369,12 @@ export function junctionKey(junction, ctx = {}) {
 }
 
 /**
- * Detects the wall-to-wall junctions not already in the bundle (README rules 1 to 9).
+ * Detects the junctions not already in the bundle (README "Candidates" to "Results").
  * @param {{ elements: object[], profiles: object, junctions?: object[], usedIds?: Iterable<string> }} input
  * @returns {Array<{ id, topology, elements, priority, point, angle_deg, key, entity }>}
  */
 export function detectJunctions({ elements, profiles, junctions = [], usedIds = [] }) {
-  const walls = (elements ?? []).filter((e) => isWall(e) && usable(e)).slice().sort(byId);
+  const candidates = (elements ?? []).filter((e) => isUpright(e) || slabBoundary(e)).slice().sort(byId);
   const existing = new Set();
   for (const j of junctions) {
     const ids = j.elements ?? [];
@@ -244,9 +396,9 @@ export function detectJunctions({ elements, profiles, junctions = [], usedIds = 
 
   const ctx = { elementsById: toMap(elements), profiles };
   const out = [];
-  for (let i = 0; i < walls.length; i++) {
-    for (let k = i + 1; k < walls.length; k++) {
-      const a = walls[i], b = walls[k];
+  for (let i = 0; i < candidates.length; i++) {
+    for (let k = i + 1; k < candidates.length; k++) {
+      const a = candidates[i], b = candidates[k];
       if (existing.has(pairKey(a.id, b.id))) continue;
       const c = classifyPair(a, b, profiles);
       if (!c) continue;
@@ -255,7 +407,7 @@ export function detectJunctions({ elements, profiles, junctions = [], usedIds = 
         $schema: 'oebf://schema/0.1/junction',
         id,
         type: 'Junction',
-        description: `Detected ${TOPOLOGY_NAME[c.topology]} between ${a.id} and ${b.id}`,
+        description: `Detected ${TOPOLOGY_NAME[c.topology]} between ${c.elements[0]} and ${c.elements[1]}${SECTION.has(c.topology) ? ' (section detail)' : ''}`,
         elements: [...c.elements],
         rule: 'butt',
         priority: [...c.priority],
@@ -285,8 +437,9 @@ export function surveyJunctions(junctions, { elements, profiles } = {}) {
     return {
       key,
       topology,
+      plane: topologyPlane(topology),
       kinds: kinds.split('+'),
-      profiles: profs.split(topology === 'T' ? '>' : '+'),
+      profiles: profs.split(ORDERED.has(topology) ? '>' : '+'),
       angle_deg: angle === '-' ? null : Number(angle),
       junction_ids: js.map((j) => j.id).sort(),
       with_detail: js.filter((j) => j.detail_id).length,
@@ -306,6 +459,10 @@ export function typeLabel(group) {
     case 'L': return `L corner: ${p1} and ${p2}${angle}`;
     case 'I': return `Straight joint: ${p1} and ${p2}`;
     case 'X': return `Crossing: ${p1} and ${p2}${angle}`;
+    case 'S': return `Stacked (section): ${p2} on ${p1}`;
+    case 'ON': return `Wall on slab (section): ${p1}${p2 && p2 !== '-' ? ` on ${p2}` : ''}`;
+    case 'UNDER': return `Slab on wall (section): ${p1}${p2 && p2 !== '-' ? ` under ${p2}` : ''}`;
+    case 'EDGE': return `Slab edge at wall (section): ${p1}${p2 && p2 !== '-' ? ` and ${p2}` : ''}`;
     default: {
       const kinds = (group.kinds ?? []).filter(Boolean).join(' + ') || 'no elements';
       const profs = (group.profiles ?? []).filter((x) => x && x !== '-');

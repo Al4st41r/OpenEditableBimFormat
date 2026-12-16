@@ -522,7 +522,8 @@ export async function validateBundle(reader, { rules = true } = {}) {
     if (j.type !== 'Junction') continue;
     const rel = `junctions/${jid}.json`;
     const els = j.elements ?? [];
-    els.forEach((eid, i) => { if (!has(elements, eid)) add('element-missing', rel, `element "${eid}" does not exist`, `/elements/${i}`); });
+    // a junction may join a slab too: a wall on a slab, a floor bearing on a wall (#310)
+    els.forEach((eid, i) => { if (!has(elements, eid) && !has(entities.slabs, eid)) add('element-missing', rel, `element "${eid}" does not exist`, `/elements/${i}`); });
     if (!(j.priority ?? []).every(x => els.includes(x))) {
       add('priority-subset', rel, "priority lists an element that is not one of the junction's elements", '/priority');
     }

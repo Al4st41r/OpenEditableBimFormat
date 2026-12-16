@@ -14,7 +14,7 @@ from oebf.junction_survey import (
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "fixtures" / "junction-survey"
 EXAMPLE = ROOT / "example" / "terraced-house.oebf"
-PROFILES = {"p300": {"width": 0.3}, "p100": {"width": 0.1}}
+PROFILES = {"p300": {"width": 0.3}, "p100": {"width": 0.1}, "ps": {"width": 0.2, "height": 2.7}}
 
 
 def wall(eid, pts, profile="p100", ifc="IfcWall"):
@@ -52,8 +52,104 @@ def test_obtuse_corner():
     assert c["topology"] == "L" and c["angle_deg"] == 135
 
 
+def slab(sid, rect, elevation=0.0, thickness=0.2, ifc="IfcSlab", profile=None):
+    x0, y0, x1, y1 = rect
+    return {"id": sid, "ifc_type": ifc, "profile_id": profile, "elevation_m": elevation, "thickness_m": thickness,
+            "points": [{"x": x, "y": y, "z": elevation} for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]}
+
+
 def test_base_level_skip():
+    # Bases 3 m apart: not the same level, and the gap (0.3) is within the stacking limit, but the walls are perpendicular.
     assert classify_pair(wall("a", [(0, 0, 0), (4, 0, 0)]), wall("b", [(4, 0, 3), (4, 4, 3)]), PROFILES) is None
+
+
+def test_same_level_by_height_overlap():
+    c = classify_pair(wall("a", [(0, 0, 0), (4, 0, 0)]), wall("b", [(4, 0, 1.0), (4, 4, 1.0)]), PROFILES)
+    assert c["topology"] == "L"
+
+
+def test_stacked_wall_on_wall():
+    low = wall("a", [(0, 0, 0), (4, 0, 0)], "ps")
+    c = classify_pair(low, wall("b", [(0, 0, 2.7), (4, 0, 2.7)], "ps"), PROFILES)
+    assert c["topology"] == "S" and c["angle_deg"] is None
+    assert c["elements"] == ["a", "b"] and c["priority"] == ["a"]
+    assert c["point"] == {"x": 2, "y": 0, "z": 2.7}
+    # Order of arguments does not matter: the lower wall comes first.
+    up = wall("b", [(0, 0, 3.0), (4, 0, 3.0)], "ps")
+    assert classify_pair(up, low, PROFILES)["elements"] == ["a", "b"]
+    assert classify_pair(low, up, PROFILES)["elements"] == ["a", "b"]
+    # Gap 0.7 is too large; a perpendicular upper wall does not share a run.
+    assert classify_pair(low, wall("b", [(0, 0, 3.4), (4, 0, 3.4)], "ps"), PROFILES) is None
+    assert classify_pair(low, wall("b", [(2, -2, 2.7), (2, 2, 2.7)], "ps"), PROFILES) is None
+
+
+def test_stacked_column_on_upstand():
+    upstand = wall("a", [(0, 0, 0), (4, 0, 0)], "ps")
+    col = wall("c", [(2, 0, 2.7), (2.5, 0, 2.7)], "ps", ifc="IfcColumn")
+    c = classify_pair(upstand, col, PROFILES)
+    assert c["topology"] == "S" and c["elements"] == ["a", "c"]
+    assert junction_key({"elements": ["a", "c"]}, {"a": upstand, "c": col}, PROFILES) == "S:column+wall:ps>ps:-"
+
+
+def test_wall_on_slab():
+    w = wall("w", [(1, 1, 0), (3, 1, 0)], "ps")
+    c = classify_pair(slab("s", (0, 0, 4, 4)), w, PROFILES)
+    assert c["topology"] == "ON" and c["elements"] == ["w", "s"] and c["priority"] == ["s"]
+    assert c["point"] == {"x": 2.05, "y": 1, "z": 0} and c["angle_deg"] is None
+    assert classify_pair(slab("s", (10, 10, 14, 14)), w, PROFILES) is None
+
+
+def test_slab_on_wall_and_roof():
+    w = wall("w", [(1, 1, 0), (3, 1, 0)], "ps")
+    c = classify_pair(w, slab("s", (0, 0, 4, 4), elevation=2.9, thickness=0.2), PROFILES)
+    assert c["topology"] == "UNDER" and c["priority"] == ["s"] and c["point"]["z"] == 2.7
+    r = classify_pair(w, slab("r", (0, 0, 4, 4), elevation=2.9, thickness=0.2, ifc="IfcRoof"), PROFILES)
+    assert r["topology"] == "UNDER" and r["elements"] == ["w", "r"]
+
+
+def test_slab_edge_at_wall():
+    w = wall("w", [(0, 0, 0.5), (4, 0, 0.5)], "ps")
+    c = classify_pair(w, slab("s", (0, 0, 4, 4), elevation=1.5, thickness=0.2), PROFILES)
+    assert c["topology"] == "EDGE" and c["priority"] == ["w"] and c["elements"] == ["w", "s"]
+    assert c["point"] == {"x": 2, "y": 0, "z": 1.5}
+    # Slab range clear of the wall range: no junction.
+    assert classify_pair(w, slab("s", (0, 0, 4, 4), elevation=5, thickness=0.2), PROFILES) is None
+
+
+def test_section_keys_and_labels():
+    w = wall("w", [(1, 1, 0), (3, 1, 0)], "ps")
+    cases = [
+        (slab("s", (0, 0, 4, 4)), "ON:slab+wall:ps>-:-", "Wall on slab (section): ps"),
+        (slab("s", (0, 0, 4, 4), elevation=2.9, profile="pf"), "UNDER:slab+wall:ps>pf:-",
+         "Slab on wall (section): ps under pf"),
+    ]
+    for s, key, label in cases:
+        els = {"w": w, "s": s}
+        assert junction_key({"elements": ["w", "s"]}, els, PROFILES) == key
+        g = survey_junctions([{"id": "j", "elements": ["w", "s"]}], list(els.values()), PROFILES)[0]
+        assert g["plane"] == "section" and g["angle_deg"] is None and type_label(g) == label
+    edge = wall("e", [(0, 0, 0.5), (4, 0, 0.5)], "ps")
+    els = {"e": edge, "s": slab("s", (0, 0, 4, 4), elevation=1.5, profile="pf")}
+    g = survey_junctions([{"id": "j", "elements": ["e", "s"]}], list(els.values()), PROFILES)[0]
+    assert g["key"] == "EDGE:slab+wall:ps>pf:-" and type_label(g) == "Slab edge at wall (section): ps and pf"
+    low = wall("a", [(0, 0, 0), (4, 0, 0)], "p300")
+    up = wall("b", [(0, 0, 2.7), (4, 0, 2.7)], "p100")
+    g = survey_junctions([{"id": "j", "elements": ["a", "b"]}], [low, up], PROFILES)[0]
+    assert g["key"] == "S:wall+wall:p300>p100:-" and type_label(g) == "Stacked (section): p100 on p300"
+
+
+def test_detect_section_junctions_and_ids():
+    els = [wall("w", [(1, 1, 0), (3, 1, 0)], "ps"), slab("s", (0, 0, 4, 4)), slab("t", (0, 0, 4, 4), elevation=5)]
+    found = detect_junctions(els, PROFILES, [])
+    assert [(f["id"], f["topology"]) for f in found] == [("junction-on-1", "ON")]
+    assert found[0]["entity"]["description"] == "Detected wall on slab between w and s (section detail)"
+    g = survey_junctions([f["entity"] for f in found], els, PROFILES)
+    assert g[0]["plane"] == "section"
+
+
+def test_plane_in_groups():
+    inp, exp = fixture()
+    assert all(g["plane"] == ("plan" if g["topology"] in "LTXI" else "section") for g in exp["groups"] if "plane" in g)
 
 
 def test_existing_pair_skip_and_id_collision():
@@ -70,7 +166,7 @@ def test_unmatched_key():
     key = junction_key({"elements": ["a", "b"]}, els, PROFILES)
     assert key == "?:wall+wall:p100+p100:-"
     g = survey_junctions([{"id": "j", "elements": ["a", "b"]}], list(els.values()), PROFILES)[0]
-    assert g["angle_deg"] is None and type_label(g) == "Unclassified"
+    assert g["angle_deg"] is None and type_label(g) == "Unclassified: wall + wall (p100, p100)"
 
 
 def test_labels():
@@ -135,25 +231,37 @@ def test_cli_bad_assign(tmp_path):
 def test_cli_write_from_fixture_bundle(tmp_path):
     inp, exp = fixture()
     b = tmp_path / "f.oebf"
-    for d in ("elements", "paths", "profiles", "junctions"):
+    for d in ("elements", "slabs", "paths", "profiles", "junctions"):
         (b / d).mkdir(parents=True)
     for pid, p in inp["profiles"].items():
-        (b / "profiles" / f"{pid}.json").write_text(json.dumps({"id": pid, "width": p["width"]}))
+        data = {"id": pid, "width": p["width"]}
+        if "height" in p:
+            data["height_limit_m"] = p["height"]
+        (b / "profiles" / f"{pid}.json").write_text(json.dumps(data))
+    walls, slabs = [], []
     for e in inp["elements"]:
         pts = e["points"]
         segs = [{"type": "line", "start": pts[i], "end": pts[i + 1]} for i in range(len(pts) - 1)]
         (b / "paths" / f"path-{e['id']}.json").write_text(json.dumps({"segments": segs}))
-        (b / "elements" / f"{e['id']}.json").write_text(json.dumps(
-            {"id": e["id"], "ifc_type": e["ifc_type"], "profile_id": e["profile_id"], "path_id": f"path-{e['id']}"}))
+        if "thickness_m" in e:
+            slabs.append(e["id"])
+            (b / "slabs" / f"{e['id']}.json").write_text(json.dumps(
+                {"id": e["id"], "ifc_type": e["ifc_type"], "boundary_path_id": f"path-{e['id']}",
+                 "elevation_m": e.get("elevation_m", 0), "thickness_m": e["thickness_m"]}))
+        else:
+            walls.append(e["id"])
+            (b / "elements" / f"{e['id']}.json").write_text(json.dumps(
+                {"id": e["id"], "ifc_type": e["ifc_type"], "profile_id": e["profile_id"], "path_id": f"path-{e['id']}"}))
     for j in inp["junctions"]:
         (b / "junctions" / f"{j['id']}.json").write_text(json.dumps(j))
     (b / "model.json").write_text(json.dumps(
-        {"elements": [e["id"] for e in inp["elements"]], "junctions": [j["id"] for j in inp["junctions"]],
+        {"elements": walls, "slabs": slabs, "junctions": [j["id"] for j in inp["junctions"]],
          "details": ["detail-corner"]}))
     els, profs, js = load_bundle_inputs(b)
-    assert len(els) == 8 and len(js) == 1
+    assert len(els) == len(inp["elements"]) and len(js) == 1
+    assert profs["profile-ext-300"]["height"] == 2.7
     r = run("junctions", b, "--write")
     assert r.exit_code == 0, r.output
     written = sorted(p.stem for p in (b / "junctions").glob("*.json"))
-    assert written == sorted([d["id"] for d in exp["detected"]] + ["junction-ne-gf"])
+    assert written == sorted([d["id"] for d in exp["detected"]] + [j["id"] for j in inp["junctions"]])
     assert len(json.loads((b / "model.json").read_text())["junctions"]) == 1 + len(exp["detected"])

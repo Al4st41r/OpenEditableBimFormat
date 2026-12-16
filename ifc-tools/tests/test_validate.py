@@ -189,6 +189,13 @@ def test_junction_element_missing_and_priority_not_a_subset(bundle):
     assert "priority-subset" in codes(bundle)
 
 
+def test_junction_may_join_a_slab(bundle):
+    """A wall on a slab is a junction too (#310): a slab id is a valid junction element."""
+    p = bundle / "junctions" / "junction-se-corner.json"
+    edit(p, lambda j: j.update(elements=["element-wall-south-gf", "slab-gf"], priority=["slab-gf"]))
+    assert "element-missing" not in codes(bundle)
+
+
 def test_element_with_missing_path_or_profile(bundle):
     p = bundle / "elements" / "element-wall-south-gf.json"
     edit(p, lambda e: e.update(path_id="path-ghost"))

@@ -15,10 +15,13 @@ test('terraced house: survey rows, Apply to all, and the element Junctions fold'
   await page.locator('#survey-junctions-btn').click();
   const survey = page.locator('#junction-survey');
   await expect(survey).toBeVisible();
-  await expect(page.locator('#js-summary')).toContainText('5 junctions in the bundle, no more found where walls meet');
-  await expect(page.locator('#js-add-found')).toBeDisabled();
+  await expect(page.locator('#js-summary')).toContainText('5 junctions in the bundle, 4 more found where walls meet');
+  await expect(page.locator('#js-add-found')).toHaveText('Add the 4 found junctions');
   const rows = survey.locator('.js-row');
   await expect(rows.first()).toBeVisible();
+  // The four walls stand on the ground slab: a section junction type (#310)
+  const onSlab = rows.filter({ hasText: 'Wall on slab (section): profile-cavity-250' });
+  await expect(onSlab.locator('.js-count')).toHaveText('4 (4 found)');
   const corner = rows.filter({ hasText: 'L corner: profile-cavity-250 and profile-cavity-250, 90°' });
   await expect(corner).toHaveCount(1);
   await expect(corner.locator('.js-count')).toHaveText('5');
@@ -62,7 +65,7 @@ test('terraced house: survey rows, Apply to all, and the element Junctions fold'
   expect(errors).toEqual([]);
 });
 
-test('NMB two-storey: the junctions found where walls meet are added in one step', async ({ page }) => {
+test('NMB two-storey: the junctions found where walls and slabs meet are added in one step', async ({ page }) => {
   test.setTimeout(180_000);
   await openDemo(page, 'nmb-two-storey');
   const before = await page.evaluate(() => window.__editor.junctions().length);
@@ -78,7 +81,7 @@ test('NMB two-storey: the junctions found where walls meet are added in one step
   await expect(page.locator('#js-summary')).toContainText('no more found where walls meet', { timeout: 90_000 });
   expect(await page.evaluate(() => window.__editor.junctions().length)).toBe(before + found);
   const model = await page.evaluate(() => JSON.parse(window.__editor.adapter()._map.get('model.json')));
-  expect(model.junctions.filter((id) => /^junction-[ltxi]-\d+$/.test(id))).toHaveLength(found);
+  expect(model.junctions.filter((id) => /^junction-(l|t|x|i|s|on|under|edge)-\d+$/.test(id))).toHaveLength(found);
 
   // One undo step takes them all away again
   await page.locator('#js-close').click();

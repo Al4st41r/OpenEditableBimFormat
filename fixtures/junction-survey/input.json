@@ -1,8 +1,9 @@
 {
-  "description": "Shared input for junction detection and survey (#129). Used by viewer/src/detail/junctionSurvey.test.js and ifc-tools/tests/test_junction_survey.py.",
+  "description": "Shared input for junction detection and survey (#129, #310). Used by viewer/src/detail/junctionSurvey.test.js and ifc-tools/tests/test_junction_survey.py.",
   "profiles": {
     "profile-ext-300": {
-      "width": 0.3
+      "width": 0.3,
+      "height": 2.7
     },
     "profile-int-100": {
       "width": 0.1
@@ -142,6 +143,98 @@
           "x": 8,
           "y": 0,
           "z": 3
+        }
+      ]
+    },
+    {
+      "id": "s-gf",
+      "ifc_type": "IfcSlab",
+      "profile_id": null,
+      "elevation_m": 0,
+      "thickness_m": 0.15,
+      "points": [
+        {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 3,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 3,
+          "y": 2.5,
+          "z": 0
+        },
+        {
+          "x": 0,
+          "y": 2.5,
+          "z": 0
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "s-ff",
+      "ifc_type": "IfcSlab",
+      "profile_id": null,
+      "elevation_m": 3,
+      "thickness_m": 0.3,
+      "points": [
+        {
+          "x": 4,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 8,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 8,
+          "y": 6,
+          "z": 0
+        },
+        {
+          "x": 4,
+          "y": 6,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "s-landing",
+      "ifc_type": "IfcSlab",
+      "profile_id": "profile-landing",
+      "elevation_m": 1.5,
+      "thickness_m": 0.2,
+      "points": [
+        {
+          "x": 4.05,
+          "y": 0.15,
+          "z": 0
+        },
+        {
+          "x": 6,
+          "y": 0.15,
+          "z": 0
+        },
+        {
+          "x": 6,
+          "y": 2,
+          "z": 0
+        },
+        {
+          "x": 4.05,
+          "y": 2,
+          "z": 0
         }
       ]
     }

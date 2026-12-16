@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  detectJunctions, classifyPair, junctionKey, surveyJunctions, typeLabel, assignDetailToGroup, pathPolyline,
+  detectJunctions, classifyPair, junctionKey, surveyJunctions, typeLabel, assignDetailToGroup, pathPolyline, topologyPlane,
 } from './junctionSurvey.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -13,6 +13,9 @@ const expected = readJson('fixtures/junction-survey/expected.json');
 
 const wall = (id, pts, profile_id = 'p') => ({ id, ifc_type: 'IfcWall', profile_id, points: pts.map(([x, y, z = 0]) => ({ x, y, z })) });
 const P = { p: { width: 0.2 } };
+const slab = (id, pts, { top = 0, thickness = 0.2, ifc_type = 'IfcSlab', profile_id = null } = {}) =>
+  ({ id, ifc_type, profile_id, elevation_m: top, thickness_m: thickness, points: pts.map(([x, y]) => ({ x, y, z: 0 })) });
+const column = (id, pts, profile_id = 'c') => ({ ...wall(id, pts, profile_id), ifc_type: 'IfcColumn' });
 
 describe('shared fixture (fixtures/junction-survey)', () => {
   const detected = detectJunctions(input);
@@ -27,8 +30,8 @@ describe('shared fixture (fixtures/junction-survey)', () => {
     expect(surveyJunctions(all, input)).toEqual(expected.groups);
   });
 
-  test('detected entities follow README rule 9', () => {
-    expect(detected[0].entity).toEqual({
+  test('detected entities follow README "Results"', () => {
+    expect(detected.find((d) => d.id === 'junction-l-1').entity).toEqual({
       $schema: 'oebf://schema/0.1/junction',
       id: 'junction-l-1',
       type: 'Junction',
@@ -39,6 +42,8 @@ describe('shared fixture (fixtures/junction-survey)', () => {
       trim_method: 'none',
     });
     expect(detected.find((d) => d.topology === 'T').entity.description).toBe('Detected T junction between w-n and w-p1');
+    expect(detected.find((d) => d.topology === 'S').entity.description).toBe('Detected stacked junction between w-e and w-e-ff (section detail)');
+    expect(detected.find((d) => d.topology === 'ON').entity.description).toBe('Detected wall on slab between w-e-ff and s-ff (section detail)');
   });
 
   test('inputs are not mutated', () => {
@@ -80,13 +85,83 @@ describe('classifyPair', () => {
     expect(c.angle_deg).toBe(55);
   });
 
-  test('different base levels are skipped', () => {
+  test('walls on different storeys are not plan junctions', () => {
     expect(classifyPair(wall('a', [[0, 0, 0], [4, 0, 0]]), wall('b', [[4, 0, 3], [4, 4, 3]]), P)).toBeNull();
     expect(classifyPair(wall('a', [[0, 0, 0], [4, 0, 0]]), wall('b', [[4, 0, 0.04], [4, 4, 0.04]]), P)).not.toBeNull();
   });
 
+  test('walls whose heights overlap by half the shorter are at the same level (a stepped base)', () => {
+    const c = classifyPair(wall('a', [[0, 6, 3.0], [9, 6, 3.0]]), wall('b', [[3, 0, 2.917], [3, 6, 2.917]]), P);
+    expect(c).toMatchObject({ topology: 'T', elements: ['a', 'b'], point: { x: 3, y: 6, z: 3 } });
+    const tall = { p: { width: 0.2, height: 2.7 }, low: { width: 0.2, height: 1.0 } };
+    // overlap 0.4 of the 1.0 m wall: not the same level, and not stacked either
+    expect(classifyPair(wall('a', [[0, 0, 0], [4, 0, 0]]), wall('b', [[4, 0, 2.3], [4, 4, 2.3]], 'low'), tall)).toBeNull();
+  });
+
   test('walls that do not meet give null', () => {
     expect(classifyPair(wall('a', [[0, 0], [4, 0]]), wall('b', [[6, 0], [6, 4]]), P)).toBeNull();
+  });
+});
+
+describe('stacked (S)', () => {
+  test('a wall standing on another along their run', () => {
+    const c = classifyPair(wall('up', [[0, 0, 2.7], [5, 0, 2.7]]), wall('low', [[0, 0, 0], [6, 0, 0]]), P);
+    expect(c).toEqual({ topology: 'S', elements: ['low', 'up'], priority: ['low'], point: { x: 2.5, y: 0, z: 2.7 }, angle_deg: null });
+  });
+
+  test('a floor zone up to 0.6 m may sit between them; more is not stacked', () => {
+    const low = wall('low', [[0, 0, 0], [6, 0, 0]]);
+    expect(classifyPair(low, wall('up', [[0, 0.05, 3.0], [6, 0.05, 3.0]]), P)?.topology).toBe('S');
+    expect(classifyPair(low, wall('up', [[0, 0, 3.4], [6, 0, 3.4]]), P)).toBeNull();
+  });
+
+  test('upper walls at right angles, or off the run, are not stacked', () => {
+    const low = wall('low', [[0, 0, 0], [6, 0, 0]]);
+    expect(classifyPair(low, wall('up', [[3, -2, 2.7], [3, 2, 2.7]]), P)).toBeNull();
+    expect(classifyPair(low, wall('up', [[0, 1, 2.7], [6, 1, 2.7]]), P)).toBeNull();
+    expect(classifyPair(low, wall('up', [[6.02, 0, 2.7], [9, 0, 2.7]]), P)).toBeNull();   // overlap 0
+  });
+
+  test('a column on an upstand', () => {
+    const prof = { up: { width: 0.36, height: 0.14 }, c: { width: 0.36, height: 2.7 } };
+    const c = classifyPair(column('col', [[7.32, 3, 0.03], [7.68, 3, 0.03]]), wall('ups', [[7.32, 3, -0.12], [7.68, 3, -0.12]], 'up'), prof);
+    expect(c).toMatchObject({ topology: 'S', elements: ['ups', 'col'], point: { x: 7.5, y: 3, z: 0.02 } });
+  });
+});
+
+describe('walls and slabs', () => {
+  const floor = (opts) => slab('s', [[0, 0], [6, 0], [6, 4], [0, 4]], opts);
+
+  test('ON: a wall standing on a slab', () => {
+    const c = classifyPair(floor({ top: 0.15 }), wall('w', [[1, 2, 0.15], [5, 2, 0.15]]), P);
+    expect(c).toEqual({ topology: 'ON', elements: ['w', 's'], priority: ['s'], point: { x: 3.05, y: 2, z: 0.15 }, angle_deg: null });
+  });
+
+  test('ON counts a wall on the slab edge (within half its width)', () => {
+    expect(classifyPair(wall('w', [[0, -0.1, 0], [6, -0.1, 0]]), floor(), P)?.topology).toBe('ON');
+    expect(classifyPair(wall('w', [[0, -1, 0], [6, -1, 0]]), floor(), P)).toBeNull();
+  });
+
+  test('UNDER: a floor or roof bearing on a wall', () => {
+    const c = classifyPair(wall('w', [[1, 2, 0], [5, 2, 0]]), floor({ top: 3.0, thickness: 0.3 }), P);
+    expect(c).toMatchObject({ topology: 'UNDER', elements: ['w', 's'], priority: ['s'], point: { z: 2.7 } });
+    const roof = slab('r', [[0, 0], [6, 0], [6, 4], [0, 4]], { top: 2.9, thickness: 0.2, ifc_type: 'IfcRoof' });
+    expect(classifyPair(wall('w', [[1, 2, 0], [5, 2, 0]]), roof, P)?.topology).toBe('UNDER');
+    expect(junctionKey({ elements: ['r', 'w'] }, { elementsById: [roof, wall('w', [[1, 2, 0], [5, 2, 0]])], profiles: P })).toBe('UNDER:roof+wall:p>-:-');
+  });
+
+  test('EDGE: a slab whose edge runs along a wall within the wall height', () => {
+    const landing = slab('l', [[0.1, 0], [2, 0], [2, 1], [0.1, 1]], { top: 1.5, profile_id: 'lp' });
+    const c = classifyPair(wall('w', [[0, -1, 0], [0, 3, 0]]), landing, P);
+    expect(c).toEqual({ topology: 'EDGE', elements: ['w', 'l'], priority: ['w'], point: { x: 0, y: 0.5, z: 1.5 }, angle_deg: null });
+    const high = slab('h', [[0.1, 0], [2, 0], [2, 1], [0.1, 1]], { top: 4 });
+    expect(classifyPair(wall('w', [[0, -1, 0], [0, 3, 0]]), high, P)).toBeNull();
+  });
+
+  test('columns and slab pairs are not tested', () => {
+    expect(classifyPair(column('c', [[1, 1, 0], [1.3, 1, 0]]), floor(), P)).toBeNull();
+    expect(classifyPair(floor(), slab('t', [[0, 0], [6, 0], [6, 4]]), P)).toBeNull();
+    expect(classifyPair(wall('w', [[1, 2, 0], [5, 2, 0]]), { ...floor(), thickness_m: undefined }, P)).toBeNull();
   });
 });
 
@@ -105,9 +180,16 @@ describe('detectJunctions', () => {
     expect(d.map((x) => x.id)).toEqual(['junction-l-2', 'junction-l-4']);
   });
 
-  test('only walls with two or more points are candidates', () => {
+  test('walls need two points and slabs a thickness and three boundary points', () => {
     const els = [...box, { id: 'slab', ifc_type: 'IfcSlab', profile_id: 'p', points: [{ x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }] }, wall('short', [[0, 0]])];
     expect(detectJunctions({ elements: els, profiles: P }).map((x) => x.elements)).toEqual([['a', 'b'], ['b', 'c']]);
+  });
+
+  test('slabs are candidates: section junctions get their own ids', () => {
+    const els = [...box, slab('floor', [[0, 0], [4, 0], [4, 4], [0, 4]])];
+    const d = detectJunctions({ elements: els, profiles: P });
+    expect(d.filter((x) => x.topology === 'ON').map((x) => [x.id, ...x.elements]))
+      .toEqual([['junction-on-1', 'a', 'floor'], ['junction-on-2', 'b', 'floor'], ['junction-on-3', 'c', 'floor']]);
   });
 });
 
@@ -130,6 +212,23 @@ describe('junctionKey and the survey', () => {
     expect(typeLabel({ topology: 'L', profiles: ['a', 'b'], angle_deg: 90 })).toBe('L corner: a and b, 90°');
     expect(typeLabel({ topology: 'I', profiles: ['a', 'a'], angle_deg: 180 })).toBe('Straight joint: a and a');
     expect(typeLabel({ topology: 'X', profiles: ['a', 'b'], angle_deg: 60 })).toBe('Crossing: a and b, 60°');
+    expect(typeLabel({ topology: 'S', profiles: ['gf', 'ff'], angle_deg: null })).toBe('Stacked (section): ff on gf');
+    expect(typeLabel({ topology: 'ON', profiles: ['w', '-'], angle_deg: null })).toBe('Wall on slab (section): w');
+    expect(typeLabel({ topology: 'ON', profiles: ['w', 'fl'], angle_deg: null })).toBe('Wall on slab (section): w on fl');
+    expect(typeLabel({ topology: 'UNDER', profiles: ['w', 'fl'], angle_deg: null })).toBe('Slab on wall (section): w under fl');
+    expect(typeLabel({ topology: 'EDGE', profiles: ['w', '-'], angle_deg: null })).toBe('Slab edge at wall (section): w');
+  });
+
+  test('plane: plan, section or null', () => {
+    expect(['L', 'T', 'X', 'I', 'S', 'ON', 'UNDER', 'EDGE', '?'].map(topologyPlane))
+      .toEqual(['plan', 'plan', 'plan', 'plan', 'section', 'section', 'section', 'section', null]);
+  });
+
+  test('a stacked key orders the profiles lower>upper whatever the junction order', () => {
+    const els = [wall('up', [[0, 0, 3], [6, 0, 3]], 'ff'), wall('low', [[0, 0, 0], [6, 0, 0]], 'gf')];
+    expect(junctionKey({ elements: ['up', 'low'] }, { elementsById: els, profiles: P })).toBe('S:wall+wall:gf>ff:-');
+    const [g] = surveyJunctions([{ id: 'j', elements: ['up', 'low'] }], { elements: els, profiles: P });
+    expect(g).toMatchObject({ topology: 'S', plane: 'section', profiles: ['gf', 'ff'], angle_deg: null });
   });
 });
 
@@ -162,8 +261,11 @@ describe('example bundle (terraced-house)', () => {
   const elements = list('elements').map((e) => ({ id: e.id, ifc_type: e.ifc_type, profile_id: e.profile_id, points: pathPolyline(readJson(`${B}/paths/${e.path_id}.json`)) }));
   const junctions = list('junctions').filter((j) => j.type === 'Junction');
 
-  test('no new junctions: every wall pair already has one', () => {
+  test('no new plan junctions: every wall pair already has one; the walls stand on the ground slab', () => {
+    const slabs = list('slabs').map((s) => ({ id: s.id, ifc_type: s.ifc_type, profile_id: s.profile_id ?? null, elevation_m: s.elevation_m, thickness_m: s.thickness_m, points: pathPolyline(readJson(`${B}/paths/${s.boundary_path_id}.json`)) }));
     expect(detectJunctions({ elements, profiles, junctions })).toEqual([]);
+    const d = detectJunctions({ elements: [...elements, ...slabs], profiles, junctions });
+    expect(d.map((x) => x.topology)).toEqual(['ON', 'ON', 'ON', 'ON']);
   });
 
   test('the four corners group together', () => {

@@ -261,6 +261,11 @@ describe('problem shape and pointers', () => {
     expect(find(problems, 'location-level').pointer).toBe('/location/level_id');
   });
 
+  test('a junction may join a slab (#310)', async () => {
+    const problems = await validateBundle(edit('junctions/junction-ne-corner.json', (d) => { d.elements = ['element-wall-north-gf', 'slab-gf']; d.priority = ['slab-gf']; }));
+    expect(find(problems, 'element-missing')).toBeUndefined();
+  });
+
   test('detail region vertex parameter and region material', async () => {
     const problems = await validateBundle(edit('details/detail-wall-cavity-section.json', (d) => {
       d.geometry.regions[0].vertices[2].y = { param: 'height' };

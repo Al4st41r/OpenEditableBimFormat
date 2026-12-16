@@ -412,7 +412,8 @@ def validate_bundle(bundle_dir) -> list:
         rel = f"junctions/{jid}.json"
         els = j.get("elements", [])
         for ei, eid in enumerate(els):
-            if eid not in elements:
+            # a junction may join a slab too: a wall on a slab, a floor bearing on a wall (#310)
+            if eid not in elements and eid not in entities["slabs"]:
                 add("element-missing", rel, f'element "{eid}" does not exist', f"/elements/{ei}")
         if not set(j.get("priority", [])) <= set(els):
             add("priority-subset", rel, "priority lists an element that is not one of the junction's elements", "/priority")
