@@ -29,7 +29,7 @@ import {
   slabOutline, bodyPoints, placeOnPath, openingRing, slabCutRings, area,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
-import { authoringApplication, ArchicadExtras } from './archicadImport.js';
+import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
 import { loadMapping, readPropertySets, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { seedInside, pointInRing } from './seedInside.js';
 
@@ -47,7 +47,7 @@ const IFC_TO_OEBF_TYPE = {
 const IFC_CASE = {
   IFCWALL: 'IfcWall', IFCWALLSTANDARDCASE: 'IfcWallStandardCase', IFCSLAB: 'IfcSlab', IFCROOF: 'IfcRoof',
   IFCBEAM: 'IfcBeam', IFCCOLUMN: 'IfcColumn', IFCCOVERING: 'IfcCovering', IFCOPENINGELEMENT: 'IfcOpeningElement',
-  IFCDOOR: 'IfcDoor', IFCWINDOW: 'IfcWindow', IFCSPACE: 'IfcSpace',
+  IFCDOOR: 'IfcDoor', IFCWINDOW: 'IfcWindow', IFCSPACE: 'IfcSpace', IFCBUILDINGELEMENTPROXY: 'IfcBuildingElementProxy',
 };
 const GLOBAL_ID = /^[0-9A-Za-z_$]{22}$/;
 
@@ -117,6 +117,8 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const mapping = await loadMapping(adapter);
   const rebuilt = new PropertyRebuilder(mapping);
   const usedIds = new Set();
+  // an Archicad file's proxies classified Wall, Slab, Beam, Column or Roof are read as that class (#312)
+  const fromArchicad = isArchicad(entities, psets);
   // presentation layer and classification (#132): a property set value of the same name wins
   const properties = e => ({ imported_from_ifc: true, ...extras.properties(e, e.id), ...rebuilt.properties(psets.get(e.id)) });
   /** The entity's recorded OEBF id, unless this import or the bundle already has it (`dir`); else `fallback`. */
@@ -141,25 +143,27 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
 
   // Process elements
   for (const [, e] of entities) {
-    const oebfType = IFC_TO_OEBF_TYPE[e.type];
+    // the STEP class the product is read as: its own, or for an Archicad proxy the one its classification names
+    const kind = IFC_TO_OEBF_TYPE[e.type] ? e.type : (fromArchicad ? extras.proxyType(e, e.id) : null);
+    const oebfType = IFC_TO_OEBF_TYPE[kind];
     if (!oebfType) continue;
     // an IfcCovering is read only when it is a membrane, as both exporters write a membrane slab (#127)
-    const membrane = e.type === 'IFCCOVERING';
+    const membrane = kind === 'IFCCOVERING';
     if (membrane && e.attrs[8]?.value !== 'MEMBRANE') continue;
 
     const globalId = typeof e.attrs[0] === 'string' ? e.attrs[0] : _makeId();
-    const name     = typeof e.attrs[2] === 'string' ? e.attrs[2] : e.type;
+    const name     = description(e, psets.get(e.id), e.type);   // Name, else the Archicad Element ID (#312)
     const label    = `${e.type} ${name}`;
 
     // IFC Representation is at attr index 6 for IfcElement subtypes
     const repRef = e.attrs[6] || e.attrs[5];
 
     const baseId = `imp-${_slugify(globalId).slice(0, 22)}`;
-    const elemId = await idFor(e, SLAB_TYPES.has(e.type) ? 'slabs' : 'elements', baseId, label);
+    const elemId = await idFor(e, SLAB_TYPES.has(kind) ? 'slabs' : 'elements', baseId, label);
     // a recorded id may meet a path of the bundle's; the GlobalId one replaces its own earlier import, as before
     const pathId = elemId === baseId ? `path-${baseId}` : await _freePathId(adapter, `path-${elemId}`, usedIds);
 
-    if (SLAB_TYPES.has(e.type)) {
+    if (SLAB_TYPES.has(kind)) {
       let outline = null;
       try {
         const items = bodyItems(reader, e);

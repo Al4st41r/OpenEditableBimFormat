@@ -147,3 +147,81 @@ describe('Archicad facts on import (#132)', () => {
     expect(wall.properties.layer).toBe('FROM-PSET');
   });
 });
+
+const ARCHICAD_APP = "#990001=IFCAPPLICATION($,'26.0','ARCHICAD','ARCHICAD');";
+/** Append STEP lines before the data section ends. */
+const withLines = (text, ...lines) => text.replace(/^ENDSEC;\s*END-ISO/m, `${lines.join('\n')}\nENDSEC;\nEND-ISO`);
+/** The export with its wall (or slab) written as an IfcBuildingElementProxy, as Archicad writes a Morph. */
+const asProxy = (text, cls) => text.replace(new RegExp(`=${cls}\\(`), '=IFCBUILDINGELEMENTPROXY(');
+/** An ArchiCADProperties set with an Element ID on the product with STEP id `id`. */
+const elementIdSet = (id, value) => [
+  `#990010=IFCPROPERTYSINGLEVALUE('Element ID',$,IFCLABEL('${value}'),$);`,
+  "#990011=IFCPROPERTYSET('0aaaaaaaaaaaaaaaaaaaaa',$,'ArchiCADProperties',$,(#990010));",
+  `#990012=IFCRELDEFINESBYPROPERTIES('0bbbbbbbbbbbbbbbbbbbbb',$,$,$,(#${id}),#990011);`,
+];
+
+describe('Archicad proxies and the Element ID on import (#312)', () => {
+  const read = (back, dir, id) => JSON.parse(back.store.get(`${dir}/${id}.json`));
+
+  it('imports a proxy classified Wall in an Archicad file as a wall, keeping its class in provenance', async () => {
+    const text = withLines(asProxy(await exportBundleToIfc(bundle(), { target: 'archicad' }), 'IFCWALL'), ARCHICAD_APP);
+    expect(ofType(text, 'IFCWALL')).toHaveLength(0);
+    expect(ofType(text, 'IFCBUILDINGELEMENTPROXY')[0].attrs[8]).toEqual(expect.objectContaining({ value: 'NOTDEFINED' }));
+    const back = memoryAdapter();
+    const { elementIds } = await importIfcText(text, back);
+    expect(elementIds).toHaveLength(1);
+    const wall = read(back, 'elements', elementIds[0]);
+    expect(wall.ifc_type).toBe('IfcWall');
+    expect(wall.provenance.ifc_class).toBe('IfcBuildingElementProxy');
+    expect(wall.properties.archicad_classification).toBe('Wall');
+    expect(read(back, 'profiles', wall.profile_id).assembly.map(l => l.thickness)).toEqual([0.1, 0.2]);
+  });
+
+  it('imports a proxy classified Slab as a slab', async () => {
+    const text = withLines(asProxy(await exportBundleToIfc(bundle(), { target: 'archicad' }), 'IFCSLAB'), ARCHICAD_APP);
+    const back = memoryAdapter();
+    const { slabIds } = await importIfcText(text, back);
+    expect(slabIds).toHaveLength(1);
+    const slab = read(back, 'slabs', slabIds[0]);
+    expect(slab).toMatchObject({ ifc_type: 'IfcSlab', thickness_m: 0.2, provenance: { ifc_class: 'IfcBuildingElementProxy' } });
+  });
+
+  it('counts an ArchiCADProperties set as an Archicad file when no application is named', async () => {
+    let text = asProxy(await exportBundleToIfc(bundle(), { target: 'archicad' }), 'IFCWALL');
+    const proxy = ofType(text, 'IFCBUILDINGELEMENTPROXY')[0];
+    text = withLines(text, ...elementIdSet(proxy.id, 'W-01'));
+    const { elementIds } = await importIfcText(text, memoryAdapter());
+    expect(elementIds).toHaveLength(1);
+  });
+
+  it('leaves a proxy alone in a file not from Archicad, unclassified, or classified in another system', async () => {
+    const unclassified = (text) => {
+      const proxy = ofType(text, 'IFCBUILDINGELEMENTPROXY')[0];
+      const out = text.replace(new RegExp(`^#\\d+=IFCRELASSOCIATESCLASSIFICATION\\([^;]*\\(#${proxy.id}\\),#\\d+\\);$`, 'm'), '');
+      expect(out).not.toBe(text);
+      return out;
+    };
+    const archicad = await exportBundleToIfc(bundle(), { target: 'archicad' });
+    const cases = [
+      asProxy(archicad, 'IFCWALL'),
+      withLines(unclassified(asProxy(archicad, 'IFCWALL')), ARCHICAD_APP),
+      withLines(asProxy(archicad, 'IFCWALL').replace(/ARCHICAD Classification/g, 'Uniclass'), ARCHICAD_APP),
+    ];
+    for (const text of cases) {
+      const { elementIds } = await importIfcText(text, memoryAdapter());
+      expect(elementIds).toHaveLength(0);
+    }
+  });
+
+  it('falls back to the Element ID for a description when Name is empty, and a Name wins', async () => {
+    const plain = await exportBundleToIfc(bundle(), { target: 'archicad' });
+    const wall = ofType(plain, 'IFCWALL')[0];
+    const unnamed = plain.replace(new RegExp(`^(#${wall.id}=IFCWALL\\('[^']*',[^,]*,)'W'`, 'm'), '$1$');
+    expect(unnamed).not.toBe(plain);
+    for (const [text, want] of [[unnamed, 'W-01'], [plain, 'W']]) {
+      const back = memoryAdapter();
+      const { elementIds } = await importIfcText(withLines(text, ...elementIdSet(wall.id, 'W-01')), back);
+      expect(read(back, 'elements', elementIds[0]).description).toBe(want);
+    }
+  });
+});

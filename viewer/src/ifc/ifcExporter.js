@@ -834,7 +834,7 @@ class IfcGen {
     const stepType = (ifcClass || elem.ifc_type || 'IfcWall').toUpperCase();
     const wallId   = this._emit(this._id(), stepType,
       `'${this._productGuid(elem)}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
-      this._ref(lp), prodShape ? this._ref(prodShape) : '$', '$', '$.NOTDEFINED.$');
+      this._ref(lp), prodShape ? this._ref(prodShape) : '$', '$', '.NOTDEFINED.');
 
     // Parts: each body in the wall's own frame (a placement relative to the wall's), aggregated by the wall (#202)
     const partIds = !asParts ? [] : bodies.map((body, i) => {
