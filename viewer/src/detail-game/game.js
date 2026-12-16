@@ -8,15 +8,17 @@
 
 import { httpReader, loadDetailData } from '../detail-axo/loadDetailData.js';
 import { buildAxoModel } from '../detail-axo/detailAxo.js';
-import { buildParts, chooseAnchor, shuffle, scoreGame } from './detailGame.js';
+import { buildParts, chooseAnchor, shuffle, scoreGame, BARRIERS } from './detailGame.js';
 import { renderIcons } from '../ui/icons.js';
+import { readArchiveFiles } from '../loader/loadBundleZstd.js';
+import { HANDOFF_KEY } from './handoff.js';
 
 const BASE = import.meta.env.BASE_URL;
 const NS = 'http://www.w3.org/2000/svg';
 const SNAP_PX = 8;
 const DRAG_PX = 5;
-const BARRIER_COLOUR = { water: '#1f77b4', air: '#2ca02c' };
-const BARRIER_NAME = { water: 'Water barrier', air: 'Air barrier' };
+const BARRIER_COLOUR = { water: '#1f77b4', air: '#2ca02c', vapour: '#9467bd', fire: '#ff7f0e' };
+const BARRIER_NAME = { water: 'Water barrier', air: 'Air barrier', vapour: 'Vapour barrier', fire: 'Fire (cavity barrier) continuity' };
 
 const $ = (id) => document.getElementById(id);
 const board = $('board');
@@ -41,6 +43,10 @@ const state = {
   view: null,           // { minX, minY, w, h } of the board viewBox (y negated)
   drag: null,
   snap: null,
+  decoys: [],           // parts of other details, in the tray to mislead; placing one costs points
+  hideLabels: false,
+  timer: { on: false, start: null, elapsed: null, handle: null },
+  source: null,         // { kind: 'served'|'local', label }
 };
 
 const el = (name, attrs = {}, parent) => {
@@ -52,6 +58,7 @@ const el = (name, attrs = {}, parent) => {
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const pointsAttr = (poly, flipY = true) => poly.map((p) => `${p.x},${flipY ? -p.y : p.y}`).join(' ');
 const labelOf = (id) => state.partById.get(id)?.label ?? id;
+const shownLabel = (p) => (state.hideLabels ? 'Part' : p.label);
 const setStatus = (msg, warn = false) => { const s = $('status'); s.textContent = msg; s.classList.toggle('warn', warn); };
 
 // ---------- Loading ----------
@@ -64,7 +71,13 @@ function normaliseBundle(name) {
 async function loadBundle(bundle, wantedDetail) {
   setStatus('Loading…');
   state.bundle = bundle;
+  state.source = { kind: 'served', label: bundle };
   state.data = await loadDetailData(httpReader(`${BASE}${bundle}/`));
+  openData(wantedDetail);
+}
+
+/** Use the data in state.data: fill the detail list and start the wanted (or first) detail. */
+function openData(wantedDetail) {
   const sel = $('detail-select');
   sel.innerHTML = '';
   for (const d of state.data.details) {
@@ -76,6 +89,57 @@ async function loadBundle(bundle, wantedDetail) {
   if (!id) { setStatus('This bundle has no details.', true); startDetail(null); return; }
   sel.value = id;
   startDetail(id);
+}
+
+/** A local bundle (folder or archive): list it in the bundle menu and play it. Not reachable by URL. */
+async function loadLocal(label, readJson) {
+  setStatus('Loading…');
+  state.bundle = null;
+  state.source = { kind: 'local', label };
+  state.data = await loadDetailData(readJson);
+  const sel = $('bundle-select');
+  const o = document.createElement('option');
+  o.value = `local:${label}`; o.textContent = `${label} (local)`;
+  sel.appendChild(o); sel.value = o.value;
+  openData();
+}
+
+function folderReader(root) {
+  return async (path) => {
+    let dir = root;
+    const names = path.split('/');
+    const file = names.pop();
+    for (const n of names) dir = await dir.getDirectoryHandle(n);
+    return JSON.parse(await (await (await dir.getFileHandle(file)).getFile()).text());
+  };
+}
+
+function archiveReader(bytes) {
+  const files = readArchiveFiles(bytes);
+  return async (path) => {
+    const text = files.get(path);
+    if (text === undefined) throw new Error(`Missing file in archive: ${path}`);
+    return JSON.parse(text);
+  };
+}
+
+/** A detail sent from the workspace review mode ("Play this detail"), read once. */
+function loadHandoff() {
+  let h = null;
+  try { h = JSON.parse(localStorage.getItem(HANDOFF_KEY) ?? 'null'); localStorage.removeItem(HANDOFF_KEY); } catch { h = null; }
+  if (!h?.detail) return false;
+  state.bundle = null;
+  state.source = { kind: 'local', label: h.name ?? 'Workspace' };
+  state.data = {
+    projectName: h.name ?? 'Workspace', details: [h.detail], junctions: [],
+    profiles: new Map(h.profiles ?? []), materials: new Map(h.materials ?? []), warnings: [],
+  };
+  const sel = $('bundle-select');
+  const o = document.createElement('option');
+  o.value = 'local:workspace'; o.textContent = `${state.source.label} (from the workspace)`;
+  sel.appendChild(o); sel.value = o.value;
+  openData(h.detail.id);
+  return true;
 }
 
 function startDetail(detailId, seed) {
@@ -92,6 +156,7 @@ function startDetail(detailId, seed) {
     state.anchorId = state.parts.length ? chooseAnchor(state.parts) : null;
   }
   state.seed = seed ?? Math.floor(Math.random() * 1e9);
+  state.decoys = [];
   resetBoard();
   syncUrl();
   if (!state.parts.length) setStatus('This detail has no cut parts to play with.', true);
@@ -99,8 +164,35 @@ function startDetail(detailId, seed) {
   else setStatus(warnings.length ? `${state.parts.length} parts. ${warnings[0]}` : `${state.parts.length} parts. Drag the parts onto the board.`, warnings.length > 0);
 }
 
+/** Up to three parts from other details of the bundle, with ids that cannot clash with the real parts. */
+function buildDecoys() {
+  const out = [];
+  const others = (state.data?.details ?? []).filter((d) => d.id !== state.detailId);
+  for (const d of shuffle(others.map((x) => x.id), state.seed)) {
+    const detail = others.find((x) => x.id === d);
+    try {
+      const model = buildAxoModel(detail, { profiles: state.data.profiles });
+      const built = buildParts(model, { materials: state.data.materials, profiles: state.data.profiles, detail });
+      const mine = new Set(state.parts.map((p) => p.label));
+      const pick = shuffle(built.parts.map((p) => p.id), state.seed).map((id) => built.parts.find((p) => p.id === id)).find((p) => !mine.has(p.label));
+      if (pick) out.push({ ...pick, id: `decoy:${d}:${pick.id}`, barriers: [], decoy: true });
+    } catch { /* a detail that does not build gives no decoy */ }
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+function syncDecoys() {
+  state.partById = new Map(state.parts.map((p) => [p.id, p]));
+  state.decoys = $('decoys-on').checked && state.parts.length > 1 ? buildDecoys() : [];
+  for (const p of state.decoys) state.partById.set(p.id, p);
+}
+
 function resetBoard() {
-  state.trayOrder = shuffle(state.parts.map((p) => p.id).filter((id) => id !== state.anchorId), state.seed);
+  syncDecoys();
+  stopTimer(true);
+  const ids = [...state.parts.map((p) => p.id).filter((id) => id !== state.anchorId), ...state.decoys.map((p) => p.id)];
+  state.trayOrder = shuffle(ids, state.seed);
   state.placements = {};
   if (state.anchorId) state.placements[state.anchorId] = { dx: 0, dy: 0, order: 0 };
   state.nextOrder = 1;
@@ -110,6 +202,7 @@ function resetBoard() {
 }
 
 function syncUrl() {
+  if (!state.bundle) return;
   const q = new URLSearchParams({ bundle: state.bundle, detail: state.detailId ?? '', seed: String(state.seed) });
   history.replaceState(null, '', `?${q}`);
 }
@@ -124,6 +217,7 @@ function place(id, dx, dy) {
   const existing = state.placements[id];
   state.placements[id] = { dx, dy, order: existing ? existing.order : state.nextOrder++ };
   state.trayPick = null;
+  startTimer();
   invalidate();
   render();
   return true;
@@ -142,8 +236,34 @@ function remove(id) {
 }
 
 function check() {
-  state.result = scoreGame(state.parts, state.placements, { anchorId: state.anchorId });
+  state.result = scoreGame(state.parts, state.placements, { anchorId: state.anchorId, decoyIds: state.decoys.map((p) => p.id) });
+  if (state.result.complete) stopTimer(false);
   render();
+}
+
+// ---------- Timer ----------
+
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+function paintTimer() {
+  const t = state.timer;
+  const ms = t.elapsed ?? (t.start ? Date.now() - t.start : 0);
+  $('timer').textContent = clock(ms);
+}
+function startTimer() {
+  const t = state.timer;
+  if (!t.on || t.start || t.elapsed !== null) return;
+  t.start = Date.now();
+  t.handle = setInterval(paintTimer, 250);
+}
+/** Stop the clock; reset clears it for a new board. */
+function stopTimer(reset) {
+  const t = state.timer;
+  if (t.handle) clearInterval(t.handle);
+  if (!reset && t.start) t.elapsed = Date.now() - t.start;
+  if (reset) { t.start = null; t.elapsed = null; }
+  t.handle = null; t.start = reset ? null : t.start;
+  $('timer').hidden = !t.on;
+  paintTimer();
 }
 
 // ---------- Board geometry ----------
@@ -215,7 +335,7 @@ function renderBoard() {
       class: `part${locked ? ' locked' : ''}${state.selected === id ? ' selected' : ''}${wrong.has(id) ? ' wrong' : ''}`,
       'data-id': id, transform: `translate(${pl.dx} ${-pl.dy})`,
     }, board);
-    const title = el('title', {}, g); title.textContent = locked ? `${p.label} (anchor, locked)` : p.label;
+    const title = el('title', {}, g); title.textContent = locked ? `${shownLabel(p)} (anchor, locked)` : shownLabel(p);
     for (const poly of p.polygons) el('polygon', { points: pointsAttr(poly), fill: p.colour }, g);
     if (state.result) drawBarrierOutlines(g, p);
     drawBadge(g, p, pl.order, locked);
@@ -263,8 +383,9 @@ function chipsOf(p) {
 function renderTray() {
   trayEl.replaceChildren();
   const waiting = state.trayOrder.filter((id) => !state.placements[id]);
-  $('tray-count').textContent = state.parts.length ? `(${waiting.length} left)` : '';
-  if (state.parts.length && !waiting.length) {
+  const real = waiting.filter((id) => !state.partById.get(id)?.decoy);
+  $('tray-count').textContent = state.parts.length ? `(${real.length} left${state.decoys.length ? `, ${waiting.length - real.length} may be decoys` : ''})` : '';
+  if (state.parts.length && !real.length) {
     const m = document.createElement('p');
     m.className = 'hint'; m.textContent = 'Every part is on the board. Press Check.';
     trayEl.appendChild(m);
@@ -276,9 +397,9 @@ function renderTray() {
     tile.dataset.id = id;
     tile.appendChild(thumbnail(p));
     const lab = document.createElement('div');
-    lab.className = 'label'; lab.textContent = p.label;
+    lab.className = 'label'; lab.textContent = shownLabel(p);
     tile.appendChild(lab);
-    if (p.barriers?.length) tile.appendChild(chipsOf(p));
+    if (p.barriers?.length && !state.hideLabels) tile.appendChild(chipsOf(p));
     tile.addEventListener('pointerdown', (e) => trayPointerDown(e, id, tile));
     trayEl.appendChild(tile);
   }
@@ -291,12 +412,15 @@ function renderScore() {
   const list = (ids) => `<ul>${ids.map((i) => `<li>${esc(labelOf(i))}</li>`).join('')}</ul>`;
   const parts = [];
   parts.push(`<div class="total">${Math.round(r.total)}<small> / 100</small></div>`);
+  if (state.timer.on && state.timer.elapsed !== null) parts.push(`<p class="hint">Time ${clock(state.timer.elapsed)}</p>`);
   if (!r.complete) parts.push('<p class="hint">Not every part is placed yet; unplaced parts score nothing.</p>');
 
   const loc = r.location;
   let s = `<div class="cat"><h3>Location <span>${loc.score} / ${loc.max}</span></h3>`;
   if (!loc.wrong.length && !loc.unplaced.length) s += '<p>Every part is in place.</p>';
-  if (loc.wrong.length) s += `<p class="sub">Out of place (more than 10 mm):</p>${list(loc.wrong)}`;
+  const wrongReal = loc.wrong.filter((i) => !state.partById.get(i)?.decoy), wrongDecoy = loc.wrong.filter((i) => state.partById.get(i)?.decoy);
+  if (wrongReal.length) s += `<p class="sub">Out of place (more than 10 mm):</p>${list(wrongReal)}`;
+  if (wrongDecoy.length) s += `<p class="sub">Do not belong to this detail:</p>${list(wrongDecoy)}`;
   if (loc.unplaced.length) s += `<p class="sub">Not placed:</p>${list(loc.unplaced)}`;
   parts.push(s + '</div>');
 
@@ -307,7 +431,7 @@ function renderScore() {
   else s += `<p class="sub">Built in the wrong order:</p><ul>${ord.outOfOrder.map((o) => `<li>${esc(labelOf(o.a))} comes before ${esc(labelOf(o.b))}</li>`).join('')}</ul>`;
   parts.push(s + '</div>');
 
-  for (const name of ['water', 'air']) {
+  for (const name of BARRIERS) {
     const b = r.barriers[name];
     s = `<div class="cat"><h3><span class="key ${name}"></span>${BARRIER_NAME[name]} <span>${b.scored ? `${b.score} / ${b.max}` : 'not scored'}</span></h3>`;
     if (!b.scored) s += '<p>No part carries this barrier.</p>';
@@ -351,7 +475,7 @@ function trayPointerDown(e, id, tile) {
       state.trayPick = state.trayPick === id ? null : id;
       state.selected = null;
       render();
-      if (state.trayPick) setStatus(`Click the board to place ${labelOf(id)}.`);
+      if (state.trayPick) setStatus(`Click the board to place ${state.hideLabels ? 'the part' : labelOf(id)}.`);
     }
   };
   window.addEventListener('pointermove', move);
@@ -409,14 +533,15 @@ const endDrag = () => {
   const d = state.drag;
   if (!d) return;
   state.drag = null;
-  if (d.moved) invalidate();
-  render();
+  // A click that did not move the part leaves the board alone: rebuilding it would swap out the element under a double-click.
+  if (d.moved) { invalidate(); render(); } else d.g.classList.remove('dragging');
 };
 board.addEventListener('pointerup', endDrag);
 board.addEventListener('pointercancel', endDrag);
 
 board.addEventListener('dblclick', (e) => {
-  const g = e.target.closest?.('.part');
+  // Pointer capture on the board makes it the event target, so find the part under the pointer instead.
+  const g = e.target.closest?.('.part') ?? document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest?.('.part')).find(Boolean);
   if (g) remove(g.dataset.id);
 });
 
@@ -433,7 +558,31 @@ $('reset-btn').addEventListener('click', () => { resetBoard(); $('reveal-btn').t
 $('remove-btn').addEventListener('click', () => { if (state.selected) remove(state.selected); });
 $('shuffle-btn').addEventListener('click', () => { startDetail(state.detailId); $('reveal-btn').textContent = 'Reveal'; });
 $('detail-select').addEventListener('change', (e) => { startDetail(e.target.value); });
-$('bundle-select').addEventListener('change', (e) => { loadBundle(e.target.value).catch(fail); });
+$('bundle-select').addEventListener('change', (e) => {
+  if (e.target.value.startsWith('local:')) return;   // a local bundle already open is the one on screen
+  loadBundle(e.target.value).catch(fail);
+});
+$('hide-labels').addEventListener('change', (e) => { state.hideLabels = e.target.checked; render(); });
+$('timer-on').addEventListener('change', (e) => { state.timer.on = e.target.checked; resetBoard(); });
+$('decoys-on').addEventListener('change', () => { startDetail(state.detailId, state.seed); });
+
+if (window.showDirectoryPicker) {
+  $('open-folder-btn').addEventListener('click', async () => {
+    try {
+      const dir = await window.showDirectoryPicker();
+      await loadLocal(dir.name, folderReader(dir));
+    } catch (err) { if (err?.name !== 'AbortError') fail(err); }
+  });
+} else {
+  $('open-folder-btn').hidden = true;   // no File System Access API: use an archive
+}
+$('open-file-btn').addEventListener('click', () => $('file-input').click());
+$('file-input').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try { await loadLocal(f.name.replace(/\.(oebfz|zip)$/i, ''), archiveReader(new Uint8Array(await f.arrayBuffer()))); } catch (err) { fail(err); }
+});
 
 function fail(err) {
   console.error(err);
@@ -450,7 +599,9 @@ window.__game = {
   get anchorId() { return state.anchorId; },
   get trayOrder() { return state.trayOrder; },
   place,
-  score: () => scoreGame(state.parts, state.placements, { anchorId: state.anchorId }),
+  score: () => scoreGame(state.parts, state.placements, { anchorId: state.anchorId, decoyIds: state.decoys.map((p) => p.id) }),
+  get decoys() { return state.decoys; },
+  get hideLabels() { return state.hideLabels; },
 };
 
 renderIcons();
@@ -463,7 +614,12 @@ renderIcons();
   }
   $('bundle-select').value = bundle;
   state.seed = Number.isInteger(seed) ? seed : undefined;
-  loadBundle(bundle, q.get('detail')).then(() => {
+  state.hideLabels = q.get('hidelabels') === '1'; $('hide-labels').checked = state.hideLabels;
+  state.timer.on = q.get('timer') === '1'; $('timer-on').checked = state.timer.on;
+  $('decoys-on').checked = q.get('decoys') === '1';
+  if (q.get('handoff') === '1' && loadHandoff()) {
+    // played from the workspace: nothing more to load
+  } else loadBundle(bundle, q.get('detail')).then(() => {
     if (Number.isInteger(seed) && state.parts.length) { state.seed = seed; resetBoard(); syncUrl(); }
   }).catch(fail);
 }

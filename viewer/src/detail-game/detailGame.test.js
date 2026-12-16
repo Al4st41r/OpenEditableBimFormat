@@ -118,3 +118,31 @@ describe('real bundles', () => {
     });
   }
 });
+
+describe('vapour and fire continuity, decoys', () => {
+  const a = part('a', rect(0, 0, 1, 1));
+  const v1 = part('v1', rect(1, 0, 1.1, 1), { barriers: ['vapour', 'fire'] });
+  const v2 = part('v2', rect(1.1, 0, 1.2, 1), { barriers: ['vapour', 'fire'] });
+  const ps = [a, v1, v2];
+  const exact = { v1: { dx: 0, dy: 0, order: 1 }, v2: { dx: 0, dy: 0, order: 2 } };
+
+  test('are scored like air and water', () => {
+    const s = scoreGame(ps, exact, { anchorId: 'a' });
+    for (const b of ['vapour', 'fire']) expect(s.barriers[b]).toMatchObject({ scored: true, max: 1, score: 1 });
+    expect(s.total).toBe(100);
+  });
+  test('a gap breaks both', () => {
+    const s = scoreGame(ps, { ...exact, v2: { dx: 0.05, dy: 0, order: 2 } }, { anchorId: 'a' });
+    for (const b of ['vapour', 'fire']) expect(s.barriers[b].breaks).toEqual([{ a: 'v1', b: 'v2' }]);
+  });
+  test('a part with no such tag leaves the channel unscored', () => {
+    expect(scoreGame([a, part('b', rect(1, 0, 2, 1))], {}, { anchorId: 'a' }).barriers.fire.scored).toBe(false);
+  });
+  test('a placed decoy costs location points; an unplaced one costs nothing', () => {
+    const base = scoreGame(ps, exact, { anchorId: 'a', decoyIds: ['decoy:x'] });
+    expect(base.total).toBe(100);
+    const bad = scoreGame(ps, { ...exact, 'decoy:x': { dx: 0, dy: 0, order: 3 } }, { anchorId: 'a', decoyIds: ['decoy:x'] });
+    expect(bad.location).toMatchObject({ score: 2, max: 3, wrong: ['decoy:x'] });
+    expect(bad.total).toBeLessThan(100);
+  });
+});

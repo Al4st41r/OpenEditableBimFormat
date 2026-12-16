@@ -8,7 +8,9 @@
 import { drawRole } from '../detail-review/detailSvg.js';
 import { tagsOf } from '../detail-review/overlays.js';
 
-const BARRIERS = ['air', 'water'];
+// Continuity channels: the barrier tags, plus 'fire' for a cavity barrier or firestop (fire_role).
+export const BARRIERS = ['air', 'water', 'vapour', 'fire'];
+const FIRE_ROLES = ['cavity-barrier', 'firestop'];
 const WEIGHTS = { location: 50, order: 25, barriers: 25 };
 const lookup = (m, id) => (m instanceof Map ? m.get(id) : m?.[id]);
 
@@ -100,7 +102,10 @@ export function buildParts(model, ctx = {}) {
     }
     const tags = Object.assign({}, ...g.tags);
     const seqs = g.tags.map((t) => t.sequence).filter(Number.isInteger);
-    const barriers = [...new Set(g.tags.flatMap((t) => t.barrier ?? []))];
+    const barriers = [...new Set([
+      ...g.tags.flatMap((t) => (t.barrier ?? []).filter((b) => BARRIERS.includes(b))),
+      ...(g.tags.some((t) => FIRE_ROLES.includes(t.fire_role)) ? ['fire'] : []),
+    ])];
     const mat = lookup(ctx.materials, prism.materialId);
     parts.push({
       id: g.id, label: mat?.name ?? prism.materialId ?? g.id, materialId: prism.materialId, kind: g.member ? 'member' : 'region',
@@ -174,6 +179,7 @@ export function scoreGame(parts, placements, opts = {}) {
   const at = (id) => placements[id] ?? (id === anchorId ? { dx: 0, dy: 0, order: 0 } : null);
   const orderOf = (id) => (id === anchorId ? 0 : at(id)?.order);
   const off = (id) => at(id) ?? {};
+  const decoys = (opts.decoyIds ?? []).filter((id) => placements[id]);   // parts from other details, placed by mistake
 
   const location = { score: 0, max: 0, wrong: [], unplaced: [] };
   for (const p of parts) {
@@ -184,6 +190,8 @@ export function scoreGame(parts, placements, opts = {}) {
     else if (Math.hypot(pl.dx, pl.dy) <= tolerance) location.score++;
     else location.wrong.push(p.id);
   }
+
+  for (const id of decoys) { location.max++; location.wrong.push(id); }
 
   const order = { score: 0, max: 0, scored: false, outOfOrder: [] };
   const seq = parts.filter((p) => p.sequence !== null);

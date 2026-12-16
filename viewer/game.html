@@ -27,6 +27,13 @@
       </select>
     </label>
     <label>Detail <select id="detail-select"></select></label>
+    <button id="open-folder-btn" title="Play a bundle from a folder on this computer">Open folder…</button>
+    <button id="open-file-btn" title="Play a bundle from a .oebfz or .zip archive">Open .oebfz…</button>
+    <input id="file-input" type="file" accept=".oebfz,.zip" hidden>
+    <label class="opt" title="Hide the part names in the tray and on the board"><input type="checkbox" id="hide-labels"> Hide labels</label>
+    <label class="opt" title="Time the build, from the first part placed to Check"><input type="checkbox" id="timer-on"> Timer</label>
+    <label class="opt" title="Add parts that belong to other details to the tray; leave them off the board"><input type="checkbox" id="decoys-on"> Decoys</label>
+    <span id="timer" hidden>0:00</span>
     <span class="sep"></span>
     <button id="shuffle-btn" title="Shuffle the tray again and start over">New shuffle</button>
     <button id="check-btn" class="primary" title="Score the board">Check</button>

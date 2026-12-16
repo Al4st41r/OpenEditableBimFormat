@@ -15,6 +15,7 @@ import { attachZoomPan } from '../detail-review/zoomPane.js';
 import { buildDetailSheet, embeddedFontCss, deliverSheet } from '../detail-review/sheetExport.js';
 import { detailToDxf } from '../detail-editor/dxfExport.js';
 import { fitSelectToChoice } from '../ui/selectWidth.js';
+import { playDetail } from '../detail-game/handoff.js';
 
 /**
  * @param {{ $: (id: string) => HTMLElement, viewer: object, onPick: (id: string|null) => void, onOverlay: () => void,
@@ -45,6 +46,11 @@ export function createReviewPane({ $, viewer, onPick, onOverlay, status, baseUrl
     recomputeOverlay(); infoKey = null; render(); onOverlay();
   });
   $('carbon-unit').addEventListener('change', (e) => { settings.carbonUnit = e.target.value; recomputeOverlay(); infoKey = null; render(); onOverlay(); });
+  $('play-btn').addEventListener('click', () => {
+    const doc = shown?.current ?? shown?.doc;
+    if (!doc) return;
+    if (!playDetail(doc, shown.ctx, doc.name ?? 'Workspace')) status('The browser would not store the detail for the game.', true);
+  });
   $('scale-select').addEventListener('change', (e) => { settings.scale = Number(e.target.value); draw2d(); });
 
   $('drawing').addEventListener('click', (e) => {
