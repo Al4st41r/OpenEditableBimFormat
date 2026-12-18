@@ -35,7 +35,7 @@
           "category":           { "type": "string", "description": "Free text grouping, for example masonry, timber, insulation. Two values change how the material is drawn: 'air' is a void (no fill in 2D, see-through in 3D) and 'membrane' is drawn as a membrane wherever it is used (a heavy line on top in 2D, priority over coplanar faces in 3D)." },
           "colour_hex":         { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
           "opacity":            { "type": "number", "minimum": 0, "maximum": 1, "description": "How opaque the material is drawn in 3D: 1 (the default) is solid, 0 is invisible. Air and other voids are drawn see-through so the layers behind them show." },
-          "ifc_material_name":  { "type": "string" },
+          "ifc_material_name":  { "type": "string", "description": "The IfcMaterial name on IFC export, in place of name. The ifc/mapping.json materials entry takes precedence over it. An IFC import sets it to the source material's name." },
           "properties":         {
             "type": "object",
             "description": "Free material properties. Other keys, such as thermal_conductivity_W_mK, are allowed. The keys below are read by the quantities panel.",

@@ -123,7 +123,7 @@ def _part_material_set(ifc, name, parts, mat_by_id, cache, mapping=None):
     for part, m in named:
         if m["id"] not in cache:
             cache[m["id"]] = ifcopenshell.api.material.add_material(
-                ifc, name=ifc_mapping.material_name(mapping or ifc_mapping.EMPTY, m["id"], m.get("name")))
+                ifc, name=ifc_mapping.material_name(mapping or ifc_mapping.EMPTY, m["id"], m))
         constituent = ifcopenshell.api.material.add_constituent(ifc, constituent_set=cset, material=cache[m["id"]])
         constituent.Name = part.get("name") or part["shape"]
     return cset

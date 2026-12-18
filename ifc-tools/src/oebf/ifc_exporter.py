@@ -1025,7 +1025,7 @@ def _assign_profile_set(ifc, entity, name, made, mat_by_id, mapping):
         if not mid:
             continue
         if mid not in materials:
-            materials[mid] = ifc.create_entity("IfcMaterial", Name=ifc_mapping.material_name(mapping, mid, mat_by_id.get(mid, {}).get("name")))
+            materials[mid] = ifc.create_entity("IfcMaterial", Name=ifc_mapping.material_name(mapping, mid, mat_by_id.get(mid)))
         entries.append(ifc.create_entity("IfcMaterialProfile", Name=layer.get("name"), Material=materials[mid], Profile=profile))
     if not entries:
         return
@@ -1044,7 +1044,7 @@ def _assign_material_layers(ifc, entity, assembly, mat_by_id, mapping, origin_x=
     ifc_layers = []
     for layer in _band_layers(assembly):
         mat_info = mat_by_id.get(layer["material_id"], {})
-        ifc_mat = ifc.create_entity("IfcMaterial", Name=ifc_mapping.material_name(mapping, layer["material_id"], mat_info.get("name")))
+        ifc_mat = ifc.create_entity("IfcMaterial", Name=ifc_mapping.material_name(mapping, layer["material_id"], mat_info))
         ifc_layer = ifc.create_entity(
             "IfcMaterialLayer",
             Material=ifc_mat,
@@ -1118,7 +1118,7 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
     slab_prof = _read_json(oebf_dir / "profiles" / f"{slab['profile_id']}.json") if slab.get("profile_id") else None
     if slab_profile.uses_stacked_profile(slab, slab_prof) and slab_profile.assign_stacked_slab_body(
             ifc, entity, body_context, slab, path_data, slab_prof, mat_by_id,
-            lambda mid: ifc_mapping.material_name(mapping, mid, mat_by_id.get(mid, {}).get("name")),
+            lambda mid: ifc_mapping.material_name(mapping, mid, mat_by_id.get(mid)),
             lambda layer: "Membrane" if _is_membrane(layer.get("function"), mat_by_id.get(layer.get("material_id")))
             else LAYER_CATEGORY.get(layer.get("function"))):
         _assign_property_set(ifc, entity, slab.get("properties", {}), mapping)
@@ -1158,7 +1158,7 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
 
     mat_info = mat_by_id.get(slab.get("material_id", ""), {})
     if mat_info:
-        ifc_mat = ifc.create_entity("IfcMaterial", Name=ifc_mapping.material_name(mapping, slab["material_id"], mat_info.get("name")))
+        ifc_mat = ifc.create_entity("IfcMaterial", Name=ifc_mapping.material_name(mapping, slab["material_id"], mat_info))
         ifc.create_entity(
             "IfcRelAssociatesMaterial",
             GlobalId=ifcopenshell.guid.new(),

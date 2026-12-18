@@ -300,6 +300,13 @@ describe('material names from the mapping (#282)', () => {
     expect(materialName(mapping, 'mat-x')).toBe('mat-x');
   });
 
+  it('materialName takes a library entry: the mapping, then its ifc_material_name, then its name (#315)', () => {
+    expect(materialName(mapping, 'mat-brick', { name: 'Brick', ifc_material_name: 'Brick (IFC)' })).toBe('Facing brick');
+    expect(materialName(mapping, 'mat-x', { name: 'Library', ifc_material_name: 'Library (IFC)' })).toBe('Library (IFC)');
+    expect(materialName(mapping, 'mat-x', { name: 'Library' })).toBe('Library');
+    expect(materialName(mapping, 'mat-x', {})).toBe('mat-x');
+  });
+
   const files = () => ({
     'ifc/mapping.json': mapping,
     'slabs/s1.json': { id: 's1', type: 'Slab', ifc_type: 'IfcSlab', boundary_path_id: 'p-slab', thickness_m: 0.15, elevation_m: 0, material_id: 'mat-concrete' },

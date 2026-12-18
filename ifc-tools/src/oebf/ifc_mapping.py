@@ -24,9 +24,12 @@ def ifc_class(mapping: dict, ifc_type: str) -> str:
     return mapping["classes"].get(ifc_type, ifc_type)
 
 
-def material_name(mapping: dict, material_id: str, library_name: str | None) -> str:
-    """The IFC material name: the mapping's, else the library's, else the id."""
-    return mapping["materials"].get(material_id) or library_name or material_id
+def material_name(mapping: dict, material_id: str, library: dict | str | None) -> str:
+    """The IFC material name: the mapping's, else the library entry's ifc_material_name, else its name, else the id
+    (#315). `library` is the material's library entry (a plain name is taken as its name)."""
+    if isinstance(library, dict):
+        library = library.get("ifc_material_name") or library.get("name")
+    return mapping["materials"].get(material_id) or library or material_id
 
 
 def split_properties(mapping: dict, properties: dict):

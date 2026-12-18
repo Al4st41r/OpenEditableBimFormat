@@ -328,3 +328,154 @@ def test_browser_material_names_follow_the_mapping_as_the_python_exporter(tmp_pa
     assert set(js_n) == set(py_n)
     assert "Steel, A4 stainless" in js_n
     assert any(n.startswith("Mapped ") for n in js_n)
+
+
+# --- Start and end offsets, region sections and ifc_material_name (#315) -------------------------------------------
+
+def _export_both(bundle, out):
+    """(Python IFC, browser IFC) of a bundle, both opened."""
+    py, js = out / "py.ifc", out / "js.ifc"
+    export_ifc(bundle, py)
+    run = subprocess.run(["node", str(SCRIPT), str(bundle), str(js)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    return ifcopenshell.open(str(py)), ifcopenshell.open(str(js))
+
+
+def _same_solid(jp, pp):
+    assert _volume(jp) == pytest.approx(_volume(pp), rel=1e-5)
+    (vj, _), (vp, _) = _verts(jp), _verts(pp)
+    assert vj.min(axis=0) == pytest.approx(vp.min(axis=0), abs=1e-5)
+    assert vj.max(axis=0) == pytest.approx(vp.max(axis=0), abs=1e-5)
+
+
+def _edit(path, **changes):
+    path.write_text(json.dumps({**json.loads(path.read_text()), **changes}))
+
+
+OFFSET_CASES = {
+    "straight, trimmed": ([{"type": "line", "start": _p(0, 0), "end": _p(4, 0)}], 0.5, 0.25),
+    "straight, extended": ([{"type": "line", "start": _p(0, 0), "end": _p(4, 0)}], -0.3, -0.6),
+    "sloping straight": ([{"type": "line", "start": _p(0, 0, 0.0), "end": _p(4, 0, 1.0)}], 0.4, -0.2),
+    "L, first leg swallowed": (_legs((0, 0, 0)), 4.5, 0.5),
+    "L, extended": (_legs((0, 0, 0)), -0.5, -0.4),
+    "arc, trimmed": ([ARC], 0.6, 0.3),
+    "arc, extended": ([ARC], -0.5, -0.5),
+    "clockwise arc, trimmed and extended": ([{**ARC, "start": ARC["end"], "end": ARC["start"]}], 0.7, -0.4),
+}
+
+
+@pytest.mark.parametrize("case", OFFSET_CASES)
+def test_browser_start_and_end_offsets_match_the_python_exporter(tmp_path, case):
+    """start_offset / end_offset trim the path (negative extends it along the end tangent) in both exporters (#315)."""
+    segments, start, end = OFFSET_CASES[case]
+    (tmp_path / "b").mkdir()
+    bundle = _bundle(tmp_path / "b", segments, origin_x=0.15)
+    _edit(bundle / "elements" / "wall-a.json", start_offset=start, end_offset=end)
+    py, js = _export_both(bundle, tmp_path)
+    jw, pw = js.by_type("IfcWall")[0], py.by_type("IfcWall")[0]
+    _same_solid(jw, pw)
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    export_ifc(_bundle(plain, segments, origin_x=0.15), plain / "py.ifc")
+    assert _volume(pw) != pytest.approx(_volume(ifcopenshell.open(str(plain / "py.ifc")).by_type("IfcWall")[0]), rel=1e-3)
+
+
+def _elements_by_id(f):
+    return {E.get_pset(p, "OEBF_Element", "OebfId"): p for p in f.by_type("IfcElement")
+            if not p.is_a("IfcOpeningElement") and not p.is_a("IfcBuildingElementPart") and p.Representation}
+
+
+def test_browser_element_solids_match_the_python_exporter_in_the_nmb_bundle(both_exports):
+    """Every element of the example bundles, NMB's walls with their start and end offsets and its columns among them:
+    the same class, volume and extent from both exporters (#315)."""
+    bundle, py, js = both_exports
+    model = json.loads((bundle / "model.json").read_text())
+    js_e, py_e = _elements_by_id(js), _elements_by_id(py)
+    ids = set(model["elements"])
+    assert ids <= js_e.keys() and ids <= py_e.keys()
+    for oebf_id in sorted(ids):
+        assert js_e[oebf_id].is_a() == py_e[oebf_id].is_a(), oebf_id
+        _same_solid(js_e[oebf_id], py_e[oebf_id])
+    if bundle.name.startswith("nmb"):
+        assert sum(1 for i in ids if js_e[i].is_a("IfcColumn")) >= 8
+
+
+def _section_bundle(tmp_path, segments, ifc_type, regions):
+    b = tmp_path / "s.oebf"
+    for sub in ("elements", "paths", "profiles", "materials"):
+        (b / sub).mkdir(parents=True)
+    write = lambda rel, doc: (b / rel).write_text(json.dumps(doc))
+    write("manifest.json", {"project_name": "Sections"})
+    write("model.json", {"elements": ["member-a"], "slabs": []})
+    write("materials/library.json", {"materials": [
+        {"id": "mat-steel", "type": "Material", "name": "Steel", "category": "metal", "colour_hex": "#888888"},
+        {"id": "mat-fire", "type": "Material", "name": "Fire board", "category": "board", "colour_hex": "#cccccc",
+         "ifc_material_name": "Fire board (IFC)"}]})
+    write("elements/member-a.json", {"id": "member-a", "type": "Element", "description": "Member A", "ifc_type": ifc_type,
+                                     "path_id": "path-a", "profile_id": "profile-a", "cap_start": "flat", "cap_end": "flat"})
+    write("paths/path-a.json", {"id": "path-a", "type": "Path", "closed": False, "segments": segments})
+    write("profiles/profile-a.json", {"id": "profile-a", "type": "Profile", "width": 0.3, "origin": {"x": 0.0, "y": 0.0},
+                                      "assembly": regions})
+    return b
+
+
+def _rect(name, material_id, x0, y0, x1, y1):
+    layer = {"type": "region", "name": name, "function": "structure",
+             "vertices": [{"x": x0, "y": y0}, {"x": x1, "y": y0}, {"x": x1, "y": y1}, {"x": x0, "y": y1}]}
+    return {**layer, "material_id": material_id} if material_id else layer
+
+
+SECTION = [_rect("Steel core", "mat-steel", -0.1, 0.0, 0.1, 0.2),
+           _rect("Fire board, left", "mat-fire", -0.12, 0.0, -0.1, 0.2),
+           _rect("Packer", None, 0.1, 0.05, 0.13, 0.15)]
+
+SECTION_CASES = {
+    "column on a vertical path": ("IfcColumn", [{"type": "line", "start": _p(1, 2, 0.0), "end": _p(1, 2, 3.0)}]),
+    "beam on a level L": ("IfcBeam", _legs((2.5, 2.5, 2.5))),
+    "beam on an arc": ("IfcBeam", [ARC]),
+    "sloping rafter": ("IfcMember", [{"type": "line", "start": _p(0, 0, 2.5), "end": _p(3, 1, 4.0)}]),
+}
+
+
+def _profile_set(product):
+    usage = E.get_material(product, should_skip_usage=False)
+    assert usage is not None and usage.is_a("IfcMaterialProfileSetUsage")
+    return usage.ForProfileSet.Name, [(p.Name, p.Material.Name) for p in usage.ForProfileSet.MaterialProfiles]
+
+
+@pytest.mark.parametrize("case", SECTION_CASES)
+def test_browser_region_sections_match_the_python_exporter(tmp_path, case):
+    """A column or beam whose profile has regions and no bands: one solid per region and run, and an
+    IfcMaterialProfileSet of the regions with a material, in both exporters (#315)."""
+    ifc_type, segments = SECTION_CASES[case]
+    py, js = _export_both(_section_bundle(tmp_path, segments, ifc_type, SECTION), tmp_path)
+    (jp,), (pp,) = js.by_type(ifc_type), py.by_type(ifc_type)
+    assert not js.by_type("IfcWall")
+    _same_solid(jp, pp)
+    assert len(jp.Representation.Representations[0].Items) == len(pp.Representation.Representations[0].Items)
+    assert _profile_set(jp) == _profile_set(pp) == ("Member A", [("Steel core", "Steel"), ("Fire board, left", "Fire board (IFC)")])
+    assert not js.by_type("IfcMaterialLayerSet")
+
+
+def test_browser_region_section_with_offsets_matches_the_python_exporter(tmp_path):
+    bundle = _section_bundle(tmp_path, _legs((2.5, 2.5, 2.5)), "IfcBeam", SECTION)
+    _edit(bundle / "elements" / "member-a.json", start_offset=0.5, end_offset=-0.4)
+    py, js = _export_both(bundle, tmp_path)
+    _same_solid(js.by_type("IfcBeam")[0], py.by_type("IfcBeam")[0])
+
+
+def test_ifc_material_name_comes_between_the_mapping_and_the_library_name(tmp_path):
+    """Both exporters name an IfcMaterial by the mapping, else the library's ifc_material_name, else its name (#315)."""
+    (tmp_path / "b").mkdir()
+    bundle = _bundle(tmp_path / "b", [{"type": "line", "start": _p(0, 0), "end": _p(4, 0)}])
+    lib_path = bundle / "materials" / "library.json"
+    lib = json.loads(lib_path.read_text())
+    for m in lib["materials"]:
+        if m["id"] in ("mat-brick", "mat-pir"):
+            m["ifc_material_name"] = f"{m['name']} (IFC)"
+    lib_path.write_text(json.dumps(lib))
+    (bundle / "ifc").mkdir()
+    (bundle / "ifc" / "mapping.json").write_text(json.dumps({"materials": {"mat-pir": "PIR board, mapped"}}))
+    py, js = _export_both(bundle, tmp_path)
+    names = lambda f: {m.Name for m in f.by_type("IfcMaterial")}
+    assert names(js) == names(py) == {"Brick (IFC)", "PIR board, mapped", "Block"}

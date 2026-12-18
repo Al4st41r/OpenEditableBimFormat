@@ -1102,7 +1102,7 @@ and `properties.classification_system`; an item of the ARCHICAD Classification a
 
 ### Mapping to IFC classes and property sets (`ifc/mapping.json`)
 
-`ifc/mapping.json` is optional. It says how this bundle's entities are written to IFC. Without it every entity is written with its own `ifc_type`, materials keep their library names, and all properties go into one property set called `OEBF_Properties`.
+`ifc/mapping.json` is optional. It says how this bundle's entities are written to IFC. Without it every entity is written with its own `ifc_type`, materials take their library `ifc_material_name` (else their `name`), and all properties go into one property set called `OEBF_Properties`.
 
 ```json
 {
@@ -1119,7 +1119,7 @@ and `properties.classification_system`; an item of the ARCHICAD Classification a
 
 - `classes` changes the IFC class written for an `ifc_type`.
 - `property_sets` moves a property (by its OEBF name) into the named IFC property set and property. A property that is not listed stays in `OEBF_Properties`.
-- `materials` sets the IFC material name for a material id. Each id must be in the materials library, which `oebf validate` checks.
+- `materials` sets the IFC material name for a material id. Each id must be in the materials library, which `oebf validate` checks. It comes before the library entry's `ifc_material_name`, which comes before its `name`.
 
 ---
 

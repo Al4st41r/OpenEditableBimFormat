@@ -173,3 +173,20 @@ def test_resume_runs_only_the_missing_tasks(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "CliChat", lambda model, fmt: type("C", (), {"dir": tmp_path / "x"})())
     runner.run(models=["m"], formats=["oebf"], task_ids=["T3", "T5"], runs=1, backend="cli", resume=res)
     assert seen == ["T5"] and len(res.read_text().splitlines()) == 2
+
+
+def test_the_oebf_baseline_differs_from_the_ifc_fixture_only_in_material_names():
+    """An OEBF edit is scored against the unedited OEBF fixture's export (#315). That export is the frozen IFC
+    fixture but for the IfcMaterial names, which now come from the library's ifc_material_name."""
+    import dataclasses
+    from bench import facts as F
+    from bench.score import baseline
+    lib = {m["name"]: m.get("ifc_material_name") or m["name"]
+           for m in json.loads((OEBF / "materials" / "library.json").read_text())["materials"]}
+    rename = lambda n: lib.get(n, n)
+    ifc, oebf = baseline("ifc"), baseline("oebf")
+    assert ifc.keys() == oebf.keys()
+    renamed = {k: dataclasses.replace(f, layers=tuple((rename(m), t) for m, t in f.layers),
+                                      materials=tuple(rename(m) for m in f.materials)) for k, f in ifc.items()}
+    assert F.changed(renamed, oebf, lambda f: False) == []
+    assert F.changed(ifc, oebf, lambda f: False), "the fixture's library no longer renames any material"

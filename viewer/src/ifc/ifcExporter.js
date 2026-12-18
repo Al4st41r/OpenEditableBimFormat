@@ -8,10 +8,12 @@
  */
 
 import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, runOn, chordPieces } from './ifcWallPlan.js';
+import { offsetPath } from './ifcOffsetPath.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
 import { loadMapping, mappedClass, propertySets, typedValue, materialName, productAttributes } from './ifcPsets.js';
 import { parseStep } from './stepParser.js';
+import { arcPoints as shapeArcPoints, sectionFrame } from './ifcShapes.js';
 import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITION, CLASSIFICATION_SOURCE } from './archicadProfile.js';
 import { isSlabOpening } from '../loader/loadOpening.js';
 import { resolveTopAttach } from '../geometry/topAttach.js';
@@ -67,6 +69,12 @@ export function wallLayers(profile) {
   const left = spans[0].lo;
   const x = origin.x ?? (profile.width > 0 ? profile.width / 2 : (left + right) / 2);
   return { layers, originX: x - left };
+}
+
+/** A beam or column section: region layers and no band, as ifc_exporter's `bool(regions) and not layers` (#315). */
+export function isRegionSection(profile) {
+  const regions = (profile?.assembly ?? []).filter(l => l?.type === 'region' && (l.vertices?.length ?? 0) >= 3);
+  return regions.length > 0 && wallLayers(profile).layers.length === 0;
 }
 
 /**
@@ -141,7 +149,8 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       try { profile = await adapter.readJson(`profiles/${elem.profile_id}.json`); } catch { /* no profile */ }
 
       const ifcClass = mappedClass(mapping, elem.ifc_type || 'IfcWall');
-      const id = gen.wall(elem, path, profile, matById, ctxId, { partsPerPiece, ifcClass });
+      const id = gen.wall(elem, offsetPath(path, elem.start_offset ?? 0, elem.end_offset ?? 0), profile, matById, ctxId,
+        { partsPerPiece, ifcClass, wholePath: path });
       if (id) {
         gen.entityPsets(id, ifcClass, elemId, elem.properties, mapping);
         archicad(id, ifcClass, elem.properties);
@@ -768,7 +777,9 @@ class IfcGen {
     return body;
   }
 
-  wall(elem, pathData, profile, matById, ctxId, { partsPerPiece = false, ifcClass = null } = {}) {
+  wall(elem, pathData, profile, matById, ctxId, { partsPerPiece = false, ifcClass = null, wholePath = null } = {}) {
+    // a beam or column: regions and no bands, swept as one solid per region (#315)
+    if (isRegionSection(profile)) return this._regionSection(elem, pathData, profile, matById, ctxId, ifcClass);
     const pieces = planPieces(pathData);
     if (!pieces.length) {
       console.warn(`IFC export: skipping ${elem.description || elem.id}: its path has no length in plan`);
@@ -787,7 +798,10 @@ class IfcGen {
     // a sloping top (#187) sets the height: the body reaches its highest point and is clipped to it, as
     // ifc_exporter._clip_top
     const pts = [pieces[0].start, ...pieces.map(pc => pc.end)].map(([x, y, z]) => ({ x, y, z }));
-    let tops = topPlanes(elem.top, pts);
+    // the sloping top stays on the whole path, before any offset (as ifc_exporter._top_planes)
+    const wholePieces = wholePath && wholePath !== pathData ? planPieces(wholePath) : pieces;
+    const wholePts = wholePieces.length ? [wholePieces[0].start, ...wholePieces.map(pc => pc.end)].map(([x, y, z]) => ({ x, y, z })) : pts;
+    let tops = topPlanes(elem.top, wholePts);
     if (tops.length) {
       const reach = Math.max(Math.abs(originX), Math.abs(totalWidth - originX));
       const above = maxTopAbovePath(tops, insertTopBreaks(pts, tops), reach);
@@ -873,6 +887,84 @@ class IfcGen {
     }
 
     return wallId;
+  }
+
+  /**
+   * A beam or column (a profile of regions, no bands) as one extruded solid per region for each straight run of the
+   * path (an arc as chords), placed so profile x and y fall where the viewer puts them (sectionFrame), with the
+   * regions' materials as an IFCMATERIALPROFILESET, as ifc_exporter._assign_region_body and _assign_profile_set
+   * (#315). The element sits at the path's start, unturned, so a vertical path (a column) works too.
+   */
+  _regionSection(elem, pathData, profile, matById, ctxId, ifcClass = null) {
+    const P = (p) => [Number(p.x), Number(p.y), Number(p.z ?? 0)];
+    const runs = [];
+    for (const seg of pathData.segments ?? []) {
+      let pts;
+      if (seg.type === 'arc' && seg.mid) {
+        const [a, m, b] = [P(seg.start), P(seg.mid), P(seg.end)];
+        const flat = shapeArcPoints(a.slice(0, 2), m.slice(0, 2), b.slice(0, 2));
+        const n = flat.length - 1;
+        pts = flat.map(([x, y], i) => [x, y, a[2] + (b[2] - a[2]) * i / Math.max(n, 1)]);
+      } else if (seg.points?.length) pts = seg.points.map(P);
+      else pts = [P(seg.start), P(seg.end)];
+      for (let i = 0; i + 1 < pts.length; i++) {
+        if (Math.hypot(...pts[i + 1].map((c, k) => c - pts[i][k])) > 1e-9) runs.push([pts[i], pts[i + 1]]);
+      }
+    }
+    if (!runs.length) runs.push([[0, 0, 0], [1, 0, 0]]);
+    const origin = runs[0][0];
+
+    // each region as a closed polyline profile, shared by every run
+    const originX = profile.origin?.x ?? 0;
+    const made = [];
+    for (const layer of profile.assembly.filter(l => l?.type === 'region' && (l.vertices?.length ?? 0) >= 3)) {
+      const ring = layer.vertices.map(v => this.pt2(v.x - originX, v.y));
+      const curve = this._emit(this._id(), 'IFCPOLYLINE', this._refs([...ring, ring[0]]));
+      const name = layer.name == null ? '$' : `'${encodeStepString(layer.name)}'`;
+      made.push({ layer, profile: this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', name, this._ref(curve)) });
+    }
+
+    const lp = this.localPlace(this.axis2place3d(this.pt3(...origin)));
+    const items = [];
+    const sub = (u, v) => u.map((c, k) => c - v[k]);
+    const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    for (const [a, b] of runs) {
+      const d = sub(b, a), length = Math.hypot(...d), t = d.map(c => c / length);
+      const [across, up] = sectionFrame(t);
+      const normal = [across[1] * up[2] - across[2] * up[1], across[2] * up[0] - across[0] * up[2], across[0] * up[1] - across[1] * up[0]];
+      const sense = dot(normal, t) > 0 ? 1 : -1;
+      const position = this.axis2place3d(this.pt3(...sub(a, origin)), this.dir3(...normal), this.dir3(...across));
+      const extruded = this.dir3(0, 0, sense);
+      for (const { profile: prof } of made) {
+        items.push(this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(prof), this._ref(position), this._ref(extruded), _f(length)));
+      }
+    }
+    const rep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'", this._refs(items));
+    const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', this._refs([rep]));
+
+    const name = elem.description || 'Element';
+    const stepType = (ifcClass || elem.ifc_type || 'IfcBeam').toUpperCase();
+    const id = this._emit(this._id(), stepType,
+      `'${this._productGuid(elem)}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
+      this._ref(lp), this._ref(shape), '$', '.NOTDEFINED.');
+
+    // one IFCMATERIALPROFILE per region that has a material, the IFCMATERIALs shared by id
+    const materials = new Map(), entries = [];
+    for (const { layer, profile: prof } of made) {
+      const mid = layer.material_id;
+      if (!mid) continue;
+      if (!materials.has(mid)) {
+        materials.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${encodeStepString(this.materialName(mid, matById))}'`, '$', '$'));
+      }
+      const lname = layer.name == null ? '$' : `'${encodeStepString(layer.name)}'`;
+      entries.push(this._emit(this._id(), 'IFCMATERIALPROFILE', lname, '$', this._ref(materials.get(mid)), this._ref(prof), '$', '$'));
+    }
+    if (entries.length) {
+      const set = this._emit(this._id(), 'IFCMATERIALPROFILESET', `'${encodeStepString(name)}'`, '$', this._refs(entries), '$');
+      const usage = this._emit(this._id(), 'IFCMATERIALPROFILESETUSAGE', this._ref(set), '$', '$');
+      this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL', `'${this._newGuid()}'`, '$', '$', '$', this._refs([id]), this._ref(usage));
+    }
+    return id;
   }
 
   /**
@@ -1369,9 +1461,9 @@ class IfcGen {
     return this._emit(this._id(), 'IFCRELFILLSELEMENT', `'${this._newGuid()}'`, '$', '$', '$', this._ref(openingId), this._ref(elementId));
   }
 
-  /** The IFC material name for a material id: the mapping's, else the library's, else the id (#282). */
+  /** The IFC material name for a material id: the mapping's, else the library's ifc_material_name, else its name, else the id (#282, #315). */
   materialName(materialId, matById) {
-    return materialName(this.mapping, materialId, matById[materialId]?.name);
+    return materialName(this.mapping, materialId, matById[materialId]);
   }
 
   /**

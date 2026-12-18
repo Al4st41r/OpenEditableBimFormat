@@ -37,8 +37,12 @@ export function mappedClass(mapping, ifcType) {
   return mapping?.classes?.[ifcType] ?? ifcType;
 }
 
-/** The IFC material name: the mapping's, else the library's, else the id (ifc_mapping.material_name, #282). */
-export function materialName(mapping, materialId, libraryName) {
+/**
+ * The IFC material name: the mapping's, else the library entry's ifc_material_name, else its name, else the id
+ * (ifc_mapping.material_name, #282, #315). `library` is the material's library entry (a plain name is taken as its name).
+ */
+export function materialName(mapping, materialId, library) {
+  const libraryName = library && typeof library === 'object' ? (library.ifc_material_name || library.name) : library;
   return mapping?.materials?.[materialId] || libraryName || materialId;
 }
 

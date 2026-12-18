@@ -10,14 +10,26 @@ from .tasks import by_id
 
 
 def baseline(fmt: str = "ifc"):
-    """Facts of the starting model (the IFC fixture; the OEBF fixture exports to the same facts, see the tests).
-    BimDown holds less of the building (no wall ties), so its facts are read from its own fixture."""
-    return _baseline(str(FX.BIMDOWN), True) if fmt == "bimdown" else _baseline(str(FX.IFC), False)
+    """Facts of the starting model. BimDown holds less of the building (no wall ties), so its facts are read from its
+    own fixture. An OEBF edit is measured against the unedited OEBF fixture exported by the same exporter, so that a
+    change in the exporter since the IFC fixture was frozen (the library's ifc_material_name naming the IfcMaterials,
+    #315) is not counted as a change the model made; otherwise the IFC fixture."""
+    if fmt == "bimdown":
+        return _baseline(str(FX.BIMDOWN), "bimdown")
+    if fmt.split("-")[0] == "oebf":
+        return _baseline(str(FX.OEBF), "oebf")
+    return _baseline(str(FX.IFC), "ifc")
 
 
-@lru_cache(maxsize=4)
-def _baseline(path, bimdown):
-    return BF.read(path) if bimdown else F.read(path)
+@lru_cache(maxsize=8)
+def _baseline(path, kind):
+    if kind == "bimdown":
+        return BF.read(path)
+    if kind == "oebf":
+        out = apply("oebf", {"write": [], "delete": []})
+        assert out.ok, out.problems
+        return out.facts
+    return F.read(path)
 
 
 def score(fmt: str, task_id: str, script: dict) -> dict:
