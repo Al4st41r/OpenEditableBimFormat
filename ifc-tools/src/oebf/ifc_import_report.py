@@ -63,6 +63,7 @@ class ImportReport:
         self.schema = schema
         self._outcomes = {}   # entity id -> dict
         self._warned = Counter()
+        self.colours = []   # per material that got a colour from a surface style (ifc_colours.py)
 
     def _set(self, entity, outcome: dict) -> None:
         key = entity.id()
@@ -76,6 +77,20 @@ class ImportReport:
                 "name": getattr(entity, "Name", None),
                 **outcome,
             }
+
+    def material_colours(self, entries: list) -> None:
+        """Record the materials that got a colour: [{material, colour_hex, opacity?, source, products, other_colours}],
+        sorted by material name."""
+        self.colours = sorted(entries, key=lambda e: e["material"])
+
+    def colour_warnings(self) -> list:
+        """One line per material whose products disagreed on its colour."""
+        out = []
+        for e in self.colours:
+            if e["other_colours"]:
+                also = ", ".join(f"{h} ({n})" for h, n in e["other_colours"].items())
+                out.append(f"Material {e['material']}: kept {e['colour_hex']} ({e['products']} products); also {also}")
+        return out
 
     def has(self, entity) -> bool:
         return entity.id() in self._outcomes
@@ -142,6 +157,7 @@ class ImportReport:
             "totals": {"found": len(products), "imported": totals["imported"], "folded": totals["folded"],
                        "skipped": totals["skipped"]},
             "classes": self.classes(),
+            "material_colours": self.colours,
             "products": products,
         }
 
@@ -159,4 +175,5 @@ class ImportReport:
         d = self.to_dict()["totals"]
         out = [fmt(head), fmt(tuple("-" * w for w in widths) + ("",)).rstrip(), *(fmt(x) for x in lines),
                f"{d['found']} products: {d['imported']} imported, {d['folded']} folded in, {d['skipped']} skipped"]
+        out += [f"  Warning: {w}" for w in self.colour_warnings()]
         return "\n".join(line.rstrip() for line in out)

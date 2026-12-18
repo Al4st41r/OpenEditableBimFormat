@@ -128,7 +128,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
                  objects=objects, spaces=spaces)
     _write_profiles(bundle, out_dir)
     placeholder_used = rebuilt.placeholder_used
-    _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used)
+    _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used, report)
     if placeholder_used:
         _write_placeholder_profile(out_dir)
     rebuilt.write(out_dir)
@@ -1089,30 +1089,40 @@ def _write_placeholder_profile(out_dir: Path) -> None:
     )
 
 
-def _write_materials(out_dir: Path, ifc_model, bundle=None, placeholder_used=True) -> None:
+def _write_materials(out_dir: Path, ifc_model, bundle=None, placeholder_used=True, report=None) -> None:
     """The library an OEBF export recorded, else one built from the IFC's materials.
 
-    The placeholder material is added only when an imported element or slab refers to it."""
+    The colour of an IFC material comes from its surface styles (ifc_colours.py) and is listed in the import report;
+    a material with none stays grey. The placeholder material is added only when an imported element or slab refers to it."""
     recorded = (bundle or {}).get("Materials")
     if isinstance(recorded, list) and recorded:
         materials = [m for m in recorded if isinstance(m, dict) and "id" in m]
     else:
         materials = []
         seen: set[str] = set()
+        from .ifc_colours import material_colours
+        colours = material_colours(ifc_model)
+        used = {}
         for m in ifc_model.by_type("IfcMaterial"):
             if m.Name in seen:
                 continue
             seen.add(m.Name)
+            found = colours.get(m.Name)
+            if found:
+                used[m.Name] = found
             materials.append({
                 "id": f"mat-{_slugify(m.Name)}",
                 "type": "Material",
                 "name": m.Name,
                 "category": "imported",
-                "colour_hex": "#888888",
+                "colour_hex": found["colour_hex"] if found else "#888888",
+                **({"opacity": found["opacity"]} if found and "opacity" in found else {}),
                 "ifc_material_name": m.Name,
                 "properties": {},
                 "interactions": {},
             })
+        if report is not None:
+            report.material_colours([{"material": n, **used[n]} for n in sorted(used)])
     if placeholder_used and not any(m["id"] == PLACEHOLDER_MATERIAL for m in materials):
         materials.append({
             "id": PLACEHOLDER_MATERIAL, "type": "Material", "name": "Imported (placeholder)", "category": "imported",

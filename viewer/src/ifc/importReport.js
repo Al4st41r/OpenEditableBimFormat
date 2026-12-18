@@ -65,6 +65,7 @@ export class ImportReport {
     this.warnings = warnings;
     this._outcomes = new Map();   // STEP id -> outcome
     this._warned = new Map();     // "class|reason" -> count
+    this._materialColours = [];   // see setMaterialColours
   }
 
   _set(e, outcome) {
@@ -72,6 +73,19 @@ export class ImportReport {
     // an import wins over anything recorded before it; otherwise the first outcome stands
     if (!previous || (outcome.outcome === 'imported' && previous.outcome !== 'imported')) {
       this._outcomes.set(e.id, { ifc_class: ifcCase(e.type), global_id: text(e.attrs?.[0]), name: text(e.attrs?.[2]), ...outcome });
+    }
+  }
+
+  /**
+   * The colours the importer gave its materials (ifcColours.js): `entries` are {material, colour_hex, opacity?, source,
+   * products, other_colours}. Stored sorted by material name; a material whose products disagreed adds one warning.
+   */
+  setMaterialColours(entries) {
+    this._materialColours = [...entries].sort((a, b) => (a.material < b.material ? -1 : a.material > b.material ? 1 : 0));
+    for (const m of this._materialColours) {
+      const others = Object.entries(m.other_colours);
+      if (!others.length) continue;
+      this.warnings.push(`Material ${m.material}: kept ${m.colour_hex} (${m.products} products); also ${others.map(([h, n]) => `${h} (${n})`).join(', ')}`);
     }
   }
 
@@ -136,6 +150,7 @@ export class ImportReport {
       totals: { found: products.length, imported: count('imported'), folded: count('folded'), skipped: count('skipped') },
       classes: this.classes(),
       products,
+      material_colours: this._materialColours,
     };
   }
 }

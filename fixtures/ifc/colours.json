@@ -1,0 +1,18 @@
+{
+  "description": "What the two colour fixtures (colours-ifc4.ifc, colours-ifc2x3.ifc; see make_fixtures.py) must import with, in both IFC importers: the library.json colour_hex (and opacity, which is 1 - transparency, written only when transparency > 0) of each material that gets a colour from a surface style, with the source (material: its own IfcMaterialDefinitionRepresentation; products: the most common colour of the products that use it), the number of products that voted, and the colours that lost the vote (hex: count). A material not listed stays #888888. Hand-written, not taken from either importer.",
+  "files": {
+    "colours-ifc4.ifc": {
+      "Brick": {"colour_hex": "#993333", "source": "material", "products": 0, "other_colours": {}},
+      "Blockwork": {"colour_hex": "#3333cc", "source": "products", "products": 1, "other_colours": {}},
+      "Timber": {"colour_hex": "#336633", "source": "products", "products": 3, "other_colours": {"#ff9900": 1}},
+      "Glass": {"colour_hex": "#99ccff", "opacity": 0.6, "source": "products", "products": 1, "other_colours": {}},
+      "Plaster": {"colour_hex": "#cccc99", "source": "products", "products": 1, "other_colours": {}},
+      "Concrete": {"colour_hex": "#666699", "source": "products", "products": 1, "other_colours": {}}
+    },
+    "colours-ifc2x3.ifc": {
+      "Acrylic": {"colour_hex": "#cc3333", "opacity": 0.75, "source": "products", "products": 1, "other_colours": {}},
+      "Render": {"colour_hex": "#669966", "source": "products", "products": 1, "other_colours": {}},
+      "Insulation": {"colour_hex": "#669966", "source": "products", "products": 1, "other_colours": {}}
+    }
+  }
+}

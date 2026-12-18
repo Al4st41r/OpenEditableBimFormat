@@ -40,6 +40,7 @@ import { authoringApplication, ArchicadExtras, isArchicad, description } from '.
 import { loadMapping, readPropertySets, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { seedInside, pointInRing } from './seedInside.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
+import { materialColours } from './ifcColours.js';
 import { ImportReport, skipReason, productLabel } from './importReport.js';
 
 // The classes read first, each with its subtypes (as IFC_TO_OEBF in ifc_importer.py): STEP type -> OEBF ifc_type
@@ -119,10 +120,16 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const materials  = [];
   const warnings   = [];
   const seenMatIds = new Set();
+  const colours = materialColours(entities, fileSchema(text));   // material name -> colour from surface styles
   const addMaterial = (id, name) => {
     if (seenMatIds.has(id)) return;
     seenMatIds.add(id);
-    materials.push({ id, type: 'Material', name, category: 'imported', colour_hex: '#888888', ifc_material_name: name, properties: {}, interactions: {} });
+    const style = id === PLACEHOLDER_MATERIAL ? null : colours.get(name);
+    materials.push({
+      id, type: 'Material', name, category: 'imported', colour_hex: style?.colour_hex ?? '#888888',
+      ...(style?.opacity !== undefined ? { opacity: style.opacity } : {}),
+      ifc_material_name: name, properties: {}, interactions: {},
+    });
   };
 
   // Collect IfcMaterial entries
@@ -363,6 +370,8 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     for (const part of partsOf.get(e.id) ?? []) report.folded(part, `${ifcCase(e.type)} ${oebfIdOf(psets.get(e.id)) ?? _text(e.attrs[0]) ?? id}`);
   }
   report.finish(entities);
+  report.setMaterialColours(materials.filter(m => m.id !== PLACEHOLDER_MATERIAL && colours.has(m.name))
+    .map(m => ({ material: m.name, ...colours.get(m.name) })));
   // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json)
   if (Object.keys(rebuilt.added).length) {
     await adapter.writeJson('ifc/mapping.json', { ...mapping, property_sets: { ...mapping.property_sets, ...rebuilt.added } });

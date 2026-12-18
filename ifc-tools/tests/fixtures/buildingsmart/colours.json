@@ -1,0 +1,372 @@
+{
+  "about": "The colour each material gets from the surface styles in each file: colour_hex, opacity (only when transparent), source (material: its own style; products: the most common colour of the products that use it), products (votes) and other_colours (the losing colours, hex: count). A material not listed stays #888888. viewer/src/ifc/importColours.test.js checks the browser importer against it; regenerate with ifc-tools/scripts/build_import_outcomes.py.",
+  "files": {
+    "ifc2x3-Building-Architecture.ifc": {
+      "bulk-material_sand-coarse_generic": {
+        "colour_hex": "#dbc598",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "composite_element_roof": {
+        "colour_hex": "#f6af7f",
+        "other_colours": {},
+        "products": 2,
+        "source": "products"
+      },
+      "concrete_reinforced_in-situ": {
+        "colour_hex": "#939393",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "gypsum_fiber-board_panel": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "stone_sand-lime": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 3,
+        "source": "products"
+      },
+      "virtual_black": {
+        "colour_hex": "#000000",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_spatial-zone": {
+        "colour_hex": "#009100",
+        "opacity": 0.149,
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_white": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "wood_mdf_plate": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      }
+    },
+    "ifc2x3-Building-Hvac.ifc": {
+      "concrete_reinforced_prefab": {
+        "colour_hex": "#939393",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "metal_steel-galvanized": {
+        "colour_hex": "#999999",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "metal_steel_generic_coated-anthracitegrey": {
+        "colour_hex": "#293133",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_black": {
+        "colour_hex": "#000000",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_white": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      }
+    },
+    "ifc2x3-Building-Structural.ifc": {
+      "concrete_reinforced_in-situ": {
+        "colour_hex": "#939393",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "metal_steel-galvanized": {
+        "colour_hex": "#999999",
+        "other_colours": {},
+        "products": 2,
+        "source": "products"
+      },
+      "stone_sand-lime": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 5,
+        "source": "products"
+      },
+      "virtual_black": {
+        "colour_hex": "#000000",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_white": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "wood_spruce_beam": {
+        "colour_hex": "#b4a27d",
+        "other_colours": {},
+        "products": 6,
+        "source": "products"
+      }
+    },
+    "ifc4-Building-Architecture.ifc": {
+      "bulk-material_sand-coarse_generic": {
+        "colour_hex": "#dbc598",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "composite_element_roof": {
+        "colour_hex": "#f6af7f",
+        "other_colours": {},
+        "products": 2,
+        "source": "products"
+      },
+      "concrete_reinforced_in-situ": {
+        "colour_hex": "#939393",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "gypsum_fiber-board_panel": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "stone_sand-lime": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 3,
+        "source": "products"
+      },
+      "virtual_black": {
+        "colour_hex": "#000000",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_white": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "wood_mdf_plate": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      }
+    },
+    "ifc4-Building-Hvac.ifc": {
+      "concrete_reinforced_prefab": {
+        "colour_hex": "#939393",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "metal_steel-galvanized": {
+        "colour_hex": "#999999",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "metal_steel_generic_coated-anthracitegrey": {
+        "colour_hex": "#293133",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_black": {
+        "colour_hex": "#000000",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_white": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      }
+    },
+    "ifc4-Building-Structural.ifc": {
+      "concrete_reinforced_in-situ": {
+        "colour_hex": "#939393",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "metal_steel-galvanized": {
+        "colour_hex": "#999999",
+        "other_colours": {},
+        "products": 2,
+        "source": "products"
+      },
+      "stone_sand-lime": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 5,
+        "source": "products"
+      },
+      "virtual_black": {
+        "colour_hex": "#000000",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_white": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "wood_spruce_beam": {
+        "colour_hex": "#b4a27d",
+        "other_colours": {},
+        "products": 6,
+        "source": "products"
+      }
+    },
+    "ifc4x3-Building-Architecture.ifc": {
+      "bulk-material_sand-coarse_generic": {
+        "colour_hex": "#dbc598",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "composite_element_roof": {
+        "colour_hex": "#f6af7f",
+        "other_colours": {},
+        "products": 2,
+        "source": "products"
+      },
+      "concrete_reinforced_in-situ": {
+        "colour_hex": "#939393",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "gypsum_fiber-board_panel": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "stone_sand-lime": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 3,
+        "source": "products"
+      },
+      "virtual_black": {
+        "colour_hex": "#000000",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_white": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "wood_mdf_plate": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      }
+    },
+    "ifc4x3-Building-Hvac.ifc": {
+      "concrete_reinforced_prefab": {
+        "colour_hex": "#939393",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "metal_steel-galvanized": {
+        "colour_hex": "#999999",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "metal_steel_generic_coated-anthracitegrey": {
+        "colour_hex": "#293133",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_black": {
+        "colour_hex": "#000000",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_white": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      }
+    },
+    "ifc4x3-Building-Structural.ifc": {
+      "concrete_reinforced_in-situ": {
+        "colour_hex": "#939393",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "metal_steel-galvanized": {
+        "colour_hex": "#999999",
+        "other_colours": {},
+        "products": 2,
+        "source": "products"
+      },
+      "stone_sand-lime": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 5,
+        "source": "products"
+      },
+      "virtual_black": {
+        "colour_hex": "#000000",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "virtual_white": {
+        "colour_hex": "#ffffff",
+        "other_colours": {},
+        "products": 1,
+        "source": "products"
+      },
+      "wood_spruce_beam": {
+        "colour_hex": "#b4a27d",
+        "other_colours": {},
+        "products": 6,
+        "source": "products"
+      }
+    }
+  }
+}

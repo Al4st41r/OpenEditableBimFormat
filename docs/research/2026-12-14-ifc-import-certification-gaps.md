@@ -102,7 +102,7 @@ Verdicts: Pass, Partial, Fail, or N/A (does not apply to OEBF).
 | 4 | Georeferencing information (CRS) | Fail | Fail | #320 |
 | 5 | Spatial breakdown | Partial | Partial | #326 (storeys: #299) |
 | 6 | Material assignment | Pass | Partial | #330, #317 |
-| 7 | Colours | Fail | Fail | #319 |
+| 7 | Colours | Pass (2026-12-18) | Pass (2026-12-18) | #319 (fixed) |
 | 8 | Object type, occurrence and properties | Partial | Partial | #323, #317 |
 | 9 | Quantities and quantity sets | Fail | Fail | #321 |
 | 10 | Classification references | Partial | Fail | #322 |
@@ -152,7 +152,8 @@ Counted over criteria 0 to 12: Python 1 Pass (material assignment), 5 Partial, 7
 
 ### 3.7 Colours
 
-- **Both: Fail.** The files hold 5 to 110 styled items and 4 to 11 distinct colours each. Both importers write `colour_hex: "#888888"` for every material: 0 colours kept in 30 files (#319).
+- **Both: Fail** when measured. The files hold 5 to 110 styled items and 4 to 11 distinct colours each. Both importers wrote `colour_hex: "#888888"` for every material: 0 colours kept in 30 files (#319).
+- **Update 2026-12-18 (#319): Pass in both.** Each material takes the colour of its own IfcMaterialDefinitionRepresentation, else the colour most of its products' body items are styled in (else their type's representation maps); a transparent style gives an `opacity`. The nine committed files each get five or more distinct colours. Same rule in `ifc_colours.py` and `ifcColours.js`, checked against `ifc-tools/tests/fixtures/buildingsmart/colours.json`.
 
 ### 3.8 Object Type, Occurrence and Properties
 

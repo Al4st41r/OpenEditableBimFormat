@@ -16,6 +16,8 @@ import ifcopenshell.api.aggregate
 import ifcopenshell.api.context
 import ifcopenshell.api.geometry
 import ifcopenshell.api.material
+import ifcopenshell.api.owner
+import ifcopenshell.api.owner.settings
 import ifcopenshell.api.project
 import ifcopenshell.api.root
 import ifcopenshell.api.spatial
@@ -25,8 +27,13 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 
 
-def _file(millimetres=False):
-    ifc = ifcopenshell.api.project.create_file(version="IFC4")
+def _file(millimetres=False, version="IFC4"):
+    ifc = ifcopenshell.api.project.create_file(version=version)
+    if version == "IFC2X3":   # IFC2X3 entities need an owner history
+        person = ifc.create_entity("IfcPerson", Id="fixture")
+        org = ifc.create_entity("IfcOrganization", Name="Fixture")
+        ifcopenshell.api.owner.settings.get_user = lambda f: ifc.create_entity("IfcPersonAndOrganization", ThePerson=person, TheOrganization=org)
+        ifcopenshell.api.owner.settings.get_application = lambda f: ifc.create_entity("IfcApplication", ApplicationDeveloper=org, Version="1", ApplicationFullName="Fixture", ApplicationIdentifier="fixture")
     project = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcProject", name="Fixture")
     if millimetres:
         ifcopenshell.api.unit.assign_unit(ifc, length={"is_metric": True, "raw": "MILLIMETERS"})
@@ -632,6 +639,94 @@ def wall_box_cut():
     }]
 
 
+# ── material colours from surface styles: the two files colours.json describes ──
+
+def _style(ifc, rgb, transparency=None, rendering=False, assignment=False):
+    """An IfcSurfaceStyle with shading (or rendering) of the colour; IFC2X3 wraps it in an IfcPresentationStyleAssignment."""
+    colour = ifc.create_entity("IfcColourRgb", Red=rgb[0], Green=rgb[1], Blue=rgb[2])
+    if rendering:
+        shading = ifc.create_entity("IfcSurfaceStyleRendering", SurfaceColour=colour, Transparency=transparency, ReflectanceMethod="NOTDEFINED")
+    elif ifc.schema == "IFC2X3":
+        shading = ifc.create_entity("IfcSurfaceStyleShading", SurfaceColour=colour)
+    else:
+        shading = ifc.create_entity("IfcSurfaceStyleShading", SurfaceColour=colour, Transparency=transparency)
+    surface = ifc.create_entity("IfcSurfaceStyle", Side="BOTH", Styles=[shading])
+    return ifc.create_entity("IfcPresentationStyleAssignment", Styles=[surface]) if assignment else surface
+
+
+def _styled(ifc, item, style):
+    ifc.create_entity("IfcStyledItem", Item=item, Styles=[style])
+    return item
+
+
+def _box(ifc, x=2.0, y=0.2, h=2.0):
+    return _extrusion(ifc, _rect(ifc, x, y, (x / 2, 0)), h)
+
+
+def colours_ifc4():
+    """Surface-style colours, IFC4."""
+    ifc, body, _, storey = _file()
+    mat = lambda name: ifcopenshell.api.material.add_material(ifc, name=name)
+    assign = lambda product, material, **kw: ifcopenshell.api.material.assign_material(ifc, products=[product], material=material, **kw)
+    # Brick has a style of its own (red); the wall that uses it is styled blue, and the material's own colour wins.
+    brick, blockwork = mat("Brick"), mat("Blockwork")
+    red = _style(ifc, (0.6, 0.2, 0.2))
+    rep = ifc.create_entity("IfcStyledRepresentation", ContextOfItems=body, RepresentationIdentifier="Style", RepresentationType="Material",
+                            Items=[ifc.create_entity("IfcStyledItem", Styles=[red])])
+    ifc.create_entity("IfcMaterialDefinitionRepresentation", Name="Brick style", Representations=[rep], RepresentedMaterial=brick)
+    wall = _product(ifc, storey, body, "IfcWall", [_styled(ifc, _box(ifc), _style(ifc, (0.2, 0.2, 0.8)))], "Layered wall", at=(0, 0, 0))
+    lset = ifcopenshell.api.material.add_material_set(ifc, name="Cavity wall", set_type="IfcMaterialLayerSet")
+    for m, t in ((brick, 0.1), (blockwork, 0.1)):
+        layer = ifcopenshell.api.material.add_layer(ifc, layer_set=lset, material=m)
+        layer.LayerThickness = t
+    ifcopenshell.api.material.assign_material(ifc, products=[wall], type="IfcMaterialLayerSetUsage", material=lset)
+    # Timber: three walls, two green and one orange: green wins 2 to 1 (3 products)
+    timber = mat("Timber")
+    for i, rgb in enumerate(((0.2, 0.4, 0.2), (1.0, 0.6, 0.0), (0.2, 0.4, 0.2))):
+        w = _product(ifc, storey, body, "IfcWall", [_styled(ifc, _box(ifc), _style(ifc, rgb))], f"Timber wall {i + 1}", at=(0, 2 + i, 0))
+        assign(w, timber)
+    # Glass: a transparent style, 40 % transparent
+    slab = _product(ifc, storey, body, "IfcSlab", [_styled(ifc, _extrusion(ifc, _rect(ifc, 2.0, 2.0, (1, 1)), 0.1), _style(ifc, (0.6, 0.8, 1.0), 0.4))], "Glass floor", at=(5, 0, 0))
+    assign(slab, mat("Glass"))
+    # Plaster: the wall has no style; its type's representation map does
+    plaster_wall = _product(ifc, storey, body, "IfcWall", [_box(ifc)], "Plaster wall", at=(0, 6, 0))
+    assign(plaster_wall, mat("Plaster"))
+    mapped = ifc.create_entity("IfcShapeRepresentation", ContextOfItems=body, RepresentationIdentifier="Body", RepresentationType="SweptSolid",
+                               Items=[_styled(ifc, _box(ifc), _style(ifc, (0.8, 0.8, 0.6)))])
+    wall_type = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcWallType", name="Plaster type")
+    wall_type.RepresentationMaps = [ifc.create_entity("IfcRepresentationMap", MappingOrigin=_place(ifc), MappedRepresentation=mapped)]
+    ifc.create_entity("IfcRelDefinesByType", GlobalId=ifcopenshell.guid.new(), RelatedObjects=[plaster_wall], RelatingType=wall_type)
+    # Concrete: the body is a clipping result, styled on its first operand
+    solid = _styled(ifc, _box(ifc, 2.0, 0.2, 3.0), _style(ifc, (0.4, 0.4, 0.6)))
+    clipped = ifc.create_entity("IfcBooleanClippingResult", Operator="DIFFERENCE", FirstOperand=solid, SecondOperand=_half_space(ifc, (0, 0, 2.4), (0, 0, 1)))
+    clip_wall = _product(ifc, storey, body, "IfcWall", [clipped], "Clipped wall", rep_type="Clipping", at=(0, 8, 0))
+    assign(clip_wall, mat("Concrete"))
+    # Steel: no style anywhere, so it stays grey
+    steel_wall = _product(ifc, storey, body, "IfcWall", [_box(ifc)], "Steel wall", at=(0, 10, 0))
+    assign(steel_wall, mat("Steel"))
+    return ifc
+
+
+def colours_ifc2x3():
+    """Surface-style colours, IFC2X3: styles in an IfcPresentationStyleAssignment."""
+    ifc, body, _, storey = _file(version="IFC2X3")
+    mat = lambda name: ifcopenshell.api.material.add_material(ifc, name=name)
+    # Acrylic: a rendering style, 25 % transparent
+    slab = _product(ifc, storey, body, "IfcSlab", [_styled(ifc, _extrusion(ifc, _rect(ifc, 2.0, 2.0, (1, 1)), 0.1), _style(ifc, (0.8, 0.2, 0.2), 0.25, rendering=True, assignment=True))], "Acrylic floor", at=(5, 0, 0))
+    ifcopenshell.api.material.assign_material(ifc, products=[slab], material=mat("Acrylic"))
+    # Render and Insulation: a layer set usage on a wall styled green; both layers take its colour
+    wall = _product(ifc, storey, body, "IfcWall", [_styled(ifc, _box(ifc), _style(ifc, (0.4, 0.6, 0.4), assignment=True))], "Layered wall", at=(0, 0, 0))
+    lset = ifcopenshell.api.material.add_material_set(ifc, name="Render wall", set_type="IfcMaterialLayerSet")
+    for name, t in (("Render", 0.02), ("Insulation", 0.1)):
+        layer = ifcopenshell.api.material.add_layer(ifc, layer_set=lset, material=mat(name))
+        layer.LayerThickness = t
+    ifcopenshell.api.material.assign_material(ifc, products=[wall], type="IfcMaterialLayerSetUsage", material=lset)
+    # Steel: no style, so it stays grey
+    steel_wall = _product(ifc, storey, body, "IfcWall", [_box(ifc)], "Steel wall", at=(0, 4, 0))
+    ifcopenshell.api.material.assign_material(ifc, products=[steel_wall], material=mat("Steel"))
+    return ifc
+
+
 FIXTURES = {
     "wall-box-cut.ifc": wall_box_cut,
     "beam-swept-disk.ifc": beam_swept_disk,
@@ -663,6 +758,9 @@ FIXTURES = {
 }
 
 
+COLOURS = {"colours-ifc4.ifc": colours_ifc4, "colours-ifc2x3.ifc": colours_ifc2x3}
+
+
 def main():
     expected = {
         "description": "What each shared IFC fixture must import as, in both IFC importers (see make_fixtures.py). Segments are "
@@ -682,6 +780,9 @@ def main():
         expected["fixtures"][name] = {"description": " ".join(make.__doc__.split()), "elements": elements}
         if slabs:
             expected["fixtures"][name]["slabs"] = slabs[0]
+    # colours.json (hand-written, next to expected.json) says what these two must import as
+    for name, make in COLOURS.items():
+        make().write(str(HERE / name))
     (HERE / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
 
 
