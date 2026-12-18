@@ -78,6 +78,7 @@ import { nextObjectId, newObject, normaliseArray, placementProblems, instanceCou
 import {
   openingFieldSpecs, slabOpeningFieldSpecs, nextOpeningId, newOpening, openingProblems, openingsOf, overlappingOpenings,
   withOpeningRegistered, withOpeningUnregistered,
+  nextSlabOpeningId, newSlabOpening, closedOutlinePath, slabOpeningProblems,
 } from './openingModel.js';
 import {
   JUNCTION_RULES, nextJunctionId, axisChoices, validateNewJunction, buildJunction, withJunctionRegistered,
@@ -85,7 +86,7 @@ import {
 import { createNewBundle } from './newBundle.js';
 import { openLibraryBrowser, setAdapter as setLibraryAdapter } from './libraryBrowser.js';
 import { setUnit, getUnit, toDisplay, fromDisplay, unitLabel } from './units.js';
-import { updateNodeAxis } from './nodeUtils.js';
+import { moveNode } from './pathNodes.js';
 import { snapPoint } from '../snap/snapEngine.js';
 import { loadSettings, saveSettings, enabledKinds, TOGGLE_KINDS, KIND_LABELS, ANGLE_STEPS } from '../snap/snapSettings.js';
 import { buildPlanSnapScene, setPathSegmentLength, setPathNodeWithFollowers } from './planSnap.js';
@@ -1234,6 +1235,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   pathEditTool.snapFn = _planSnap;
   pathEditTool.onEditCommitted = async () => {
     const elementId = pathEditTool._elementId;
+    if (elementId && _openings.has(elementId)) { await _slabOpeningOutlineEdited(elementId, pathEditTool._pathData); return; }   // #313
     if (elementId) await _reRenderElement(elementId, pathEditTool._pathData);
     await _syncJunctionMarkers();
   };
@@ -1757,7 +1759,8 @@ function _onPathNodeSelected(nodeInfo) {
       const parsed = parseFloat(inp.value);
       if (!Number.isFinite(parsed)) return;
       const metres = fromDisplay(parsed);
-      updateNodeAxis(pathEditTool._pathData.segments, nodeInfo.segIdx, nodeInfo.role, axis, metres);
+      const seg = pathEditTool._pathData.segments[nodeInfo.segIdx];
+      moveNode(pathEditTool._pathData, nodeInfo.segIdx, nodeInfo.role, { ...seg[nodeInfo.role], [axis]: metres });   // a ring stays closed (#313)
       pathEditTool._buildHandles();
       pathEditTool.onEditCommitted?.();
       writeEntity(adapter, `paths/${pathEditTool._pathId}.json`, pathEditTool._pathData)
@@ -2894,6 +2897,7 @@ window.__editor = {
   junctionMarkers2: () => (junctionEditor?._junctions ?? []).map((j) => ({ id: j.id, x: j.point.x, y: j.point.y })),
   registry: () => [..._elementRegistry].map(([id, r]) => [id, r.pathData?.id, r.pathData?.segments?.map((g) => [g.start.x, g.start.y, g.end.x, g.end.y])]),
   selectedId: () => _selectedElementId,
+  openingOutline: (id) => _openings.get(id)?.boundaryPath ?? null,   // for headless checks (#313)
   coursing: () => coursingOn(),
   setCoursing: (on) => setCoursing(on),
   meshInfo: (id) => editorScene.modelGroup.children.filter((c) => c.userData?.elementId === id).map((m) => ({ bondedEnds: m.userData.bondedEnds ?? [], vertices: m.geometry.attributes.position.count, planes: m.material.clippingPlanes?.length ?? 0 })),   // for headless checks (#199)
@@ -3586,14 +3590,29 @@ async function _addOpeningNow(hostId, ifcType) {
 
 async function _removeOpeningNow(id, hostId) {
   if (!await confirmDialog(`Remove opening ${id}?`, { ok: 'Remove', danger: true })) return;
+  const entity = _openings.get(id)?.entity;
   await adapter.deleteFile(`openings/${id}.json`);
   await _setOpeningRegistered(id, false);
+  // a slab opening's outline goes with it, unless something else is drawn from that path (#313)
+  const outlineId = isSlabOpening(entity) ? entity.boundary_path_id : null;
+  if (outlineId && !_outlineInUse(outlineId, id)) {
+    await adapter.deleteFile(`paths/${outlineId}.json`).catch(() => {});
+    _modelState.paths = _modelState.paths.filter((p) => p !== outlineId);
+    await _updateModelJson((m) => (m.paths ? { ...m, paths: m.paths.filter((p) => p !== outlineId) } : m));
+  }
   _removeOpeningObject(id);
   _openings.delete(id);
   await _recutWall(hostId);
   await _reloadObjects();
   statusBar.textContent = `Removed ${id}`;
   await _reshowElementProps(hostId);
+}
+
+/** Whether a path other than as `exceptOpeningId`'s outline is used: by a wall, a slab or another opening. */
+function _outlineInUse(pathId, exceptOpeningId) {
+  for (const reg of _elementRegistry.values()) if (reg.pathData?.id === pathId) return true;
+  for (const [oid, o] of _openings) if (oid !== exceptOpeningId && (o.entity.boundary_path_id === pathId || o.entity.path_id === pathId)) return true;
+  return false;
 }
 
 async function _commitOpeningField(id, key, value) {
@@ -3660,12 +3679,14 @@ function _addOpeningRows(view, hostId, reg) {
 }
 
 /**
- * A slab's openings (#258): each with its host, its outline (boundary path), IFC type and description, and Remove. There
- * is no tool yet to draw a slab opening or edit its outline in the editor; the path file is edited in the bundle.
+ * A slab's openings (#258): each with its host, its outline (boundary path), IFC type and description, Edit outline
+ * (node editing of the boundary path) and Remove; then Draw opening, which draws a new outline on the slab (#313).
  */
 function _addSlabOpeningRows(view, slabId) {
   const panel = view.fold('element', 'element.openings', 'Openings', { open: true });
+  const slabPath = _elementRegistry.get(slabId)?.pathData ?? null;
   const mine = [..._openings.values()].map((o) => o.entity).filter((o) => o.host_element_id === slabId).sort((a, b) => a.id.localeCompare(b.id));
+  const btnCss = 'padding:4px 10px;cursor:pointer;border:1px solid #555;border-radius:3px;font-size:12px;flex:1';
   for (const entity of mine) {
     const title = document.createElement('div');
     title.style.cssText = 'font-weight:700;font-size:12px;margin:8px 0 2px;word-break:break-all';
@@ -3674,17 +3695,32 @@ function _addSlabOpeningRows(view, slabId) {
     _propRow(panel, 'Host slab', slabId, true);
     _propRow(panel, 'Outline', entity.boundary_path_id ?? '', true);
     _fieldRows(panel, slabOpeningFieldSpecs(), entity, (key, value) => _commitOpeningField(entity.id, key, value), `${entity.id}-`);
-    if (!_openings.get(entity.id)?.boundaryPath) {
+    const outline = _openings.get(entity.id)?.boundaryPath;
+    const problems = !outline ? [`Outline path ${entity.boundary_path_id} not found, so nothing is cut.`]
+      : slabPath ? slabOpeningProblems(outline, slabPath) : [];
+    for (const p of problems) {
       const note = document.createElement('div');
+      note.className = 'slab-opening-problem';
       note.style.cssText = 'color:#fc6;font-size:12px;margin:2px 0';
-      note.textContent = `Outline path ${entity.boundary_path_id} not found, so nothing is cut.`;
+      note.textContent = p;
       panel.appendChild(note);
+    }
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;margin:4px 0 8px';
+    if (outline) {
+      const edit = document.createElement('button');
+      edit.textContent = 'Edit outline';
+      edit.dataset.editSlabOpening = entity.id;
+      edit.style.cssText = `${btnCss};background:#2a3a4a;color:#9cf`;
+      edit.addEventListener('click', () => _editSlabOpeningOutline(entity.id));
+      row.appendChild(edit);
     }
     const del = document.createElement('button');
     del.textContent = 'Remove opening';
-    del.style.cssText = 'padding:4px 10px;cursor:pointer;background:#4a2a2a;color:#f88;border:1px solid #555;border-radius:3px;font-size:12px;margin:4px 0 8px;width:100%';
+    del.style.cssText = `${btnCss};background:#4a2a2a;color:#f88`;
     del.addEventListener('click', () => _removeOpening(entity.id, slabId));
-    panel.appendChild(del);
+    row.appendChild(del);
+    panel.appendChild(row);
   }
   if (!mine.length) {
     const none = document.createElement('div');
@@ -3692,6 +3728,98 @@ function _addSlabOpeningRows(view, slabId) {
     none.textContent = 'None in this slab.';
     panel.appendChild(none);
   }
+  const draw = document.createElement('button');
+  draw.textContent = 'Draw opening';
+  draw.dataset.drawSlabOpening = slabId;
+  draw.title = 'Draw the outline of a stair well, rooflight or service opening on this slab';
+  draw.style.cssText = 'width:100%;padding:5px 10px;cursor:pointer;background:#2a3a4a;color:#9cf;border:1px solid #555;border-radius:3px;font-size:12px;margin-top:6px';
+  draw.addEventListener('click', () => _startSlabOpeningDraw(slabId));
+  panel.appendChild(draw);
+}
+
+// ── Drawing and editing a slab opening's outline (#313) ──────────────────────
+
+let _slabOpeningTool = null;   // a DrawingTool for closed outlines, made on first use
+let _slabOpeningHost = null;   // the slab the outline being drawn will cut
+
+/** Draw a closed outline on a slab: commit writes the Path and the Opening, registers it and re-cuts the slab. */
+function _startSlabOpeningDraw(slabId) {
+  if (!adapter || _elementRegistry.get(slabId)?.kind !== 'slab') return;
+  if (!_slabOpeningTool) {
+    _slabOpeningTool = new DrawingTool(editorScene.scene, editorScene.getActiveCamera, editorScene.constructionPlane, canvas);
+    _slabOpeningTool.snapFn = _planSnap;
+    _slabOpeningTool.onCommit = (points, closed) => journal.track(_commitSlabOpening(_slabOpeningHost, points, closed));   // one undo step (#230)
+    _slabOpeningTool.onCancel = () => { statusBar.textContent = 'Slab opening cancelled'; _endSlabOpeningDraw(); };
+  }
+  _slabOpeningHost = slabId;
+  _setActiveTool(_slabOpeningTool, null);
+  _slabOpeningTool.activate({ closeable: true });
+  statusBar.textContent = `Slab opening in ${slabId}: click the corners, then click the first point, press C or double-click to close. Esc cancels.`;
+}
+
+/** Back to Select, with the slab's panel showing its openings. */
+function _endSlabOpeningDraw() {
+  const slabId = _slabOpeningHost;
+  _slabOpeningHost = null;
+  if (activeTool === _slabOpeningTool) {
+    _setActiveTool(null, document.getElementById('tool-select'));
+  }
+  if (slabId && _elementRegistry.has(slabId)) _selectElement(slabId);
+}
+
+async function _commitSlabOpening(slabId, points, closed) {
+  const reg = _elementRegistry.get(slabId);
+  if (!adapter || !reg) return;
+  const ring = closed && points.length > 1 ? points.slice(0, -1) : points;
+  let pathData;
+  const id = nextSlabOpeningId([..._openings.keys()], slabId);
+  try {
+    let pathId = `path-${id}`;
+    const taken = new Set(await adapter.listDir('paths'));
+    for (let n = 2; taken.has(`${pathId}.json`); n++) pathId = `path-${id}-${n}`;
+    // z is not used by a slab opening (its outline is taken straight down); the slab outline's level keeps it readable
+    pathData = closedOutlinePath(pathId, ring, reg.pathData?.segments?.[0]?.start?.z ?? 0);
+  } catch (e) {
+    statusBar.textContent = `No opening drawn: ${e.message}`;
+    _endSlabOpeningDraw();
+    return;
+  }
+  const entity = newSlabOpening({ id, slabId, pathId: pathData.id });
+  try {
+    await writeEntity(adapter, `paths/${pathData.id}.json`, pathData);
+    await writeEntity(adapter, `openings/${id}.json`, entity);
+    _modelState.paths.push(pathData.id);
+    await _setOpeningRegistered(id, true);
+  } catch (e) {
+    _reportError(`The slab opening was not saved: ${e.message}`);
+    _endSlabOpeningDraw();
+    return;
+  }
+  _drawOpening(entity, pathData);
+  await _recutWall(slabId);
+  const problems = reg.pathData ? slabOpeningProblems(pathData, reg.pathData) : [];
+  _endSlabOpeningDraw();
+  statusBar.textContent = problems.length ? `Added ${id}. ${problems[0]}` : `Added ${id}. Edit outline moves its corners.`;
+}
+
+/** Node editing of a slab opening's outline: drag a corner, click a midpoint to add one, Delete to remove one. */
+function _editSlabOpeningOutline(openingId) {
+  const o = _openings.get(openingId);
+  if (!pathEditTool || !o?.boundaryPath) return;
+  _setActiveTool('path-edit', document.getElementById('tool-path-edit'));
+  pathEditTool.activate(o.boundaryPath.id, o.boundaryPath, openingId);
+  statusBar.textContent = `Editing the outline of ${openingId}: drag a corner, click a midpoint to add one, Delete to remove one.`;
+}
+
+/** After a node edit of a slab opening's outline (the path file is written by the tool): redraw and re-cut its slab. */
+async function _slabOpeningOutlineEdited(openingId, pathData) {
+  const o = _openings.get(openingId);
+  if (!o) return;
+  o.boundaryPath = JSON.parse(JSON.stringify(pathData));
+  await _recutWall(o.entity.host_element_id);
+  const slabPath = _elementRegistry.get(o.entity.host_element_id)?.pathData;
+  const problems = slabPath ? slabOpeningProblems(o.boundaryPath, slabPath) : [];
+  statusBar.textContent = problems.length ? `${openingId}: ${problems[0]}` : `Outline of ${openingId} updated`;
 }
 
 // ─── Objects on a wall: place a symbol, alone or in a grid, and remove it ────

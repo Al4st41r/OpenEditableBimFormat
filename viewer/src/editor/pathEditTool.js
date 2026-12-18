@@ -11,6 +11,7 @@ import { writeEntity } from './bundleWriter.js';
 import { buildTooltip } from '../snap/tooltip.js';
 import { metresPerPixel, snapReference } from './planSnap.js';
 import { getUnit } from './units.js';
+import { nodeList, moveNode, insertNode, deleteNode } from './pathNodes.js';
 
 const SNAP_PIXELS = 10;   // snap reach on screen
 
@@ -144,18 +145,15 @@ export class PathEditTool {
   _buildHandles() {
     this._clearHandles();
     const segs = this._pathData.segments ?? [];
+    for (const n of nodeList(this._pathData)) this._addHandle(n.segIdx, n.role, n.pos);
     for (let i = 0; i < segs.length; i++) {
       const seg = segs[i];
       if (seg.type !== 'line') continue;
-      if (i === 0) this._addHandle(i, 'start', seg.start);
-      this._addHandle(i, 'end', seg.end);
-      // midpoint insert handle
-      const mid = {
+      this._addMidHandle(i, {
         x: (seg.start.x + seg.end.x) / 2,
         y: (seg.start.y + seg.end.y) / 2,
         z: (seg.start.z + seg.end.z) / 2,
-      };
-      this._addMidHandle(i, mid);
+      });
     }
   }
 
@@ -238,22 +236,8 @@ export class PathEditTool {
     }
 
     const { segIdx, role } = this._dragHandle;
+    moveNode(this._pathData, segIdx, role, pos);
     const seg = this._pathData.segments[segIdx];
-    if (role === 'start') {
-      seg.start.x = pos.x; seg.start.y = pos.y; seg.start.z = pos.z ?? 0;
-      // Also update previous segment's end if it exists
-      if (segIdx > 0) {
-        const prev = this._pathData.segments[segIdx - 1];
-        prev.end.x = pos.x; prev.end.y = pos.y; prev.end.z = pos.z ?? 0;
-      }
-    } else {
-      seg.end.x = pos.x; seg.end.y = pos.y; seg.end.z = pos.z ?? 0;
-      // Also update next segment's start if it exists
-      if (segIdx < this._pathData.segments.length - 1) {
-        const next = this._pathData.segments[segIdx + 1];
-        next.start.x = pos.x; next.start.y = pos.y; next.start.z = pos.z ?? 0;
-      }
-    }
     // Move existing handle meshes in-place — no dispose/recreate during drag
     this._updateHandlePositions(segIdx);
 
@@ -302,9 +286,8 @@ export class PathEditTool {
       h.pos = { ...p };
     }
 
-    // Update midpoint handles adjacent to the dragged segment
+    // Update every midpoint handle (cheap, and covers the wrapped neighbours of a closed path)
     for (const m of this._midHandles) {
-      if (m.segIdx !== segIdx && m.segIdx !== segIdx - 1 && m.segIdx !== segIdx + 1) continue;
       const s = segs[m.segIdx];
       if (!s) continue;
       const mid = {
@@ -360,15 +343,8 @@ export class PathEditTool {
   }
 
   _insertNode(midIdx) {
-    const { segIdx, midPos } = this._midHandles[midIdx];
-    const seg = this._pathData.segments[segIdx];
-    const newSeg = {
-      type:  'line',
-      start: { ...midPos },
-      end:   { ...seg.end },
-    };
-    seg.end = { ...midPos };
-    this._pathData.segments.splice(segIdx + 1, 0, newSeg);
+    const { segIdx } = this._midHandles[midIdx];
+    insertNode(this._pathData, segIdx);
     this._buildHandles();
     this._save();
     this.onEditCommitted?.();
@@ -377,28 +353,7 @@ export class PathEditTool {
   _deleteSelectedNode() {
     if (!this._selectedHandle) return;
     const { segIdx, role } = this._selectedHandle;
-    const segs = this._pathData.segments;
-
-    if (segs.length <= 1) return; // cannot delete only segment
-
-    if (role === 'start' && segIdx === 0) {
-      segs.shift(); // remove first segment
-    } else if (role === 'end' && segIdx === segs.length - 1) {
-      segs.pop(); // remove last segment
-    } else {
-      // Remove a middle node: heal the gap
-      if (role === 'end') {
-        // Remove current segment, patch next segment start
-        if (segIdx + 1 < segs.length) {
-          segs[segIdx + 1].start = { ...segs[segIdx].start };
-        }
-        segs.splice(segIdx, 1);
-      } else {
-        // start role (not first seg) — remove previous segment, patch
-        segs[segIdx].start = { ...segs[segIdx - 1].start };
-        segs.splice(segIdx - 1, 1);
-      }
-    }
+    if (!deleteNode(this._pathData, segIdx, role)) return;
 
     this._selectedHandle = null;
     this._onNodeSelected(null);

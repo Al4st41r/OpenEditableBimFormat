@@ -3,6 +3,7 @@ import {
   openingFieldSpecs, nextOpeningId, newOpening, openingProblems, openingsOf, overlappingOpenings,
   withOpeningRegistered, withOpeningUnregistered, OPENING_IFC_TYPES, slabOpeningFieldSpecs,
 } from './openingModel.js';
+import { isSlabOpening } from '../loader/loadOpening.js';
 import { parseFieldValue } from './entityFields.js';
 
 describe('openingFieldSpecs', () => {
@@ -93,5 +94,54 @@ describe('slab openings (#258)', () => {
     expect(openingProblems(hole, 5)).toEqual([]);
     expect(openingsOf([hole, door], 'slab-a').map((o) => o.id)).toEqual(['opening-door']);
     expect(overlappingOpenings([hole, door])).toEqual([]);
+  });
+});
+
+import {
+  nextSlabOpeningId, newSlabOpening, closedOutlinePath, outlinePoints, slabOpeningProblems,
+} from './openingModel.js';
+import { validateEntity } from './aiValidate.js';
+
+describe('slab openings (#313)', () => {
+  const sq = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+
+  test('nextSlabOpeningId drops the slab prefix and finds a free id', () => {
+    expect(nextSlabOpeningId([], 'slab-first-floor')).toBe('opening-slab-first-floor');
+    expect(nextSlabOpeningId(['opening-slab-first-floor'], 'slab-first-floor')).toBe('opening-slab-first-floor-2');
+  });
+  test('newSlabOpening has no wall fields and passes the schema', () => {
+    const o = newSlabOpening({ id: 'opening-slab-a', slabId: 'slab-a', pathId: 'path-o' });
+    expect(o).toEqual({
+      $schema: 'oebf://schema/0.1/opening', id: 'opening-slab-a', type: 'Opening', description: 'Slab opening',
+      host_element_id: 'slab-a', boundary_path_id: 'path-o', ifc_type: 'IfcOpeningElement',
+    });
+    expect(isSlabOpening(o)).toBe(true);
+    expect(validateEntity('openings/opening-slab-a.json', o)).toEqual([]);
+  });
+  test('closedOutlinePath makes one segment per edge and passes the schema', () => {
+    const p = closedOutlinePath('path-o', sq(0, 0, 2, 1), 3);
+    expect(p.closed).toBe(true);
+    expect(p.segments).toHaveLength(4);
+    expect(p.segments[3]).toEqual({ type: 'line', start: { x: 0, y: 1, z: 3 }, end: { x: 0, y: 0, z: 3 } });
+    expect(validateEntity('paths/path-o.json', p)).toEqual([]);
+  });
+  test('closedOutlinePath drops a repeated closing point and rejects fewer than three', () => {
+    const pts = sq(0, 0, 2, 1);
+    expect(closedOutlinePath('p', [...pts, { ...pts[0] }], 0).segments).toHaveLength(4);
+    expect(() => closedOutlinePath('p', pts.slice(0, 2), 0)).toThrow();
+    expect(() => closedOutlinePath('p', [...pts.slice(0, 2), { ...pts[0] }], 0)).toThrow();
+  });
+  test('outlinePoints returns the ring', () => {
+    expect(outlinePoints(closedOutlinePath('p', sq(0, 0, 2, 1), 0))).toEqual(sq(0, 0, 2, 1));
+  });
+  test('slabOpeningProblems', () => {
+    const slab = closedOutlinePath('s', sq(0, 0, 10, 10), 0);
+    expect(slabOpeningProblems(closedOutlinePath('o', sq(1, 1, 3, 3), 0), slab)).toEqual([]);
+    expect(slabOpeningProblems(closedOutlinePath('o', sq(0, 0, 3, 3), 0), slab)).toEqual([]);   // on the boundary
+    expect(slabOpeningProblems(closedOutlinePath('o', sq(9, 9, 12, 12), 0), slab))
+      .toEqual(['3 of the 4 corners lie outside the slab, so that part cuts nothing.']);
+    const flat = closedOutlinePath('o', [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }], 0);
+    expect(slabOpeningProblems(flat, slab)).toEqual(['The outline encloses no area.']);
+    expect(slabOpeningProblems({ segments: [] }, slab)).toEqual(['The outline needs at least three corners.']);
   });
 });

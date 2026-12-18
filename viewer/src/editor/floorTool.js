@@ -29,6 +29,7 @@
 import { shapesForView } from '../scene/coursing.js';
 import * as THREE from 'three';
 import { DrawingTool } from './drawingTool.js';
+import { closedOutlinePath } from './openingModel.js';
 import { writeEntity } from './bundleWriter.js';
 import { parsePath } from '../loader/loadPath.js';
 import { buildProfileShape } from '../loader/loadProfile.js';
@@ -142,24 +143,7 @@ export class FloorTool {
       ? points.slice(0, -1)
       : points;
 
-    const segments = [];
-    for (let i = 0; i < rawPts.length; i++) {
-      const a = rawPts[i];
-      const b = rawPts[(i + 1) % rawPts.length];
-      segments.push({
-        type:  'line',
-        start: { x: a.x, y: a.y, z: storeyZ },
-        end:   { x: b.x, y: b.y, z: storeyZ },
-      });
-    }
-
-    const pathData = {
-      '$schema':  'oebf://schema/0.1/path',
-      id:         pathId,
-      type:       'Path',
-      closed:     true,
-      segments,
-    };
+    const pathData = closedOutlinePath(pathId, rawPts, storeyZ);
 
     let slabData = {
       '$schema':         'oebf://schema/0.1/slab',

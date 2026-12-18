@@ -9,6 +9,7 @@
  */
 
 import { isSlabOpening } from '../loader/loadOpening.js';
+import { pointInPolygon } from '../spaces/spaceBoundary.js';
 
 export const OPENING_IFC_TYPES = ['IfcDoor', 'IfcWindow', 'IfcOpeningElement'];
 
@@ -109,4 +110,102 @@ export function withOpeningRegistered(model, id) {
 
 export function withOpeningUnregistered(model, id) {
   return { ...model, openings: (model.openings ?? []).filter((x) => x !== id) };
+}
+
+// ── Slab openings (#313) ────────────────────────────────────────────────────
+
+/** A free id of the form `opening-slab-<slab>[-n]`, eg opening-slab-first-floor. */
+export function nextSlabOpeningId(existingIds, slabId) {
+  const host = slug(slabId).replace(/^slab-/, '');
+  const base = host ? `opening-slab-${host}` : 'opening-slab';
+  const taken = new Set(existingIds ?? []);
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+/**
+ * A new slab Opening entity: the closed outline at `pathId` taken through the whole depth of the slab. It carries
+ * none of the wall fields (path_id, path_position, width_m, height_m, sill_height_m).
+ */
+export function newSlabOpening({ id, slabId, pathId, ifcType = 'IfcOpeningElement', description = 'Slab opening' }) {
+  return {
+    $schema: 'oebf://schema/0.1/opening', id, type: 'Opening', description,
+    host_element_id: slabId, boundary_path_id: pathId, ifc_type: ifcType,
+  };
+}
+
+const SAME = 1e-9;
+const samePoint = (a, b) => Math.abs(a.x - b.x) <= SAME && Math.abs(a.y - b.y) <= SAME;
+
+/** The ring of plan points without a repeated closing point. */
+function distinctRing(points) {
+  const pts = (points ?? []).map((p) => ({ x: p.x, y: p.y }));
+  if (pts.length > 1 && samePoint(pts[0], pts[pts.length - 1])) pts.pop();
+  return pts;
+}
+
+/**
+ * A closed Path through plan points at height z, one line segment per edge including the closing one. A last point
+ * that repeats the first is dropped. Throws when fewer than three points remain.
+ */
+export function closedOutlinePath(id, points, z) {
+  const ring = distinctRing(points);
+  if (ring.length < 3) throw new Error('A closed outline needs at least three points.');
+  const segments = ring.map((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    return { type: 'line', start: { x: a.x, y: a.y, z }, end: { x: b.x, y: b.y, z } };
+  });
+  return { $schema: 'oebf://schema/0.1/path', id, type: 'Path', closed: true, segments };
+}
+
+/** The distinct ring points [{x, y}] of a closed line path (the start of each segment). */
+export function outlinePoints(pathData) {
+  const segs = pathData?.segments ?? [];
+  const pts = segs.filter((s) => s.start).map((s) => ({ x: s.start.x, y: s.start.y }));
+  if (segs.length && segs[segs.length - 1].end) {
+    const e = segs[segs.length - 1].end;
+    pts.push({ x: e.x, y: e.y });
+  }
+  return distinctRing(pts);
+}
+
+const onSegment = (p, a, b) => {
+  const cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (Math.abs(cross) > 1e-9 * Math.max(1, len)) return false;
+  const dot = (p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y);
+  return dot >= -1e-9 && dot <= len * len + 1e-9;
+};
+
+/** Whether p is inside the ring or on its boundary. */
+function insideOrOn(p, ring) {
+  for (let i = 0; i < ring.length; i++) if (onSegment(p, ring[i], ring[(i + 1) % ring.length])) return true;
+  return pointInPolygon(p, ring);
+}
+
+/**
+ * Problems with a slab opening's outline against its host slab's outline (empty when it is fine). The editor still
+ * saves a flagged opening and shows the messages.
+ *
+ * @returns {string[]}
+ */
+export function slabOpeningProblems(outlinePath, slabPath) {
+  const ring = outlinePoints(outlinePath);
+  if (ring.length < 3) return ['The outline needs at least three corners.'];
+  const out = [];
+  let twice = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    twice += a.x * b.y - b.x * a.y;
+  }
+  if (Math.abs(twice) < 1e-9) out.push('The outline encloses no area.');
+  const slab = outlinePoints(slabPath);
+  if (slab.length >= 3) {
+    const outside = ring.filter((p) => !insideOrOn(p, slab)).length;
+    if (outside > 0) {
+      out.push(`${outside} of the ${ring.length} corners lie outside the slab, so that part cuts nothing.`);
+    }
+  }
+  return out;
 }
