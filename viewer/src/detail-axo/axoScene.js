@@ -190,6 +190,12 @@ export class AxoViewer {
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, membrane ? 1 : 25), membrane ? membraneEdgeMaterial : edgeMaterial);
       edges.userData = { kind: prism.kind, edges: true, membrane, materialId: prism.materialId };
       this.group.add(edges);
+      // the joints of a coursed layer (sample sweep): the same item, so a pick of the mortar picks the layer
+      if (prism.joints?.mesh?.indices.length) {
+        const jm = new THREE.Mesh(meshGeometry(prism.joints.mesh), materialFor(prism.joints.materialId, offset));
+        jm.userData = { ...mesh.userData, materialId: prism.joints.materialId, baseMaterial: jm.material, materialColour: jm.material };
+        this.group.add(jm);
+      }
     });
     this.scene.add(this.group);
     this.setGuides(model);

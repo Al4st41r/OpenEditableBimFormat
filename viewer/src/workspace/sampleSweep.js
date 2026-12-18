@@ -77,7 +77,7 @@ function ring(b, z, kind) {
  * @param {object} profile - profile JSON (as the profile editor builds it from its unsaved state)
  * @param {{ length?: number }} [opts]
  * @returns {{ plane: 'sweep', kind: 'wall'|'slab'|'stacked-slab', length: number, height: number|null,
- *   prisms: Array<{ id, kind: 'member'|'region', layer, materialId, function, points, mesh, w0, w1 }>,
+ *   prisms: Array<{ id, kind: 'member'|'region', layer, materialId, function, points, mesh, joints?, w0, w1 }>,
  *   lines: Array<{ kind: 'limit'|'ffl', a, b }>, bounds: object|null, clip: null, refLines: [], warnings: string[] }}
  *   prisms[].layer is the layer's index in the profile's assembly; a band is a 'member' solid, a region a 'region'.
  */
@@ -85,16 +85,18 @@ export function buildSampleSweep(profile, { length = DEFAULT_SAMPLE_LENGTH_M } =
   const L = clampSampleLength(length);
   const { stacked, shapes } = sampleSection(profile);
   const path = [{ x: 0, y: 0, z: 0 }, { x: L, y: 0, z: 0 }];
-  const meshes = sweepProfile(path, shapes, { joints: false });
+  const meshes = sweepProfile(path, shapes);
   const prisms = meshes.map((m, i) => {
     const s = shapes[i];
     return {
       id: `layer-${s.index}`, kind: s.kind === 'band' ? 'member' : 'region', layer: s.index,
       materialId: m.materialId, function: s.function, points: s.points, w0: 0, w1: L,
       mesh: { vertices: m.vertices, normals: m.normals, indices: m.indices },
+      // the mortar of a coursed layer (joint_material_id), part of this layer's prism: drawn in its own material
+      ...(m.bed?.joints ? { joints: { materialId: m.bed.materialId, mesh: { vertices: m.bed.vertices, normals: m.bed.normals, indices: m.bed.indices } } } : {}),
     };
   });
-  const bounds = meshBounds(meshes);
+  const bounds = meshBounds(meshes.map((m) => ({ vertices: m.vertices })));
   const lines = [];
   const height = stacked ? null : profileSweepHeight(profile);
   if (bounds && !stacked) {

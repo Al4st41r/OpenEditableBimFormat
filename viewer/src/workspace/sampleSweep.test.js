@@ -171,3 +171,17 @@ describe('the live sample', () => {
     expect(r.model).toBe(good);
   });
 });
+
+describe('joints of a coursed layer', () => {
+  it('are drawn as part of the layer prism, in the joint material', () => {
+    const p = brick();
+    const layer = p.assembly.find((l) => l.type === 'region');
+    layer.joint_material_id = layer.joint_material_id ?? 'mortar';
+    const model = buildSampleSweep(p, { length: 0.9 });
+    expect(model.prisms).toHaveLength(1);
+    expect(model.prisms[0].joints.materialId).toBe(layer.joint_material_id);
+    expect(model.prisms[0].joints.mesh.indices.length).toBeGreaterThan(0);
+    delete layer.joint_material_id;
+    expect(buildSampleSweep(p, { length: 0.9 }).prisms[0].joints).toBeUndefined();
+  });
+});
