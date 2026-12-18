@@ -180,6 +180,10 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcSite | 2 | 2 folded: the bundle's building |
 | IfcWall | 4 | 4 element |
 
+## Shared outcome fixture
+
+`outcomes.json` holds what the Python importer's import report gives per IFC class for each of the nine files (found, imported per OEBF kind, folded, skipped and reasons). It is the shared fixture both importers are checked against (#317): `tests/test_import_outcomes.py` for the Python importer and `viewer/src/ifc/importOutcomes.test.js` for the browser importer. After a change that moves an outcome, regenerate it with `cd ifc-tools && uv run python scripts/build_import_outcomes.py` (`--check` reports a difference without writing).
+
 ## Local-only test files
 
 The tests also use four files from https://github.com/youshengCode/IfcSampleFiles at commit `7e6927982d7e57b29409bb631ef93d6770ef0665`. That repository has no licence, so the files must not be committed. The folder `ifc-tools/tests/fixtures/unlicensed/` is in `.gitignore`. Tests that need these files are skipped when they are absent. Set `OEBF_IFC_SAMPLES` to use another folder.

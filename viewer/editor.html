@@ -97,6 +97,17 @@
     #ai-palette pre span { display: block; white-space: pre; }
     #ai-palette .ai-actions { margin-top: 10px; }
     #ai-palette .ai-note { color: #8a8a8a; font-size: 11px; margin: 4px 0 0; }
+    .import-report-dialog { margin: auto; background: #222; color: #ddd; border: 1px solid #555; border-radius: 6px; padding: 16px 20px; width: min(900px, 94vw); max-height: 84vh; overflow-y: auto; font-size: 12px; }
+    .import-report-dialog::backdrop { background: rgba(0,0,0,0.5); }
+    .import-report-dialog h3 { font-size: 14px; margin: 0 0 8px; }
+    .import-report-dialog h4 { font-size: 12px; margin: 12px 0 4px; }
+    .import-report-dialog .actions { margin-top: 12px; text-align: right; display: flex; gap: 8px; justify-content: flex-end; }
+    .import-report-table { border-collapse: collapse; width: 100%; }
+    .import-report-table th, .import-report-table td { text-align: left; padding: 3px 8px; border-bottom: 1px solid #444; vertical-align: top; }
+    .import-report-table th:nth-child(2), .import-report-table td:nth-child(2), .import-report-table th:nth-child(4), .import-report-table td:nth-child(4), .import-report-table th:nth-child(5), .import-report-table td:nth-child(5) { text-align: right; }
+    .import-report-table tr.has-skipped td { background: rgba(200, 110, 110, 0.18); }
+    .import-report-warnings { margin: 0; padding-left: 18px; }
+    .import-report-more { list-style: none; margin-left: -18px; color: #999; }
     #help-dialog { margin: auto; background: #222; color: #ddd; border: 1px solid #555; border-radius: 6px; padding: 16px 20px; max-width: 560px; max-height: 84vh; overflow-y: auto; font-size: 12px; }
     #help-dialog::backdrop { background: rgba(0,0,0,0.5); }
     #help-dialog h3 { font-size: 14px; margin-bottom: 8px; }

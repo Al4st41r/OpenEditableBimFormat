@@ -99,6 +99,7 @@ import { askNewMaterial } from '../detail-editor/newMaterial.js';
 import { importIfcText } from '../ifc/ifcImporter.js';
 import { exportBundleToIfc } from '../ifc/ifcExporter.js';
 import { ask, askForm, confirmDialog, notify, idValidator } from '../ui/dialog.js';
+import { showImportReport } from './importReportView.js';
 import { tidyToolbarSeparators } from '../ui/toolbar.js';
 import { noteSmallScreen } from '../ui/smallScreen.js';
 import { enableTreeKeyboard } from '../ui/treeKeys.js';
@@ -329,7 +330,7 @@ _ifcInput.addEventListener('change', async () => {
   _modelSyncHeld = true;
   try {
     const text = await file.text();
-    const { projectName, elementIds, slabIds, openingIds, objectIds = [], spaceIds = [], storeys = [], materials } = await importIfcText(text, adapter, { sourceFile: file.name });
+    const { projectName, elementIds, slabIds, openingIds, objectIds = [], spaceIds = [], storeys = [], materials, report, warnings = [] } = await importIfcText(text, adapter, { sourceFile: file.name });
 
     // Merge imported materials into library
     if (materials.length > 0) {
@@ -347,7 +348,7 @@ _ifcInput.addEventListener('change', async () => {
       model.elements = [...new Set([...(model.elements ?? []), ...elementIds])];
       model.slabs    = [...new Set([...(model.slabs    ?? []), ...slabIds])];
       if (openingIds.length) model.openings = [...new Set([...(model.openings ?? []), ...openingIds])];   // #181
-      if (objectIds.length) model.objects = [...new Set([...(model.objects ?? []), ...objectIds])];   // doors and windows (#189)
+      if (objectIds.length) model.objects = [...new Set([...(model.objects ?? []), ...objectIds])];   // doors, windows and other objects (#189)
       if (spaceIds?.length) model.spaces = [...new Set([...(model.spaces ?? []), ...spaceIds])];   // IfcSpace as Space (#302)
       if (storeys.length) {   // the file's storeys (#299), merged with the bundle's in level order as _applyFrame does
         const existing = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name, z_m: s.z_m }));
@@ -365,8 +366,9 @@ _ifcInput.addEventListener('change', async () => {
 
     await _loadAndRenderBundle(adapter);
     _modelSyncHeld = wasHeld;   // the storey manager has the new storeys now
-    const imported = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} doors and windows` : ''}${spaceIds.length ? `, ${spaceIds.length} space${spaceIds.length === 1 ? '' : 's'}` : ''}${storeys.length ? `, ${storeys.length} storey${storeys.length === 1 ? '' : 's'}` : ''} from ${file.name}`;
+    const imported = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} object${objectIds.length === 1 ? '' : 's'}` : ''}${spaceIds.length ? `, ${spaceIds.length} space${spaceIds.length === 1 ? '' : 's'}` : ''}${storeys.length ? `, ${storeys.length} storey${storeys.length === 1 ? '' : 's'}` : ''} from ${file.name}${report?.totals?.skipped > 0 ? `; ${report.totals.skipped} skipped` : ''}`;
     statusBar.textContent = imported;
+    if (report) await showImportReport(report, warnings);   // the table per IFC class and the warnings (#317)
     // Offer the junction survey when walls came in (#129): review the distinct junctions, then model their details
     const imports = new Set(elementIds);
     const walls = (await _surveyInputs()).elements.filter((e) => imports.has(e.id) && /^IfcWall/.test(e.ifc_type ?? '')).length;

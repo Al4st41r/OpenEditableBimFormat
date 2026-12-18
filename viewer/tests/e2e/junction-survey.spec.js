@@ -90,11 +90,18 @@ test('NMB two-storey: the junctions found where walls and slabs meet are added i
   await expect.poll(() => page.evaluate(() => window.__editor.junctions().length), { timeout: 60_000 }).toBe(before);
 });
 
-test('IFC import with walls opens the junction survey', async ({ page }) => {
+test('IFC import with walls shows the import report, then opens the junction survey', async ({ page }) => {
   test.setTimeout(150_000);
   await openDemo(page, '1');
   const ifc = new URL('../../../fixtures/ifc/wall-box.ifc', import.meta.url).pathname;
   await page.locator('input[type="file"][accept=".ifc"]').setInputFiles(ifc);
+  // the import report (#317): a table per IFC class, closed before the survey opens
+  const report = page.locator('dialog.import-report-dialog');
+  await expect(report).toBeVisible({ timeout: 90_000 });
+  await expect(report.locator('.import-report-table')).toContainText('IfcWall');
+  await expect(report.locator('.import-report-totals')).toContainText('imported');
+  await report.getByRole('button', { name: 'Close' }).click();
+  await expect(report).toHaveCount(0);
   await expect(page.locator('#junction-survey')).toBeVisible({ timeout: 90_000 });
   await expect(page.locator('#js-summary')).toContainText('junctions in the bundle');
   await expect.poll(() => page.evaluate(() => window.__editor.status())).toMatch(/^Imported 1 elements.*Junction survey: review where the imported wall meets the others/);

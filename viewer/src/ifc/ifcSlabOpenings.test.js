@@ -248,6 +248,6 @@ describe('import: a foreign slab opening (#258)', () => {
     const adapter = memoryAdapter();
     const { openingIds, warnings } = await importIfcText(text, adapter);
     expect(openingIds.filter(o => !o.includes('-cut-'))).toEqual([]);
-    expect(warnings.some(w => /Riser.*plan outline cannot be read/.test(w))).toBe(true);
+    expect(warnings.some(w => /Riser.*plan outline in the slab cannot be read/.test(w))).toBe(true);
   });
 });

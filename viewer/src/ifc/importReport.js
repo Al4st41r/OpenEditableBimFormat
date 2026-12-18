@@ -1,0 +1,141 @@
+/**
+ * importReport.js — what each IFC product became on a browser import (#317), the port of the Python importer's
+ * ImportReport (ifc-tools/src/oebf/ifc_import_report.py, #298): imported as an OEBF entity, folded into another, or
+ * skipped with a reason. Every IfcProduct in the file gets exactly one outcome, so the summary per class accounts for
+ * all of them. toDict() has the shape of ImportReport.to_dict(); importReportView.js shows it in the editor.
+ *
+ * Class tests go through ifcClassTree.js (generated from the IFC schemas), so a subclass takes its parent's rule.
+ */
+
+import { isA, isProduct, ifcCase } from './ifcClassTree.js';
+
+/** Warnings per (class, reason) before the rest are counted in one line, as WARNINGS_PER_REASON in Python. */
+export const WARNINGS_PER_REASON = 10;
+
+/** Classes that are never imported, with the reason (SKIPPED_CLASSES in ifc_import_report.py; keep them identical). */
+export const SKIPPED_CLASSES = [
+  ['IfcSpatialZone', 'OEBF has no zone entity yet (#300); spaces are imported (#302)'],
+  ['IfcReinforcingElement', 'reinforcement (bars, mesh, tendons) is not imported'],
+  ['IfcVirtualElement', 'a virtual element is a boundary with no material'],
+  ['IfcPort', 'a port is a connection point with no shape'],
+  ['IfcAnnotation', 'annotation is drawing content, not part of the model'],
+  ['IfcGrid', "IFC grids are not read; an OEBF export's grids come back from its OEBF_Bundle record"],
+  ['IfcStructuralItem', 'structural analysis items are not imported'],
+  ['IfcProjectionElement', 'projections are not imported; only openings cut a host'],
+];
+
+/** Spatial structure, folded into the bundle's hierarchy (FOLDED_CLASSES in ifc_import_report.py). */
+export const FOLDED_CLASSES = [
+  ['IfcBuildingStorey', 'a storey group of its own (#299)'],
+  ['IfcBuilding', "the bundle's building"],
+  ['IfcSite', "the bundle's building"],
+  ['IfcFacility', "the bundle's building"],
+  ['IfcFacilityPart', "the bundle's building"],
+  ['IfcSpatialStructureElement', "the bundle's building"],
+];
+
+/** The reason a STEP type is never imported, or null. */
+export function skipReason(stepType, schema) {
+  for (const [cls, reason] of SKIPPED_CLASSES) if (isA(stepType, cls, schema)) return reason;
+  return null;
+}
+
+/** What a spatial structure STEP type is folded into, or null. */
+export function foldedInto(stepType, schema) {
+  for (const [cls, into] of FOLDED_CLASSES) if (isA(stepType, cls, schema)) return into;
+  return null;
+}
+
+const text = (v) => (typeof v === 'string' && v ? v : null);
+
+/** "IfcWall Wall-001", else its GlobalId, else its STEP id. */
+export function productLabel(e) {
+  return `${ifcCase(e.type)} ${text(e.attrs?.[2]) ?? text(e.attrs?.[0]) ?? `#${e.id}`}`;
+}
+
+export class ImportReport {
+  /**
+   * @param {string} source  the IFC file's name
+   * @param {string|null} schema  the file's FILE_SCHEMA (IFC2X3, IFC4, IFC4X3_ADD2...)
+   * @param {string[]} [warnings]  the import's warnings list, which skipped() adds to
+   */
+  constructor(source, schema = null, warnings = []) {
+    this.source = String(source);
+    this.schema = schema;
+    this.warnings = warnings;
+    this._outcomes = new Map();   // STEP id -> outcome
+    this._warned = new Map();     // "class|reason" -> count
+  }
+
+  _set(e, outcome) {
+    const previous = this._outcomes.get(e.id);
+    // an import wins over anything recorded before it; otherwise the first outcome stands
+    if (!previous || (outcome.outcome === 'imported' && previous.outcome !== 'imported')) {
+      this._outcomes.set(e.id, { ifc_class: ifcCase(e.type), global_id: text(e.attrs?.[0]), name: text(e.attrs?.[2]), ...outcome });
+    }
+  }
+
+  has(e) { return this._outcomes.has(e.id); }
+
+  /** `kind` is element, slab, object, opening or space. */
+  imported(e, kind, oebfId) { this._set(e, { outcome: 'imported', as: kind, id: oebfId }); }
+
+  folded(e, into) { this._set(e, { outcome: 'folded', into }); }
+
+  /** A product that is not imported, with a warning (at most WARNINGS_PER_REASON per class and reason). */
+  skipped(e, reason, detail = null) {
+    if (this.has(e)) return;
+    this._set(e, { outcome: 'skipped', reason, ...(detail ? { detail } : {}) });
+    const key = `${ifcCase(e.type)}|${reason}`;
+    const n = (this._warned.get(key) ?? 0) + 1;
+    this._warned.set(key, n);
+    if (n <= WARNINGS_PER_REASON) this.warnings.push(`skipped ${productLabel(e)}: ${reason}${detail ? ` (${detail})` : ''}`);
+  }
+
+  /**
+   * Give every IfcProduct of `entities` (the parsed STEP map) not yet accounted for an outcome: folded for the
+   * spatial structure, skipped (with its class's reason, or 'not imported') for the rest; then the count of the
+   * warnings held back.
+   */
+  finish(entities) {
+    for (const [, e] of entities) {
+      if (this.has(e) || !isProduct(e.type, this.schema)) continue;
+      const reason = skipReason(e.type, this.schema);   // before foldedInto, as in Python
+      const into = reason ? null : foldedInto(e.type, this.schema);
+      if (into) this.folded(e, into);
+      else this.skipped(e, reason ?? 'the importer does not read this class');
+    }
+    for (const [key, n] of [...this._warned].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      if (n <= WARNINGS_PER_REASON) continue;
+      const [cls, reason] = [key.slice(0, key.indexOf('|')), key.slice(key.indexOf('|') + 1)];
+      this.warnings.push(`skipped ${n - WARNINGS_PER_REASON} more ${cls}: ${reason}`);
+    }
+  }
+
+  /** One row per IFC class, sorted by class: found, imported (count per kind), folded, folded_into, skipped, reasons. */
+  classes() {
+    const rows = new Map();
+    for (const o of this._outcomes.values()) {
+      if (!rows.has(o.ifc_class)) rows.set(o.ifc_class, { ifc_class: o.ifc_class, found: 0, imported: {}, folded: 0, folded_into: {}, skipped: 0, reasons: {} });
+      const row = rows.get(o.ifc_class);
+      row.found += 1;
+      if (o.outcome === 'imported') row.imported[o.as] = (row.imported[o.as] ?? 0) + 1;
+      else if (o.outcome === 'folded') { row.folded += 1; row.folded_into[o.into] = (row.folded_into[o.into] ?? 0) + 1; }
+      else { row.skipped += 1; row.reasons[o.reason] = (row.reasons[o.reason] ?? 0) + 1; }
+    }
+    return [...rows.keys()].sort().map((k) => rows.get(k));
+  }
+
+  toDict() {
+    const products = [...this._outcomes.values()].sort((a, b) =>
+      (a.ifc_class < b.ifc_class ? -1 : a.ifc_class > b.ifc_class ? 1 : (a.global_id ?? '') < (b.global_id ?? '') ? -1 : (a.global_id ?? '') > (b.global_id ?? '') ? 1 : 0));
+    const count = (k) => products.filter((p) => p.outcome === k).length;
+    return {
+      source: this.source,
+      schema: this.schema,
+      totals: { found: products.length, imported: count('imported'), folded: count('folded'), skipped: count('skipped') },
+      classes: this.classes(),
+      products,
+    };
+  }
+}

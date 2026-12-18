@@ -1560,6 +1560,20 @@ export function bodyPoints(reader, product) {
 }
 
 /**
+ * World points of every body item the browser can read (each extruded solid's corners and each faceted face), for the
+ * box of a free-standing object (#316, #317): a stair flight or a table is often several solids. null when none.
+ */
+export function allBodyPoints(reader, items) {
+  const pts = [];
+  for (const { item, m } of items) {
+    const got = extrusionPoints(reader, item, m);
+    if (got) pts.push(...got);
+  }
+  pts.push(...bodyFaces(reader, items).flat());
+  return pts.length >= 2 ? pts : null;
+}
+
+/**
  * Where a box of world points sits against a wall's path (as ifc_reconstruct.place_on_path): {position, width,
  * depth, sill, height, offset, gap}, using the line segment nearest the box's centre; null without line segments.
  */

@@ -1,0 +1,681 @@
+{
+  "about": "What the Python importer's import report gives per IFC class for each file (#298, #317). viewer/src/ifc/importOutcomes.test.js checks the browser importer against it; regenerate with ifc-tools/scripts/build_import_outcomes.py.",
+  "files": {
+    "ifc2x3-Building-Architecture.ifc": {
+      "IfcBuilding": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingElementProxy": {
+        "folded": 0,
+        "found": 5,
+        "imported": {
+          "element": 4
+        },
+        "reasons": {
+          "it has no body shape": 1
+        },
+        "skipped": 1
+      },
+      "IfcBuildingStorey": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcFurnishingElement": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "object": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcRoof": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSite": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSlab": {
+        "folded": 0,
+        "found": 3,
+        "imported": {
+          "element": 3
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSpace": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "space": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcWall": {
+        "folded": 0,
+        "found": 4,
+        "imported": {
+          "element": 4
+        },
+        "reasons": {},
+        "skipped": 0
+      }
+    },
+    "ifc2x3-Building-Hvac.ifc": {
+      "IfcBuilding": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingElementProxy": {
+        "folded": 0,
+        "found": 3,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {
+          "it has no body shape": 1
+        },
+        "skipped": 1
+      },
+      "IfcBuildingStorey": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcFlowSegment": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "element": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcFlowTerminal": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSite": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      }
+    },
+    "ifc2x3-Building-Structural.ifc": {
+      "IfcBeam": {
+        "folded": 0,
+        "found": 6,
+        "imported": {
+          "element": 6
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuilding": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingElementProxy": {
+        "folded": 0,
+        "found": 5,
+        "imported": {
+          "element": 5
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingStorey": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcFooting": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "element": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcRoof": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSite": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcWall": {
+        "folded": 0,
+        "found": 4,
+        "imported": {
+          "element": 4
+        },
+        "reasons": {},
+        "skipped": 0
+      }
+    },
+    "ifc4-Building-Architecture.ifc": {
+      "IfcBuilding": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingElementProxy": {
+        "folded": 0,
+        "found": 3,
+        "imported": {
+          "element": 3
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingStorey": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcChimney": {
+        "folded": 0,
+        "found": 1,
+        "imported": {},
+        "reasons": {
+          "it has no body shape": 1
+        },
+        "skipped": 1
+      },
+      "IfcFurniture": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "object": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcRoof": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSite": {
+        "folded": 2,
+        "found": 2,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSlab": {
+        "folded": 0,
+        "found": 3,
+        "imported": {
+          "element": 3
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSpace": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "space": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSpatialZone": {
+        "folded": 0,
+        "found": 1,
+        "imported": {},
+        "reasons": {
+          "OEBF has no zone entity yet (#300); spaces are imported (#302)": 1
+        },
+        "skipped": 1
+      },
+      "IfcWall": {
+        "folded": 0,
+        "found": 4,
+        "imported": {
+          "element": 4
+        },
+        "reasons": {},
+        "skipped": 0
+      }
+    },
+    "ifc4-Building-Hvac.ifc": {
+      "IfcAirTerminal": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuilding": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingElementProxy": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingStorey": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcChimney": {
+        "folded": 0,
+        "found": 1,
+        "imported": {},
+        "reasons": {
+          "it has no body shape": 1
+        },
+        "skipped": 1
+      },
+      "IfcDuctSegment": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "element": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSite": {
+        "folded": 2,
+        "found": 2,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      }
+    },
+    "ifc4-Building-Structural.ifc": {
+      "IfcBeam": {
+        "folded": 0,
+        "found": 6,
+        "imported": {
+          "element": 6
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuilding": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingElementProxy": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingStorey": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcChimney": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "element": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcDiscreteAccessory": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcFooting": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "element": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcRoof": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSite": {
+        "folded": 2,
+        "found": 2,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcWall": {
+        "folded": 0,
+        "found": 4,
+        "imported": {
+          "element": 4
+        },
+        "reasons": {},
+        "skipped": 0
+      }
+    },
+    "ifc4x3-Building-Architecture.ifc": {
+      "IfcBuilding": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingElementProxy": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingStorey": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcChimney": {
+        "folded": 0,
+        "found": 1,
+        "imported": {},
+        "reasons": {
+          "it has no body shape": 1
+        },
+        "skipped": 1
+      },
+      "IfcEarthworksFill": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "element": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcFurniture": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "object": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcRoof": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSite": {
+        "folded": 2,
+        "found": 2,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSlab": {
+        "folded": 0,
+        "found": 3,
+        "imported": {
+          "element": 3
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSpace": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "space": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSpatialZone": {
+        "folded": 0,
+        "found": 1,
+        "imported": {},
+        "reasons": {
+          "OEBF has no zone entity yet (#300); spaces are imported (#302)": 1
+        },
+        "skipped": 1
+      },
+      "IfcWall": {
+        "folded": 0,
+        "found": 4,
+        "imported": {
+          "element": 4
+        },
+        "reasons": {},
+        "skipped": 0
+      }
+    },
+    "ifc4x3-Building-Hvac.ifc": {
+      "IfcAirTerminal": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuilding": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingElementProxy": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingStorey": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcChimney": {
+        "folded": 0,
+        "found": 1,
+        "imported": {},
+        "reasons": {
+          "it has no body shape": 1
+        },
+        "skipped": 1
+      },
+      "IfcDuctSegment": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "element": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSite": {
+        "folded": 2,
+        "found": 2,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      }
+    },
+    "ifc4x3-Building-Structural.ifc": {
+      "IfcBeam": {
+        "folded": 0,
+        "found": 6,
+        "imported": {
+          "element": 6
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuilding": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingElementProxy": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcBuildingStorey": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcChimney": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "element": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcDiscreteAccessory": {
+        "folded": 0,
+        "found": 2,
+        "imported": {
+          "element": 2
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcFooting": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "element": 1
+        },
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcRoof": {
+        "folded": 1,
+        "found": 1,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSite": {
+        "folded": 2,
+        "found": 2,
+        "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcWall": {
+        "folded": 0,
+        "found": 4,
+        "imported": {
+          "element": 4
+        },
+        "reasons": {},
+        "skipped": 0
+      }
+    }
+  }
+}

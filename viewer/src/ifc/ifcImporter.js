@@ -2,7 +2,7 @@
  * ifcImporter.js — Convert IFC STEP text to OEBF entities.
  *
  * Writes path, element, profile, slab, opening and storey group JSON files to the bundle via adapter.
- * Returns { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys, materials, warnings }.
+ * Returns { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys, materials, warnings, report }.
  *
  * Each IfcBuildingStorey becomes a storey group (groups/<id>.json, as the editor's storey manager writes them) and
  * each element, slab, door and window contained in it takes it as parent_group_id (#299).
@@ -20,35 +20,53 @@
  * placeholder profile. A door or window becomes an Object on its wall with a box Symbol of its own size, as in the
  * Python importer (#189). Each IfcSpace becomes a Space (spaces/<id>.json, #302) with a seed point inside its
  * footprint, on the storey that aggregates it; its boundary is not stored. Not read here: bodies the browser cannot mesh (non-faceted BREPs, swept disks).
+ *
+ * As the Python importer (#298, #317): every other element with a body of its own (footings, members, plates, proxies,
+ * terminals...) becomes an element swept from its shape with its class as ifc_type; stairs, stair flights, ramps,
+ * railings and furniture become free-standing Objects with a box Symbol of their size (#316); an aggregate with no
+ * body (IfcStair, IfcCurtainWall, IfcElementAssembly, a roof made of slabs) is folded into its parts. The returned
+ * `report` (importReport.js) says what each IfcProduct became: imported, folded or skipped with the reason.
+ * importOutcomes.test.js checks it per class against the Python importer's on the buildingSMART files.
  */
 
 import { parseStep } from './stepParser.js';
 import { topToJson } from '../geometry/wallTop.js';
 import {
   makeReader, placementMatrix, bodyItems, sectionProfile, wallAxis, axisPath, clipPath, footprintAxis, meshAxis, meshPoints, boxAxis,
-  slabOutline, bodyPoints, placeOnPath, openingRing, slabCutRings, area,
+  slabOutline, bodyPoints, allBodyPoints, placeOnPath, openingRing, slabCutRings, area,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
 import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
 import { loadMapping, readPropertySets, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { seedInside, pointInRing } from './seedInside.js';
+import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
+import { ImportReport, skipReason, productLabel } from './importReport.js';
 
+// The classes read first, each with its subtypes (as IFC_TO_OEBF in ifc_importer.py): STEP type -> OEBF ifc_type
 const IFC_TO_OEBF_TYPE = {
-  IFCWALL:              'IfcWall',
-  IFCWALLSTANDARDCASE: 'IfcWall',
-  IFCSLAB:             'IfcSlab',
-  IFCROOF:             'IfcRoof',
-  IFCBEAM:             'IfcBeam',
-  IFCCOLUMN:           'IfcColumn',
-  IFCCOVERING:         'IfcCovering',   // only of type MEMBRANE: a membrane slab (#281)
+  IFCWALL:     'IfcWall',
+  IFCSLAB:     'IfcSlab',
+  IFCROOF:     'IfcRoof',
+  IFCBEAM:     'IfcBeam',
+  IFCCOLUMN:   'IfcColumn',
+  IFCCOVERING: 'IfcCovering',   // a flat covering is a Slab (a MEMBRANE one a membrane slab, #281); others an IfcCovering element
 };
 
-// IFC class names in IFC casing, for provenance.ifc_class (the STEP parser upper-cases them)
-const IFC_CASE = {
-  IFCWALL: 'IfcWall', IFCWALLSTANDARDCASE: 'IfcWallStandardCase', IFCSLAB: 'IfcSlab', IFCROOF: 'IfcRoof',
-  IFCBEAM: 'IfcBeam', IFCCOLUMN: 'IfcColumn', IFCCOVERING: 'IfcCovering', IFCOPENINGELEMENT: 'IfcOpeningElement',
-  IFCDOOR: 'IfcDoor', IFCWINDOW: 'IfcWindow', IFCSPACE: 'IfcSpace', IFCBUILDINGELEMENTPROXY: 'IfcBuildingElementProxy',
+// The OEBF ifc_type an element of another class is imported with (_OEBF_TYPE in ifc_importer.py)
+const OEBF_TYPE = {
+  IFCWALLSTANDARDCASE: 'IfcWall', IFCWALLELEMENTEDCASE: 'IfcWall', IFCSLABSTANDARDCASE: 'IfcSlab', IFCSLABELEMENTEDCASE: 'IfcSlab',
+  IFCBEAMSTANDARDCASE: 'IfcBeam', IFCCOLUMNSTANDARDCASE: 'IfcColumn', IFCMEMBERSTANDARDCASE: 'IfcMember', IFCPLATESTANDARDCASE: 'IfcPlate',
 };
+
+// Element classes handled elsewhere: doors and windows with the openings they fill, openings with their hosts
+const HANDLED_LATER = ['IfcDoor', 'IfcWindow', 'IfcOpeningElement', 'IfcFeatureElementSubtraction'];
+
+// Products that stand free of any wall (#316): imported as free-standing Objects with a box Symbol of their size
+const FREE_STANDING = ['IfcStair', 'IfcStairFlight', 'IfcRamp', 'IfcRampFlight', 'IfcRailing', 'IfcFurnishingElement'];
+
+// Representation items that are curves, not a body (an Axis, a footprint line)
+const CURVE_ITEM = /^IFC(POLYLINE|LINE|CIRCLE|ELLIPSE|CLOTHOID|[A-Z]*CURVE)$/;
+
 const GLOBAL_ID = /^[0-9A-Za-z_$]{22}$/;
 
 /** Where an entity came from (#287): format, file, then the product's GlobalId and class when it has them. `e` may be null (a boolean cut). */
@@ -56,7 +74,7 @@ function _provenance(sourceFile, e) {
   const p = { format: 'ifc', file: String(sourceFile) };
   if (sourceFile.application) p.application = sourceFile.application;   // the authoring application (#132)
   if (e && typeof e.attrs[0] === 'string' && GLOBAL_ID.test(e.attrs[0])) p.global_id = e.attrs[0];
-  if (e && IFC_CASE[e.type]) p.ifc_class = IFC_CASE[e.type];
+  if (e) p.ifc_class = ifcCase(e.type);
   return p;
 }
 
@@ -74,7 +92,8 @@ const GREYS = ['#8a8a8a', '#b4b4b4', '#6e6e6e', '#c8c8c8'];
  * @param {object} adapter  — FsaAdapter or MemoryAdapter
  * @param {{sourceFile?: string}} [options]  — `sourceFile`: the IFC file's name, recorded in each entity's `provenance` (#287)
  * @returns {Promise<{projectName:string, elementIds:string[], slabIds:string[], openingIds:string[], objectIds:string[],
- *   symbolIds:string[], spaceIds:string[], storeys:{id:string, name:string, z_m:number}[], materials:object[], warnings:string[]}>}
+ *   symbolIds:string[], spaceIds:string[], storeys:{id:string, name:string, z_m:number}[], materials:object[], warnings:string[],
+ *   report:object}>}  `report`: ImportReport.toDict() (#317)
  *   `storeys`: the file's storeys, lowest first, each written as groups/<id>.json (#299); `spaceIds`: the Spaces
  *   written (#302), for model.json spaces[]
  */
@@ -141,15 +160,28 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const slabCuts = [];       // [{slabId, rings}] upright solids a boolean cut out of a slab (#258)
   const cuts = [];           // [{elemId, boxes}] solids a boolean cut out of a wall
 
-  // Process elements
-  for (const [, e] of entities) {
-    // the STEP class the product is read as: its own, or for an Archicad proxy the one its classification names
-    const kind = IFC_TO_OEBF_TYPE[e.type] ? e.type : (fromArchicad ? extras.proxyType(e, e.id) : null);
-    const oebfType = IFC_TO_OEBF_TYPE[kind];
-    if (!oebfType) continue;
-    // an IfcCovering is read only when it is a membrane, as both exporters write a membrane slab (#127)
-    const membrane = kind === 'IFCCOVERING';
-    if (membrane && e.attrs[8]?.value !== 'MEMBRANE') continue;
+  // the import report (#298, #317): what each IfcProduct became, as the Python importer's
+  const schema = fileSchema(text);
+  const report = new ImportReport(fileName, schema, warnings);
+  const { partsOf, wholeOf } = _aggregates(reader, schema);
+  const hasBody = (e) => {
+    try { return bodyItems(reader, e).some(i => !CURVE_ITEM.test(i.item.type)); } catch { return false; }
+  };
+  const imported = [];       // [entity, OEBF id] of each element and slab written, for folding their parts
+  const importedIds = new Map();   // IFC entity id -> OEBF id of the element or slab written
+  const objectIds = [], symbolIds = [];
+  const freeHosts = new Map();     // IFC entity id -> free-standing object id (#316)
+  const freeSymbols = new Map();   // (class, predefined, size) -> symbol id
+
+  /**
+   * One element or slab. `kind` is the STEP class it is read as (IFC_TO_OEBF_TYPE), or null for an element of another
+   * class (#298), which is swept with its own class (OEBF_TYPE) as ifc_type. A slab, roof or covering with a closed
+   * outline becomes a Slab; otherwise an element.
+   */
+  const importElement = async (e, kind) => {
+    const oebfType = kind ? IFC_TO_OEBF_TYPE[kind] : (OEBF_TYPE[e.type] ?? ifcCase(e.type));
+    const covering = kind === 'IFCCOVERING';
+    const membrane = covering && e.attrs[8]?.value === 'MEMBRANE';
 
     const globalId = typeof e.attrs[0] === 'string' ? e.attrs[0] : _makeId();
     const name     = description(e, psets.get(e.id), e.type);   // Name, else the Archicad Element ID (#312)
@@ -158,19 +190,29 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     // IFC Representation is at attr index 6 for IfcElement subtypes
     const repRef = e.attrs[6] || e.attrs[5];
 
-    const baseId = `imp-${_slugify(globalId).slice(0, 22)}`;
-    const elemId = await idFor(e, SLAB_TYPES.has(kind) ? 'slabs' : 'elements', baseId, label);
-    // a recorded id may meet a path of the bundle's; the GlobalId one replaces its own earlier import, as before
-    const pathId = elemId === baseId ? `path-${baseId}` : await _freePathId(adapter, `path-${elemId}`, usedIds);
-
+    let outline = null, rings = [];
     if (SLAB_TYPES.has(kind)) {
-      let outline = null;
       try {
         const items = bodyItems(reader, e);
         outline = slabOutline(reader, e, items);
-        const rings = outline ? slabCutRings(reader, items) : [];
-        if (rings.length) slabCuts.push({ slabId: elemId, rings });
+        rings = outline ? slabCutRings(reader, items) : [];
       } catch (err) { warnings.push(`${label}: ${err.message}`); }
+    }
+    // not a flat outline: swept as an element (as the Python importer); a slab or roof whose shape cannot be read at
+    // all keeps the old fallback, a slab on a placeholder boundary
+    let shape = null;
+    if (!outline) {
+      try { shape = _elementShape(reader, e, warnings, label); } catch (err) { warnings.push(`${label}: ${err.message}`); }
+    }
+    const stubSlab = !outline && !shape && SLAB_TYPES.has(kind) && !covering;
+
+    const baseId = `imp-${_slugify(globalId).slice(0, 22)}`;
+    const elemId = await idFor(e, outline || stubSlab ? 'slabs' : 'elements', baseId, label);
+    // a recorded id may meet a path of the bundle's; the GlobalId one replaces its own earlier import, as before
+    const pathId = elemId === baseId ? `path-${baseId}` : await _freePathId(adapter, `path-${elemId}`, usedIds);
+
+    if (outline || stubSlab) {
+      if (rings.length) slabCuts.push({ slabId: elemId, rings });
       if (outline) {
         const pts = outline.points.map(p => [p[0], p[1], 0]);
         await _writePath(adapter, pathId, name, pts.map((a, i) => ({ type: 'line', start: a, end: pts[(i + 1) % pts.length] })), true);
@@ -182,8 +224,8 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
         id:               elemId,
         type:             'Slab',
         description:      name,
-        ifc_type:         membrane ? 'IfcSlab' : oebfType,
-        ...(membrane ? { function: 'membrane' } : {}),
+        ifc_type:         covering ? 'IfcSlab' : oebfType,
+        ...(membrane ? { function: 'membrane' } : covering ? { function: 'finish' } : {}),
         boundary_path_id: pathId,
         thickness_m:      outline ? _r4(outline.thickness) : 0.2,
         material_id:      outline ? _slabMaterial(reader, e, addMaterial) : '',
@@ -194,11 +236,15 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
       });
       slabIds.push(elemId);
       slabs.set(e.id, { slabId: elemId, name });
-      continue;
+      imported.push([e, elemId]);
+      importedIds.set(e.id, elemId);
+      report.imported(e, 'slab', elemId);
+      return;
     }
 
-    let shape = null;
-    try { shape = _elementShape(reader, e, warnings, label); } catch (err) { warnings.push(`${label}: ${err.message}`); }
+    if (!SLAB_TYPES.has(kind)) {
+      try { shape = _elementShape(reader, e, warnings, label); } catch (err) { warnings.push(`${label}: ${err.message}`); }
+    }
     let segments, profileId;
     const caps = { cap_start: 'flat', cap_end: 'flat' };
     if (shape?.regions) {
@@ -241,19 +287,193 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
       provenance:     _provenance(sourceFile, e),
     });
     elementIds.push(elemId);
+    imported.push([e, elemId]);
+    importedIds.set(e.id, elemId);
+    report.imported(e, 'element', elemId);
     if (segments) walls.set(e.id, { elemId, pathId, segments, name, thickness: shape?.thickness ?? 0.2, storeyId: storeyIdOf(e) });
+  };
+
+  // The classes read first (walls, slabs, roofs, beams, columns, coverings; an Archicad proxy as the class its
+  // classification names, #312). An aggregate with no body of its own (a roof made of slabs) is folded into its parts.
+  const done = new Set();
+  for (const [, e] of entities) {
+    const own = Object.keys(IFC_TO_OEBF_TYPE).find(k => isA(e.type, k, schema));
+    const kind = own ?? (fromArchicad && e.type === 'IFCBUILDINGELEMENTPROXY' ? extras.proxyType(e, e.id) : null);
+    if (!IFC_TO_OEBF_TYPE[kind]) continue;
+    done.add(e.id);
+    const parts = partsOf.get(e.id) ?? [];
+    if (!hasBody(e) && parts.length) {
+      report.folded(e, `its ${parts.length} parts`);
+      continue;
+    }
+    await importElement(e, kind);
   }
 
-  const objectIds = [], symbolIds = [];
+  // Every other element with a body of its own (#298, as ifc_importer._other_elements): footings, stairs, railings,
+  // members, plates, furniture, proxies, terminals... Not a door, window or opening (read with the openings), nor a
+  // class skipped by design, nor an aggregate with no body (folded into its parts), nor a part of an element that has
+  // a body (folded into it). One with no body at all is skipped.
+  const others = [];
+  for (const [, e] of entities) {
+    if (done.has(e.id) || !isA(e.type, 'IfcElement', schema) || HANDLED_LATER.some(c => isA(e.type, c, schema))) continue;
+    const reason = skipReason(e.type, schema);
+    if (reason) { report.skipped(e, reason); continue; }
+    const whole = wholeOf.get(e.id);
+    if (whole && hasBody(whole)) { report.folded(e, `${ifcCase(whole.type)} ${_text(whole.attrs[2]) ?? _text(whole.attrs[0])}`); continue; }
+    if (!hasBody(e)) {
+      const parts = partsOf.get(e.id) ?? [];
+      if (parts.length) report.folded(e, `its ${parts.length} part${parts.length === 1 ? '' : 's'}`);
+      else report.skipped(e, 'it has no body shape');
+      continue;
+    }
+    others.push(e);
+  }
+  for (const e of others) {
+    const sets = psets.get(e.id);
+    const free = FREE_STANDING.some(c => isA(e.type, c, schema));
+    const instance = sets?.OEBF_Element?.Instance;
+    if (free && Number.isInteger(instance) && instance > 1) {
+      report.skipped(e, `instance ${instance} of an arrayed object an OEBF export wrote; the first instance is re-imported`);
+      continue;
+    }
+    if (free) {
+      const objectId = await _importFreeObject(reader, adapter, e, freeSymbols, symbolIds,
+        { idFor, properties, sourceFile, storeyIdOf, schema, name: description(e, sets, e.type) });
+      if (objectId) {
+        objectIds.push(objectId);
+        freeHosts.set(e.id, objectId);
+        report.imported(e, 'object', objectId);
+        continue;
+      }
+    }
+    if (oebfIdOf(sets)) {
+      report.skipped(e, 'an OEBF export wrote it as an object; only doors and windows in openings and '
+        + 'free-standing stairs, ramps, railings and furniture are re-imported');
+      continue;
+    }
+    await importElement(e, null);
+  }
+
   const bundle = _bundleProps(entities, psets, warnings);
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
-    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf });
-  const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, storeys: storeys.list });
+    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, report, importedIds, freeHosts, partsOf });
+  const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, storeys: storeys.list, report });
+  // the parts of an imported element (a wall written as parts, #202) are in it
+  for (const [e, id] of imported) {
+    for (const part of partsOf.get(e.id) ?? []) report.folded(part, `${ifcCase(e.type)} ${oebfIdOf(psets.get(e.id)) ?? _text(e.attrs[0]) ?? id}`);
+  }
+  report.finish(entities);
   // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json)
   if (Object.keys(rebuilt.added).length) {
     await adapter.writeJson('ifc/mapping.json', { ...mapping, property_sets: { ...mapping.property_sets, ...rebuilt.added } });
   }
-  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys: storeys.list, materials, warnings };
+  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys: storeys.list, materials, warnings, report: report.toDict() };
+}
+
+const _text = (v) => (typeof v === 'string' && v ? v : null);
+
+/**
+ * The aggregation of elements (IfcRelAggregates): `partsOf` IFC entity id -> its parts (any product), `wholeOf` part id
+ * -> the element it is a part of (as ifc_importer._parts and _whole).
+ */
+function _aggregates(reader, schema) {
+  const partsOf = new Map(), wholeOf = new Map();
+  for (const [, rel] of reader.entities) {
+    if (rel.type !== 'IFCRELAGGREGATES') continue;
+    const whole = reader.get(rel.attrs[4]);
+    if (!whole) continue;
+    const parts = (rel.attrs[5] ?? []).map(reader.get).filter(Boolean);
+    if (!parts.length) continue;
+    partsOf.set(whole.id, (partsOf.get(whole.id) ?? []).concat(parts));
+    if (isA(whole.type, 'IfcElement', schema)) for (const p of parts) if (!wholeOf.has(p.id)) wholeOf.set(p.id, whole);
+  }
+  return { partsOf, wholeOf };
+}
+
+/** 'IfcStairFlight' -> 'stair-flight'. */
+function _classKind(ifcClass) {
+  return ifcClass.replace(/^Ifc/, '').replace(/(?!^)(?=[A-Z])/g, '-').toLowerCase();
+}
+
+/** Degrees anticlockwise from +X of the product's placement X axis seen from above; 0 when it has none or it is upright. */
+function _planTurn(reader, e) {
+  try {
+    const m = placementMatrix(reader, e.attrs[5]);
+    const [x, y] = [m[0][0], m[1][0]];
+    if (Math.hypot(x, y) < 1e-6) return 0;
+    const turn = Math.round(Math.atan2(y, x) * 180 / Math.PI * 1e4) / 1e4;
+    return Math.abs(turn) < 1e-4 ? 0 : turn + 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * {position {x, y, z}, width, depth, height} of the box that holds world `points` in a plan frame turned by `turnDeg`
+ * (as ifc_importer.free_box): width along the turned X, depth along the turned Y, position the centre of its bottom face.
+ */
+export function freeBox(points, turnDeg) {
+  const r = turnDeg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  let [u0, u1, v0, v1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+  for (const [x, y, z] of points) {
+    const u = x * c + y * s, v = -x * s + y * c;
+    u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+  }
+  const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+  return { position: { x: _r4(uc * c - vc * s), y: _r4(uc * s + vc * c), z: _r4(z0) }, width: u1 - u0, depth: v1 - v0, height: z1 - z0 };
+}
+
+/**
+ * A stair, ramp, railing or piece of furniture as a free-standing Object (#316, as ifc_importer._import_free_object)
+ * with a box Symbol of its own size, read from its body in the product's own plan frame. Returns the object id, or
+ * null when its body gives no box (it is then imported as an element).
+ */
+async function _importFreeObject(reader, adapter, e, symbols, symbolIds, ctx) {
+  let points = null;
+  try { points = allBodyPoints(reader, bodyItems(reader, e)); } catch { /* no box */ }
+  if (!points || points.length < 2) return null;
+  const turn = _planTurn(reader, e);
+  const { position, width, depth, height } = freeBox(points, turn);
+  if (Math.min(width, depth, height) < 1e-3) return null;
+  const ifcClass = ifcCase(e.type);
+  // PredefinedType: attribute 12 of an IFC4 stair flight (after its riser and tread counts), 8 of the others; IFC2X3
+  // has none on these classes (attribute 8 there is a stair's or ramp's ShapeType)
+  const at = e.type === 'IFCSTAIRFLIGHT' ? 12 : 8;
+  const raw = !String(ctx.schema ?? '').startsWith('IFC2X3') ? e.attrs[at]?.value : null;
+  const predefined = typeof raw === 'string' && raw !== 'NOTDEFINED' && raw !== 'USERDEFINED' ? raw : null;
+  const mm = (v) => Math.round(v * 1000);
+  const [w, d, h] = [mm(width), mm(depth), mm(height)];
+  const key = [ifcClass, predefined, w, d, h].join('|');
+  if (!symbols.has(key)) {
+    const kind = _classKind(ifcClass);
+    const taken = new Set(symbols.values());
+    let symbolId = `symbol-imported-${kind}-${w}x${d}x${h}`;
+    if (taken.has(symbolId) && predefined) symbolId += `-${_slugify(predefined)}`;
+    for (let n = 2, base = symbolId; taken.has(symbolId); n++) symbolId = `${base}-${n}`;
+    symbols.set(key, symbolId);
+    await adapter.writeJson(`symbols/${symbolId}.json`, {
+      $schema: 'oebf://schema/0.1/symbol', id: symbolId, type: 'Symbol',
+      description: `Imported ${kind.replace(/-/g, ' ')}, ${w} x ${d} x ${h} mm`,
+      ifc_type: ifcClass,
+      parameters: { width_m: _r4(width), depth_m: _r4(depth), height_m: _r4(height) },
+      geometry_definition: 'box',
+      ...(predefined ? { ifc_predefined_type: predefined } : {}),
+    });
+    symbolIds.push(symbolId);
+  }
+  const name = _text(e.attrs[2]) ?? ctx.name ?? ifcClass;
+  const objectId = await ctx.idFor(e, 'objects', `object-${_slugify(_text(e.attrs[0]) ?? _makeId())}`, `${e.type} ${name}`);
+  await adapter.writeJson(`objects/${objectId}.json`, {
+    $schema: 'oebf://schema/0.1/object', id: objectId, type: 'Object',
+    description: name, ifc_type: ifcClass,
+    symbol_id: symbols.get(key), position, rotation_deg: turn,
+    parameter_overrides: {},
+    parent_group_id: ctx.storeyIdOf(e),
+    properties: ctx.properties(e),
+    provenance: _provenance(ctx.sourceFile, e),
+  });
+  return objectId;
 }
 
 /**
@@ -276,7 +496,8 @@ export function spaceNames(e, oebfId) {
  * this import and against the bundle's spaces. A space whose footprint cannot be read is skipped with a warning; so is
  * one in no storey when the file has none (else it takes the lowest storey). Returns the space ids written.
  */
-async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, storeys }) {
+async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, storeys, report }) {
+  const skip = (e, label, reason) => (report ? report.skipped(e, reason) : warnings.push(`skipped ${label}: ${reason}`));
   const out = [];
   for (const [, e] of reader.entities) {
     if (e.type !== 'IFCSPACE') continue;
@@ -288,14 +509,14 @@ async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, use
     try { ring = e.attrs[6] ? openingRing(reader, e) : null; } catch { /* skipped below */ }
     const seed = ring ? seedInside(ring) : null;
     if (!seed) {
-      warnings.push(`skipped ${label}: its footprint could not be read, so it has no seed point`);
+      skip(e, label, 'its footprint could not be read, so it has no seed point');
       continue;
     }
     let [sx, sy] = [_r4(seed[0]), _r4(seed[1])];
     if (!pointInRing([sx, sy], ring)) [sx, sy] = seed;   // rounding to 0.1 mm must not move it out
     const storeyId = storeyIdOf(e) || storeys[0]?.id;
     if (!storeyId) {
-      warnings.push(`skipped ${label}: it is in no storey`);
+      skip(e, label, 'it is in no storey');
       continue;
     }
     const base = oebfId ?? `space-${_slugify(name) || _slugify(typeof e.attrs[0] === 'string' ? e.attrs[0] : _makeId())}`;
@@ -313,6 +534,7 @@ async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, use
     doc.provenance = _provenance(sourceFile, e);
     await adapter.writeJson(`spaces/${id}.json`, doc);
     out.push(id);
+    report?.imported(e, 'space', id);
   }
   return out;
 }
@@ -392,6 +614,8 @@ async function _writeStoreys(adapter, storeys) {
  * (the filler's class, a door or window, is kept as its ifc_type), and each box a boolean cut out of a wall.
  */
 async function _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds = [], symbolIds = [], ctx) {
+  const report = ctx.report;
+  const skip = (e, reason, detail = null, legacy = null) => (report ? report.skipped(e, reason, detail) : warnings.push(legacy));
   const fillers = new Map();   // opening entity id -> IFC class of what fills it
   const fillerEntities = new Map();   // opening entity id -> the doors and windows that fill it
   const symbols = new Map();   // size key -> symbol id
@@ -414,27 +638,48 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
     doc.provenance = _provenance(ctx.sourceFile, product);
     await adapter.writeJson(`openings/${id}.json`, doc);
     openingIds.push(id);
+    if (product) report?.imported(product, 'opening', id);
   };
   for (const [, e] of reader.entities) {
     if (e.type !== 'IFCRELVOIDSELEMENT') continue;
-    const slab = ctx.slabs?.get(e.attrs[4]?.id);
     const voiding = reader.get(e.attrs[5]);
+    let hostId = e.attrs[4]?.id;
+    const freeId = ctx.freeHosts?.get(hostId);
+    if (freeId && voiding) {   // a recess or sink hole in furniture (#316): the object is a box, so it holds the void
+      report?.folded(voiding, `free-standing object ${freeId} (a box; the void is not cut)`);
+      continue;
+    }
+    if (ctx.importedIds && !ctx.importedIds.has(hostId)) {
+      // a host folded into its parts (a roof made of one slab, #298) lends the cut to its part
+      const inParts = (ctx.partsOf?.get(hostId) ?? []).filter(p => ctx.importedIds.has(p.id));
+      if (inParts.length === 1) hostId = inParts[0].id;
+      else {
+        if (voiding) {
+          const host = reader.entities.get(hostId);
+          skip(voiding, 'the element it cuts was not imported', host ? productLabel(host) : null);
+        }
+        continue;
+      }
+    }
+    const slab = ctx.slabs?.get(hostId);
     if (slab && voiding) {
       for (const filler of fillerEntities.get(voiding.id) ?? []) {
-        warnings.push(`${filler.type} ${typeof filler.attrs[2] === 'string' ? filler.attrs[2] : ''} fills an opening in slab ${slab.slabId}; doors and windows in slabs are not imported yet`);
+        skip(filler, 'it fills an opening in a slab; doors and windows in slabs are not imported yet', `slab ${slab.slabId}`,
+          `${filler.type} ${typeof filler.attrs[2] === 'string' ? filler.attrs[2] : ''} fills an opening in slab ${slab.slabId}; doors and windows in slabs are not imported yet`);
         placedFillers.add(filler.id);
       }
       await _importSlabVoid(reader, adapter, voiding, slab, fillers.get(voiding.id), openingIds, warnings, ctx);
       continue;
     }
-    const wall = walls.get(e.attrs[4]?.id);
+    const wall = walls.get(hostId);
     const opening = voiding;
+    if (opening && !wall && ctx.importedIds) skip(opening, 'the element it cuts could not be read back', ctx.importedIds.get(hostId));
     if (!wall || !opening) continue;
     const label = typeof opening.attrs[2] === 'string' ? opening.attrs[2] : null;
     let placed = null;
     try { const pts = bodyPoints(reader, opening); placed = pts && placeOnPath(pts, wall.segments); } catch { /* skipped below */ }
     if (!placed || placed.width < 1e-3 || placed.height < 1e-3) {
-      warnings.push(`skipped opening ${label ?? opening.attrs[0]}: its shape is not a box the importer can place`);
+      skip(opening, 'its shape is not a box the importer can place', null, `skipped opening ${label ?? opening.attrs[0]}: its shape is not a box the importer can place`);
       continue;
     }
     const baseId = `opening-${_slugify(typeof opening.attrs[0] === 'string' ? opening.attrs[0] : _makeId())}`;
@@ -477,7 +722,8 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
       }
     } catch { /* no host below */ }
     if (!host) {
-      warnings.push(`skipped ${filler.type} ${typeof filler.attrs[2] === 'string' ? filler.attrs[2] : ''}: it is in no opening and stands in no imported wall, so it has no host`);
+      skip(filler, 'it is in no opening and stands in no imported wall, so it has no host', null,
+        `skipped ${filler.type} ${typeof filler.attrs[2] === 'string' ? filler.attrs[2] : ''}: it is in no opening and stands in no imported wall, so it has no host`);
       continue;
     }
     await _writeFiller(reader, adapter, filler, null, host.placed, host.wall, symbols, objectIds, symbolIds, ctx);
@@ -517,16 +763,19 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
     await adapter.writeJson(`paths/${path.id}.json`, path);
     await adapter.writeJson(`openings/${id}.json`, { ...doc, provenance });
     openingIds.push(id);
+    ctx.report?.imported(opening, 'opening', id);
     return;
   }
   let ring = null;
   try { ring = openingRing(reader, opening); } catch { /* warned below */ }
   if (!ring) {
-    warnings.push(`skipped opening ${label ?? opening.attrs[0]} in slab ${slab.slabId}: its plan outline cannot be read`);
+    if (ctx.report) ctx.report.skipped(opening, 'its plan outline in the slab cannot be read', `slab ${slab.slabId}`);
+    else warnings.push(`skipped opening ${label ?? opening.attrs[0]} in slab ${slab.slabId}: its plan outline cannot be read`);
     return;
   }
   await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance);
   openingIds.push(id);
+  ctx.report?.imported(opening, 'opening', id);
 }
 
 /** A slab opening and its closed boundary path, `ring` in world plan metres, written anticlockwise (as ifc_importer._write_slab_opening). */
@@ -589,6 +838,7 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
     provenance: _provenance(ctx.sourceFile, filler),
   });
   objectIds.push(objectId);
+  ctx.report?.imported(filler, 'object', objectId);
   return true;
 }
 
