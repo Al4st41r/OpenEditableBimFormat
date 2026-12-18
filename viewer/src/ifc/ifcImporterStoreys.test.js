@@ -181,3 +181,17 @@ describe('storeys of real files (#299)', () => {
     expect(spatial.storeys.map(s => s.name)).toEqual(['T/FDN', 'Level 1', 'Level 2', 'Roof']);
   });
 });
+
+describe('storey ids recorded by an OEBF export (OEBF_Bundle Levels)', () => {
+  it('reuses the recorded level id when name and elevation match', async () => {
+    const levels = JSON.stringify([{ id: 'storey-ground', name: 'Level 1', elevation: 0.5 }, { id: 'storey-x', name: 'Level 2', elevation: 9 }]);
+    const body = [
+      `#9000=IFCPROPERTYSINGLEVALUE('Levels',$,IFCTEXT('${levels}'),$);`,
+      `#9001=IFCPROPERTYSET('psetx0000000000000001',$,'OEBF_Bundle',$,(#9000));`,
+      `#9002=IFCRELDEFINESBYPROPERTIES('relx0000000000000001',$,$,$,(#1),#9001);`,
+    ].join('\n');
+    const a = memoryAdapter();
+    const { storeys } = await importIfcText(ifc({ storeys: [{ name: 'Level 1', z: 0 }, { name: 'Level 2', z: 3 }], body }), a);
+    expect(storeys.map(s => s.id)).toEqual(['storey-ground', 'storey-level-2']);
+  });
+});

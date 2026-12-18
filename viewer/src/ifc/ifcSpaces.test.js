@@ -143,7 +143,7 @@ describe('browser IFC import of spaces (#302)', () => {
     const space = JSON.parse(target.store.get(SPACE));
     expect(space.name).toBe('Living Room');
     expect(space.properties).toEqual({ number: 'G01' });
-    expect(space.storey_id).toBe('storey-ground-floor');
+    expect(space.storey_id).toBe('storey-gf');
     expect(res.storeys.map((s) => s.id)).toContain(space.storey_id);
     expect(space.provenance).toMatchObject({ format: 'ifc', file: 'rt.ifc', ifc_class: 'IfcSpace' });
     // the model.json the editor writes from the result: the boundary is derived again from the imported walls

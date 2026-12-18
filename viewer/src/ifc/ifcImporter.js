@@ -152,8 +152,9 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     return id;
   };
   // storeys (#299): groups/<id>.json for each, and the storey each product is contained in
+  const bundle = _bundleProps(entities, psets, warnings);
   const spatial = storeyContainment(reader);
-  const storeys = await _writeStoreys(adapter, spatial.storeys);
+  const storeys = await _writeStoreys(adapter, spatial.storeys, bundle.Levels);
   const storeyIdOf = (e) => storeys.byEntity.get(spatial.storeyOf(e.id)) ?? '';
   const walls = new Map();   // IFC entity id -> {elemId, path segments}, for openings
   const slabs = new Map();   // IFC entity id -> {slabId, name}, for slab openings (#258)
@@ -354,7 +355,6 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     await importElement(e, null);
   }
 
-  const bundle = _bundleProps(entities, psets, warnings);
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
     { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, report, importedIds, freeHosts, partsOf });
   const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, storeys: storeys.list, report });
@@ -582,9 +582,26 @@ export function storeyContainment(reader) {
  * already has with the same name and elevation (to 1 mm) is reused, so importing a file again does not repeat its
  * storeys; another file of that id moves the new one to `-2`, `-3`... Returns {list: [{id, name, z_m}], byEntity}.
  */
-async function _writeStoreys(adapter, storeys) {
+async function _writeStoreys(adapter, storeys, levels = []) {
   const list = [], byEntity = new Map(), taken = new Set();
+  // levels an OEBF export recorded (OEBF_Bundle.Levels): a storey of the same name and elevation (1 mm) is that level
+  // again, so a round trip keeps the storey ids (#299). Products in no storey keep an empty parent_group_id.
+  const recorded = (Array.isArray(levels) ? levels : []).filter(lv => lv && typeof lv.id === 'string' && SLUG.test(lv.id) && typeof lv.elevation === 'number');
+  const matched = new Set();
   for (const s of storeys) {
+    const lv = recorded.find(l => !matched.has(l.id) && (l.name ?? l.id) === s.name && Math.abs(l.elevation - s.z_m) < 1e-3);
+    if (lv) {
+      matched.add(lv.id);
+      let g = null;
+      try { g = await adapter.readJson(`groups/${lv.id}.json`); } catch { /* free */ }
+      if (!g) await adapter.writeJson(`groups/${lv.id}.json`, {
+        $schema: 'oebf://schema/0.1/group', id: lv.id, type: 'Group', description: s.name, ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m,
+      });
+      taken.add(lv.id);
+      byEntity.set(s.entity.id, lv.id);
+      list.push({ id: lv.id, name: s.name, z_m: s.z_m });
+      continue;
+    }
     const base = `storey-${_slugify(s.name) || 'unnamed'}`;
     let id = base;
     for (let n = 2; ; n++) {
@@ -740,7 +757,7 @@ function _bundleProps(entities, psets, warnings) {
   const project = [...entities.values()].find(e => e.type === 'IFCPROJECT');
   const props = (project && psets.get(project.id)?.OEBF_Bundle) ?? {};
   const out = {};
-  for (const key of ['Openings', 'Paths']) {
+  for (const key of ['Openings', 'Paths', 'Levels']) {
     if (typeof props[key] !== 'string' || !props[key]) continue;
     try { out[key] = JSON.parse(props[key]); } catch { warnings.push(`OEBF_Bundle.${key} is not valid JSON; ignored`); }
   }
