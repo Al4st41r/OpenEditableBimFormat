@@ -13,7 +13,7 @@ Read this before editing any file in this bundle. Every 3D element sweeps a
 | Path | `paths/path-{id}.json` | `id` `type:"Path"` `closed` `segments[]` |
 | Profile | `profiles/profile-{id}.json` | `id` `type:"Profile"` `svg_file` `origin` `alignment` `assembly[]` |
 | Element | `elements/element-{id}.json` | `id` `type:"Element"` `ifc_type` `path_id` `profile_id` `sweep_mode` `cap_start` `cap_end` `parent_group_id` |
-| Object | `objects/object-{id}.json` | `id` `type:"Object"` `symbol_id` `host_element_id` `path_id` `path_position` `parent_group_id` |
+| Object | `objects/object-{id}.json` | `id` `type:"Object"` `symbol_id` `parent_group_id`, then `host_element_id` `path_id` `path_position`, or free-standing `position{x,y,z}` |
 | Opening | `openings/opening-{id}.json` | `id` `type:"Opening"` `host_element_id`, then in a wall `path_id` `path_position` `width_m` `height_m`, or in a slab `boundary_path_id` |
 | Space | `spaces/space-{id}.json` | `id` `type:"Space"` `name` `storey_id` `seed{x,y}` (the boundary and areas are derived, never stored) |
 | Junction | `junctions/junction-{id}.json` | `id` `type:"Junction"` `elements[]` `rule` `priority[]` (optional: `detail_id` `location` `detail_overrides` `detail_mirrored`) |
@@ -437,6 +437,29 @@ they are not listed in `model.json`.
 An array is limited to 500 instances. The IFC export writes one element per instance, sharing one
 material set whose constituents are the parts. An Object in an opening ignores `base_height_m` and
 rests on the sill.
+
+**Free-standing objects.** A stair, a railing or a piece of furniture has no host wall. Give it
+`position` in place of `host_element_id`, `path_id` and `path_position`: the centre of the bottom of
+its symbol, in model coordinates (`z` is absolute, so leave out `base_height_m`). `rotation_deg`
+turns it about Z, anticlockwise seen from above; at 0 the symbol's width runs along +X and its
+depth along +Y. A free-standing object cannot name an `opening_id`, and its `array` repeats along
+its turned width. Register it in `objects[]` and its storey's `children[]` as any other object.
+
+```json
+{
+  "$schema": "oebf://schema/0.1/object",
+  "id": "object-kitchen-table",
+  "type": "Object",
+  "description": "Kitchen table, 1200 x 800 mm",
+  "ifc_type": "IfcFurniture",
+  "symbol_id": "symbol-table-1200x800",
+  "position": { "x": 2.4, "y": 3.1, "z": 0.0 },
+  "rotation_deg": 90,
+  "parameter_overrides": {},
+  "parent_group_id": "storey-gf",
+  "properties": {}
+}
+```
 
 ---
 
@@ -1073,7 +1096,8 @@ sill read from its box), and the `IfcDoor` or `IfcWindow` that fills it becomes 
 `Opening` with a closed boundary path read from its extruded outline, and a vertical extrusion
 subtracted from a slab's body by a boolean becomes one too. A door or window in no opening hangs on the wall it stands in, as an
 `Object` with `base_height_m` and no `opening_id`; one that stands in no imported wall is
-skipped with a warning. A clip bounded by a prism that is not upright, a sloping clip that
+skipped with a warning. Stairs, stair flights, ramps, railings and furniture become free-standing
+`Object`s with a box `Symbol` of their own size, turned to the product's placement. A clip bounded by a prism that is not upright, a sloping clip that
 removes the bottom, and shapes the import cannot read, are left out with a warning. Geometry edited in another tool is not read back when the OEBF record is present; the
 import says when an element was moved there.
 

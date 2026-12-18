@@ -82,7 +82,8 @@ DESCRIPTIONS = {
     "openings": "Openings listed in model.json. host_type is 'element' (a wall opening: area width x height, x/y/z "
                 "the point at path_position along its path, z at the sill) or 'slab' (area of the outline, x/y its "
                 "centroid). Doors and windows by ifc_type.",
-    "objects": "Objects listed in model.json: x/y/z at path_position along path_id (plus base_height_m), count from "
+    "objects": "Objects listed in model.json: x/y/z at path_position along path_id (plus base_height_m) for a hosted "
+               "object, its position (the centre of its base) for a free-standing one, count from "
                "its array (count_along x count_up), volume from its symbol's box and cylinder parts.",
     "arrays": "Arrays listed in model.json: path length, instance count and the volume of the source symbol's parts.",
     "junctions": "Junctions listed in model.json, with the number of elements they join.",
@@ -817,12 +818,12 @@ class _Builder:
         n = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 1
         row["count"] = n(arr.get("count_along")) * n(arr.get("count_up"))
         pts = self.points.get(o.get("path_id"))
-        if pts and _num(o.get("path_position")):
+        if isinstance(o.get("position"), dict):   # a free-standing object (#316): its position, z absolute
+            row.update({k: o["position"].get(k) if _num(o["position"].get(k)) else None for k in "xyz"})
+        elif pts and _num(o.get("path_position")):
             p, _ = point_at(pts, o["path_position"])
             base = o.get("base_height_m") if _num(o.get("base_height_m")) else 0.0
             row.update({"x": p[0], "y": p[1], "z": p[2] + base})
-        elif isinstance(o.get("position"), dict):
-            row.update({k: o["position"].get(k) if _num(o["position"].get(k)) else None for k in "xyz"})
         symbol = self.b.data["symbols"].get(o.get("symbol_id"))
         if symbol is None:
             self.notes.append(f"{oid}: symbol {o.get('symbol_id')} not found; no quantities")

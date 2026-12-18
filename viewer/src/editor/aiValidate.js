@@ -409,8 +409,10 @@ export async function validateBundle(reader, { rules = true } = {}) {
       add('array-too-large', rel, 'an array of more than 500 instances; use a smaller grid or an Array along a path', '/array');
     }
     if (!has(entities.symbols, o.symbol_id)) add('symbol-missing', rel, `symbol "${py(o.symbol_id)}" does not exist`, '/symbol_id');
-    if (!has(elements, o.host_element_id)) add('element-missing', rel, `host element "${py(o.host_element_id)}" does not exist`, '/host_element_id');
-    if (!has(paths, o.path_id)) add('path-missing', rel, `path "${py(o.path_id)}" does not exist`, '/path_id');
+    if (!('position' in o)) {   // a hosted object; a free-standing one (#316) names a position and no host or path
+      if (!has(elements, o.host_element_id)) add('element-missing', rel, `host element "${py(o.host_element_id)}" does not exist`, '/host_element_id');
+      if (!has(paths, o.path_id)) add('path-missing', rel, `path "${py(o.path_id)}" does not exist`, '/path_id');
+    }
     if (o.opening_id && !has(entities.openings, o.opening_id)) add('opening-missing', rel, `opening "${o.opening_id}" does not exist`, '/opening_id');
   }
   for (const [gid, g] of Object.entries(entities.groups)) {

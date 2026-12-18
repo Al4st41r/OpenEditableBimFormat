@@ -91,7 +91,7 @@ def test_a_shared_fixture_imports_as_expected(tmp_path, name):
         assert sorted({layer["material_id"] for layer in profile["assembly"]}) == want["materials"]
         if "openings" in want:
             openings = [json.loads(f.read_text()) for f in sorted((out / "openings").glob("*.json"))]
-            openings = sorted((o for o in openings if o["host_element_id"] == element["id"]), key=lambda o: o["path_position"])
+            openings = sorted((o for o in openings if o.get("host_element_id") == element["id"]), key=lambda o: o["path_position"])
             assert [(o["path_position"], o["width_m"], o["height_m"], o["sill_height_m"]) for o in openings] == pytest.approx(
                 [(o["path_position"], o["width_m"], o["height_m"], o["sill_height_m"]) for o in want["openings"]], abs=1e-3)
     for element, _, _ in rows:
@@ -99,7 +99,7 @@ def test_a_shared_fixture_imports_as_expected(tmp_path, name):
         if wants is None:
             continue
         objects = [json.loads(f.read_text()) for f in sorted((out / "objects").glob("*.json"))]
-        objects = sorted((o for o in objects if o["host_element_id"] == element["id"]), key=lambda o: o["ifc_type"])
+        objects = sorted((o for o in objects if o.get("host_element_id") == element["id"]), key=lambda o: o["ifc_type"])
         assert len(objects) == len(wants)
         for obj, want in zip(objects, sorted(wants, key=lambda o: o["ifc_type"])):
             symbol = json.loads((out / "symbols" / f"{obj['symbol_id']}.json").read_text())

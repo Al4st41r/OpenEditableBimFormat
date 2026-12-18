@@ -253,28 +253,47 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // As ifc_openings.export_openings_and_objects: each instance placed along its path (at its opening's centre and
   // sill when it fills one) with its symbol's parts as its body, an OEBF_Element set (with Instance, 1-based, for an
   // array of more than one) and its parts' materials as a constituent set; the first instance fills the opening.
+  // A free-standing object (#316) has no path: each instance stands at its position, the array running along the
+  // turned width (cos r, sin r) and up, with its local x along that direction.
   for (const objectId of (model.objects ?? [])) {
     const obj = await readOptional(adapter, `objects/${objectId}.json`);
     if (!obj) continue;
+    const free = isObj(obj.position);
     const symbol = await readOptional(adapter, `symbols/${obj.symbol_id}.json`);
-    const path = await readOptional(adapter, `paths/${obj.path_id}.json`);
-    if (!symbol || !path) {
+    const path = free ? null : await readOptional(adapter, `paths/${obj.path_id}.json`);
+    if (!symbol || (!free && !path)) {
       console.warn(`IFC export: skipping object ${objectId}: its symbol or path is missing`);
       continue;
     }
     const parts = symbolParts(symbol, obj.parameter_overrides);
-    const opening = obj.opening_id ? await readOptional(adapter, `openings/${obj.opening_id}.json`) : null;
-    const hostElement = obj.host_element_id ? await readOptional(adapter, `elements/${obj.host_element_id}.json`) : null;
-    const across = hostElement ? (await wallAcross(adapter, hostElement))[1] : 0;
-    const baseZ = opening ? (opening.sill_height_m ?? 0) : (obj.base_height_m ?? 0);
-    const along0 = opening ? opening.path_position + opening.width_m / 2 : obj.path_position;
-    if (!isNum(along0)) {
-      console.warn(`IFC export: skipping object ${objectId}: it has no path_position`);
-      continue;
-    }
     const grid = obj.array ?? {};
     const nAlong = Math.trunc(grid.count_along ?? 1), nUp = Math.trunc(grid.count_up ?? 1);
     const stepAlong = Number(grid.spacing_along_m ?? 0), stepUp = Number(grid.spacing_up_m ?? 0);
+    let across = 0, instanceAt;   // instanceAt(i, j) -> [point, tangent] or null
+    if (free) {
+      const { x = 0, y = 0, z = 0 } = obj.position;
+      if (![x, y, z].every(isNum)) {
+        console.warn(`IFC export: skipping object ${objectId}: its position is not three numbers`);
+        continue;
+      }
+      const r = (Number(obj.rotation_deg ?? 0) * Math.PI) / 180;
+      const ux = Math.cos(r), uy = Math.sin(r);
+      instanceAt = (i, j) => [[x + i * stepAlong * ux, y + i * stepAlong * uy, z + j * stepUp], [ux, uy]];
+    } else {
+      const opening = obj.opening_id ? await readOptional(adapter, `openings/${obj.opening_id}.json`) : null;
+      const hostElement = obj.host_element_id ? await readOptional(adapter, `elements/${obj.host_element_id}.json`) : null;
+      across = hostElement ? (await wallAcross(adapter, hostElement))[1] : 0;
+      const baseZ = opening ? (opening.sill_height_m ?? 0) : (obj.base_height_m ?? 0);
+      const along0 = opening ? opening.path_position + opening.width_m / 2 : obj.path_position;
+      if (!isNum(along0)) {
+        console.warn(`IFC export: skipping object ${objectId}: it has no path_position`);
+        continue;
+      }
+      instanceAt = (i, j) => {
+        const c = pointAlong(path, along0 + i * stepAlong);
+        return c ? [[c[0], c[1], c[2] + baseZ + j * stepUp], [c[3], c[4]]] : null;
+      };
+    }
     const ifcClass = mappedClass(mapping, obj.ifc_type || symbol.ifc_type || 'IfcBuildingElementProxy');
     const many = nAlong * nUp > 1;
     const name = obj.description ?? objectId;
@@ -284,10 +303,10 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
     for (let j = 0; j < nUp; j++) {
       for (let i = 0; i < nAlong; i++) {
         n += 1;
-        const c = pointAlong(path, along0 + i * stepAlong);
-        if (!c) continue;
-        const id = gen.placedProduct(ifcClass, name + (many ? ` (${n} of ${nAlong * nUp})` : ''), [c[0], c[1], c[2] + baseZ + j * stepUp],
-          [c[3], c[4]], across, parts, ctxId, symbol.ifc_predefined_type, n === 1 ? obj : null);
+        const at = instanceAt(i, j);
+        if (!at) continue;
+        const id = gen.placedProduct(ifcClass, name + (many ? ` (${n} of ${nAlong * nUp})` : ''), at[0],
+          at[1], across, parts, ctxId, symbol.ifc_predefined_type, n === 1 ? obj : null);
         gen.propertySet(id, 'OEBF_Element', { OebfId: objectId, ...(many ? { Instance: n } : {}) });
         archicad(id, ifcClass, obj.properties);
         contained.get(storeyOf(obj, objectId)).push(id);

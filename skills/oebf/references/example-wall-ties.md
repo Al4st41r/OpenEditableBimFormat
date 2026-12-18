@@ -57,3 +57,26 @@ they are not listed in `model.json`.
 An array is limited to 500 instances. The IFC export writes one element per instance, sharing one
 material set whose constituents are the parts. An Object in an opening ignores `base_height_m` and
 rests on the sill.
+
+**Free-standing objects.** A stair, a railing or a piece of furniture has no host wall. Give it
+`position` in place of `host_element_id`, `path_id` and `path_position`: the centre of the bottom of
+its symbol, in model coordinates (`z` is absolute, so leave out `base_height_m`). `rotation_deg`
+turns it about Z, anticlockwise seen from above; at 0 the symbol's width runs along +X and its
+depth along +Y. A free-standing object cannot name an `opening_id`, and its `array` repeats along
+its turned width. Register it in `objects[]` and its storey's `children[]` as any other object.
+
+```json
+{
+  "$schema": "oebf://schema/0.1/object",
+  "id": "object-kitchen-table",
+  "type": "Object",
+  "description": "Kitchen table, 1200 x 800 mm",
+  "ifc_type": "IfcFurniture",
+  "symbol_id": "symbol-table-1200x800",
+  "position": { "x": 2.4, "y": 3.1, "z": 0.0 },
+  "rotation_deg": 90,
+  "parameter_overrides": {},
+  "parent_group_id": "storey-gf",
+  "properties": {}
+}
+```

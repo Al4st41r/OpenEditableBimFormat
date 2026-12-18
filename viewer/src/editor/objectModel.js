@@ -3,6 +3,8 @@
  *
  * An Object stands at `path_position` metres along its host wall's path, `base_height_m` above it, and may repeat
  * in a grid: `count_along` across the wall's length at `spacing_along_m`, `count_up` rows at `spacing_up_m`.
+ * A free-standing Object (#316) has no host: it stands at `position` {x, y, z}, turned `rotation_deg` about Z, and
+ * its grid runs along the turned width.
  * No DOM, so it is unit-testable.
  */
 
@@ -66,6 +68,73 @@ export function newObject({ id, symbolId, symbol, hostId, pathId, parentGroupId,
   const grid = normaliseArray(array);
   if (grid) entity.array = grid;
   return entity;
+}
+
+/** A free `object-<symbol>[-n]` id for a free-standing object. */
+export function nextFreeObjectId(existingIds, symbolId) {
+  const base = `object-${slug(symbolId).replace(/^symbol-/, '')}`;
+  const taken = new Set(existingIds ?? []);
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+/**
+ * A new free-standing Object entity (#316): a position instead of a host wall, path and path_position.
+ * @param {{ id: string, symbolId: string, symbol: object, parentGroupId: string,
+ *   position: { x: number, y: number, z: number }, rotationDeg?: number, array?: object }} args
+ */
+export function newFreeObject({ id, symbolId, symbol, parentGroupId, position, rotationDeg = 0, array }) {
+  const entity = {
+    $schema: 'oebf://schema/0.1/object', id, type: 'Object',
+    description: (symbol?.description ?? symbolId).split(/[:.]/)[0].trim().slice(0, 80) || symbolId,
+    ifc_type: symbol?.ifc_type ?? 'IfcBuildingElementProxy',
+    symbol_id: symbolId,
+    position: { x: round(position.x), y: round(position.y), z: round(position.z) },
+    parameter_overrides: {}, parent_group_id: parentGroupId, properties: {},
+  };
+  if (rotationDeg) entity.rotation_deg = round(rotationDeg);
+  const grid = normaliseArray(array);
+  if (grid) entity.array = grid;
+  return entity;
+}
+
+/** The fields of a free-standing object in the properties panel: its position and turn. */
+export function freeObjectFieldSpecs() {
+  return [
+    { key: 'description', label: 'Description', kind: 'text' },
+    { key: 'position_x', label: 'X', kind: 'length', hint: 'Centre of the bottom of the symbol, model coordinates' },
+    { key: 'position_y', label: 'Y', kind: 'length', hint: 'Centre of the bottom of the symbol, model coordinates' },
+    { key: 'position_z', label: 'Z', kind: 'length', hint: 'Height of the bottom of the symbol (absolute, not above a storey)' },
+    { key: 'rotation_deg', label: 'Rotation (°)', kind: 'number', hint: 'About Z, anticlockwise seen from above; 0 runs the width along +X' },
+  ];
+}
+
+/** The flat values those fields show. */
+export function freeObjectFieldView(object) {
+  return {
+    description: object?.description ?? '',
+    position_x: object?.position?.x ?? 0,
+    position_y: object?.position?.y ?? 0,
+    position_z: object?.position?.z ?? 0,
+    rotation_deg: object?.rotation_deg ?? 0,
+  };
+}
+
+/** A copy of a free-standing object with one field set; a rotation of 0 is left out (the default). */
+export function applyFreeObjectField(object, key, value) {
+  const axis = { position_x: 'x', position_y: 'y', position_z: 'z' }[key];
+  if (axis) {
+    const position = { x: object.position?.x ?? 0, y: object.position?.y ?? 0, z: object.position?.z ?? 0 };
+    position[axis] = round(value);
+    return { ...object, position };
+  }
+  if (key === 'rotation_deg') {
+    const { rotation_deg: _old, ...rest } = object;
+    const deg = round(((value % 360) + 360) % 360);
+    return deg ? { ...rest, rotation_deg: deg } : rest;
+  }
+  return { ...object, [key]: value };
 }
 
 const withChild = (node, groupId, id) => {

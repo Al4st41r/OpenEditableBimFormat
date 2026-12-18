@@ -61,7 +61,7 @@ Load a reference file only when the task needs it.
 | Path | `paths/path-{id}.json` | `id` `type:"Path"` `closed` `segments[]` |
 | Profile | `profiles/profile-{id}.json` | `id` `type:"Profile"` `svg_file` `origin` `alignment` `assembly[]` |
 | Element | `elements/element-{id}.json` | `id` `type:"Element"` `ifc_type` `path_id` `profile_id` `sweep_mode` `cap_start` `cap_end` `parent_group_id` |
-| Object | `objects/object-{id}.json` | `id` `type:"Object"` `symbol_id` `host_element_id` `path_id` `path_position` `parent_group_id` |
+| Object | `objects/object-{id}.json` | `id` `type:"Object"` `symbol_id` `parent_group_id`, then `host_element_id` `path_id` `path_position`, or free-standing `position{x,y,z}` |
 | Opening | `openings/opening-{id}.json` | `id` `type:"Opening"` `host_element_id`, then in a wall `path_id` `path_position` `width_m` `height_m`, or in a slab `boundary_path_id` |
 | Space | `spaces/space-{id}.json` | `id` `type:"Space"` `name` `storey_id` `seed{x,y}` (the boundary and areas are derived, never stored) |
 | Junction | `junctions/junction-{id}.json` | `id` `type:"Junction"` `elements[]` `rule` `priority[]` (optional: `detail_id` `location` `detail_overrides` `detail_mirrored`) |

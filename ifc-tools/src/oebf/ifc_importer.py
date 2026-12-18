@@ -68,6 +68,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     # every other element with a body of its own: footings, stairs, railings, members, plates, furniture... (#298)
     groups_of_work += [(None, None, [e for e in _other_elements(model, done, report)])]
     used_element_ids, seen = set(), set()
+    free_objects, free_symbols, free_hosts = [], {}, {}   # free-standing objects (#316), their box symbols, IFC id -> object id
     for ifc_type, group_type, entities in groups_of_work:
         for entity in entities:
             if entity.id() in seen:   # by_type("IfcWall") also returns each IfcWallStandardCase
@@ -82,9 +83,20 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             elif ifc_type is not None and not _has_body(entity) and _parts(entity):
                 report.folded(entity, f"its {len(_parts(entity))} parts")   # a roof made of slabs, say
                 continue
+            elif ifc_type is None and _is_free_standing(entity) and _array_instance(entity) > 1:
+                report.skipped(entity, f"instance {_array_instance(entity)} of an arrayed object an OEBF export wrote; "
+                                       "the first instance is re-imported")
+                continue
+            elif ifc_type is None and _is_free_standing(entity) and _import_free_object(
+                    entity, element_id, storeys.of(entity), out_dir, rebuilt, free_symbols, source_file):
+                free_objects.append(element_id)
+                free_hosts[entity.id()] = element_id
+                groups.setdefault(storeys.of(entity), []).append(element_id)
+                report.imported(entity, "object", element_id)
+                continue
             elif ifc_type is None and _oebf_id(entity):
-                report.skipped(entity, "an OEBF export wrote it as an object; only doors and windows in openings are "
-                                       "re-imported")
+                report.skipped(entity, "an OEBF export wrote it as an object; only doors and windows in openings and "
+                                       "free-standing stairs, ramps, railings and furniture are re-imported")
                 continue
             elif _as_slab(entity, oebf_type) and _process_slab(entity, element_id, storeys.of(entity), out_dir, rebuilt,
                                                                source_file, slab_cuts):
@@ -106,7 +118,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
 
     junctions = _restore_junctions(imported, out_dir)
     openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file,
-                                         bundle, slab_cuts)
+                                         bundle, slab_cuts, used_ids=set(free_objects), free_hosts=free_hosts)
+    objects = free_objects + objects
 
     spaces = _import_spaces(model, storeys, out_dir, used_element_ids, groups, source_file)
 
@@ -164,6 +177,104 @@ def _other_elements(model, done, report):
             continue
         out.append(entity)
     return out
+
+
+# Products that stand free of any wall (#316): imported as free-standing Objects with a box Symbol of their size
+_FREE_STANDING = ("IfcStair", "IfcStairFlight", "IfcRamp", "IfcRampFlight", "IfcRailing", "IfcFurnishingElement")
+
+
+def _is_free_standing(entity) -> bool:
+    return any(entity.is_a(c) for c in _FREE_STANDING)
+
+
+def _array_instance(entity) -> int:
+    """The instance number an OEBF export gave one of an arrayed object's IFC products (OEBF_Element.Instance), else 1."""
+    value = (_psets(entity).get("OEBF_Element") or {}).get("Instance")
+    return value if isinstance(value, int) and not isinstance(value, bool) else 1
+
+
+def _plan_turn(entity) -> float:
+    """Degrees anticlockwise from +X of the product's ObjectPlacement X axis seen from above; 0 when it has none or
+    its X axis is upright."""
+    try:
+        m = ifcopenshell.util.placement.get_local_placement(entity.ObjectPlacement)
+        x, y = float(m[0][0]), float(m[1][0])
+        if math.hypot(x, y) < 1e-6:
+            return 0.0
+        turn = math.degrees(math.atan2(y, x))
+        turn = round(turn, 4) + 0.0
+        return 0.0 if abs(turn) < 1e-4 else turn
+    except Exception:
+        return 0.0
+
+
+def free_box(points, turn_deg):
+    """(position {x, y, z}, width, depth, height) of the box that holds world `points` in a plan frame turned by
+    `turn_deg`: width along the turned X, depth along the turned Y; position the centre of its bottom face."""
+    r = math.radians(turn_deg)
+    c, s = math.cos(r), math.sin(r)
+    pts = np.asarray(points, dtype=float)
+    u = pts[:, 0] * c + pts[:, 1] * s
+    v = -pts[:, 0] * s + pts[:, 1] * c
+    uc, vc = (u.min() + u.max()) / 2, (v.min() + v.max()) / 2
+    position = {"x": round(float(uc * c - vc * s), 4), "y": round(float(uc * s + vc * c), 4),
+                "z": round(float(pts[:, 2].min()), 4)}
+    return position, float(u.max() - u.min()), float(v.max() - v.min()), float(pts[:, 2].max() - pts[:, 2].min())
+
+
+def _class_kind(ifc_class: str) -> str:
+    """'IfcStairFlight' -> 'stair-flight'."""
+    return re.sub(r"(?<!^)(?=[A-Z])", "-", ifc_class[3:] if ifc_class.startswith("Ifc") else ifc_class).lower()
+
+
+def _import_free_object(entity, object_id, group_id, out_dir, rebuilt, symbols, source_file=None):
+    """A stair, ramp, railing or piece of furniture as a free-standing Object (#316) with a box Symbol of its own size,
+    the box read from its body in the product's own plan frame. Returns the object id, or None when its body gives
+    no box (it is then imported as an element)."""
+    points = shapes.mesh_points(entity)   # the whole body: a stair flight or a table is often several solids
+    if points is None:
+        points = rebuild.solid_points(entity)
+    if points is None or len(points) < 2:
+        return None
+    turn = _plan_turn(entity)
+    position, width, depth, height = free_box(points, turn)
+    if min(width, depth, height) < 1e-3:
+        return None
+    ifc_class = entity.is_a()
+    predefined = getattr(entity, "PredefinedType", None)
+    predefined = predefined if predefined and predefined not in ("NOTDEFINED", "USERDEFINED") else None
+    w, d, h = (int(round(v * 1000)) for v in (width, depth, height))
+    key = (ifc_class, predefined, w, d, h)
+    if key not in symbols:
+        kind = _class_kind(ifc_class)
+        symbol_id = f"symbol-imported-{kind}-{w}x{d}x{h}"
+        taken = set(symbols.values())
+        if symbol_id in taken and predefined:
+            symbol_id += f"-{_slugify(predefined)}"
+        symbol_id = _fresh(symbol_id, taken)
+        symbols[key] = symbol_id
+        sym = {
+            "$schema": "oebf://schema/0.1/symbol", "id": symbol_id, "type": "Symbol",
+            "description": f"Imported {kind.replace('-', ' ')}, {w} x {d} x {h} mm",
+            "ifc_type": ifc_class,
+            "parameters": {"width_m": round(width, 4), "depth_m": round(depth, 4), "height_m": round(height, 4)},
+            "geometry_definition": "box",
+        }
+        if predefined:
+            sym["ifc_predefined_type"] = predefined
+        (out_dir / "symbols").mkdir(exist_ok=True)
+        (out_dir / "symbols" / f"{symbol_id}.json").write_text(json.dumps(sym, indent=2))
+    doc = {
+        "$schema": "oebf://schema/0.1/object", "id": object_id, "type": "Object",
+        "description": entity.Name or ifc_class, "ifc_type": ifc_class,
+        "symbol_id": symbols[key], "position": position, "rotation_deg": turn,
+        "parameter_overrides": {},
+        "parent_group_id": group_id,
+        "properties": {"imported_from_ifc": True, **(rebuilt.properties(entity) if rebuilt else {})},
+        **({"provenance": _provenance(entity, source_file)} if source_file else {}),
+    }
+    (out_dir / "objects" / f"{object_id}.json").write_text(json.dumps(doc, indent=2))
+    return object_id
 
 
 def _parts(entity) -> list:
@@ -1245,17 +1356,24 @@ def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file):
 
 
 def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None, source_file=None,
-                     bundle=None, slab_cuts=None):
+                     bundle=None, slab_cuts=None, used_ids=None, free_hosts=None):
     """Openings cut in imported walls and slabs become Opening entities; the doors and windows that fill wall openings
     become Objects.
 
     An opening is read from an IfcRelVoidsElement or from a solid a boolean cut out of the host's body: a box on a wall,
     an upright outline through a slab (#258). A slab opening an OEBF export recorded in OEBF_Bundle is restored as
     written. A door or window that is in no opening is hung on the wall it stands in, without an opening; one that
-    stands in no imported wall has no host and is skipped with a warning. Returns (opening ids, object ids)."""
+    stands in no imported wall has no host and is skipped with a warning. An opening in a free-standing object
+    (`free_hosts`, IFC entity id -> object id, #316) is folded into it. Returns (opening ids, object ids)."""
     host_id = {e.id(): eid for eid, e in imported.items()}
-    openings, objects, symbols, placed_fillers, used_ids = [], [], {}, set(), set()
+    openings, objects, symbols, placed_fillers = [], [], {}, set()
+    used_ids = set(used_ids or ())   # ids taken already (free-standing objects, #316)
     for rel in model.by_type("IfcRelVoidsElement"):
+        free_id = (free_hosts or {}).get(rel.RelatingBuildingElement.id())
+        if free_id is not None:   # a recess or sink hole in furniture (#316): the object is a box, so it holds the void
+            if getattr(source_file, "report", None) is not None:
+                source_file.report.folded(rel.RelatedOpeningElement, f"free-standing object {free_id} (a box; the void is not cut)")
+            continue
         wall_id = host_id.get(rel.RelatingBuildingElement.id())
         if wall_id is None:   # a host folded into its parts (a roof made of one slab, #298) lends the cut to its part
             in_parts = {host_id[p.id()] for p in _parts(rel.RelatingBuildingElement) if p.id() in host_id}

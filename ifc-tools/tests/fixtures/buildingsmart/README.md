@@ -31,7 +31,7 @@ From the buildingSMART IFC import certification minimal test set:
 - "Object type, occurrence and their properties ... Check that each object retains its original unique identifier (GUID) from the IFC source file." Met for the GUID: every imported entity carries `provenance.global_id` and `provenance.ifc_class`. The tests check this for every imported product.
 - "Spatial breakdown": "Confirm the correct hierarchy for spatial containers (for example, in the Simple-Scene example data: Project > Site > Building > Storey)." Met: the storey survives with its name and elevation as a storey group under Project > Site > Building, and holds the elements it contains. Products these files place directly in the IfcSite (the roof, the geo-reference proxies) go in the default storey `storey-imported`. Tests: `test_ifc_storeys_299.py`.
 - "Spaces: Ensure spatial elements like IfcSpace are imported and correctly placed in the model structure." Met for IfcSpace (#302): each becomes a Space on the storey that aggregates it, with its name, number and a seed point inside its footprint; its boundary is derived from the walls, not stored. IfcSpatialZone is still reported as skipped (#300).
-- "Models import" and "General visual geometry check": Partial. Products are now imported rather than dropped, but many become a box of their plan bounding box.
+- "Models import" and "General visual geometry check": Partial. Products are now imported rather than dropped, but many become a box of their plan bounding box. Stairs, ramps, railings and furniture become free-standing Objects (#316): a box Symbol of their size, placed and turned as the product is.
 
 ## What each class became on import
 
@@ -39,14 +39,14 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 
 ### ifc2x3-Building-Architecture.ifc
 
-19 products: 12 imported, 4 folded, 3 skipped.
+19 products: 14 imported, 4 folded, 1 skipped.
 
 | IFC class | Found | Result |
 |---|---|---|
 | IfcBuilding | 1 | 1 folded: the bundle's building |
 | IfcBuildingElementProxy | 5 | 4 element, 1 skipped (it has no body shape) |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
-| IfcFurnishingElement | 1 | 1 element |
+| IfcFurnishingElement | 1 | 1 object |
 | IfcRoof | 1 | 1 folded: its 2 parts |
 | IfcSite | 1 | 1 folded: the bundle's building |
 | IfcSlab | 3 | 3 element |
@@ -83,7 +83,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 
 ### ifc4-Building-Architecture.ifc
 
-20 products: 11 imported, 5 folded, 4 skipped.
+20 products: 13 imported, 5 folded, 2 skipped.
 
 | IFC class | Found | Result |
 |---|---|---|
@@ -91,7 +91,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcBuildingElementProxy | 3 | 3 element |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
-| IfcFurniture | 1 | 1 element |
+| IfcFurniture | 1 | 1 object |
 | IfcRoof | 1 | 1 folded: its 2 parts |
 | IfcSite | 2 | 2 folded: the bundle's building |
 | IfcSlab | 3 | 3 element |
@@ -132,7 +132,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 
 ### ifc4x3-Building-Architecture.ifc
 
-20 products: 11 imported, 5 folded, 4 skipped.
+20 products: 13 imported, 5 folded, 2 skipped.
 
 | IFC class | Found | Result |
 |---|---|---|
@@ -141,7 +141,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
 | IfcEarthworksFill | 1 | 1 element |
-| IfcFurniture | 1 | 1 element |
+| IfcFurniture | 1 | 1 object |
 | IfcRoof | 1 | 1 folded: its 2 parts |
 | IfcSite | 2 | 2 folded: the bundle's building |
 | IfcSlab | 3 | 3 element |
@@ -179,6 +179,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcRoof | 1 | 1 folded: its 8 parts |
 | IfcSite | 2 | 2 folded: the bundle's building |
 | IfcWall | 4 | 4 element |
+
 ## Local-only test files
 
 The tests also use four files from https://github.com/youshengCode/IfcSampleFiles at commit `7e6927982d7e57b29409bb631ef93d6770ef0665`. That repository has no licence, so the files must not be committed. The folder `ifc-tools/tests/fixtures/unlicensed/` is in `.gitignore`. Tests that need these files are skipped when they are absent. Set `OEBF_IFC_SAMPLES` to use another folder.

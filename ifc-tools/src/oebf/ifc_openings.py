@@ -3,7 +3,7 @@
 An Opening cuts its host wall or slab (IfcOpeningElement + IfcRelVoidsElement): a box in a wall, or a slab's
 boundary path extruded through its depth (#258). An Object whose
 `opening_id` names an opening fills it (IfcRelFillsElement); one without sits where its
-`path_position` says. All are plain boxes: the Object's symbol gives the size.
+`path_position` says; a free-standing one (#316) stands at its `position`, turned by `rotation_deg`. All are plain boxes: the Object's symbol gives the size.
 """
 
 import json
@@ -235,17 +235,28 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
     for object_id in model_data.get("objects", []):
         obj = _read(oebf_dir / "objects" / f"{object_id}.json")
         symbol = _read(oebf_dir / "symbols" / f"{obj.get('symbol_id')}.json") if obj else None
-        path = _read(oebf_dir / "paths" / f"{obj.get('path_id')}.json") if obj else None
-        if not (obj and symbol and path):
+        free = bool(obj) and isinstance(obj.get("position"), dict)   # a free-standing object (#316): no host, no path
+        path = _read(oebf_dir / "paths" / f"{obj.get('path_id')}.json") if obj and not free else None
+        if not (obj and symbol and (path or free)):
             if obj:
                 print(f"  Warning: skipping object {object_id}: its symbol or path is missing")
             continue
         parts = symbol_parts(symbol, obj.get("parameter_overrides"))
-        opening = _read(oebf_dir / "openings" / f"{obj.get('opening_id')}.json") if obj.get("opening_id") else None
-        host_element = _read(oebf_dir / "elements" / f"{obj.get('host_element_id')}.json")
-        across = _wall_across(oebf_dir, host_element)[1] if host_element else 0.0
-        base_z = opening.get("sill_height_m", 0.0) if opening else obj.get("base_height_m", 0.0)
-        along0 = opening["path_position"] + opening["width_m"] / 2 if opening else obj["path_position"]
+        if free:
+            pos = obj["position"]
+            turn = math.radians(float(obj.get("rotation_deg", 0.0) or 0.0))
+            tx, ty = math.cos(turn), math.sin(turn)
+            px, py, pz = float(pos.get("x", 0.0)), float(pos.get("y", 0.0)), float(pos.get("z", 0.0))
+            # the same (x, y, z, tx, ty) shape point_along gives, so the loop below serves both kinds
+            place = lambda along: (px + tx * along, py + ty * along, pz, tx, ty)
+            opening, across, base_z, along0 = None, 0.0, 0.0, 0.0
+        else:
+            place = lambda along: point_along(path, along)
+            opening = _read(oebf_dir / "openings" / f"{obj.get('opening_id')}.json") if obj.get("opening_id") else None
+            host_element = _read(oebf_dir / "elements" / f"{obj.get('host_element_id')}.json")
+            across = _wall_across(oebf_dir, host_element)[1] if host_element else 0.0
+            base_z = opening.get("sill_height_m", 0.0) if opening else obj.get("base_height_m", 0.0)
+            along0 = opening["path_position"] + opening["width_m"] / 2 if opening else obj["path_position"]
         grid = obj.get("array") or {}
         n_along, n_up = int(grid.get("count_along", 1)), int(grid.get("count_up", 1))
         step_along, step_up = float(grid.get("spacing_along_m", 0.0)), float(grid.get("spacing_up_m", 0.0))
@@ -256,7 +267,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
         for j in range(n_up):
             for i in range(n_along):
                 n += 1
-                centre = point_along(path, along0 + i * step_along)
+                centre = place(along0 + i * step_along)
                 name = obj.get("description", object_id) + (f" ({n} of {n_along * n_up})" if many else "")
                 entity = ifcopenshell.api.root.create_entity(ifc, ifc_class=ifc_class, name=name)
                 entity.GlobalId = product_guid(obj, used, take=n == 1)   # only the first instance of an array

@@ -558,3 +558,18 @@ describe('loadBundle — spaces (#302)', () => {
     expect(derivedSpaces).toEqual([]);
   });
 });
+
+describe('loadBundle — free-standing objects (#316)', () => {
+  test('loads an object with a position and no path', async () => {
+    const files = bundleFiles({
+      'model.json': { elements: [], junctions: [], arrays: [], objects: ['object-stair'] },
+      'symbols/symbol-stair.json': { id: 'symbol-stair', type: 'Symbol', parameters: { width_m: 1, depth_m: 3, height_m: 2.7 } },
+      'objects/object-stair.json': { id: 'object-stair', type: 'Object', symbol_id: 'symbol-stair', parent_group_id: 'storey-gf',
+        position: { x: 2, y: 3, z: 0.5 }, rotation_deg: 90 },
+    });
+    const { objects } = await loadBundle(mockDirHandle(files));
+    expect(objects).toHaveLength(1);
+    expect(objects[0].placement).toMatchObject({ x: 2, y: 3, z: 0.5 });
+    expect(objects[0].placement.angle).toBeCloseTo(Math.PI / 2);
+  });
+});

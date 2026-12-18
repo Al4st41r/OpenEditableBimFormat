@@ -71,10 +71,10 @@ import { icon } from '../ui/icons.js';
 import { materialLabel } from '../ui/materialNames.js';
 import { mergeStoreyGroups, syncHierarchyStoreys, storeyGroupPaths } from '../detail/levelResolver.js';
 import { buildOpeningOutline, isSlabOpening } from '../loader/loadOpening.js';
-import { objectPlacement, buildObjectGroup, colourLookup, opacityLookup } from '../loader/loadObject.js';
+import { objectPlacement, buildObjectGroup, colourLookup, opacityLookup, isFreeObject } from '../loader/loadObject.js';
 import { symbolParts } from '../loader/symbolParts.js';
 import { cutOpenings, openingFaces } from '../geometry/openingCut.js';
-import { nextObjectId, newObject, normaliseArray, placementProblems, instanceCount, withObjectRegistered, withObjectUnregistered } from './objectModel.js';
+import { nextObjectId, newObject, normaliseArray, placementProblems, instanceCount, withObjectRegistered, withObjectUnregistered, nextFreeObjectId, newFreeObject, freeObjectFieldSpecs, freeObjectFieldView, applyFreeObjectField } from './objectModel.js';
 import {
   openingFieldSpecs, slabOpeningFieldSpecs, nextOpeningId, newOpening, openingProblems, openingsOf, overlappingOpenings,
   withOpeningRegistered, withOpeningUnregistered,
@@ -281,6 +281,7 @@ let pathEditTool = null;
 let _pendingGuideName = null;
 /** The element id currently selected in the elements tree. */
 let _selectedElementId = null;
+let _selectedFreeObjectId = null;   // a free-standing object picked in the scene tree (#316)
 /** Prevents _onPathNodeSelected from firing during programmatic pathEditTool.deactivate(). */
 let _suppressNodeSelectedCallback = false;
 /** elementId → { pathData, profileId, description } */
@@ -1388,6 +1389,7 @@ function _enableEditorTools() {
   document.getElementById('add-detail-btn').disabled = false;
   document.getElementById('workspace-btn').disabled = false;
   document.getElementById('add-junction-btn').disabled = false;
+  document.getElementById('add-free-object-btn').disabled = false;
   document.getElementById('survey-junctions-btn').disabled = false;
   document.getElementById('add-subassembly-btn').disabled = false;
   document.getElementById('add-material-btn').disabled = false;
@@ -1694,6 +1696,7 @@ let _clickPoint = null;   // { elementId, point: { x, y, z } }
 
 function _selectElement(id, { clickPoint = null } = {}) {
   _deselectSpace();
+  _deselectFreeObject();
   _clickPoint = clickPoint ? { elementId: id, point: { x: clickPoint.x, y: clickPoint.y, z: clickPoint.z } } : null;
   _clearProfileShown();
   // Clear edge highlight on previously selected element
@@ -3545,14 +3548,17 @@ async function _loadObjects(model) {
       const object = await readEntity(adapter, `objects/${id}.json`);
       _objects.set(id, object);
       const symbolDef = await readEntity(adapter, `symbols/${object.symbol_id}.json`);
-      const pathData = await readEntity(adapter, `paths/${object.path_id}.json`);
-      const openingDef = object.opening_id ? await readEntity(adapter, `openings/${object.opening_id}.json`) : null;
+      // a free-standing object (#316) has a position and no host path or opening
+      const free = isFreeObject(object);
+      const pathData = free ? null : await readEntity(adapter, `paths/${object.path_id}.json`);
+      const openingDef = !free && object.opening_id ? await readEntity(adapter, `openings/${object.opening_id}.json`) : null;
       _objectGroup.add(buildObjectGroup(objectPlacement(object, symbolDef, pathData, openingDef), object.id, symbolParts(symbolDef, object.parameter_overrides ?? {}), colourOf, opacityOf));
     } catch (err) {
       console.warn(`[OEBF] object ${id} not drawn:`, err.message);
     }
   }
   editorScene.setRenderMode(editorScene.getRenderMode());   // new objects take the current mode
+  _renderFreeObjectTree();
 }
 
 async function _loadOpenings(model) {
@@ -3837,7 +3843,7 @@ async function _symbolsOfBundle() {
 /** The wall's objects, each with Remove, plus Add object (a symbol with spacing for a grid of them). */
 function _addObjectRows(view, hostId, reg) {
   const panel = view.fold('element', 'element.objects', 'Objects');
-  const mine = [..._objects.values()].filter((o) => o.host_element_id === hostId);
+  const mine = [..._objects.values()].filter((o) => !isFreeObject(o) && o.host_element_id === hostId);
   for (const o of mine) {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:6px;align-items:center;margin:4px 0;font-size:12px';
@@ -3873,8 +3879,159 @@ async function _removeObjectNow(id, hostId) {
   await _updateModelJson((m) => withObjectUnregistered(m, id));
   await _reloadObjects();
   statusBar.textContent = `Removed ${id}`;
-  await _reshowElementProps(hostId);
+  if (hostId) await _reshowElementProps(hostId);
+  else if (_selectedFreeObjectId === id) { _selectedFreeObjectId = null; props.empty('Removed.'); }
 }
+
+// ─── Free-standing objects (#316): a symbol with a position and no host wall ──
+
+
+/** The Free-standing objects list in the scene tree; hosted objects are listed in their wall's panel. */
+function _renderFreeObjectTree() {
+  const list = document.getElementById('free-objects-list');
+  if (!list) return;
+  list.replaceChildren();
+  for (const o of _objects.values()) {
+    if (!isFreeObject(o)) continue;
+    const n = instanceCount(o.array);
+    const item = document.createElement('div');
+    item.className = 'tree-item' + (o.id === _selectedFreeObjectId ? ' active' : '');
+    item.dataset.objectId = o.id;
+    const span = document.createElement('span');
+    span.className = 'tree-item-name';
+    span.textContent = `${o.description || o.id}${n > 1 ? ` (${n})` : ''}`;
+    item.title = `${span.textContent}\n${o.id}`;
+    span.title = item.title;
+    item.appendChild(span);
+    item.addEventListener('click', () => _selectFreeObject(o.id));
+    item.addEventListener('contextmenu', (e) => showTreeMenu(e, [
+      { label: 'Select', action: () => _selectFreeObject(o.id) },
+      { label: 'Remove…', action: () => _removeObject(o.id, null) },
+    ]));
+    list.appendChild(item);
+  }
+}
+
+/** Clear the free-standing object selection (another thing has been selected). */
+function _deselectFreeObject() {
+  if (!_selectedFreeObjectId) return;
+  _selectedFreeObjectId = null;
+  document.querySelectorAll('#free-objects-list .tree-item').forEach((i) => i.classList.remove('active'));
+}
+
+function _selectFreeObject(id) {
+  if (!_objects.has(id)) return;
+  _deselectSpace();
+  if (_selectedElementId) {
+    _setElementEdgeHighlight(_selectedElementId, false);
+    _selectedElementId = null;
+    document.querySelectorAll('#elements-list .tree-item').forEach((i) => i.classList.remove('active'));
+  }
+  _selectedFreeObjectId = id;
+  document.querySelectorAll('#free-objects-list .tree-item').forEach((i) => i.classList.toggle('active', i.dataset.objectId === id));
+  _showFreeObjectProps(id);
+}
+
+/** A free-standing object's fields: description, position X, Y, Z and rotation, and Remove. */
+function _showFreeObjectProps(id) {
+  ++_propsGen;   // an element panel still being built must not replace this one
+  const object = _objects.get(id);
+  if (!object) { props.empty('Object not found.'); return; }
+  const view = props.begin('Object');
+  const panel = view.fold('properties', 'object.main', 'General', { open: true });
+  _propRow(panel, 'ID', id, true);
+  _propRow(panel, 'Symbol', object.symbol_id, true);
+  const n = instanceCount(object.array);
+  if (n > 1) _propRow(panel, 'Instances', String(n), true);
+  _fieldRows(panel, freeObjectFieldSpecs(), freeObjectFieldView(object), (key, value) => _commitFreeObjectField(id, key, value), 'object-');
+  const del = document.createElement('button');
+  del.id = 'remove-object-btn';
+  del.textContent = 'Remove object';
+  del.style.cssText = 'padding:4px 10px;cursor:pointer;background:#4a2a2a;color:#f88;border:1px solid #555;border-radius:3px;font-size:12px;margin:8px 0;width:100%';
+  del.addEventListener('click', () => _removeObject(id, null));
+  panel.appendChild(del);
+}
+
+/** Write one field of a free-standing object and redraw the objects: one undo step. */
+function _commitFreeObjectField(id, key, value) { return journal.track(_commitFreeObjectFieldNow(id, key, value)); }
+async function _commitFreeObjectFieldNow(id, key, value) {
+  try {
+    const entity = applyFreeObjectField(await readEntity(adapter, `objects/${id}.json`), key, value);
+    await writeEntity(adapter, `objects/${id}.json`, entity);
+    await _reloadObjects();
+    statusBar.textContent = `${id}: ${key.replace(/_/g, ' ')} set`;
+  } catch (e) {
+    statusBar.textContent = `Not saved: ${e.message}`;
+  }
+}
+
+/** Place a free-standing object: a symbol at X, Y, Z on the active storey, turned about Z, alone or in a grid. */
+async function _openPlaceFreeObject() {
+  if (!adapter) return;
+  const symbols = await _symbolsOfBundle();
+  const ids = Object.keys(symbols);
+  if (!ids.length) { statusBar.textContent = 'This bundle has no symbols. Make one with Objects in the workspace.'; return; }
+  const storey = storeyManager.getActive();
+  if (!storey) { statusBar.textContent = 'Add a storey first: a free-standing object is placed on the active storey.'; return; }
+  const dlg = document.getElementById('object-dialog');
+  const unit = getUnit();
+  const mk = (tag, p = {}, ...kids) => { const e = Object.assign(document.createElement(tag), p); e.append(...kids); return e; };
+  const row = (label, ...c) => mk('div', { className: 'row' }, mk('label', { textContent: label }), ...c);
+  const symbol = mk('select', {}, ...ids.map((s) => mk('option', { value: s, textContent: s })));
+  const len = (v) => mk('input', { type: 'text', value: String(toDisplay(v)) });
+  const count = (v) => mk('input', { type: 'text', value: String(v) });
+  const x = len(0), y = len(0), z = len(storey.z_m ?? 0), rot = count(0);
+  const nAlong = count(1), stepAlong = len(1), nUp = count(1), stepUp = len(1);
+  const problems = mk('div', { className: 'problems' });
+  const place = mk('button', { textContent: 'Place', className: 'primary', type: 'button' });
+  const cancel = mk('button', { textContent: 'Cancel', type: 'button' });
+  const read = () => {
+    const m = (el) => parseDimension(el.value, { unit });
+    const n = (el) => parseInt(el.value, 10);
+    const r = Number(rot.value.trim());
+    return { position: { x: m(x), y: m(y), z: m(z) }, rotation: rot.value.trim() !== '' && Number.isFinite(r) ? r : null,
+      grid: { count_along: n(nAlong), spacing_along_m: m(stepAlong), count_up: n(nUp), spacing_up_m: m(stepUp) } };
+  };
+  const check = () => {
+    const { position, rotation, grid } = read();
+    const bad = [];
+    if ([position.x, position.y, position.z].some((v) => v === null)) bad.push('X, Y and Z must be lengths.');
+    if (rotation === null) bad.push('Rotation must be a number of degrees.');
+    if (![grid.count_along, grid.count_up].every((c) => Number.isInteger(c) && c >= 1)) bad.push('Counts must be whole numbers, 1 or more.');
+    if (grid.spacing_along_m === null || grid.spacing_up_m === null) bad.push('Spacings must be numbers.');
+    if (!bad.length) bad.push(...placementProblems({ position: 0, array: normaliseArray(grid) }));
+    problems.replaceChildren(...bad.map((t) => mk('div', { textContent: t })));
+    place.disabled = bad.length > 0;
+    return bad.length === 0;
+  };
+  for (const el of [x, y, z, rot, nAlong, stepAlong, nUp, stepUp]) el.addEventListener('input', check);
+  place.addEventListener('click', () => journal.track((async () => {   // the object and model.json: one undo step
+    if (!check()) return;
+    const { position, rotation, grid } = read();
+    const id = nextFreeObjectId([..._objects.keys(), ...await _bundleIds()], symbol.value);
+    const entity = newFreeObject({ id, symbolId: symbol.value, symbol: symbols[symbol.value], parentGroupId: storey.id, position, rotationDeg: rotation, array: grid });
+    await writeEntity(adapter, `objects/${id}.json`, entity);
+    await _updateModelJson((m) => withObjectRegistered(m, id, storey.id));
+    dlg.close();
+    await _reloadObjects();
+    statusBar.textContent = `Placed ${id}${instanceCount(entity.array) > 1 ? ` (${instanceCount(entity.array)} instances)` : ''}.`;
+    _selectFreeObject(id);
+  })()));
+  cancel.addEventListener('click', () => dlg.close());
+  dlg.replaceChildren(
+    mk('h3', { textContent: `Place a free-standing object on ${storey.name ?? storey.id}` }),
+    row('Symbol', symbol),
+    row(`X (${unitLabel()})`, x), row(`Y (${unitLabel()})`, y), row(`Z, absolute (${unitLabel()})`, z),
+    row('Rotation (° anticlockwise)', rot),
+    mk('div', { className: 'note', textContent: 'X, Y, Z is the centre of the bottom of the symbol. At rotation 0 its width runs along +X. Repeat in a grid by setting the numbers below: the rest go along the turned width and up.' }),
+    row('Number along', nAlong), row(`Spacing along (${unitLabel()})`, stepAlong),
+    row('Number of rows up', nUp), row(`Spacing up (${unitLabel()})`, stepUp),
+    problems, mk('div', { className: 'actions' }, place, cancel));
+  check();
+  dlg.showModal();
+}
+
+document.getElementById('add-free-object-btn').addEventListener('click', () => _openPlaceFreeObject());
 
 async function _openPlaceObject(hostId) {
   const reg = _elementRegistry.get(hostId);
@@ -4227,6 +4384,7 @@ function _deselectSpace() {
 /** Select a space: highlighted in the views and the tree, its fields in the panel. `keepTool`: the Space tool stays on. */
 function _selectSpace(id, { keepTool = false } = {}) {
   if (!_spaces.has(id)) return;
+  _deselectFreeObject();
   if (_selectedElementId) {
     _setElementEdgeHighlight(_selectedElementId, false);
     _selectedElementId = null;

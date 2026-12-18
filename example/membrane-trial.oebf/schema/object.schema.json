@@ -8,9 +8,6 @@
     "id",
     "type",
     "symbol_id",
-    "host_element_id",
-    "path_id",
-    "path_position",
     "parent_group_id"
   ],
   "additionalProperties": false,
@@ -36,13 +33,42 @@
       "type": "string"
     },
     "host_element_id": {
-      "type": "string"
+      "type": "string",
+      "description": "The element (a wall) the object is placed on. A hosted object names host_element_id, path_id and path_position; a free-standing object names position instead (#316)."
     },
     "path_id": {
-      "type": "string"
+      "type": "string",
+      "description": "The host element's path."
     },
     "path_position": {
-      "type": "number"
+      "type": "number",
+      "description": "Metres along path_id to the object's centre (ignored when it is in an opening, which centres it)."
+    },
+    "position": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "additionalProperties": false,
+      "description": "Where a free-standing object stands (#316): the centre of the bottom of its symbol, in model coordinates (metres, Z up). Give it instead of host_element_id, path_id and path_position, for a stair, a railing or furniture with no host wall. z is absolute: base_height_m is not used.",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      }
+    },
+    "rotation_deg": {
+      "type": "number",
+      "default": 0,
+      "description": "Turn of a free-standing object about Z, degrees anticlockwise seen from above: 0 runs the symbol's width along +X and its depth along +Y. An array repeats along the turned width. Ignored on a hosted object, which follows its path."
     },
     "opening_id": {
       "type": "string"
@@ -59,12 +85,12 @@
     "base_height_m": {
       "type": "number",
       "default": 0,
-      "description": "Height of the object's base above the host path, metres. Ignored when the object is in an opening (it then rests on the sill)."
+      "description": "Height of the object's base above the host path, metres. Ignored when the object is in an opening (it then rests on the sill). Not used on a free-standing object, whose position.z is its base."
     },
     "array": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Repeat the object in a grid: count_along instances spaced spacing_along_m along the wall, in count_up rows spaced spacing_up_m, the first at the object's position. Wall ties at 900 mm along and 450 mm up are count_along 20, spacing_along_m 0.9, count_up 6, spacing_up_m 0.45.",
+      "description": "Repeat the object in a grid: count_along instances spaced spacing_along_m along the wall (along the turned width for a free-standing object), in count_up rows spaced spacing_up_m, the first at the object's position. Wall ties at 900 mm along and 450 mm up are count_along 20, spacing_along_m 0.9, count_up 6, spacing_up_m 0.45.",
       "properties": {
         "count_along": {
           "type": "integer",
@@ -120,5 +146,26 @@
         }
       }
     }
+  },
+  "if": {
+    "required": [
+      "position"
+    ]
+  },
+  "then": {
+    "properties": {
+      "host_element_id": false,
+      "path_id": false,
+      "path_position": false,
+      "opening_id": false,
+      "base_height_m": false
+    }
+  },
+  "else": {
+    "required": [
+      "host_element_id",
+      "path_id",
+      "path_position"
+    ]
   }
 }

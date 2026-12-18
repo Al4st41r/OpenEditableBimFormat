@@ -311,10 +311,11 @@ def validate_bundle(bundle_dir) -> list:
             add("array-too-large", rel, "an array of more than 500 instances; use a smaller grid or an Array along a path", "/array")
         if o.get("symbol_id") not in entities["symbols"]:
             add("symbol-missing", rel, f'symbol "{o.get("symbol_id")}" does not exist', "/symbol_id")
-        if o.get("host_element_id") not in elements:
-            add("element-missing", rel, f'host element "{o.get("host_element_id")}" does not exist', "/host_element_id")
-        if o.get("path_id") not in paths:
-            add("path-missing", rel, f'path "{o.get("path_id")}" does not exist', "/path_id")
+        if "position" not in o:   # a free-standing object (#316) has no host and no path
+            if o.get("host_element_id") not in elements:
+                add("element-missing", rel, f'host element "{o.get("host_element_id")}" does not exist', "/host_element_id")
+            if o.get("path_id") not in paths:
+                add("path-missing", rel, f'path "{o.get("path_id")}" does not exist', "/path_id")
         if o.get("opening_id") and o["opening_id"] not in entities["openings"]:
             add("opening-missing", rel, f'opening "{o["opening_id"]}" does not exist', "/opening_id")
     for gid, g in entities["groups"].items():

@@ -131,12 +131,12 @@ def test_architecture_outcomes(schema, tmp_path):
     assert classes["IfcSlab"]["imported"] == {"element": 3}
     assert classes["IfcWall"]["imported"] == {"element": 4}
     if schema == "ifc2x3":
-        assert classes["IfcFurnishingElement"]["imported"] == {"element": 1}
+        assert classes["IfcFurnishingElement"]["imported"] == {"object": 1}   # free-standing (#316)
         proxy = classes["IfcBuildingElementProxy"]
         assert proxy["found"] == 5 and proxy["imported"] == {"element": 4} and proxy["skipped"] == 1
         assert list(proxy["reasons"]) == ["it has no body shape"]
     else:
-        assert classes["IfcFurniture"]["imported"] == {"element": 1}
+        assert classes["IfcFurniture"]["imported"] == {"object": 1}   # free-standing (#316)
         chimney = classes["IfcChimney"]
         assert chimney["skipped"] == 1 and not chimney["imported"] and list(chimney["reasons"]) == ["it has no body shape"]
         zone = classes["IfcSpatialZone"]
@@ -202,11 +202,11 @@ def test_a_stair_with_no_body_is_folded_and_its_flight_imported(tmp_path, capsys
     report, out = _import_synthetic(ifc, tmp_path)
     classes = by_class(report)
     assert classes["IfcStair"]["folded"] == 1 and not classes["IfcStair"]["imported"]
-    assert classes["IfcStairFlight"]["imported"] == {"element": 1}
+    assert classes["IfcStairFlight"]["imported"] == {"object": 1}   # a free-standing object (#316)
     entry = next(p for p in report["products"] if p["ifc_class"] == "IfcStairFlight")
-    element = json.loads((out / "elements" / f"{entry['id']}.json").read_text())
-    assert element["ifc_type"] == "IfcStairFlight"
-    assert element["provenance"]["global_id"] == flight.GlobalId
+    obj = json.loads((out / "objects" / f"{entry['id']}.json").read_text())
+    assert obj["ifc_type"] == "IfcStairFlight"
+    assert obj["provenance"]["global_id"] == flight.GlobalId
     assert "Warning" not in capsys.readouterr().out
     check_valid(out)
 
@@ -244,18 +244,20 @@ def test_local_sample_report_is_complete(ifc_path, tmp_path):
     classes = check_complete(ifc_path, report, out)
     check_valid(out)
     if ifc_path.stem.startswith("Ifc2x3_Duplex"):
-        assert report["totals"] == {"found": 295, "imported": 286, "folded": 9, "skipped": 0}
-        assert classes["IfcStairFlight"]["imported"] == {"element": 2}
+        # the 10 voids in kitchen cabinets and worktops are folded into their free-standing objects (#316)
+        assert report["totals"] == {"found": 295, "imported": 276, "folded": 19, "skipped": 0}
+        assert classes["IfcStairFlight"]["imported"] == {"object": 2}   # free-standing (#316)
         assert classes["IfcStair"]["folded"] == 2
         assert classes["IfcMember"]["imported"] == {"element": 4}
-        assert classes["IfcRailing"]["imported"] == {"element": 4}
+        assert classes["IfcRailing"]["imported"] == {"object": 4}
         assert classes["IfcCovering"]["imported"] == {"element": 13}
         assert classes["IfcFooting"]["imported"] == {"element": 7}
-        assert classes["IfcFurnishingElement"]["imported"] == {"element": 61}
+        assert classes["IfcFurnishingElement"]["imported"] == {"object": 61}
         assert classes["IfcSpace"]["imported"] == {"space": 21} and classes["IfcSpace"]["skipped"] == 0   # #302
         assert classes["IfcDoor"]["imported"] == {"object": 14}
         assert classes["IfcWindow"]["imported"] == {"object": 24} and classes["IfcWindow"]["skipped"] == 0
-        assert classes["IfcOpeningElement"]["imported"] == {"opening": 50} and classes["IfcOpeningElement"]["skipped"] == 0
+        assert classes["IfcOpeningElement"]["imported"] == {"opening": 40} and classes["IfcOpeningElement"]["skipped"] == 0
+        assert classes["IfcOpeningElement"]["folded"] == 10
         assert classes["IfcSlab"]["imported"] == {"element": 9, "slab": 12}
         assert classes["IfcWallStandardCase"]["imported"] == {"element": 56}
 
@@ -270,7 +272,7 @@ def test_revit_structural(ifc_path, tmp_path):
     assert classes["IfcReinforcingBar"]["skipped"] == 3680
     assert classes["IfcElementAssembly"]["folded"] == 16
     assert classes["IfcStair"]["folded"] == 1
-    assert classes["IfcStairFlight"]["imported"] == {"element": 1}
+    assert classes["IfcStairFlight"]["imported"] == {"object": 1}
     assert classes["IfcFooting"]["imported"] == {"element": 4}
 
 

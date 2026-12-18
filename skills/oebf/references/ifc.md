@@ -53,7 +53,8 @@ sill read from its box), and the `IfcDoor` or `IfcWindow` that fills it becomes 
 `Opening` with a closed boundary path read from its extruded outline, and a vertical extrusion
 subtracted from a slab's body by a boolean becomes one too. A door or window in no opening hangs on the wall it stands in, as an
 `Object` with `base_height_m` and no `opening_id`; one that stands in no imported wall is
-skipped with a warning. A clip bounded by a prism that is not upright, a sloping clip that
+skipped with a warning. Stairs, stair flights, ramps, railings and furniture become free-standing
+`Object`s with a box `Symbol` of their own size, turned to the product's placement. A clip bounded by a prism that is not upright, a sloping clip that
 removes the bottom, and shapes the import cannot read, are left out with a warning. Geometry edited in another tool is not read back when the OEBF record is present; the
 import says when an element was moved there.
 

@@ -444,3 +444,32 @@ describe('design rules (#292)', () => {
     expect(p).toMatchObject({ path: DOOR, pointer: '/path_id', severity: 'warning', hint: CODES.codes['opening-path-host'].hint });
   });
 });
+
+describe('free-standing objects (#316)', () => {
+  const POST = 'objects/object-post-free.json';
+  const post = {
+    $schema: 'oebf://schema/0.1/object', id: 'object-post-free', type: 'Object', symbol_id: 'symbol-fence-post',
+    parent_group_id: 'storey-gf', position: { x: 1, y: -2, z: 0 }, rotation_deg: 45,
+  };
+  const withPost = (entity) => editedBundle((map) => {
+    setJson(map, POST, entity);
+    const model = readMap(map, 'model.json');
+    model.objects = [...(model.objects ?? []), entity.id];
+    setJson(map, 'model.json', model);
+  });
+  const codes = (problems) => problems.filter((p) => p.path === POST).map((p) => p.code);
+
+  test('a free object with a position passes the schema and has no element-missing or path-missing', async () => {
+    expect(validateEntity(POST, post)).toEqual([]);
+    expect(codes(await validateBundle(withPost(post)))).toEqual([]);
+  });
+
+  test('a free object may not also name a host, and a hosted one still needs its host and path', async () => {
+    expect(validateEntity(POST, { ...post, host_element_id: 'element-wall-south-gf' }).length).toBeGreaterThan(0);
+    const { position, rotation_deg, ...hosted } = post;
+    expect(position).toBeDefined();
+    const found = codes(await validateBundle(withPost({ ...hosted, host_element_id: 'nope', path_id: 'nope', path_position: 1 })));
+    expect(found).toEqual(expect.arrayContaining(['element-missing', 'path-missing']));
+    expect(validateEntity(POST, hosted).length).toBeGreaterThan(0);   // neither a position nor a host
+  });
+});

@@ -184,7 +184,9 @@ export async function loadBundle(dirHandle, { readJson = null, courses = coursin
     try {
       const object = await read(`objects/${objectId}.json`);
       const files = {};
-      for (const rel of [`symbols/${object.symbol_id}.json`, `paths/${object.path_id}.json`, ...(object.opening_id ? [`openings/${object.opening_id}.json`] : [])]) {
+      // a free-standing object (#316) has a position and no path or opening
+      const hosted = !object.position;
+      for (const rel of [`symbols/${object.symbol_id}.json`, ...(hosted ? [`paths/${object.path_id}.json`] : []), ...(hosted && object.opening_id ? [`openings/${object.opening_id}.json`] : [])]) {
         files[rel] = await read(rel);
       }
       objects.push({ object, ...loadObjectPlacement(object, (rel) => files[rel]) });

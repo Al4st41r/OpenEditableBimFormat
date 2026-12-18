@@ -4,6 +4,8 @@
  * An Object takes its size from its Symbol (`width_m`, `depth_m`, `height_m`, with
  * `parameter_overrides` on top). If it names an Opening it fills that opening: it is centred
  * on it and rests on its sill. Otherwise `path_position` is its centre along the host path.
+ * A free-standing object (#316) has no host: it names `position` (the centre of its symbol's bottom face, model
+ * coordinates) and `rotation_deg` (about Z, anticlockwise from above; 0 runs the width along +X) instead.
  *
  * Every object is depth-tested, so one inside a wall (a tie, or a door with no opening) is hidden by the wall (#172).
  * Such an object is marked `userData.xrayable`; the editor's X-ray toggle (scene/renderMode.js applyXray) draws it
@@ -25,11 +27,13 @@ const MAX_INSTANCES = 500;
  * Where an Object sits, how big it is, and where each of its instances stands.
  * @returns {{ x: number, y: number, z: number, angle: number, width: number, depth: number, height: number,
  *   instances: Array<{ x: number, y: number, z: number, angle: number }> }}
- *   `angle` is the wall direction about Z (radians); x, y, z is the centre of the first instance's bottom face
+ *   `angle` is the wall direction about Z (radians), or rotation_deg for a free-standing object; the symbol's width
+ *   runs along the turned local x. x, y, z is the centre of the first instance's bottom face
  */
 export function objectPlacement(object, symbolDef, pathData, openingDef = null) {
   const parts = symbolParts(symbolDef, object.parameter_overrides ?? {});
   const extent = partsExtent(parts);
+  if (isFreeObject(object)) return freePlacement(object, extent);
   let width = extent.x;
   let along = object.path_position ?? 0;
   let base = object.base_height_m ?? 0;
@@ -50,6 +54,29 @@ export function objectPlacement(object, symbolDef, pathData, openingDef = null) 
     }
   }
   return { ...instances[0], width, depth: extent.y, height: extent.z, instances, inOpening: !!openingDef };
+}
+
+/** True when an Object stands free (#316): it names a position rather than a host wall and path. */
+export function isFreeObject(object) {
+  return !!object?.position;
+}
+
+/** Instances of a free-standing object: from its position along the turned width (cos r, sin r) and up Z. */
+function freePlacement(object, extent) {
+  const { x = 0, y = 0, z = 0 } = object.position;
+  const angle = ((object.rotation_deg ?? 0) * Math.PI) / 180;
+  const ux = Math.cos(angle), uy = Math.sin(angle);
+  const grid = object.array ?? {};
+  const nAlong = Math.min(MAX_INSTANCES, Math.max(1, grid.count_along ?? 1));
+  const nUp = Math.min(MAX_INSTANCES, Math.max(1, grid.count_up ?? 1));
+  const sAlong = grid.spacing_along_m ?? 0, sUp = grid.spacing_up_m ?? 0;
+  const instances = [];
+  for (let j = 0; j < nUp && instances.length < MAX_INSTANCES; j++) {
+    for (let i = 0; i < nAlong && instances.length < MAX_INSTANCES; i++) {
+      instances.push({ x: x + i * sAlong * ux, y: y + i * sAlong * uy, z: z + j * sUp, angle });
+    }
+  }
+  return { ...instances[0], width: extent.x, depth: extent.y, height: extent.z, instances, inOpening: false };
 }
 
 const DEFAULT_COLOUR = 0x8b6b4a;
@@ -121,8 +148,9 @@ export function buildObjectGroup(placement, id, parts, colourOf = () => undefine
 /** Read an Object's symbol, host path and opening through `readJson(relPath)` and work out its parts and placement. */
 export function loadObjectPlacement(object, readJson) {
   const symbolDef = readJson(`symbols/${object.symbol_id}.json`);
-  const pathData = readJson(`paths/${object.path_id}.json`);
-  const openingDef = object.opening_id ? readJson(`openings/${object.opening_id}.json`) : null;
+  const free = isFreeObject(object);   // a free-standing object has no path or opening to read (#316)
+  const pathData = free ? null : readJson(`paths/${object.path_id}.json`);
+  const openingDef = !free && object.opening_id ? readJson(`openings/${object.opening_id}.json`) : null;
   return { placement: objectPlacement(object, symbolDef, pathData, openingDef), parts: symbolParts(symbolDef, object.parameter_overrides ?? {}) };
 }
 
