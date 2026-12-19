@@ -17,6 +17,12 @@ Importing an IFC file written by OEBF restores element ids, junctions with their
 level data they refer to. The bundle is restored complete: the element, slab and
 path files, the profiles (with their SVG) and the materials come back as they were,
 and the schemas are copied in, so `oebf validate` passes on the imported bundle.
+Georeferencing is kept both ways: the import fills `model.json` `georeference` from
+`IfcMapConversion` and `IfcProjectedCRS` (IFC4, IFC4.3) or from the `ePSet_MapConversion`
+and `ePSet_ProjectedCRS` property sets (IFC2X3), and from the first `IfcSite` with a
+`RefLatitude` or `RefLongitude`; when the file gives no `MapUnit`, the map values are
+converted from its length unit to metres. The export writes them back as IFC4 entities
+(see *Georeferencing* below).
 IFC from other tools has no such record, so the import rebuilds what the IFC holds:
 a wall's centreline comes from its "Axis" representation when it has one (a polyline gives
 one segment per leg, a trimmed circle gives an arc), else from its swept solid (a footprint
@@ -80,6 +86,44 @@ into `properties.layer` and its classification reference into `properties.classi
 and `properties.classification_system`; an item of the ARCHICAD Classification also goes in
 `properties.archicad_classification`. `oebf ifc-export --target archicad` reads `layer` and
 `archicad_classification` back, so an Archicad round trip keeps both (see `docs/archicad.md`).
+
+### Georeferencing (optional)
+
+Local coordinates stay local. To say where the model sits on a map, `model.json`
+may hold a `georeference` block, as IFC4's `IfcMapConversion`, `IfcProjectedCRS`
+and the `IfcSite` reference point:
+
+```json
+{
+  "georeference": {
+    "projected_crs": { "name": "EPSG:32760", "geodetic_datum": "WGS 84", "map_projection": "UTM", "map_zone": "60S", "map_unit": "METRE" },
+    "map_conversion": {
+      "eastings": 729013.349,
+      "northings": 9063992.685,
+      "orthogonal_height": 1.3,
+      "x_axis_abscissa": 0.5,
+      "x_axis_ordinate": 0.866,
+      "scale": 1
+    },
+    "site": { "latitude_deg": -8.47, "longitude_deg": 179.08, "elevation_m": 1.3 }
+  }
+}
+```
+
+- `map_conversion` places the local origin at (`eastings`, `northings`,
+  `orthogonal_height`) in `projected_crs`, with local +X pointing along
+  (`x_axis_abscissa`, `x_axis_ordinate`) in map axes (the example turns the
+  model 60 degrees anticlockwise). For a local point (x, y, z), with (a, o) the
+  x axis direction made unit length and s = `scale`:
+  E = eastings + s(a x - o y), N = northings + s(o x + a y), H = orthogonal_height + s z.
+- `eastings`, `northings` and `orthogonal_height` are in `map_unit` (default
+  `METRE`); `scale` is map units per local metre (1 for a metre grid with no
+  scale distortion). Defaults: `x_axis_abscissa` 1, `x_axis_ordinate` 0, `scale` 1.
+- `site` is the WGS 84 reference point in decimal degrees (north and east
+  positive) and its elevation in metres.
+- Every part is optional; `projected_crs` needs `name` and `map_conversion`
+  needs `eastings`, `northings` and `orthogonal_height`. Do not move geometry
+  to apply it: a view showing two bundles together uses it to line them up.
 
 ### Mapping to IFC classes and property sets (`ifc/mapping.json`)
 

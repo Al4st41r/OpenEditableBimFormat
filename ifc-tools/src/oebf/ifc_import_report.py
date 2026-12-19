@@ -63,6 +63,7 @@ class ImportReport:
         self.schema = schema
         self._outcomes = {}   # entity id -> dict
         self._warned = Counter()
+        self.georeference = False   # the file held georeferencing, written to model.json
         self.colours = []   # per material that got a colour from a surface style (ifc_colours.py)
 
     def _set(self, entity, outcome: dict) -> None:
@@ -157,6 +158,7 @@ class ImportReport:
             "totals": {"found": len(products), "imported": totals["imported"], "folded": totals["folded"],
                        "skipped": totals["skipped"]},
             "classes": self.classes(),
+            "georeference": self.georeference,
             "material_colours": self.colours,
             "products": products,
         }

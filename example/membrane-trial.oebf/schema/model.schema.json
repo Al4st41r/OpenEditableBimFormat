@@ -21,6 +21,116 @@
     "details":   { "type": "array", "items": { "type": "string" }, "description": "IDs of Detail entities." },
     "arrays":    { "type": "array", "items": { "type": "string" }, "description": "IDs of Array entities." },
     "spaces":    { "type": "array", "items": { "type": "string" }, "description": "IDs of Space entities (rooms, #302)." },
+    "georeference": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Optional georeferencing, as IFC4's IfcMapConversion and IfcProjectedCRS plus IfcSite's reference latitude, longitude and elevation. It places the bundle's local coordinates (metres, Z up) in a projected coordinate reference system; the local coordinates are not changed by it. Map E = eastings + scale * (a*x - o*y), N = northings + scale * (o*x + a*y), H = orthogonal_height + scale * z, where (a, o) is (x_axis_abscissa, x_axis_ordinate) made unit length.",
+      "properties": {
+        "projected_crs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ],
+          "description": "The target projected CRS (IfcProjectedCRS).",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "CRS name, preferably an EPSG code such as 'EPSG:32760'."
+            },
+            "description": {
+              "type": "string"
+            },
+            "geodetic_datum": {
+              "type": "string",
+              "description": "For example 'WGS 84'."
+            },
+            "vertical_datum": {
+              "type": "string"
+            },
+            "map_projection": {
+              "type": "string",
+              "description": "For example 'UTM'."
+            },
+            "map_zone": {
+              "type": "string",
+              "description": "For example '60S'."
+            },
+            "map_unit": {
+              "type": "string",
+              "default": "METRE",
+              "description": "Unit of eastings, northings and orthogonal_height: an SI length unit name with its prefix, eg 'METRE' or 'MILLIMETRE', or the name of another unit. Default METRE."
+            }
+          }
+        },
+        "map_conversion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "eastings",
+            "northings",
+            "orthogonal_height"
+          ],
+          "description": "Where the local origin and x axis lie in the projected CRS (IfcMapConversion).",
+          "properties": {
+            "eastings": {
+              "type": "number",
+              "description": "Map easting of the local origin, in map_unit."
+            },
+            "northings": {
+              "type": "number",
+              "description": "Map northing of the local origin, in map_unit."
+            },
+            "orthogonal_height": {
+              "type": "number",
+              "description": "Height of the local origin above the vertical datum, in map_unit."
+            },
+            "x_axis_abscissa": {
+              "type": "number",
+              "default": 1,
+              "description": "Easting component of the local x axis direction (need not be unit length)."
+            },
+            "x_axis_ordinate": {
+              "type": "number",
+              "default": 0,
+              "description": "Northing component of the local x axis direction."
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 1,
+              "description": "Map units per metre of local coordinate. 1 when the map unit is the metre and no scale distortion applies."
+            }
+          }
+        },
+        "site": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "IfcSite reference point (WGS 84).",
+          "properties": {
+            "latitude_deg": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90,
+              "description": "Decimal degrees, north positive (IfcSite RefLatitude)."
+            },
+            "longitude_deg": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180,
+              "description": "Decimal degrees, east positive (IfcSite RefLongitude)."
+            },
+            "elevation_m": {
+              "type": "number",
+              "description": "Site elevation above sea level in metres (IfcSite RefElevation)."
+            }
+          }
+        }
+      }
+    },
     "hierarchy": {
       "type": "object",
       "description": "Project hierarchy root node (IfcProject).",

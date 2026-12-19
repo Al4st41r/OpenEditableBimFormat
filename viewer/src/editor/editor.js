@@ -330,7 +330,7 @@ _ifcInput.addEventListener('change', async () => {
   _modelSyncHeld = true;
   try {
     const text = await file.text();
-    const { projectName, elementIds, slabIds, openingIds, objectIds = [], spaceIds = [], storeys = [], materials, report, warnings = [] } = await importIfcText(text, adapter, { sourceFile: file.name });
+    const { projectName, elementIds, slabIds, openingIds, objectIds = [], spaceIds = [], storeys = [], materials, report, warnings = [], georeference = null } = await importIfcText(text, adapter, { sourceFile: file.name });
 
     // Merge imported materials into library
     if (materials.length > 0) {
@@ -349,6 +349,7 @@ _ifcInput.addEventListener('change', async () => {
       model.slabs    = [...new Set([...(model.slabs    ?? []), ...slabIds])];
       if (openingIds.length) model.openings = [...new Set([...(model.openings ?? []), ...openingIds])];   // #181
       if (objectIds.length) model.objects = [...new Set([...(model.objects ?? []), ...objectIds])];   // doors, windows and other objects (#189)
+      if (georeference) model.georeference = georeference;   // map conversion, projected CRS and site reference
       if (spaceIds?.length) model.spaces = [...new Set([...(model.spaces ?? []), ...spaceIds])];   // IfcSpace as Space (#302)
       if (storeys.length) {   // the file's storeys (#299), merged with the bundle's in level order as _applyFrame does
         const existing = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name, z_m: s.z_m }));

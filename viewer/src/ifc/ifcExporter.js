@@ -12,6 +12,7 @@ import { offsetPath } from './ifcOffsetPath.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
 import { loadMapping, mappedClass, propertySets, typedValue, materialName, productAttributes } from './ifcPsets.js';
+import { georeferenceEntities, siteReference } from './ifcGeoreference.js';
 import { parseStep } from './stepParser.js';
 import { arcPoints as shapeArcPoints, sectionFrame } from './ifcShapes.js';
 import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITION, CLASSIFICATION_SOURCE } from './archicadProfile.js';
@@ -113,7 +114,8 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   const unitsId   = gen.units();
   const ctxId     = gen.context();
   const projectId = gen.project(manifest.project_name || 'OEBF Project', unitsId, ctxId);
-  const siteId    = gen.site('Site');
+  if (model.georeference) georeferenceEntities(gen, ctxId, model.georeference, encodeStepString);
+  const siteId    = gen.site('Site', model.georeference);
   const buildId   = gen.building('Building');
   // One storey per bundle storey, lowest first, with its elevation; a bundle with none gets one "Ground Floor"
   // (as the Python exporter, ifc_exporter._levels / _assign_storeys)
@@ -661,13 +663,14 @@ class IfcGen {
       `(${this._ref(ctxId)})`, this._ref(unitsId));
   }
 
-  site(name) {
+  site(name, georef = null) {
+    const [lat, lon, elev] = georef ? siteReference(georef) : ['$', '$', '$'];
     const loc   = this.pt3(0, 0, 0);
     const pl    = this.axis2place3d(loc);
     const lp    = this.localPlace(pl);
     return this._emit(this._id(), 'IFCSITE',
       `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
-      this._ref(lp), '$', '$', '.ELEMENT.', '$', '$', '$', '$');
+      this._ref(lp), '$', '$', '.ELEMENT.', lat, lon, elev, '$');
   }
 
   building(name) {

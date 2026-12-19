@@ -29,6 +29,7 @@
  * importOutcomes.test.js checks it per class against the Python importer's on the buildingSMART files.
  */
 
+import { readGeoreference } from './ifcGeoreference.js';
 import { parseStep } from './stepParser.js';
 import { topToJson } from '../geometry/wallTop.js';
 import {
@@ -376,7 +377,14 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   if (Object.keys(rebuilt.added).length) {
     await adapter.writeJson('ifc/mapping.json', { ...mapping, property_sets: { ...mapping.property_sets, ...rebuilt.added } });
   }
-  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys: storeys.list, materials, warnings, report: report.toDict() };
+  // georeferencing (map conversion, projected CRS, site reference) goes into model.json when the file has any
+  const georeference = readGeoreference(entities, reader.scale);
+  if (georeference) {
+    let model = null;
+    try { model = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
+    if (model) await adapter.writeJson('model.json', { ...model, georeference });
+  }
+  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys: storeys.list, materials, warnings, georeference, report: report.toDict() };
 }
 
 const _text = (v) => (typeof v === 'string' && v ? v : null);

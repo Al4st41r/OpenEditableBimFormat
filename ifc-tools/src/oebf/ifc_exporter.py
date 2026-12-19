@@ -23,6 +23,7 @@ import ifcopenshell.util.placement
 from . import top_attach
 from . import wall_top
 from . import slab_profile
+from .georeference import write_georeference
 from . import spaces as oebf_spaces
 
 # Default wall height when the profile has no explicit height field
@@ -48,17 +49,20 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     )
     # the geometry below is written in metres, so say so (the default unit is millimetres)
     ifcopenshell.api.unit.assign_unit(ifc, length={"is_metric": True, "raw": "METERS"})
+    model_context = ifcopenshell.api.context.add_context(ifc, context_type="Model")
     body_context = ifcopenshell.api.context.add_context(
         ifc, context_type="Model", context_identifier="Body",
-        target_view="MODEL_VIEW",
+        target_view="MODEL_VIEW", parent=model_context,
     )
     # the reference line of a wall whose path is not one straight line (#180)
     axis_context = ifcopenshell.api.context.add_context(
         ifc, context_type="Model", context_identifier="Axis", target_view="GRAPH_VIEW",
+        parent=model_context,
     )
 
     site = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSite", name="Site")
     building = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcBuilding", name="Building")
+    write_georeference(ifc, model_data.get("georeference"), body_context, site)
     ifcopenshell.api.aggregate.assign_object(ifc, relating_object=project, products=[site])
     ifcopenshell.api.aggregate.assign_object(ifc, relating_object=site, products=[building])
     # one IfcBuildingStorey per storey in the bundle, lowest first; everything is exported into the lowest and then

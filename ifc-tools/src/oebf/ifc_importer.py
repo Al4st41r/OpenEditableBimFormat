@@ -17,6 +17,7 @@ from . import ifc_shapes as shapes
 from . import wall_top
 from .spaces import point_in_polygon, seed_inside
 from .ifc_import_report import ImportReport
+from .georeference import read_georeference
 
 
 IFC_TO_OEBF = {
@@ -124,8 +125,10 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     spaces = _import_spaces(model, storeys, out_dir, used_element_ids, groups, source_file)
 
     _write_manifest(out_dir, project_name)
+    georef = read_georeference(model)
+    report.georeference = georef is not None
     _write_model(out_dir, elements, junctions, details, grids, storeys.levels, slabs=slabs, groups=groups, openings=openings,
-                 objects=objects, spaces=spaces)
+                 objects=objects, spaces=spaces, georeference=georef)
     _write_profiles(bundle, out_dir)
     placeholder_used = rebuilt.placeholder_used
     _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used, report)
@@ -1017,7 +1020,7 @@ def _write_manifest(out_dir: Path, project_name: str) -> None:
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
 
-def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=(), spaces=()) -> None:
+def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=(), spaces=(), georeference=None) -> None:
     groups = groups or {}
     levels = [lv for lv in levels if isinstance(lv, dict) and "id" in lv and isinstance(lv.get("elevation"), (int, float))]
     if DEFAULT_GROUP in groups or (not levels and (elements or slabs)):
@@ -1061,6 +1064,8 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
         model_data["details"] = list(details)
     if grids:
         model_data["grids"] = list(grids)
+    if georeference is not None:
+        model_data["georeference"] = georeference
     (out_dir / "model.json").write_text(json.dumps(model_data, indent=2))
 
 
