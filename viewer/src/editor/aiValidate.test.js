@@ -406,6 +406,20 @@ describe('spaces (#302)', () => {
       message: 'storey "storey-ghost" is not a storey in model.json or a storey group' });
   });
 
+  test('an assembly group (#324): a listed group with no file is missing-file; a parent_group_id that is no storey is storey-missing', async () => {
+    const G = 'groups/group-external-doors.json';
+    const problems = await validateBundle(editedBundle(map => {
+      setJson(map, 'model.json', { ...readMap(map, 'model.json'), groups: ['group-ghost'] });
+      setJson(map, G, { ...readMap(map, G), parent_group_id: 'storey-ghost' });
+    }));
+    expect(problems.find(x => x.code === 'missing-file' && x.path === 'model.json')).toMatchObject({
+      pointer: '/groups/0', message: 'groups lists "group-ghost" but groups/group-ghost.json does not exist' });
+    expect(problems.find(x => x.code === 'storey-missing' && x.path === G)).toMatchObject({
+      pointer: '/parent_group_id', severity: 'error', message: 'parent group "storey-ghost" is not a storey in model.json or a storey group' });
+    const ok = await validateBundle(editedBundle(map => setJson(map, G, { ...readMap(map, G), parent_group_id: 'storey-gf' })));
+    expect(ok.filter(x => x.path === G && x.code === 'storey-missing')).toEqual([]);
+  });
+
   test('a seed outside the walls is space-not-enclosed (a warning)', async () => {
     const problems = await validateBundle(editedBundle(map => setJson(map, S, { ...readMap(map, S), seed: { x: -20, y: -20 } })));
     const p = problems.find(x => x.code === 'space-not-enclosed');

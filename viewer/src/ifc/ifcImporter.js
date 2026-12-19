@@ -39,7 +39,7 @@ import {
 } from './ifcShapes.js';
 import { IfcClassifications, classificationsDoc } from './ifcClassifications.js';
 import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
-import { loadMapping, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
+import { productAttributes, loadMapping, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { IfcAttributes, withTypePropertySets } from './ifcAttributes.js';
 import { seedInside, pointInRing } from './seedInside.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
@@ -320,6 +320,9 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   // The classes read first (walls, slabs, roofs, beams, columns, coverings; an Archicad proxy as the class its
   // classification names, #312). An aggregate with no body of its own (a roof made of slabs) is folded into its parts.
   const done = new Set();
+  const assemblies = [];   // wholes with no body whose parts include an element: written as groups (#324)
+  const isAssembly = (e, parts) => isA(e.type, 'IfcElement', schema) && !HANDLED_LATER.some(c => isA(e.type, c, schema))
+    && parts.some(p => isA(p.type, 'IfcElement', schema));
   for (const [, e] of entities) {
     const own = Object.keys(IFC_TO_OEBF_TYPE).find(k => isA(e.type, k, schema));
     const kind = own ?? (fromArchicad && e.type === 'IFCBUILDINGELEMENTPROXY' ? extras.proxyType(e, e.id) : null);
@@ -327,7 +330,8 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     done.add(e.id);
     const parts = partsOf.get(e.id) ?? [];
     if (!hasBody(e) && parts.length) {
-      report.folded(e, `its ${parts.length} parts`);
+      if (isAssembly(e, parts)) assemblies.push(e);
+      else report.folded(e, `its ${parts.length} parts`);
       continue;
     }
     await importElement(e, kind);
@@ -346,7 +350,8 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     if (whole && hasBody(whole)) { report.folded(e, `${ifcCase(whole.type)} ${_text(whole.attrs[2]) ?? _text(whole.attrs[0])}`); continue; }
     if (!hasBody(e)) {
       const parts = partsOf.get(e.id) ?? [];
-      if (parts.length) report.folded(e, `its ${parts.length} part${parts.length === 1 ? '' : 's'}`);
+      if (isAssembly(e, parts)) assemblies.push(e);
+      else if (parts.length) report.folded(e, `its ${parts.length} part${parts.length === 1 ? '' : 's'}`);
       else report.skipped(e, 'it has no body shape');
       continue;
     }
@@ -378,6 +383,10 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     await importElement(e, null);
   }
 
+  const groupIds = await _importAssemblies(adapter, assemblies, {
+    partsOf, wholeOf, childIds: new Map([...importedIds, ...freeHosts]), idFor, properties, sourceFile, storeyIdOf, report, storeyList: storeys.list,
+  });
+
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
     { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, report, importedIds, freeHosts, partsOf });
   const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, storeys: storeys.list, report });
@@ -398,17 +407,81 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const siteItems = classes.site(), buildingItems = classes.building();
   const site = siteItems.length ? { classifications: siteItems } : null;
   const building = buildingItems.length ? { classifications: buildingItems } : null;
-  if (georeference || site || building) {
+  if (georeference || site || building || groupIds.length) {
     let model = null;
     try { model = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
+    // the assembly groups (#324) join any groups model.json already lists, none twice
+    const groups = groupIds.length ? { groups: [...new Set([...(Array.isArray(model?.groups) ? model.groups : []), ...groupIds])] } : {};
     if (model) await adapter.writeJson('model.json', {
-      ...model, ...(georeference ? { georeference } : {}), ...(site ? { site } : {}), ...(building ? { building } : {}),
+      ...model, ...groups, ...(georeference ? { georeference } : {}), ...(site ? { site } : {}), ...(building ? { building } : {}),
     });
   }
-  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys: storeys.list, materials, warnings, georeference, site, building, report: report.toDict() };
+  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, groupIds, storeys: storeys.list, materials, warnings, georeference, site, building, report: report.toDict() };
 }
 
 const _text = (v) => (typeof v === 'string' && v ? v : null);
+
+/** PredefinedType of an assembly's whole (IFC2X3 IfcRoof: ShapeType), or null when `$`, NOTDEFINED or USERDEFINED. */
+function _predefinedType(e) {
+  const at = productAttributes(e.type)?.predefined;
+  const raw = at == null ? null : e.attrs[at]?.value;
+  return typeof raw === 'string' && raw !== 'NOTDEFINED' && raw !== 'USERDEFINED' ? raw : null;
+}
+
+/**
+ * Each assembly (#324: an IfcElement with no body that aggregates elements, docs/plans/2026-12-19-ifc-assemblies.md) as
+ * groups/<id>.json with its imported parts and nested assemblies as children, in the order of the IfcRelAggregates.
+ * Returns the group ids, parents before the groups nested in them.
+ */
+async function _importAssemblies(adapter, assemblies, ctx) {
+  if (!assemblies.length) return [];
+  const { partsOf, wholeOf, childIds, idFor, properties, sourceFile, storeyIdOf, report } = ctx;
+  const taken = new Set(ctx.storeyList.map(s => s.id));
+  const groupOf = new Map();   // IFC entity id -> group id
+  for (const e of assemblies) {
+    const name = _text(e.attrs[2]);
+    const base = `group-${_slugify(_text(e.attrs[0]) ?? name ?? _makeId())}`;
+    let id = await idFor(e, 'groups', base, `${e.type} ${name ?? ''}`.trim());
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    taken.add(id);
+    groupOf.set(e.id, id);
+  }
+  // parents first: walk down from the assemblies that are not part of another one
+  const ordered = [], seen = new Set();
+  const visit = (e) => {
+    if (seen.has(e.id)) return;
+    seen.add(e.id);
+    ordered.push(e);
+    for (const p of partsOf.get(e.id) ?? []) if (groupOf.has(p.id)) visit(p);
+  };
+  for (const e of assemblies) if (!groupOf.has(wholeOf.get(e.id)?.id)) visit(e);
+  for (const e of assemblies) visit(e);   // any left over (a cycle)
+  for (const e of ordered) {
+    const id = groupOf.get(e.id);
+    const name = _text(e.attrs[2]);
+    const children = [];
+    for (const p of partsOf.get(e.id) ?? []) {
+      const child = groupOf.get(p.id) ?? childIds.get(p.id);
+      if (child && !children.includes(child)) children.push(child);
+    }
+    const predefined = _predefinedType(e);
+    const parent = storeyIdOf(e);
+    await adapter.writeJson(`groups/${id}.json`, {
+      $schema: 'oebf://schema/0.1/group', id, type: 'Group',
+      description: name ?? ifcCase(e.type),
+      ifc_type: ifcCase(e.type),
+      ...(name ? { name } : {}),
+      ...(predefined ? { ifc_predefined_type: predefined } : {}),
+      ...(parent ? { parent_group_id: parent } : {}),
+      children,
+      properties: properties(e),
+      provenance: _provenance(sourceFile, e),
+      ...classificationsDoc(sourceFile.classes, e),
+    });
+    report.imported(e, 'group', id);
+  }
+  return ordered.map(e => groupOf.get(e.id));
+}
 
 /**
  * The aggregation of elements (IfcRelAggregates): `partsOf` IFC entity id -> its parts (any product), `wholeOf` part id

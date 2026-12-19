@@ -11,7 +11,7 @@ import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, ru
 import { offsetPath } from './ifcOffsetPath.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
-import { loadMapping, mappedClass, propertySets, quantitySets, typedValue, materialName, productAttributes } from './ifcPsets.js';
+import { loadMapping, mappedClass, propertySets, quantitySets, typedValue, materialName, productAttributes, isA as isAInPsets } from './ifcPsets.js';
 import { exportAttributes, typeClassFor } from './ifcAttributes.js';
 import { georeferenceEntities, siteReference } from './ifcGeoreference.js';
 import { parseStep } from './stepParser.js';
@@ -329,6 +329,11 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
     if (cset && ids.length) gen.associateMaterial(ids, cset);
   }
 
+  // ── Assemblies (#324) ──────────────────────────────────────────────────────
+  // One product with no shape for each group model.json lists that is not a storey, aggregating its children's
+  // products; the parts leave the storey's containment (an element is aggregated or contained, not both)
+  await exportAssemblies(adapter, model, gen, { exported, contained, storeyIds, defaultStorey, mapping, archicad });
+
   for (const [storeyId, ids] of contained) gen.contain(storeyId, ids);
 
   // ── Spaces (#302) ──────────────────────────────────────────────────────────
@@ -362,6 +367,85 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
 
   return gen.toString(manifest.project_name || 'model');
 }
+
+// The IFC4 enumerations of PredefinedType of the classes an assembly is likely to be written as (IFC4 IfcRoofTypeEnum,
+// IfcElementAssemblyTypeEnum, IfcStairTypeEnum, IfcRampTypeEnum); another class takes no PredefinedType
+const IFC4_PREDEFINED = {
+  IfcRoof: ['FREEFORM', 'FLAT_ROOF', 'SHED_ROOF', 'GABLE_ROOF', 'HIP_ROOF', 'HIPPED_GABLE_ROOF', 'GAMBREL_ROOF', 'MANSARD_ROOF',
+    'BARREL_ROOF', 'RAINBOW_ROOF', 'BUTTERFLY_ROOF', 'PAVILION_ROOF', 'DOME_ROOF'],
+  IfcElementAssembly: ['ACCESSORY_ASSEMBLY', 'ARCH', 'BEAM_GRID', 'BRACED_FRAME', 'GIRDER', 'REINFORCEMENT_UNIT', 'RIGID_FRAME',
+    'SLAB_FIELD', 'TRUSS'],
+  IfcStair: ['STRAIGHT_RUN_STAIR', 'TWO_STRAIGHT_RUN_STAIR', 'QUARTER_WINDING_STAIR', 'QUARTER_TURN_STAIR', 'HALF_WINDING_STAIR',
+    'HALF_TURN_STAIR', 'TWO_QUARTER_WINDING_STAIR', 'TWO_QUARTER_TURN_STAIR', 'THREE_QUARTER_WINDING_STAIR',
+    'THREE_QUARTER_TURN_STAIR', 'SPIRAL_STAIR', 'DOUBLE_RETURN_STAIR', 'CURVED_RUN_STAIR', 'TWO_CURVED_RUN_STAIR'],
+  IfcRamp: ['STRAIGHT_RUN_RAMP', 'TWO_STRAIGHT_RUN_RAMP', 'QUARTER_TURN_RAMP', 'TWO_QUARTER_TURN_RAMP', 'HALF_TURN_RAMP', 'SPIRAL_RAMP'],
+};
+
+/**
+ * One IFC product per group of model.json `groups` that is not a storey (#324, docs/plans/2026-12-19-ifc-assemblies.md):
+ * of the group's ifc_type when that is an IfcElement class, else an IfcElementAssembly; no shape; in the group's
+ * storey (parent_group_id, else the storey of its first child). One IfcRelAggregates takes the products of its
+ * children, which leave the storeys' containment lists. A child belongs to the first group that lists it.
+ */
+async function exportAssemblies(adapter, model, gen, { exported, contained, storeyIds, defaultStorey, mapping, archicad }) {
+  const docs = new Map();
+  for (const groupId of (model.groups ?? [])) {
+    const doc = await readOptional(adapter, `groups/${groupId}.json`);
+    if (!doc || doc.ifc_type === 'IfcBuildingStorey') continue;
+    docs.set(groupId, doc);
+  }
+  if (!docs.size) return;
+  const products = new Map();   // group id -> IFC product id
+  for (const [groupId, doc] of docs) {
+    const cls = productAttributes(doc.ifc_type) && isElement(doc.ifc_type) ? productAttributes(doc.ifc_type).name : 'IfcElementAssembly';
+    const predefined = IFC4_PREDEFINED[productAttributes(cls).name]?.includes(String(doc.ifc_predefined_type).toUpperCase())
+      ? String(doc.ifc_predefined_type).toUpperCase() : null;
+    const id = gen.assembly(cls, doc.name, predefined, doc);
+    gen.entityPsets(id, cls, groupId, gen.ifcAttributes(id, doc.properties), mapping);
+    archicad(id, cls, doc.properties, doc);
+    products.set(groupId, id);
+    exported.set(groupId, id);
+  }
+  // each child's product, in `children` order; a child already taken by an earlier group is left out
+  const taken = new Set(), childrenOf = new Map();
+  for (const [groupId, doc] of docs) {
+    const ids = [];
+    for (const child of Array.isArray(doc.children) ? doc.children : []) {
+      const id = exported.get(child);
+      if (id === undefined || id === products.get(groupId) || taken.has(id)) continue;
+      taken.add(id);
+      ids.push(id);
+    }
+    childrenOf.set(groupId, ids);
+  }
+  // the storey of a group: parent_group_id, else its first child's storey, else the default
+  const storeyOfProduct = (ifcId) => { for (const [storey, ids] of contained) if (ids.includes(ifcId)) return storey; return null; };
+  const byProduct = new Map([...products].map(([g, id]) => [id, g]));
+  const resolving = new Set();
+  const storeyOfGroup = (groupId) => {
+    const own = storeyIds.get(docs.get(groupId).parent_group_id);
+    if (own) return own;
+    if (resolving.has(groupId)) return defaultStorey;
+    resolving.add(groupId);
+    let found = null;
+    for (const child of childrenOf.get(groupId)) {
+      found = byProduct.has(child) ? storeyOfGroup(byProduct.get(child)) : storeyOfProduct(child);
+      if (found) break;
+    }
+    resolving.delete(groupId);
+    return found ?? defaultStorey;
+  };
+  for (const [groupId, id] of products) gen.placeAssembly(id, storeyOfGroup(groupId));
+  for (const [groupId, id] of products) {
+    const ids = childrenOf.get(groupId);
+    if (ids.length) gen.aggregate(id, ids);
+  }
+  // an aggregated product is not also contained: the top-level groups are contained in their storeys
+  for (const [storey, ids] of contained) contained.set(storey, ids.filter(i => !taken.has(i)));
+  for (const [groupId, id] of products) if (!taken.has(id)) contained.get(storeyOfGroup(groupId)).push(id);
+}
+
+const isElement = (cls) => isAInPsets(cls, 'IfcElement');
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -593,6 +677,7 @@ class IfcGen {
     this._classified = new Map();   // item key -> { item, ids }, in order of first appearance (#322)
     this._nextId = 1;
     this._types  = new Map();   // id -> entity type, for a part's representation type
+    this._storeyPlacements = new Map();   // storey id -> its IFCLOCALPLACEMENT id, for the assemblies placed in it (#324)
     this._placements = new Map();   // product id -> its IFCLOCALPLACEMENT id, for a feature placed relative to its host
     this._lineAt = new Map();   // id -> [index in _lines, attributes], so a product's attributes can be set later (#323)
     this._typed = new Map();    // "type class\u0000name" -> { typeClass, name, ids }, in order of first appearance (#323)
@@ -717,9 +802,31 @@ class IfcGen {
     const loc = this.pt3(0, 0, elev);
     const pl  = this.axis2place3d(loc);
     const lp  = this.localPlace(pl);
-    return this._emit(this._id(), 'IFCBUILDINGSTOREY',
+    const id = this._emit(this._id(), 'IFCBUILDINGSTOREY',
       `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), '$', '$', '.ELEMENT.', `${_f(elev)}`);
+    this._storeyPlacements.set(id, lp);
+    return id;
+  }
+
+  /**
+   * An assembly's product (#324): class `cls` (an IfcElement class of IFC4), no representation, no placement yet
+   * (placeAssembly sets it once its storey is known); GlobalId from `doc`'s provenance, Name from `name`.
+   */
+  assembly(cls, name, predefined, doc) {
+    const attrs = productAttributes(cls);
+    const values = [`'${this._productGuid(doc)}'`, '$', typeof name === 'string' && name ? `'${encodeStepString(name)}'` : '$', '$', '$', '$', '$'];
+    while (values.length < attrs.count) values.push('$');
+    if (predefined && attrs.predefined >= 0) values[attrs.predefined] = `.${predefined}.`;
+    return this._emit(this._id(), attrs.name.toUpperCase(), ...values);
+  }
+
+  /** Places assembly product `id` at the origin of storey `storeyId`: an IfcLocalPlacement relative to the storey's. */
+  placeAssembly(id, storeyId) {
+    const place = this.axis2place3d(this.pt3(0, 0, 0));
+    const lp = this._emit(this._id(), 'IFCLOCALPLACEMENT', this._ref(this._storeyPlacements.get(storeyId)), this._ref(place));
+    this._setAttribute(id, 5, this._ref(lp));
+    this._placements.set(id, lp);
   }
 
   aggregate(parentId, childIds) {

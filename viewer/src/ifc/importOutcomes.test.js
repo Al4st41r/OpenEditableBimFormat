@@ -42,7 +42,7 @@ describe('browser import report matches the Python one per class (#317)', () => 
     expect(res.report.products).toHaveLength(t.found);
     // what the report says was imported was written
     for (const p of res.report.products.filter((o) => o.outcome === 'imported')) {
-      const dir = { element: 'elements', slab: 'slabs', object: 'objects', opening: 'openings', space: 'spaces' }[p.as];
+      const dir = { element: 'elements', slab: 'slabs', object: 'objects', opening: 'openings', space: 'spaces', group: 'groups' }[p.as];
       expect(adapter.store.has(`${dir}/${p.id}.json`), `${p.ifc_class} ${p.id}`).toBe(true);
     }
   }, 30000);

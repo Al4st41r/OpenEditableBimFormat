@@ -106,7 +106,7 @@ Verdicts: Pass, Partial, Fail, or N/A (does not apply to OEBF).
 | 8 | Object type, occurrence and properties | Partial (fixed in #323) | Partial (fixed in #323) | #323, #317 |
 | 9 | Quantities and quantity sets | Fail (fixed in #321) | Fail (fixed in #321) | #321 |
 | 10 | Classification references | Partial (fixed in #322) | Fail (fixed in #322) | #322 |
-| 11 | Assemblies | Fail | Fail | #324 |
+| 11 | Assemblies | Fail (fixed in #324) | Fail (fixed in #324) | #324 |
 | 12 | Groups and systems | Fail | Fail | #325 |
 | 13 | Spaces | Deferred to #302 | Deferred to #302 | #302, #331 |
 | 14 | Road surface and markings (IFC 4.3 only) | N/A | N/A | none |
@@ -180,6 +180,7 @@ Counted over criteria 0 to 12: Python 1 Pass (material assignment), 5 Partial, 7
 
 - 104 aggregations in the files have a product as the whole: IfcRoof and IfcElementAssembly, some nested.
 - **Both: Fail.** The parts are imported as separate elements; the whole's GUID, name and the part-of relation are lost (Python reports 98 assemblies folded and 24 skipped). The browser adds the roof as an extra slab (#324).
+- **Fixed in #324:** both importers write each body-less aggregate with element parts as a `Group` (`ifc_type`, name, predefined type, storey, children, attributes, classifications, provenance) listed in `model.json` `groups`, reported as imported as a group; both exporters write it back with an `IfcRelAggregates`. The Python importer makes 104 groups from the 30 files; two bridge location markers with no element parts stay skipped.
 
 ### 3.12 Groups and Systems
 

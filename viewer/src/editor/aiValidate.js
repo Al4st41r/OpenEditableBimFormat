@@ -340,6 +340,15 @@ export async function validateBundle(reader, { rules = true } = {}) {
     }
   }
 
+  // Assembly groups (#324): every id model.json lists has a file
+  if (Array.isArray(model.groups)) {
+    for (const gid of model.groups) {
+      if (!Object.prototype.hasOwnProperty.call(entities.groups, gid)) {
+        add('missing-file', 'model.json', `groups lists "${gid}" but groups/${gid}.json does not exist`, `/groups/${model.groups.indexOf(gid)}`);
+      }
+    }
+  }
+
   // Levels: storeys in the hierarchy, plus storey groups.
   const storeys = storeyIds(model.hierarchy);
   for (const [gid, g] of Object.entries(entities.groups)) {
@@ -416,6 +425,9 @@ export async function validateBundle(reader, { rules = true } = {}) {
     if (o.opening_id && !has(entities.openings, o.opening_id)) add('opening-missing', rel, `opening "${o.opening_id}" does not exist`, '/opening_id');
   }
   for (const [gid, g] of Object.entries(entities.groups)) {
+    if (g.parent_group_id !== undefined && g.parent_group_id !== null && !storeys.has(g.parent_group_id)) {
+      add('storey-missing', `groups/${gid}.json`, `parent group "${py(g.parent_group_id)}" is not a storey in model.json or a storey group`, '/parent_group_id');
+    }
     (g.children ?? []).forEach((child, ci) => {
       if (!(has(elements, child) || has(entities.slabs, child) || has(entities.objects, child) || has(entities.groups, child))) {
         add('child-missing', `groups/${gid}.json`, `child "${child}" does not exist`, `/children/${ci}`);

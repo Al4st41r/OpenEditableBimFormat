@@ -21,6 +21,7 @@
     "details":   { "type": "array", "items": { "type": "string" }, "description": "IDs of Detail entities." },
     "arrays":    { "type": "array", "items": { "type": "string" }, "description": "IDs of Array entities." },
     "spaces":    { "type": "array", "items": { "type": "string" }, "description": "IDs of Space entities (rooms, #302)." },
+    "groups":    { "type": "array", "items": { "type": "string" }, "description": "IDs of Group entities that are not storeys: assemblies (#324) such as an IfcElementAssembly or an IfcRoof made of slabs, and frames from the grid frame generator. Nested assemblies are each listed." },
     "georeference": {
       "type": "object",
       "additionalProperties": false,

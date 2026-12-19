@@ -37,9 +37,11 @@
         "skipped": 0
       },
       "IfcRoof": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "group": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -173,9 +175,11 @@
         "skipped": 0
       },
       "IfcRoof": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "group": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -239,9 +243,11 @@
         "skipped": 0
       },
       "IfcRoof": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "group": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -409,9 +415,11 @@
         "skipped": 0
       },
       "IfcRoof": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "group": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -484,9 +492,11 @@
         "skipped": 0
       },
       "IfcRoof": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "group": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -654,9 +664,11 @@
         "skipped": 0
       },
       "IfcRoof": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "group": 1
+        },
         "reasons": {},
         "skipped": 0
       },

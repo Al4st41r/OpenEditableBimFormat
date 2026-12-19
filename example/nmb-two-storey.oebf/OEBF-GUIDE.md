@@ -158,8 +158,9 @@ After writing a new entity file, add its ID to `model.json`:
 | Array | `arrays[]` |
 | Grid | `grids[]` |
 | Detail | `details[]` |
+| Assembly Group | `groups[]` |
 
-Paths, Profiles, Symbols, Groups, and Materials are **not registered** in
+Paths, Profiles, Symbols, storey Groups, and Materials are **not registered** in
 `model.json` — they are found by ID reference from the entities that use them.
 An Object's `opening_id` names its Opening. An Opening hosted by a Slab (a stair well, rooflight or service opening) has `boundary_path_id` in place of the wall fields; see the worked example below. The viewer cuts each Opening through its host wall's layers and draws the door or window Object in the hole (an Object with no opening is drawn as a box over the wall), and the IFC export writes it as an `IfcDoor` or `IfcWindow` filling an `IfcOpeningElement` that cuts the wall. Both read the Opening from `openings[]`.
 
@@ -1149,6 +1150,38 @@ They have no entry in `ifc/mapping.json`. The exporters write them back to the s
 attributes, and give the products that share an `ifc_type_name` one type object of that name.
 The properties of an IFC type object's property sets are on each of its products, where a
 product's own value wins.
+
+### Assemblies (optional)
+
+An IFC product made of other products, with no body of its own (an `IfcElementAssembly`, or an
+`IfcRoof` made of slabs or beams), becomes a `Group` with that `ifc_type`. Its `children` are
+its parts, imported as elements, slabs or objects of their own, and any assemblies nested in
+it. It keeps the product's name, `ifc_predefined_type`, attributes and property sets in
+`properties`, `classifications` and `provenance`, and names its storey in `parent_group_id`:
+
+```json
+{
+  "$schema": "oebf://schema/0.1/group",
+  "id": "1aroof0000000000000000",
+  "type": "Group",
+  "description": "Main roof",
+  "name": "Main roof",
+  "ifc_type": "IfcRoof",
+  "ifc_predefined_type": "GABLE_ROOF",
+  "parent_group_id": "storey-ground",
+  "children": ["1aroofslaba00000000001", "1aroofslabb00000000002"],
+  "properties": { "imported_from_ifc": true, "ifc_tag": "R-01" },
+  "provenance": { "format": "ifc", "file": "house.ifc", "global_id": "1aRoof0000000000000000", "ifc_class": "IfcRoof" }
+}
+```
+
+List each assembly group in `model.json` `groups`, nested ones too; the parts stay in
+`elements`, `slabs` or `objects` and in their storey. The import report lists the product as
+imported as a group. The exporters write the group as a product of its `ifc_type` with no
+shape, in its storey, and an `IfcRelAggregates` from it to its children. To group existing
+elements into an assembly, write such a group (without `provenance`) and list it in `groups`.
+A product with a body of its own (a wall written as parts) stays one element, its parts
+folded into it.
 
 ### Classifications (optional)
 

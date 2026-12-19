@@ -1,0 +1,59 @@
+{
+  "description": "Expected assembly groups (#324) for the IFC assembly fixtures, shared by the Python importer (ifc-tools/tests/test_ifc_assemblies.py) and the browser importer (viewer/src/ifc/ifcAssemblies.test.js). `groups` is keyed by the IFC GlobalId of the whole (provenance.global_id of the group); `children` lists the GlobalIds of the group's children (the provenance.global_id of each child entity or nested group), in order. `report` is the import report outcome of each whole: imported as a group. `parts_kind` is the OEBF kind each part is imported as (element, slab or object), keyed by GlobalId; either is accepted where two are listed. `storey` is the storey group name of each group (parent_group_id). After an export by either exporter and a re-import, the same groups and children come back (the GlobalIds are kept). Rules: docs/plans/2026-12-19-ifc-assemblies.md.",
+  "cases": [
+    {
+      "file": "fixtures/ifc/assemblies-ifc4.ifc",
+      "note": "IFC4. An IfcRoof 'Main roof' (no body) aggregates two roof slabs; an IfcElementAssembly 'Deck' (no body) aggregates a slab and a nested IfcElementAssembly 'Girder' (no body) of two beams. Only the roof and the deck are contained in the storey; the parts are placed relative to their whole.",
+      "groups": {
+        "1aRoof0000000000000000": {
+          "ifc_type": "IfcRoof", "name": "Main roof", "ifc_predefined_type": "GABLE_ROOF", "storey": "Ground",
+          "properties": {"ifc_description": "Two roof slabs", "ifc_tag": "R-01"},
+          "children": ["1aRoofSlabA00000000001", "1aRoofSlabB00000000002"]
+        },
+        "1aDeck0000000000000004": {
+          "ifc_type": "IfcElementAssembly", "name": "Deck", "ifc_predefined_type": "SLAB_FIELD", "storey": "Ground",
+          "properties": {"ifc_description": "Deck with its girder", "ifc_tag": "D-01"},
+          "children": ["1aDeckSlab000000000005", "1aGirder00000000000006"]
+        },
+        "1aGirder00000000000006": {
+          "ifc_type": "IfcElementAssembly", "name": "Girder", "ifc_predefined_type": "GIRDER", "storey": "Ground",
+          "properties": {},
+          "children": ["1aBeam1000000000000008", "1aBeam2000000000000009"]
+        }
+      },
+      "parts_kind": {
+        "1aRoofSlabA00000000001": ["slab", "element"], "1aRoofSlabB00000000002": ["slab", "element"],
+        "1aDeckSlab000000000005": ["slab", "element"],
+        "1aBeam1000000000000008": ["element"], "1aBeam2000000000000009": ["element"]
+      },
+      "report": {"1aRoof0000000000000000": "group", "1aDeck0000000000000004": "group", "1aGirder00000000000006": "group"}
+    },
+    {
+      "file": "fixtures/ifc/assemblies-ifc2x3.ifc",
+      "note": "IFC2X3: the same model. The roof's GABLE_ROOF is its ShapeType; the deck's PredefinedType is USERDEFINED, so it has no ifc_predefined_type.",
+      "groups": {
+        "1aRoof0000000000000000": {
+          "ifc_type": "IfcRoof", "name": "Main roof", "ifc_predefined_type": "GABLE_ROOF", "storey": "Ground",
+          "properties": {"ifc_description": "Two roof slabs", "ifc_tag": "R-01"},
+          "children": ["1aRoofSlabA00000000001", "1aRoofSlabB00000000002"]
+        },
+        "1aDeck0000000000000004": {
+          "ifc_type": "IfcElementAssembly", "name": "Deck", "storey": "Ground",
+          "properties": {"ifc_description": "Deck with its girder", "ifc_tag": "D-01"},
+          "children": ["1aDeckSlab000000000005", "1aGirder00000000000006"]
+        },
+        "1aGirder00000000000006": {
+          "ifc_type": "IfcElementAssembly", "name": "Girder", "ifc_predefined_type": "GIRDER", "storey": "Ground",
+          "properties": {},
+          "children": ["1aBeam1000000000000008", "1aBeam2000000000000009"]
+        }
+      },
+      "parts_kind": {
+        "1aRoofSlabA00000000001": ["slab", "element"], "1aRoofSlabB00000000002": ["slab", "element"],
+        "1aDeckSlab000000000005": ["slab", "element"],
+        "1aBeam1000000000000008": ["element"], "1aBeam2000000000000009": ["element"]
+      },
+      "report": {"1aRoof0000000000000000": "group", "1aDeck0000000000000004": "group", "1aGirder00000000000006": "group"}
+    }
+  ]
+}

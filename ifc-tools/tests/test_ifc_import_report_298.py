@@ -27,7 +27,7 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 BSMART = sorted((FIXTURES / "buildingsmart").glob("*.ifc"))
 SAMPLES = pathlib.Path(os.environ.get("OEBF_IFC_SAMPLES") or FIXTURES / "unlicensed")
 FALLBACK = "the importer does not read this class"
-KIND_FOLDER = {"element": "elements", "slab": "slabs", "object": "objects", "opening": "openings", "space": "spaces"}
+KIND_FOLDER = {"element": "elements", "slab": "slabs", "object": "objects", "opening": "openings", "space": "spaces", "group": "groups"}
 
 slow = pytest.mark.skipif(os.environ.get("OEBF_SLOW") != "1", reason="slow and memory-hungry: set OEBF_SLOW=1")
 
@@ -127,7 +127,7 @@ def test_architecture_outcomes(schema, tmp_path):
     assert report["totals"]["found"] == (19 if schema == "ifc2x3" else 20)
     space = classes["IfcSpace"]
     assert space["found"] == 2 and space["imported"] == {"space": 2} and not space["skipped"]   # #302
-    assert classes["IfcRoof"]["folded"] == 1 and not classes["IfcRoof"]["imported"]
+    assert classes["IfcRoof"]["imported"] == {"group": 1} and not classes["IfcRoof"]["folded"]   # an assembly (#324)
     assert classes["IfcSlab"]["imported"] == {"element": 3}
     assert classes["IfcWall"]["imported"] == {"element": 4}
     if schema == "ifc2x3":
@@ -166,7 +166,7 @@ def test_cli_json_matches_the_report(tmp_path):
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["output"] == str(out)
-    assert data["totals"] == {"found": 20, "imported": 13, "folded": 5, "skipped": 2}
+    assert data["totals"] == {"found": 20, "imported": 14, "folded": 4, "skipped": 2}
     assert len(data["products"]) == 20
     assert "Warning: skipped IfcSpatialZone" in result.stderr   # warnings stay off stdout so the JSON parses
     expected, _ = run_import(src, tmp_path / "again")
@@ -178,7 +178,7 @@ def test_cli_table_and_warnings(tmp_path):
     result = CliRunner().invoke(cli, ["ifc-import", str(src), "-o", str(tmp_path / "t.oebf")])
     assert result.exit_code == 0, result.output
     assert "IFC class" in result.stdout
-    assert "20 products: 13 imported, 5 folded in, 2 skipped" in result.stdout
+    assert "20 products: 14 imported, 4 folded in, 2 skipped" in result.stdout
     assert not [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpace ")]
     zone_warnings = [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpatialZone ")]
     assert len(zone_warnings) == 1 and all("#300" in line for line in zone_warnings)
@@ -193,7 +193,7 @@ def _import_synthetic(ifc, tmp_path):
     return import_ifc(path, out).to_dict(), out
 
 
-def test_a_stair_with_no_body_is_folded_and_its_flight_imported(tmp_path, capsys):
+def test_a_stair_with_no_body_is_a_group_and_its_flight_imported(tmp_path, capsys):
     ifc, context, _, storey = _file()
     stair = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcStair", name="Stair")
     ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[stair])
@@ -201,7 +201,7 @@ def test_a_stair_with_no_body_is_folded_and_its_flight_imported(tmp_path, capsys
     ifcopenshell.api.aggregate.assign_object(ifc, relating_object=stair, products=[flight])
     report, out = _import_synthetic(ifc, tmp_path)
     classes = by_class(report)
-    assert classes["IfcStair"]["folded"] == 1 and not classes["IfcStair"]["imported"]
+    assert classes["IfcStair"]["imported"] == {"group": 1} and not classes["IfcStair"]["folded"]   # an assembly (#324)
     assert classes["IfcStairFlight"]["imported"] == {"object": 1}   # a free-standing object (#316)
     entry = next(p for p in report["products"] if p["ifc_class"] == "IfcStairFlight")
     obj = json.loads((out / "objects" / f"{entry['id']}.json").read_text())
@@ -245,9 +245,9 @@ def test_local_sample_report_is_complete(ifc_path, tmp_path):
     check_valid(out)
     if ifc_path.stem.startswith("Ifc2x3_Duplex"):
         # the 10 voids in kitchen cabinets and worktops are folded into their free-standing objects (#316)
-        assert report["totals"] == {"found": 295, "imported": 276, "folded": 19, "skipped": 0}
+        assert report["totals"] == {"found": 295, "imported": 279, "folded": 16, "skipped": 0}
         assert classes["IfcStairFlight"]["imported"] == {"object": 2}   # free-standing (#316)
-        assert classes["IfcStair"]["folded"] == 2
+        assert classes["IfcStair"]["imported"] == {"group": 2}   # assemblies of flights (#324)
         assert classes["IfcMember"]["imported"] == {"element": 4}
         assert classes["IfcRailing"]["imported"] == {"object": 4}
         assert classes["IfcCovering"]["imported"] == {"element": 13}
@@ -270,8 +270,8 @@ def test_revit_structural(ifc_path, tmp_path):
     classes = check_complete(ifc_path, report, out)
     assert report["totals"]["found"] == 4152
     assert classes["IfcReinforcingBar"]["skipped"] == 3680
-    assert classes["IfcElementAssembly"]["folded"] == 16
-    assert classes["IfcStair"]["folded"] == 1
+    assert classes["IfcElementAssembly"]["imported"] == {"group": 16}   # assemblies (#324)
+    assert classes["IfcStair"]["imported"] == {"group": 1}
     assert classes["IfcStairFlight"]["imported"] == {"object": 1}
     assert classes["IfcFooting"]["imported"] == {"element": 4}
 
@@ -284,6 +284,6 @@ def test_revit_architecture(ifc_path, tmp_path):
     classes = check_complete(ifc_path, report, out)
     assert report["totals"]["found"] == 560
     assert classes["IfcDistributionPort"]["skipped"] == 60
-    assert classes["IfcCurtainWall"]["folded"] == 9
+    assert classes["IfcCurtainWall"]["imported"] == {"group": 9}   # assemblies of plates and members (#324)
     assert classes["IfcMember"]["imported"] == {"element": 144}
     assert classes["IfcPlate"]["imported"] == {"element": 44}

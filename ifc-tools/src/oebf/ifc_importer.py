@@ -70,7 +70,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     done = {e.id() for _, _, entities in groups_of_work for e in entities}
     # every other element with a body of its own: footings, stairs, railings, members, plates, furniture... (#298)
     groups_of_work += [(None, None, [e for e in _other_elements(model, done, report)])]
-    used_element_ids, seen = set(), set()
+    used_element_ids, seen = {lv["id"] for lv in storeys.levels} | {DEFAULT_GROUP}, set()
+    assemblies = []   # (whole, group id): aggregates with no body of their own, written as groups below (#324)
     free_objects, free_symbols, free_hosts = [], {}, {}   # free-standing objects (#316), their box symbols, IFC id -> object id
     for ifc_type, group_type, entities in groups_of_work:
         for entity in entities:
@@ -84,8 +85,11 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             if restored:
                 kind, parent = restored
                 _warn_if_moved(entity, element_id, out_dir, kind)
+            elif not _has_body(entity) and _is_assembly(entity):
+                assemblies.append((entity, element_id))   # a roof made of slabs, say (#324)
+                continue
             elif ifc_type is not None and not _has_body(entity) and _parts(entity):
-                report.folded(entity, f"its {len(_parts(entity))} parts")   # a roof made of slabs, say
+                report.folded(entity, f"its {len(_parts(entity))} parts")
                 continue
             elif ifc_type is None and _is_free_standing(entity) and _array_instance(entity) > 1:
                 report.skipped(entity, f"instance {_array_instance(entity)} of an arrayed object an OEBF export wrote; "
@@ -125,6 +129,10 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
                                          bundle, slab_cuts, used_ids=set(free_objects), free_hosts=free_hosts)
     objects = free_objects + objects
 
+    part_ids = {entity.id(): eid for eid, entity in imported.items()}
+    part_ids.update(free_hosts)
+    assembly_groups = _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_file, report)
+
     spaces = _import_spaces(model, storeys, out_dir, used_element_ids, groups, source_file)
 
     _write_manifest(out_dir, project_name)
@@ -133,7 +141,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     _write_model(out_dir, elements, junctions, details, grids, storeys.levels, slabs=slabs, groups=groups, openings=openings,
                  objects=objects, spaces=spaces, georeference=georef,
                  storey_classifications=storeys.classifications, site=classif.site_classifications(model),
-                 building=classif.building_classifications(model))
+                 building=classif.building_classifications(model), assembly_groups=assembly_groups)
     _write_profiles(bundle, out_dir)
     placeholder_used = rebuilt.placeholder_used
     _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used, report)
@@ -161,7 +169,8 @@ _HANDLED_LATER = ("IfcDoor", "IfcWindow", "IfcOpeningElement")
 def _other_elements(model, done, report):
     """The elements of the classes IFC_TO_OEBF does not list that can be imported as an element of their own: not a
     door, window or opening (handled with the openings), nor a class skipped by design (reinforcement, a virtual
-    element), nor an aggregate with no body of its own (folded into its parts, which are imported themselves), nor a
+    element), nor a spatial aggregate with no body of its own (folded into its parts, which are imported themselves;
+    one of elements is an assembly, kept for import_ifc to write as a group, #324), nor a
     part of an element that has a body (folded into it). One with no body at all is skipped."""
     from .ifc_import_report import skip_reason
     out = []
@@ -178,7 +187,9 @@ def _other_elements(model, done, report):
             continue
         if not _has_body(entity):
             parts = _parts(entity)
-            if parts:
+            if _is_assembly(entity):
+                out.append(entity)   # written as a group by import_ifc (#324)
+            elif parts:
                 report.folded(entity, f"its {len(parts)} part{'s' if len(parts) != 1 else ''}")
             else:
                 report.skipped(entity, "it has no body shape")
@@ -288,6 +299,77 @@ def _import_free_object(entity, object_id, group_id, out_dir, rebuilt, symbols, 
 
 def _parts(entity) -> list:
     return [p for rel in getattr(entity, "IsDecomposedBy", None) or () for p in rel.RelatedObjects or ()]
+
+
+def _is_assembly(entity) -> bool:
+    """An IfcElement that is the whole of an IfcRelAggregates with at least one IfcElement part (#324); the caller
+    checks it has no body of its own."""
+    return entity.is_a("IfcElement") and any(p.is_a("IfcElement") for p in _parts(entity))
+
+
+def _ordered_parts(entity) -> list:
+    """The parts in the order of the IfcRelAggregates RelatedObjects; several relations in ascending STEP id."""
+    rels = sorted((r for r in getattr(entity, "IsDecomposedBy", None) or () if r.is_a("IfcRelAggregates")),
+                  key=lambda r: r.id())
+    return [p for rel in rels for p in rel.RelatedObjects or ()]
+
+
+def _predefined_type(entity):
+    """PredefinedType (IFC2X3 IfcRoof: ShapeType) unless unset, NOTDEFINED or USERDEFINED."""
+    for name in ("PredefinedType", "ShapeType"):
+        value = getattr(entity, name, None) if _has_attr(entity, name) else None
+        if isinstance(value, str) and value not in ("NOTDEFINED", "USERDEFINED"):
+            return value
+    return None
+
+
+def _has_attr(entity, name) -> bool:
+    try:
+        return any(a.name() == name for a in entity.wrapped_data.declaration().as_entity().all_attributes())
+    except Exception:
+        return False
+
+
+def _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_file, report) -> list:
+    """One Group file per assembly (#324). `part_ids` maps IFC entity ids to the ids of imported elements, slabs and
+    objects. Returns the group ids, parents before nested groups."""
+    by_entity = {whole.id(): gid for whole, gid in assemblies}
+    depth = {}
+
+    def depth_of(whole):
+        if whole.id() not in depth:
+            depth[whole.id()] = 0
+            depth[whole.id()] = 1 + max([depth_of(w) for w in (_whole(whole),) if w is not None and w.id() in by_entity],
+                                        default=-1)
+        return depth[whole.id()]
+
+    ordered = sorted(assemblies, key=lambda a: depth_of(a[0]))   # stable: file order within a level
+    (out_dir / "groups").mkdir(exist_ok=True)
+    ids = []
+    for whole, gid in ordered:
+        children = []
+        for part in _ordered_parts(whole):
+            child = by_entity.get(part.id()) or part_ids.get(part.id())
+            if child and child not in children:
+                children.append(child)
+        doc = {"$schema": "oebf://schema/0.1/group", "id": gid, "type": "Group",
+               "description": whole.Name or whole.is_a(), "ifc_type": whole.is_a()}
+        if whole.Name:
+            doc["name"] = whole.Name
+        predefined = _predefined_type(whole)
+        if predefined:
+            doc["ifc_predefined_type"] = predefined
+        doc.update({
+            "parent_group_id": storeys.of(whole),
+            "children": children,
+            "properties": {"imported_from_ifc": True, **rebuilt.properties(whole)},
+            **_cls(whole),
+            "provenance": _provenance(whole, source_file),
+        })
+        (out_dir / "groups" / f"{gid}.json").write_text(json.dumps(doc, indent=2))
+        report.imported(whole, "group", gid)
+        ids.append(gid)
+    return ids
 
 
 def _whole(entity):
@@ -1056,7 +1138,7 @@ def _write_manifest(out_dir: Path, project_name: str) -> None:
 
 
 def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=(), spaces=(), georeference=None,
-                 storey_classifications=None, site=(), building=()) -> None:
+                 storey_classifications=None, site=(), building=(), assembly_groups=()) -> None:
     groups = groups or {}
     levels = [lv for lv in levels if isinstance(lv, dict) and "id" in lv and isinstance(lv.get("elevation"), (int, float))]
     if DEFAULT_GROUP in groups or (not levels and (elements or slabs)):
@@ -1105,6 +1187,8 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
         model_data["grids"] = list(grids)
     if georeference is not None:
         model_data["georeference"] = georeference
+    if assembly_groups:
+        model_data["groups"] = list(assembly_groups)
     if site:
         model_data["site"] = {"classifications": list(site)}
     if building:

@@ -169,7 +169,8 @@ After writing a new entity file, add its ID to `model.json`:
 | Array | `arrays[]` |
 | Grid | `grids[]` |
 | Detail | `details[]` |
+| Assembly Group | `groups[]` |
 
-Paths, Profiles, Symbols, Groups, and Materials are **not registered** in
+Paths, Profiles, Symbols, storey Groups, and Materials are **not registered** in
 `model.json` — they are found by ID reference from the entities that use them.
 An Object's `opening_id` names its Opening. An Opening hosted by a Slab (a stair well, rooflight or service opening) has `boundary_path_id` in place of the wall fields; see the worked example below. The viewer cuts each Opening through its host wall's layers and draws the door or window Object in the hole (an Object with no opening is drawn as a box over the wall), and the IFC export writes it as an `IfcDoor` or `IfcWindow` filling an `IfcOpeningElement` that cuts the wall. Both read the Opening from `openings[]`.

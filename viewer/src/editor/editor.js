@@ -332,7 +332,7 @@ _ifcInput.addEventListener('change', async () => {
   _modelSyncHeld = true;
   try {
     const text = await file.text();
-    const { projectName, elementIds, slabIds, openingIds, objectIds = [], spaceIds = [], storeys = [], materials, report, warnings = [], georeference = null, site = null, building = null } = await importIfcText(text, adapter, { sourceFile: file.name });
+    const { projectName, elementIds, slabIds, openingIds, objectIds = [], spaceIds = [], groupIds = [], storeys = [], materials, report, warnings = [], georeference = null, site = null, building = null } = await importIfcText(text, adapter, { sourceFile: file.name });
 
     // Merge imported materials into library
     if (materials.length > 0) {
@@ -354,6 +354,7 @@ _ifcInput.addEventListener('change', async () => {
       if (georeference) model.georeference = georeference;   // map conversion, projected CRS and site reference
       if (site) model.site = site;   // classifications of the IfcSite (#322)
       if (building) model.building = building;   // classifications of the IfcBuilding (#322)
+      if (groupIds.length) model.groups = [...new Set([...(model.groups ?? []), ...groupIds])];   // IFC assemblies as groups (#324)
       if (spaceIds?.length) model.spaces = [...new Set([...(model.spaces ?? []), ...spaceIds])];   // IfcSpace as Space (#302)
       if (storeys.length) {   // the file's storeys (#299), merged with the bundle's in level order as _applyFrame does
         const existing = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name, z_m: s.z_m }));
@@ -368,6 +369,7 @@ _ifcInput.addEventListener('change', async () => {
     // Update _modelState
     for (const id of elementIds) if (!_modelState.elements.includes(id)) _modelState.elements.push(id);
     for (const id of slabIds)    if (!_modelState.slabs.includes(id))    _modelState.slabs.push(id);
+    for (const id of groupIds)   if (!_modelState.groups.includes(id))   _modelState.groups.push(id);
 
     await _loadAndRenderBundle(adapter);
     _modelSyncHeld = wasHeld;   // the storey manager has the new storeys now

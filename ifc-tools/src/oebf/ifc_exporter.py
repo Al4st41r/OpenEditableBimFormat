@@ -96,6 +96,8 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     ifc_openings.export_openings_and_objects(ifc, oebf_dir, model_data, storey, body_context, exported, mapping, mat_by_id,
                                            used_ids)
     _assign_storeys(ifc, oebf_dir, model_data, storeys, storey)
+    # after _assign_storeys, which moves the parts to their storeys: the assemblies take them out again (#324)
+    _export_assemblies(ifc, oebf_dir, model_data, storeys, storey, exported, used_ids, mapping)
     # after _assign_storeys: a space is aggregated by its storey, not contained in it
     _export_spaces(ifc, oebf_dir, model_data, storeys, storey, body_context, mapping, used_ids)
     _export_junctions(ifc, oebf_dir, model_data, exported)
@@ -117,7 +119,7 @@ def _export_classifications(ifc, oebf_dir, model_data, storeys, site, building) 
     def items_of(oebf_id):
         if oebf_id not in docs:
             docs[oebf_id] = []
-            for folder in ("elements", "slabs", "objects", "openings", "spaces"):
+            for folder in ("elements", "slabs", "objects", "openings", "spaces", "groups"):
                 doc = _read_json(oebf_dir / folder / f"{oebf_id}.json")
                 if isinstance(doc, dict):
                     docs[oebf_id] = ifc_classifications.clean_items(doc.get("classifications"))
@@ -1208,6 +1210,98 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
 
 
 # ── spaces (#302) ────────────────────────────────────────────────────────────
+
+def _enum_values(schema, ifc_class, attribute):
+    """The values of the enumeration an attribute of an IFC class takes in `schema`, or None."""
+    decl = ifc_attributes._declaration(schema, ifc_class)
+    decl = decl.as_entity() if decl is not None else None
+    if decl is None:
+        return None
+    for a in decl.all_attributes():
+        if a.name() == attribute:
+            kind = a.type_of_attribute()
+            while hasattr(kind, "declared_type") and not hasattr(kind, "enumeration_items"):
+                kind = kind.declared_type()
+            return list(kind.enumeration_items()) if hasattr(kind, "enumeration_items") else None
+    return None
+
+
+def _is_element_class(schema, ifc_class) -> bool:
+    decl = ifc_attributes._declaration(schema, ifc_class)
+    decl = decl.as_entity() if decl is not None else None
+    return decl is not None and not decl.is_abstract() and ifc_attributes._is_subtype(decl, "IfcElement")
+
+
+def _export_assemblies(ifc, oebf_dir, model_data, storeys, default, exported, used, mapping) -> None:
+    """One product per assembly group model.json lists (#324): an IfcElement of the group's ifc_type (else
+    IfcElementAssembly) with no body, contained in its storey, and one IfcRelAggregates to the products of its
+    children. A part leaves the storey containment (an element is aggregated or contained, not both); an OEBF
+    re-import finds its storey up the aggregation. Nested groups are aggregated by their parent."""
+    groups = {}
+    for group_id in model_data.get("groups", []) or []:
+        doc = _read_json(oebf_dir / "groups" / f"{group_id}.json")
+        if isinstance(doc, dict) and doc.get("ifc_type") != "IfcBuildingStorey" and group_id not in groups:
+            groups[group_id] = doc
+    if not groups:
+        return
+    placement = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+    products = {}
+    for group_id, doc in groups.items():
+        ifc_class = doc.get("ifc_type") if _is_element_class(ifc.schema, str(doc.get("ifc_type"))) else "IfcElementAssembly"
+        entity = ifcopenshell.api.root.create_entity(ifc, ifc_class=ifc_class,
+                                                     name=doc.get("name") or doc.get("description") or group_id)
+        entity.GlobalId = ifc_openings.product_guid(doc, used)
+        predefined = doc.get("ifc_predefined_type")
+        for attribute in ("PredefinedType", "ShapeType"):
+            allowed = _enum_values(ifc.schema, ifc_class, attribute)
+            if allowed is None:
+                continue
+            if isinstance(predefined, str) and predefined in allowed:
+                setattr(entity, attribute, predefined)
+            elif attribute == "PredefinedType" and "NOTDEFINED" in allowed and ifc.schema == "IFC2X3":
+                setattr(entity, attribute, "NOTDEFINED")
+        _set_pset(ifc, entity, "OEBF_Element", {"OebfId": group_id})
+        _assign_property_set(ifc, entity, doc.get("properties") or {}, mapping)
+        ifcopenshell.api.geometry.edit_object_placement(ifc, product=entity, matrix=placement)
+        products[group_id] = entity
+
+    def child_entity(child_id):
+        entity = products.get(child_id) or exported.get(child_id)
+        return None if entity is None or entity.is_a("IfcFeatureElementSubtraction") else entity
+
+    plan = {}   # group id -> (parts, storey) worked out before any aggregation moves a part
+    for group_id, doc in groups.items():
+        entity = products[group_id]
+        parts = []
+        for child_id in doc.get("children") or []:
+            part = child_entity(child_id)
+            if part is not None and part is not entity and part not in parts and not _is_ancestor(part, entity):
+                parts.append(part)
+        storey = storeys.get(doc.get("parent_group_id"))
+        if storey is None:
+            storey = next((c for c in (ifcopenshell.util.element.get_container(p) for p in parts) if c is not None), None) or default
+        plan[group_id] = (parts, storey)
+    nested = {p.id() for parts, _ in plan.values() for p in parts}
+    for group_id, (parts, storey) in plan.items():
+        entity = products[group_id]
+        if parts:
+            rel = ifcopenshell.api.aggregate.assign_object(ifc, relating_object=entity, products=parts)
+            if rel is not None:
+                rel.RelatedObjects = parts   # assign_object keeps no order: write the order of `children`
+        if entity.id() not in nested:
+            ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[entity])
+
+
+def _is_ancestor(candidate, entity) -> bool:
+    """True when `candidate` already aggregates `entity` (up the aggregation), so aggregating it below would loop."""
+    node, seen = entity, set()
+    while node is not None and node.id() not in seen:
+        if node is candidate:
+            return True
+        seen.add(node.id())
+        node = ifcopenshell.util.element.get_aggregate(node)
+    return False
+
 
 def _export_spaces(ifc, oebf_dir, model_data, storeys, default, body_context, mapping, used):
     """One IfcSpace per space model.json lists, aggregated by its storey (IfcRelAggregates). The boundary is derived

@@ -135,14 +135,14 @@ describe('importIfcText report (#317)', () => {
     expect(report.products).toHaveLength(found);
   };
 
-  it('folds a bodiless stair into its flight and imports the flight as an Object with a box symbol', async () => {
+  it('imports a bodiless stair as a group of its flight and the flight as an Object with a box symbol (#324)', async () => {
     const { a, report, objectIds, symbolIds } = await run([
       product(40, 'IFCSTAIR', 'Stair', { body: false }),
       product(41, 'IFCSTAIRFLIGHT', 'Flight', {}),
       aggregate(42, 40, [41]),
     ].join('\n'));
     const stair = outcomeOf(report, 'IfcStair')[0];
-    expect(stair).toMatchObject({ outcome: 'folded', into: 'its 1 part' });
+    expect(stair).toMatchObject({ outcome: 'imported', as: 'group' });
     const flight = outcomeOf(report, 'IfcStairFlight')[0];
     expect(flight).toMatchObject({ outcome: 'imported', as: 'object' });
     expect(symbolIds[0]).toMatch(/^symbol-imported-stair-flight-/);

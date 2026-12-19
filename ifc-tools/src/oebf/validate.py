@@ -243,6 +243,14 @@ def validate_bundle(bundle_dir) -> list:
         for extra in sorted(files - listed):
             add("unlisted-file", f"{folder}/{extra}.json", f'not listed in model.json "{key}"')
 
+    # Assembly groups (#324): every id model.json lists has a file
+    listing = model.get("groups", [])
+    if isinstance(listing, list):
+        for gid in listing:
+            if gid not in entities["groups"]:
+                add("missing-file", "model.json", f'groups lists "{gid}" but groups/{gid}.json does not exist',
+                    _pointer("groups", listing.index(gid)))
+
     # Levels: storeys in the hierarchy, plus storey groups (bundles made in the editor have no hierarchy).
     storeys = _storey_ids(model.get("hierarchy")) | {
         gid for gid, g in entities["groups"].items()
@@ -319,6 +327,10 @@ def validate_bundle(bundle_dir) -> list:
         if o.get("opening_id") and o["opening_id"] not in entities["openings"]:
             add("opening-missing", rel, f'opening "{o["opening_id"]}" does not exist', "/opening_id")
     for gid, g in entities["groups"].items():
+        parent = g.get("parent_group_id")
+        if parent is not None and parent not in storeys:
+            add("storey-missing", f"groups/{gid}.json", f'parent group "{parent}" is not a storey in model.json or a storey group',
+                "/parent_group_id")
         for ci, child in enumerate(g.get("children", [])):
             if child not in {*elements, *entities["slabs"], *entities["objects"], *entities["groups"]}:
                 add("child-missing", f"groups/{gid}.json", f'child "{child}" does not exist', f"/children/{ci}")
