@@ -37,6 +37,7 @@ import {
   slabOutline, bodyPoints, allBodyPoints, placeOnPath, openingRing, slabCutRings, area,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
+import { IfcClassifications, classificationsDoc } from './ifcClassifications.js';
 import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
 import { loadMapping, readPropertySets, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { seedInside, pointInRing } from './seedInside.js';
@@ -105,6 +106,9 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const sourceFile = Object.assign(new String(fileName), { application: authoringApplication(entities) });
   const extras = new ArchicadExtras(entities);
   const reader = makeReader(entities);
+  // classification references (#322), read for every product an entity is written from
+  const classes = new IfcClassifications(entities);
+  sourceFile.classes = classes;
 
   // Project name
   let projectName = 'Imported Project';
@@ -163,7 +167,7 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   // storeys (#299): groups/<id>.json for each, and the storey each product is contained in
   const bundle = _bundleProps(entities, psets, warnings);
   const spatial = storeyContainment(reader);
-  const storeys = await _writeStoreys(adapter, spatial.storeys, bundle.Levels);
+  const storeys = await _writeStoreys(adapter, spatial.storeys, bundle.Levels, classes);
   const storeyIdOf = (e) => storeys.byEntity.get(spatial.storeyOf(e.id)) ?? '';
   const walls = new Map();   // IFC entity id -> {elemId, path segments}, for openings
   const slabs = new Map();   // IFC entity id -> {slabId, name}, for slab openings (#258)
@@ -243,6 +247,7 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
         parent_group_id:  storeyIdOf(e),
         properties:       properties(e),
         provenance:       _provenance(sourceFile, e),
+        ...classificationsDoc(classes, e),
       });
       slabIds.push(elemId);
       slabs.set(e.id, { slabId: elemId, name });
@@ -295,6 +300,7 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
       parent_group_id: storeyIdOf(e),
       properties:     properties(e),
       provenance:     _provenance(sourceFile, e),
+      ...classificationsDoc(classes, e),
     });
     elementIds.push(elemId);
     imported.push([e, elemId]);
@@ -380,12 +386,18 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   }
   // georeferencing (map conversion, projected CRS, site reference) goes into model.json when the file has any
   const georeference = readGeoreference(entities, reader.scale);
-  if (georeference) {
+  // classifications of the IfcSite and the IfcBuilding (#322): model.json site / building, one of each
+  const siteItems = classes.site(), buildingItems = classes.building();
+  const site = siteItems.length ? { classifications: siteItems } : null;
+  const building = buildingItems.length ? { classifications: buildingItems } : null;
+  if (georeference || site || building) {
     let model = null;
     try { model = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
-    if (model) await adapter.writeJson('model.json', { ...model, georeference });
+    if (model) await adapter.writeJson('model.json', {
+      ...model, ...(georeference ? { georeference } : {}), ...(site ? { site } : {}), ...(building ? { building } : {}),
+    });
   }
-  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys: storeys.list, materials, warnings, georeference, report: report.toDict() };
+  return { projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, storeys: storeys.list, materials, warnings, georeference, site, building, report: report.toDict() };
 }
 
 const _text = (v) => (typeof v === 'string' && v ? v : null);
@@ -490,6 +502,7 @@ async function _importFreeObject(reader, adapter, e, symbols, symbolIds, ctx) {
     parent_group_id: ctx.storeyIdOf(e),
     properties: ctx.properties(e),
     provenance: _provenance(ctx.sourceFile, e),
+    ...classificationsDoc(ctx.sourceFile.classes, e),
   });
   return objectId;
 }
@@ -550,6 +563,7 @@ async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, use
     if (typeof e.attrs[3] === 'string' && e.attrs[3]) doc.description = e.attrs[3];
     if (Object.keys(props).length) doc.properties = props;
     doc.provenance = _provenance(sourceFile, e);
+    Object.assign(doc, classificationsDoc(sourceFile.classes, e));
     await adapter.writeJson(`spaces/${id}.json`, doc);
     out.push(id);
     report?.imported(e, 'space', id);
@@ -600,7 +614,7 @@ export function storeyContainment(reader) {
  * already has with the same name and elevation (to 1 mm) is reused, so importing a file again does not repeat its
  * storeys; another file of that id moves the new one to `-2`, `-3`... Returns {list: [{id, name, z_m}], byEntity}.
  */
-async function _writeStoreys(adapter, storeys, levels = []) {
+async function _writeStoreys(adapter, storeys, levels = [], classes = null) {
   const list = [], byEntity = new Map(), taken = new Set();
   // levels an OEBF export recorded (OEBF_Bundle.Levels): a storey of the same name and elevation (1 mm) is that level
   // again, so a round trip keeps the storey ids (#299). Products in no storey keep an empty parent_group_id.
@@ -614,6 +628,7 @@ async function _writeStoreys(adapter, storeys, levels = []) {
       try { g = await adapter.readJson(`groups/${lv.id}.json`); } catch { /* free */ }
       if (!g) await adapter.writeJson(`groups/${lv.id}.json`, {
         $schema: 'oebf://schema/0.1/group', id: lv.id, type: 'Group', description: s.name, ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m,
+        ...classificationsDoc(classes, s.entity),
       });
       taken.add(lv.id);
       byEntity.set(s.entity.id, lv.id);
@@ -629,6 +644,7 @@ async function _writeStoreys(adapter, storeys, levels = []) {
         if (!g) {
           await adapter.writeJson(`groups/${id}.json`, {
             $schema: 'oebf://schema/0.1/group', id, type: 'Group', description: s.name, ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m,
+            ...classificationsDoc(classes, s.entity),
           });
           break;
         }
@@ -671,6 +687,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
     };
     if (ifcType) doc.ifc_type = ifcType;
     doc.provenance = _provenance(ctx.sourceFile, product);
+    Object.assign(doc, classificationsDoc(ctx.sourceFile.classes, product));
     await adapter.writeJson(`openings/${id}.json`, doc);
     openingIds.push(id);
     if (product) report?.imported(product, 'opening', id);
@@ -792,11 +809,12 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
   const baseId = `opening-${_slugify(typeof opening.attrs[0] === 'string' ? opening.attrs[0] : _makeId())}`;
   const id = await ctx.idFor(opening, 'openings', baseId, `IFCOPENINGELEMENT ${label ?? ''}`);
   const provenance = _provenance(ctx.sourceFile, opening);
+  const classified = classificationsDoc(ctx.sourceFile.classes, opening);
   const doc = ctx.bundle?.Openings?.[id];
   const path = doc && ctx.bundle?.Paths?.[doc.boundary_path_id];
   if (doc?.id === id && doc.host_element_id === slab.slabId && path && SLUG.test(String(path.id ?? '')) && path.id === doc.boundary_path_id) {
     await adapter.writeJson(`paths/${path.id}.json`, path);
-    await adapter.writeJson(`openings/${id}.json`, { ...doc, provenance });
+    await adapter.writeJson(`openings/${id}.json`, { ...doc, provenance, ...classified });
     openingIds.push(id);
     ctx.report?.imported(opening, 'opening', id);
     return;
@@ -808,13 +826,13 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
     else warnings.push(`skipped opening ${label ?? opening.attrs[0]} in slab ${slab.slabId}: its plan outline cannot be read`);
     return;
   }
-  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance);
+  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance, classified);
   openingIds.push(id);
   ctx.report?.imported(opening, 'opening', id);
 }
 
 /** A slab opening and its closed boundary path, `ring` in world plan metres, written anticlockwise (as ifc_importer._write_slab_opening). */
-async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, provenance) {
+async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, provenance, classified = {}) {
   if (area(ring) < 0) ring = [...ring].reverse();
   const pathId = `path-${id}`.slice(0, 128);
   await adapter.writeJson(`paths/${pathId}.json`, {
@@ -825,6 +843,7 @@ async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, prove
   const doc = { $schema: 'oebf://schema/0.1/opening', id, type: 'Opening', description: name || 'Opening', host_element_id: slabId, boundary_path_id: pathId };
   if (ifcType) doc.ifc_type = ifcType;
   if (provenance) doc.provenance = provenance;
+  Object.assign(doc, classified);
   await adapter.writeJson(`openings/${id}.json`, doc);
 }
 
@@ -871,6 +890,7 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
     parameter_overrides: {}, parent_group_id: ctx.storeyIdOf?.(filler) || wall.storeyId || '',
     properties: ctx.properties(filler),
     provenance: _provenance(ctx.sourceFile, filler),
+    ...classificationsDoc(ctx.sourceFile.classes, filler),
   });
   objectIds.push(objectId);
   ctx.report?.imported(filler, 'object', objectId);

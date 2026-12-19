@@ -85,10 +85,31 @@ An opening cut out of a wall by a boolean has no IFC product of its own, so its
 
 When the IFC names the application that wrote it (`IfcApplication`), `provenance` also holds
 it as `application`, eg `"Archicad 27"`. The import reads each product's presentation layer
-into `properties.layer` and its classification reference into `properties.classification`
-and `properties.classification_system`; an item of the ARCHICAD Classification also goes in
-`properties.archicad_classification`. `oebf ifc-export --target archicad` reads `layer` and
-`archicad_classification` back, so an Archicad round trip keeps both (see `docs/archicad.md`).
+into `properties.layer`. `oebf ifc-export --target archicad` writes `layer` back, and writes an
+ARCHICAD Classification item for each element that has none in `classifications`
+(`properties.archicad_classification`, else a default), so an Archicad round trip keeps both
+(see `docs/archicad.md`).
+
+### Classifications (optional)
+
+An element, slab, object, opening, space or storey group may hold `classifications`: the
+classification references of the IFC object it came from (`IfcClassificationReference`),
+each with any of `system` (the classification's name), `identification` (the code), `name`
+and `uri` (where the item is published, eg a bSDD URI):
+
+```json
+"classifications": [
+  { "system": "Uniclass 2015", "identification": "EF_25_10", "name": "Walls", "uri": "https://uniclass.thenbs.com/taxon/ef_25_10" },
+  { "system": "CCI Construction", "identification": "BAB", "name": "External wall" }
+]
+```
+
+The importers list an object's own references first, then those of its IFC type object.
+`model.json` `site.classifications` and `building.classifications` hold those of the IFC
+sites and of the buildings or facilities (eg `IfcRoad`), which the import folds into one
+site and one building. The exporters write each item back as an `IfcClassificationReference`
+(Location = `uri`) tied to its object by an `IfcRelAssociatesClassification`. Add or edit
+items by hand to classify an entity for export.
 
 ### Georeferencing (optional)
 

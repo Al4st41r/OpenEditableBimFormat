@@ -36,7 +36,7 @@ uv run oebf validate archicad-model.oebf
 | Slab | `IfcSlab` | Slab |
 | Composite structure | `IfcMaterialLayerSet`, matched by name | Profile named after the layer set; export names every layer set after its profile |
 | Layer | `IfcPresentationLayerAssignment` on the Body representation | `properties.layer` |
-| ARCHICAD Classification | `IfcClassificationReference` | `properties.classification`, `classification_system`, `archicad_classification` |
+| ARCHICAD Classification | `IfcClassificationReference` | an item in `classifications` (system `ARCHICAD Classification`) |
 | Story | `IfcBuildingStorey` | Level |
 | Element ID | `ArchiCADProperties` set, "Element ID" | `description`, when the product has no name |
 | Property sets | `IfcPropertySet` | `properties` |
@@ -57,14 +57,13 @@ The application that wrote the file is recorded in `provenance.application` (eg 
 Each imported element gets, when the file has them:
 
 - `properties.layer`: the presentation layer of its Body representation.
-- `properties.classification` and `properties.classification_system`: the first classification reference and the system it comes from.
-- `properties.archicad_classification`: the item, when the system is the ARCHICAD Classification.
+- `classifications`: every classification reference, with its system, code, name and URI, its own then those of its type (#322). An ARCHICAD Classification item has the system `ARCHICAD Classification`.
 
-These are the properties the export reads, so a round trip through Archicad keeps each element on its layer and in its classification. A property set value of the same name takes precedence.
+The export writes both back, so a round trip through Archicad keeps each element on its layer and in its classification. A property set value named `layer` takes precedence. Bundles imported before #322 hold `properties.classification`, `classification_system` and `archicad_classification` instead; the export still reads `archicad_classification`.
 
 ## Export defaults
 
-The element's own `layer` and `archicad_classification` win. Otherwise the defaults in `ifc-tools/src/oebf/archicad.py` apply.
+The element's own `layer` wins. An element with an ARCHICAD Classification item in `classifications` keeps it (the generic export writes it); otherwise `properties.archicad_classification` wins. Otherwise the defaults in `ifc-tools/src/oebf/archicad.py` apply.
 
 | IFC class | Layer | Classification |
 |---|---|---|

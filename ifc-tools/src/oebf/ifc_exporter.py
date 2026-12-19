@@ -23,6 +23,7 @@ import ifcopenshell.util.placement
 from . import top_attach
 from . import wall_top
 from . import slab_profile
+from . import ifc_classifications
 from .georeference import write_georeference
 from . import spaces as oebf_spaces
 
@@ -97,11 +98,38 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     _export_spaces(ifc, oebf_dir, model_data, storeys, storey, body_context, mapping, used_ids)
     _export_junctions(ifc, oebf_dir, model_data, exported)
     _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported)
+    _export_classifications(ifc, oebf_dir, model_data, storeys, site, building)
     if target == "archicad":
         from . import archicad
         archicad.apply_export_profile(ifc, oebf_dir, model_data, exported)
 
     ifc.write(str(ifc_path))
+
+
+def _export_classifications(ifc, oebf_dir, model_data, storeys, site, building) -> None:
+    """The `classifications` of the products, storeys, site and building as IfcClassificationReferences (#322)."""
+    docs = {}   # OEBF id -> its classification items
+
+    def items_of(oebf_id):
+        if oebf_id not in docs:
+            docs[oebf_id] = []
+            for folder in ("elements", "slabs", "objects", "openings", "spaces"):
+                doc = _read_json(oebf_dir / folder / f"{oebf_id}.json")
+                if isinstance(doc, dict):
+                    docs[oebf_id] = ifc_classifications.clean_items(doc.get("classifications"))
+                    break
+        return docs[oebf_id]
+
+    carriers = [(site, (model_data.get("site") or {}).get("classifications")),
+                (building, (model_data.get("building") or {}).get("classifications"))]
+    for storey_id, st in storeys.items():
+        group = _read_json(oebf_dir / "groups" / f"{storey_id}.json") if storey_id else None
+        carriers.append((st, group.get("classifications") if isinstance(group, dict) else None))
+    for entity in list(ifc.by_type("IfcElement")) + list(ifc.by_type("IfcSpace")):
+        oebf_id = ifcopenshell.util.element.get_pset(entity, "OEBF_Element", "OebfId")
+        if oebf_id:
+            carriers.append((entity, items_of(oebf_id)))
+    ifc_classifications.write_classifications(ifc, [c for c in carriers if c[1]])
 
 
 def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context=None,

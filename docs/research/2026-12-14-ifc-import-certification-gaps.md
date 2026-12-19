@@ -105,7 +105,7 @@ Verdicts: Pass, Partial, Fail, or N/A (does not apply to OEBF).
 | 7 | Colours | Pass (2026-12-18) | Pass (2026-12-18) | #319 (fixed) |
 | 8 | Object type, occurrence and properties | Partial | Partial | #323, #317 |
 | 9 | Quantities and quantity sets | Fail (fixed in #321) | Fail (fixed in #321) | #321 |
-| 10 | Classification references | Partial | Fail | #322 |
+| 10 | Classification references | Partial (fixed in #322) | Fail (fixed in #322) | #322 |
 | 11 | Assemblies | Fail | Fail | #324 |
 | 12 | Groups and systems | Fail | Fail | #325 |
 | 13 | Spaces | Deferred to #302 | Deferred to #302 | #302, #331 |
@@ -173,6 +173,7 @@ Counted over criteria 0 to 12: Python 1 Pass (material assignment), 5 Partial, 7
 - 24 of 30 files hold classification references, each with a URI; 225 objects are classified.
 - **Python: Partial.** 168 kept, as `classification` and `classification_system` properties (the geographic elements of the two Landscaping models). 0 URIs kept. The 45 classifications on IfcBuilding, IfcRoad and other spatial elements, and the 12 on type objects, are lost.
 - **Browser: Fail.** 0 kept (#322).
+- **Fixed in #322:** both importers keep every reference as a `classifications` list (system, code, name, URI) on the entity, the storey group, and `model.json` `site` and `building`, with type classifications inherited; both exporters write them back.
 
 ### 3.11 Assemblies
 

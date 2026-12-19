@@ -45,8 +45,8 @@ export function authoringApplication(entities) {
 }
 
 /**
- * Reads layers and classifications once for a file; `properties(entity)` is { layer, classification,
- * classification_system, archicad_classification } for a product, with the keys it has.
+ * Reads layers and classifications once for a file; `properties(entity)` is { layer } for a product, with
+ * the keys it has. The classifications themselves are kept as `classifications` (ifcClassifications.js, #322).
  */
 export class ArchicadExtras {
   constructor(entities) {
@@ -96,12 +96,6 @@ export class ArchicadExtras {
     const out = {};
     const layer = this.layer(product);
     if (layer) out.layer = layer;
-    const found = this.classOf.get(productId);
-    if (found) {
-      if (found.item) out.classification = found.item;
-      if (found.system) out.classification_system = found.system;
-      if (found.item && found.system && /archicad/i.test(found.system)) out.archicad_classification = found.item;
-    }
     return out;
   }
 

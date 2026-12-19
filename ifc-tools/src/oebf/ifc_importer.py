@@ -18,6 +18,7 @@ from . import wall_top
 from .spaces import point_in_polygon, seed_inside
 from .ifc_import_report import ImportReport
 from .georeference import read_georeference
+from . import ifc_classifications as classif
 
 
 IFC_TO_OEBF = {
@@ -77,7 +78,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             seen.add(entity.id())
             oebf_type = group_type or _OEBF_TYPE.get(entity.is_a(), entity.is_a())
             element_id = _fresh(_oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4())), used_element_ids)
-            restored = _restore_entity(bundle, element_id, out_dir, _provenance(entity, source_file))
+            restored = _restore_entity(bundle, element_id, out_dir, _provenance(entity, source_file),
+                                       _cls(entity).get("classifications"))
             if restored:
                 kind, parent = restored
                 _warn_if_moved(entity, element_id, out_dir, kind)
@@ -128,7 +130,9 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     georef = read_georeference(model)
     report.georeference = georef is not None
     _write_model(out_dir, elements, junctions, details, grids, storeys.levels, slabs=slabs, groups=groups, openings=openings,
-                 objects=objects, spaces=spaces, georeference=georef)
+                 objects=objects, spaces=spaces, georeference=georef,
+                 storey_classifications=storeys.classifications, site=classif.site_classifications(model),
+                 building=classif.building_classifications(model))
     _write_profiles(bundle, out_dir)
     placeholder_used = rebuilt.placeholder_used
     _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used, report)
@@ -274,6 +278,7 @@ def _import_free_object(entity, object_id, group_id, out_dir, rebuilt, symbols, 
         "parameter_overrides": {},
         "parent_group_id": group_id,
         "properties": {"imported_from_ifc": True, **(rebuilt.properties(entity) if rebuilt else {})},
+        **_cls(entity),
         **({"provenance": _provenance(entity, source_file)} if source_file else {}),
     }
     (out_dir / "objects" / f"{object_id}.json").write_text(json.dumps(doc, indent=2))
@@ -347,6 +352,12 @@ def _provenance(entity, source_file) -> dict:
     return doc
 
 
+def _cls(entity) -> dict:
+    """`{"classifications": [...]}` for an IFC object, or {} when it has none (#322)."""
+    items = classif.classifications(entity) if entity is not None else []
+    return {"classifications": items} if items else {}
+
+
 def _psets(entity) -> dict:
     try:
         return ifc_element.get_psets(entity) or {}
@@ -377,6 +388,7 @@ class Storeys:
                        and isinstance(lv.get("elevation"), (int, float))]
         self.default = self.levels[0]["id"] if self.levels else DEFAULT_GROUP
         self._group = {}   # IFC storey entity id -> group id
+        self.classifications = {}   # group id -> the storey's classification items (#322)
         used, matched = {lv["id"] for lv in self.levels} | {DEFAULT_GROUP}, set()
         for storey in model.by_type("IfcBuildingStorey"):
             name = storey.Name or getattr(storey, "LongName", None) or "Storey"
@@ -388,6 +400,9 @@ class Storeys:
                 self.levels.append(level)
             matched.add(level["id"])
             self._group[storey.id()] = level["id"]
+            items = classif.storey_classifications(storey)
+            if items:
+                self.classifications[level["id"]] = items
 
     def of(self, entity) -> str:
         node, seen = entity, set()
@@ -454,7 +469,7 @@ def _bundle_props(project) -> dict:
     return out
 
 
-def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None):
+def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None, classifications=None):
     """Write the element or slab (and its path) an OEBF export recorded. Returns (kind, parent group) or None."""
     for key, folder, kind, path_key in (("Elements", "elements", "element", "path_id"), ("Slabs", "slabs", "slab", "boundary_path_id")):
         doc = (bundle.get(key) or {}).get(entity_id)
@@ -469,10 +484,18 @@ def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None
         (out_dir / folder).mkdir(exist_ok=True)
         if provenance:
             doc = {**doc, "provenance": provenance}   # the record may come from an earlier import
+        doc = _replace_classifications(doc, classifications)
         (out_dir / folder / f"{entity_id}.json").write_text(json.dumps(doc, indent=2))
         (out_dir / "paths" / f"{path['id']}.json").write_text(json.dumps(path, indent=2))
         return kind, doc.get("parent_group_id") or DEFAULT_GROUP
     return None
+
+
+def _replace_classifications(doc: dict, classifications) -> dict:
+    """The IFC's classifications replace those of a restored record (#322); none in the IFC leaves the record's."""
+    if classifications:
+        return {**doc, "classifications": classifications}
+    return doc
 
 
 def _write_profiles(bundle: dict, out_dir: Path) -> None:
@@ -822,6 +845,7 @@ def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, 
             "end_offset": 0.0,
             "parent_group_id": group_id,
             "properties": {"imported_from_ifc": True, **rebuilt.properties(entity)},
+            **_cls(entity),
             **({"provenance": _provenance(entity, source_file)} if source_file else {}),
         }
         for end in ("start", "end"):
@@ -880,6 +904,7 @@ def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None,
         "elevation_m": round(elevation, 4),
         "parent_group_id": group_id,
         "properties": {"imported_from_ifc": True, **rebuilt.properties(entity)},
+        **_cls(entity),
         **({"provenance": _provenance(entity, source_file)} if source_file else {}),
     }
     (out_dir / "slabs").mkdir(exist_ok=True)
@@ -1020,7 +1045,8 @@ def _write_manifest(out_dir: Path, project_name: str) -> None:
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
 
-def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=(), spaces=(), georeference=None) -> None:
+def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=(), spaces=(), georeference=None,
+                 storey_classifications=None, site=(), building=()) -> None:
     groups = groups or {}
     levels = [lv for lv in levels if isinstance(lv, dict) and "id" in lv and isinstance(lv.get("elevation"), (int, float))]
     if DEFAULT_GROUP in groups or (not levels and (elements or slabs)):
@@ -1033,11 +1059,14 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
     # each storey is also a storey group, as the editor writes them, listed in order in model.json (#299)
     for lv in levels:
         if _SLUG.match(str(lv["id"])):
-            (out_dir / "groups" / f"{lv['id']}.json").write_text(json.dumps({
+            group = {
                 "$schema": "oebf://schema/0.1/group", "id": lv["id"], "type": "Group",
                 "description": lv.get("name", lv["id"]), "ifc_type": "IfcBuildingStorey",
                 "name": lv.get("name", lv["id"]), "z_m": lv["elevation"],
-            }, indent=2))
+            }
+            if (storey_classifications or {}).get(lv["id"]):
+                group["classifications"] = storey_classifications[lv["id"]]
+            (out_dir / "groups" / f"{lv['id']}.json").write_text(json.dumps(group, indent=2))
     model_data = {
         "hierarchy": {
             "type": "Project",
@@ -1066,6 +1095,10 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
         model_data["grids"] = list(grids)
     if georeference is not None:
         model_data["georeference"] = georeference
+    if site:
+        model_data["site"] = {"classifications": list(site)}
+    if building:
+        model_data["building"] = {"classifications": list(building)}
     (out_dir / "model.json").write_text(json.dumps(model_data, indent=2))
 
 
@@ -1183,6 +1216,7 @@ def _import_spaces(model, storeys, out_dir, used, groups, source_file) -> list:
             doc["description"] = entity.Description
         if props:
             doc["properties"] = props
+        doc.update(_cls(entity))
         doc["provenance"] = _provenance(entity, source_file)
         (out_dir / "spaces" / f"{space_id}.json").write_text(json.dumps(doc, indent=2))
         _record(source_file, entity, "space", space_id)
@@ -1230,7 +1264,7 @@ def _fresh(oebf_id, used):
     return chosen
 
 
-def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=None, provenance=None):
+def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=None, provenance=None, classifications=None):
     doc = {
         "$schema": "oebf://schema/0.1/opening", "id": opening_id, "type": "Opening",
         "description": name or "Opening",
@@ -1240,6 +1274,8 @@ def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=No
     }
     if ifc_type:
         doc["ifc_type"] = ifc_type
+    if classifications:
+        doc["classifications"] = classifications
     if provenance:
         doc["provenance"] = provenance
     (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
@@ -1310,7 +1346,7 @@ def _opening_ring(opening):
     return _clean_ring(shapes._hull([(round(float(p[0]), 6), round(float(p[1]), 6)) for p in points]))
 
 
-def _write_slab_opening(out_dir, opening_id, name, slab_id, ring, ifc_type=None, provenance=None):
+def _write_slab_opening(out_dir, opening_id, name, slab_id, ring, ifc_type=None, provenance=None, classifications=None):
     """A slab opening and its closed boundary path (`ring` in world plan metres, anticlockwise)."""
     if _ring_area(ring) < 0:
         ring = ring[::-1]
@@ -1328,13 +1364,15 @@ def _write_slab_opening(out_dir, opening_id, name, slab_id, ring, ifc_type=None,
     }
     if ifc_type:
         doc["ifc_type"] = ifc_type
+    if classifications:
+        doc["classifications"] = classifications
     if provenance:
         doc["provenance"] = provenance
     (out_dir / "paths" / f"{path_id}.json").write_text(json.dumps(path, indent=2))
     (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
 
 
-def _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance=None) -> bool:
+def _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance=None, classifications=None) -> bool:
     """Write the slab opening (and its boundary path) an OEBF export recorded in OEBF_Bundle, when it is there for
     this slab. False when it is not, so the opening is read from its shape instead."""
     doc = ((bundle or {}).get("Openings") or {}).get(opening_id)
@@ -1345,6 +1383,7 @@ def _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance=None)
         return False
     if provenance:
         doc = {**doc, "provenance": provenance}
+    doc = _replace_classifications(doc, classifications)
     (out_dir / "paths" / f"{path['id']}.json").write_text(json.dumps(path, indent=2))
     (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
     return True
@@ -1358,14 +1397,16 @@ def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file):
     fillers = [f.RelatedBuildingElement for f in (getattr(opening, "HasFillings", None) or [])]
     for filler in fillers:
         _skip(source_file, filler, "it fills an opening in a slab; doors and windows in slabs are not imported yet", f"slab {slab_id}")
-    if _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance):
+    if _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance,
+                              _cls(opening).get("classifications")):
         _record(source_file, opening, "opening", opening_id)
         return opening_id
     ring = _opening_ring(opening)
     if ring is None:
         _skip(source_file, opening, "its plan outline in the slab cannot be read", f"slab {slab_id}")
         return None
-    _write_slab_opening(out_dir, opening_id, opening.Name, slab_id, ring, fillers[0].is_a() if fillers else None, provenance)
+    _write_slab_opening(out_dir, opening_id, opening.Name, slab_id, ring, fillers[0].is_a() if fillers else None, provenance,
+                       _cls(opening).get("classifications"))
     _record(source_file, opening, "opening", opening_id)
     return opening_id
 
@@ -1415,7 +1456,7 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
         fillers = [f.RelatedBuildingElement for f in (getattr(opening, "HasFillings", None) or []) if f.RelatedBuildingElement.is_a() in _FILLERS]
         opening_id = _unused_id(_oebf_id(opening), f"opening-{_slugify(opening.GlobalId or str(uuid.uuid4()))}", used_ids, opening)
         _write_opening(out_dir, opening_id, opening.Name, wall_id, wall, placed, fillers[0].is_a() if fillers else None,
-                       _provenance(opening, source_file) if source_file else None)
+                       _provenance(opening, source_file) if source_file else None, _cls(opening).get("classifications"))
         openings.append(opening_id)
         _record(source_file, opening, "opening", opening_id)
         for filler in fillers:
@@ -1531,6 +1572,7 @@ def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols
         "parameter_overrides": {},
         "parent_group_id": wall.get("parent_group_id", DEFAULT_GROUP),
         "properties": {"imported_from_ifc": True, **(rebuilt.properties(filler) if rebuilt else {})},
+        **_cls(filler),
         **({"provenance": _provenance(filler, source_file)} if source_file else {}),
     }
     if opening_id:

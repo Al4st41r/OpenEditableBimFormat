@@ -1,0 +1,157 @@
+{
+  "description": "Expected classifications for IFC files, shared by the Python importer (ifc-tools/tests/test_ifc_classifications.py) and the browser importer (viewer/src/ifc/ifcClassifications.test.js). `entities` is keyed by the IFC GlobalId of the product (provenance.global_id); `storeys` by storey name (the storey group's classifications); `site` and `building` are model.json site.classifications and building.classifications. Lists compare in order and exactly. Paths are relative to the repository root. Rules: docs/plans/2026-12-19-ifc-classifications.md. The codes are illustrative.",
+  "cases": [
+    {
+      "file": "fixtures/ifc/classification-ifc4.ifc",
+      "note": "IFC4: own references in rel STEP-id order (one with a URI, one chained through a parent reference to its system, one direct IfcClassification association), then the type's (its EF_25_10 is the wall's own, so dropped). Building: two systems. Storey: a reference with no system.",
+      "entities": {
+        "18a5wkkgD1HvggCfKqoAmV": [
+          {
+            "system": "Uniclass 2015",
+            "identification": "EF_25_10",
+            "name": "Walls",
+            "uri": "https://uniclass.thenbs.com/taxon/ef_25_10"
+          },
+          {
+            "system": "Uniclass 2015",
+            "identification": "Ss_25_10_30",
+            "name": "Wall framing systems"
+          },
+          {
+            "system": "CCI Construction"
+          },
+          {
+            "system": "CCI Construction",
+            "identification": "BAB",
+            "name": "External wall",
+            "uri": "https://identifier.buildingsmart.org/uri/molio/cciconstruction/1.0/class/BAB"
+          }
+        ]
+      },
+      "storeys": {
+        "Ground": [
+          {
+            "identification": "L00"
+          }
+        ]
+      },
+      "site": [
+        {
+          "system": "Uniclass 2015",
+          "identification": "SL_90_10",
+          "name": "Site"
+        }
+      ],
+      "building": [
+        {
+          "system": "CCI Construction",
+          "identification": "E-AAA",
+          "name": "Single-family house",
+          "uri": "https://identifier.buildingsmart.org/uri/molio/cciconstruction/1.0/class/E-AAA"
+        },
+        {
+          "system": "Uniclass 2015",
+          "identification": "En_80_96",
+          "name": "Residential buildings"
+        }
+      ]
+    },
+    {
+      "file": "fixtures/ifc/classification-ifc2x3.ifc",
+      "note": "IFC2X3: ItemReference in place of Identification; no direct IfcClassification association (not allowed in IFC2X3); the type through IfcRelDefinesByType.",
+      "entities": {
+        "18a5wkkgD1HvggCfKqoAmV": [
+          {
+            "system": "Uniclass 2015",
+            "identification": "EF_25_10",
+            "name": "Walls",
+            "uri": "https://uniclass.thenbs.com/taxon/ef_25_10"
+          },
+          {
+            "system": "Uniclass 2015",
+            "identification": "Ss_25_10_30",
+            "name": "Wall framing systems"
+          },
+          {
+            "system": "CCI Construction",
+            "identification": "BAB",
+            "name": "External wall",
+            "uri": "https://identifier.buildingsmart.org/uri/molio/cciconstruction/1.0/class/BAB"
+          }
+        ]
+      },
+      "storeys": {
+        "Ground": [
+          {
+            "identification": "L00"
+          }
+        ]
+      },
+      "site": [
+        {
+          "system": "Uniclass 2015",
+          "identification": "SL_90_10",
+          "name": "Site"
+        }
+      ],
+      "building": [
+        {
+          "system": "CCI Construction",
+          "identification": "E-AAA",
+          "name": "Single-family house",
+          "uri": "https://identifier.buildingsmart.org/uri/molio/cciconstruction/1.0/class/E-AAA"
+        },
+        {
+          "system": "Uniclass 2015",
+          "identification": "En_80_96",
+          "name": "Residential buildings"
+        }
+      ]
+    },
+    {
+      "file": "ifc-tools/tests/fixtures/buildingsmart/ifc4-Building-Architecture.ifc",
+      "note": "buildingSMART: the one classification is on the IfcBuilding.",
+      "entities": {},
+      "storeys": {},
+      "site": null,
+      "building": [
+        {
+          "system": "CCI Construction",
+          "identification": "E-AAA",
+          "name": "Single-family house",
+          "uri": "https://identifier.buildingsmart.org/uri/molio/cciconstruction/1.0/class/E-AAA"
+        }
+      ]
+    },
+    {
+      "file": "ifc-tools/tests/fixtures/buildingsmart/ifc2x3-Building-Architecture.ifc",
+      "note": "As IFC4.",
+      "entities": {},
+      "storeys": {},
+      "site": null,
+      "building": [
+        {
+          "system": "CCI Construction",
+          "identification": "E-AAA",
+          "name": "Single-family house",
+          "uri": "https://identifier.buildingsmart.org/uri/molio/cciconstruction/1.0/class/E-AAA"
+        }
+      ]
+    },
+    {
+      "file": "ifc-tools/tests/fixtures/buildingsmart/ifc4x3-Building-Architecture.ifc",
+      "note": "As IFC4.",
+      "entities": {},
+      "storeys": {},
+      "site": null,
+      "building": [
+        {
+          "system": "CCI Construction",
+          "identification": "E-AAA",
+          "name": "Single-family house",
+          "uri": "https://identifier.buildingsmart.org/uri/molio/cciconstruction/1.0/class/E-AAA"
+        }
+      ]
+    }
+  ]
+}

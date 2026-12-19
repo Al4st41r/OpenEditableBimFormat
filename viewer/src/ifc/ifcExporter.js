@@ -138,7 +138,10 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   const contained = new Map([...storeyIds.values()].map(s => [s, []]));
   const exported = new Map();   // OEBF id -> IFC product id, for the openings, fillings and junctions that refer back
   const bundled = { elements: {}, slabs: {}, openings: {}, paths: {}, profileIds: new Set() };   // for OEBF_Bundle
-  const archicad = (id, ifcClass, props) => archicadItems.push({ id, ifcClass, props: props ?? {} });
+  const archicad = (id, ifcClass, props, doc = null) => {
+    archicadItems.push({ id, ifcClass, props: props ?? {}, classifications: doc?.classifications });
+    gen.classify(id, doc?.classifications);   // the entity's own classification references (#322)
+  };
 
   // ── Elements ───────────────────────────────────────────────────────────────
   for (const elemId of (model.elements ?? [])) {
@@ -155,7 +158,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
         { partsPerPiece, ifcClass, wholePath: path });
       if (id) {
         gen.entityPsets(id, ifcClass, elemId, elem.properties, mapping);
-        archicad(id, ifcClass, elem.properties);
+        archicad(id, ifcClass, elem.properties, elem);
         contained.get(storeyOf(elem, elemId)).push(id);
         exported.set(elemId, id);
         bundled.elements[elemId] = raw;
@@ -187,7 +190,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       if (id) {
         exportedSlabs.set(slabId, { id, slab });
         gen.entityPsets(id, ifcClass, slabId, slab.properties, mapping);
-        archicad(id, ifcClass, slab.properties);
+        archicad(id, ifcClass, slab.properties, slab);
         contained.get(storeyOf(slab, slabId)).push(id);
         exported.set(slabId, id);
         bundled.slabs[slabId] = slab;
@@ -246,7 +249,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       gen.voids(hostId, id);
     }
     gen.propertySet(id, 'OEBF_Element', { OebfId: openingId });
-    archicad(id, 'IfcOpeningElement', op.properties);
+    archicad(id, 'IfcOpeningElement', op.properties, op);
     openingIds.set(openingId, id);
     exported.set(openingId, id);
   }
@@ -310,7 +313,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
         const id = gen.placedProduct(ifcClass, name + (many ? ` (${n} of ${nAlong * nUp})` : ''), at[0],
           at[1], across, parts, ctxId, symbol.ifc_predefined_type, n === 1 ? obj : null);
         gen.propertySet(id, 'OEBF_Element', { OebfId: objectId, ...(many ? { Instance: n } : {}) });
-        archicad(id, ifcClass, obj.properties);
+        archicad(id, ifcClass, obj.properties, obj);
         contained.get(storeyOf(obj, objectId)).push(id);
         ids.push(id);
         if (n === 1) {
@@ -328,6 +331,13 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // As ifc_exporter._export_spaces: after containment, since a space is aggregated by its storey, not contained in it
   await exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping });
 
+  // ── Classifications of the storeys, the site and the building (#322) ───────
+  for (const [oebfId, ifcId] of storeyIds) {
+    if (oebfId) gen.classify(ifcId, (await readOptional(adapter, `groups/${oebfId}.json`))?.classifications);
+  }
+  gen.classify(siteId, model.site?.classifications);
+  gen.classify(buildId, model.building?.classifications);
+
   // ── Junctions ──────────────────────────────────────────────────────────────
   // One OEBF_Junction_<id> set on each exported member of a junction (ifc_exporter._export_junctions)
   for (const junctionId of (model.junctions ?? [])) {
@@ -342,6 +352,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // ── OEBF_Bundle ────────────────────────────────────────────────────────────
   gen.bundleSet(projectId, await bundleExtensions(adapter, model, bundled));
 
+  gen.writeClassifications();   // after the property and quantity sets
   if (target === 'archicad') gen.archicadProfile(archicadItems);
 
   return gen.toString(manifest.project_name || 'model');
@@ -403,6 +414,7 @@ async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctx
       console.warn(`IFC export: space ${spaceId} is exported with no body or quantities: ${SPACE_PROBLEM[d.status] ?? d.status}`);
     }
     gen.entityPsets(id, 'IfcSpace', spaceId, props, mapping);
+    gen.classify(id, space.classifications);
     out.push(id);
   }
   return out;
@@ -573,6 +585,7 @@ class IfcGen {
     this._materialCache = new Map();   // material id -> IFCMATERIAL id, shared by the objects' constituent sets
     this._usedGuids = new Set();   // every GlobalId written in this export (#295)
     this._lines  = [];
+    this._classified = new Map();   // item key -> { item, ids }, in order of first appearance (#322)
     this._nextId = 1;
     this._types  = new Map();   // id -> entity type, for a part's representation type
     this._placements = new Map();   // product id -> its IFCLOCALPLACEMENT id, for a feature placed relative to its host
@@ -1571,6 +1584,42 @@ class IfcGen {
    * Classification with one reference and one IFCRELASSOCIATESCLASSIFICATION per item.
    * @param {{id:number, ifcClass:string, props:object}[]} items
    */
+  /**
+   * Records the classification items of an IFC object (`list`: the entity's `classifications`); writeClassifications
+   * writes them. Items with no usable string field are ignored.
+   */
+  classify(id, list) {
+    for (const raw of Array.isArray(list) ? list : []) {
+      const item = {};
+      for (const k of ['system', 'identification', 'name', 'uri']) if (typeof raw?.[k] === 'string' && raw[k]) item[k] = raw[k];
+      if (!Object.keys(item).length) continue;
+      const key = JSON.stringify([item.system ?? null, item.identification ?? null, item.name ?? null, item.uri ?? null]);
+      if (!this._classified.has(key)) this._classified.set(key, { item, ids: [] });
+      const entry = this._classified.get(key);
+      if (!entry.ids.includes(id)) entry.ids.push(id);
+    }
+  }
+
+  /**
+   * One IFCCLASSIFICATION per system name, one IFCCLASSIFICATIONREFERENCE and one IFCRELASSOCIATESCLASSIFICATION per
+   * item, in order of first appearance (#322). Writes nothing when no item was recorded.
+   */
+  writeClassifications() {
+    const str = v => `'${encodeStepString(v)}'`;
+    const systems = new Map();   // system name -> IFCCLASSIFICATION id
+    for (const { item, ids } of this._classified.values()) {
+      if (item.system && !systems.has(item.system)) {
+        // IFC4 IfcClassification: Source, Edition, EditionDate, Name, Description, Location, ReferenceTokens
+        systems.set(item.system, this._emit(this._id(), 'IFCCLASSIFICATION', '$', '$', '$', str(item.system), '$', '$', '$'));
+      }
+      // IFC4 IfcClassificationReference: Location, Identification, Name, ReferencedSource, Description, Sort
+      const ref = this._emit(this._id(), 'IFCCLASSIFICATIONREFERENCE', item.uri ? str(item.uri) : '$',
+        item.identification ? str(item.identification) : '$', item.name ? str(item.name) : '$',
+        item.system ? this._ref(systems.get(item.system)) : '$', '$', '$');
+      this._emit(this._id(), 'IFCRELASSOCIATESCLASSIFICATION', `'${this._newGuid()}'`, '$', '$', '$', this._refs(ids), this._ref(ref));
+    }
+  }
+
   archicadProfile(items) {
     const byId = parseStep(`DATA;${this._lines.join('\n')}\nENDSEC;`);
     const partsOf = new Map();   // product id -> ids of the parts aggregated under it
@@ -1587,11 +1636,13 @@ class IfcGen {
     const layers = new Map();    // layer name -> [representation id]
     const classes = new Map();   // item -> [product id]
     const push = (map, key, ...ids) => map.set(key, (map.get(key) ?? []).concat(ids));
-    for (const { id, ifcClass, props } of items) {
+    for (const { id, ifcClass, props, classifications } of items) {
+      // an entity that holds an ARCHICAD classification item has it from the generic step (#322)
+      const held = (Array.isArray(classifications) ? classifications : []).some(c => /archicad/i.test(c?.system ?? ''));
       const layer = layerFor(ifcClass, props);
       for (const pid of [id, ...(partsOf.get(id) ?? [])]) {
         push(layers, layer, ...bodies(pid));
-        const item = classificationFor(ifcClass, props);
+        const item = held ? null : classificationFor(ifcClass, props);
         if (item) push(classes, item, pid);
       }
     }

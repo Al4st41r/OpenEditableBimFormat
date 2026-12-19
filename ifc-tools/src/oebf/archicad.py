@@ -69,6 +69,19 @@ def _properties(oebf_dir: Path, oebf_id):
     return {}
 
 
+def _has_archicad_classification(oebf_dir: Path, oebf_id) -> bool:
+    """True when the entity's `classifications` holds an item of an ARCHICAD system: the generic export has written it (#322)."""
+    for folder in _PROPERTY_DIRS:
+        path = oebf_dir / folder / f"{oebf_id}.json"
+        if path.is_file():
+            try:
+                items = json.loads(path.read_text()).get("classifications") or []
+            except (ValueError, AttributeError):
+                return False
+            return any(isinstance(i, dict) and "archicad" in str(i.get("system") or "").lower() for i in items)
+    return False
+
+
 def _bodies(entity):
     shape = getattr(entity, "Representation", None)
     if shape is None:
@@ -117,7 +130,7 @@ def apply_export_profile(ifc, oebf_dir: Path, model_data: dict, exported: dict) 
         for rep in _bodies(entity):
             layers.setdefault(str(layer), []).append(rep)
         item = props.get("archicad_classification") or _lookup(DEFAULT_CLASSIFICATIONS, entity, FALLBACK_CLASSIFICATION)
-        if item:
+        if item and not _has_archicad_classification(oebf_dir, oebf_id):
             items.setdefault(str(item), []).append(entity)
 
     for name, reps in layers.items():

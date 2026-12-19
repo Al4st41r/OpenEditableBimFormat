@@ -89,21 +89,12 @@ def classification(entity) -> dict | None:
 
 
 def extra_properties(entity) -> dict:
-    """The properties from presentation layers and classifications: `layer`, `classification`,
-    `classification_system` and, for an ARCHICAD classification, `archicad_classification`. They are not property
-    sets, so they stay out of the exporters' property set mapping."""
+    """The properties from presentation layers: `layer`. Classifications are read into `classifications` (#322). They
+    are not property sets, so they stay out of the exporters' property set mapping."""
     out = {}
     layer = presentation_layer(entity)
     if layer:
         out["layer"] = layer
-    found = classification(entity)
-    if found:
-        if found["item"]:
-            out["classification"] = found["item"]
-        if found["system"]:
-            out["classification_system"] = found["system"]
-        if found["item"] and found["system"] and "archicad" in found["system"].lower():
-            out["archicad_classification"] = found["item"]
     return out
 
 

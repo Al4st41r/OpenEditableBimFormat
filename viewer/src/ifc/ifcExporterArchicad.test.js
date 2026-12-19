@@ -118,9 +118,11 @@ describe('Archicad facts on import (#132)', () => {
     const back = memoryAdapter();
     const { elementIds, slabIds } = await importIfcText(text, back, { sourceFile: 'a.ifc' });
     const wall = JSON.parse(back.store.get(`elements/${elementIds[0]}.json`));
-    expect(wall.properties).toMatchObject({
-      layer: 'OEBF - Walls', classification: 'Wall', classification_system: 'ARCHICAD Classification', archicad_classification: 'Wall',
-    });
+    expect(wall.properties.layer).toBe('OEBF - Walls');
+    expect(wall.properties).not.toHaveProperty('classification');
+    expect(wall.properties).not.toHaveProperty('classification_system');
+    expect(wall.properties).not.toHaveProperty('archicad_classification');
+    expect(wall.classifications).toEqual([{ system: 'ARCHICAD Classification', identification: 'Wall', name: 'Wall' }]);
     expect(wall.provenance).toMatchObject({ file: 'a.ifc', application: 'ARCHICAD 26.0' });
     const slab = JSON.parse(back.store.get(`slabs/${slabIds[0]}.json`));
     expect(slab.properties.layer).toBe('OEBF - Slabs');
@@ -133,8 +135,9 @@ describe('Archicad facts on import (#132)', () => {
     const { elementIds } = await importIfcText(text, back);
     const wall = JSON.parse(back.store.get(`elements/${elementIds[0]}.json`));
     expect(wall.provenance.application).toBeUndefined();
-    expect(wall.properties.classification_system).toBe('Uniclass');
-    expect(wall.properties.archicad_classification).toBeUndefined();
+    expect(wall.classifications).toEqual([{ system: 'Uniclass', identification: 'Wall', name: 'Wall' }]);
+    expect(wall.properties).not.toHaveProperty('classification_system');
+    expect(wall.properties).not.toHaveProperty('archicad_classification');
   });
 
   it('lets a property set value of the same name win over the layer', async () => {
@@ -173,7 +176,7 @@ describe('Archicad proxies and the Element ID on import (#312)', () => {
     const wall = read(back, 'elements', elementIds[0]);
     expect(wall.ifc_type).toBe('IfcWall');
     expect(wall.provenance.ifc_class).toBe('IfcBuildingElementProxy');
-    expect(wall.properties.archicad_classification).toBe('Wall');
+    expect(wall.classifications).toEqual([{ system: 'ARCHICAD Classification', identification: 'Wall', name: 'Wall' }]);
     expect(read(back, 'profiles', wall.profile_id).assembly.map(l => l.thickness)).toEqual([0.1, 0.2]);
   });
 

@@ -117,18 +117,18 @@ def test_the_layer_on_the_body_is_read(tmp_path):
 def test_the_archicad_classification_is_read(tmp_path):
     ifc, context, _, storey = _archicad_file()
     _classify(ifc, _box_wall(ifc, storey, context), "Curtain Wall")
-    props = _only(_import(ifc, tmp_path), "elements")["properties"]
-    assert props["classification"] == "Curtain Wall"
-    assert props["classification_system"] == "ARCHICAD Classification"
-    assert props["archicad_classification"] == "Curtain Wall"
+    doc = _only(_import(ifc, tmp_path), "elements")
+    assert doc["classifications"] == [{"system": "ARCHICAD Classification", "identification": "Curtain Wall",
+                                       "name": "Curtain Wall"}]
+    assert not {"classification", "classification_system", "archicad_classification"} & set(doc["properties"])
 
 
 def test_another_classification_is_not_an_archicad_one(tmp_path):
     ifc, context, _, storey = _archicad_file()
     _classify(ifc, _box_wall(ifc, storey, context), "21.1", system="Uniclass")
-    props = _only(_import(ifc, tmp_path), "elements")["properties"]
-    assert props["classification"] == "21.1" and props["classification_system"] == "Uniclass"
-    assert "archicad_classification" not in props
+    doc = _only(_import(ifc, tmp_path), "elements")
+    assert doc["classifications"][0]["system"] == "Uniclass" and doc["classifications"][0]["identification"] == "21.1"
+    assert "archicad_classification" not in doc["properties"]
 
 
 def test_a_classified_proxy_is_imported_as_a_wall(tmp_path):
