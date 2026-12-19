@@ -1,0 +1,584 @@
+{
+  "about": "Source quantities (IfcElementQuantity, #321) each importer keeps, in SI units, by product GlobalId, with their ifc/mapping.json entries. Regenerate with ifc-tools/scripts/build_quantities.py.",
+  "files": {
+    "ifc2x3-Building-Architecture.ifc": {
+      "products": {
+        "0OfZwWc8j9QP5uX8xPTxDH": {
+          "qto_wall_base_quantities_length_m": 6.0,
+          "qto_wall_base_quantities_net_side_area_m2": 21.154415587728412,
+          "qto_wall_base_quantities_net_volume_m3": 4.230883117545889,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "0Q5LjisRjDwhFSOc_WQjlF": {
+          "qto_wall_base_quantities_length_m": 3.8000000000000003,
+          "qto_wall_base_quantities_net_side_area_m2": 6.862581386977265,
+          "qto_wall_base_quantities_net_volume_m3": 0.1647019532880213,
+          "qto_wall_base_quantities_width_m": 0.024
+        },
+        "0ZTBBPo6f6bxqV2K7Oelrq": {
+          "qto_slab_base_quantities_depth_m": 0.3,
+          "qto_slab_base_quantities_net_area_m2": 22.40114282797721,
+          "qto_slab_base_quantities_net_volume_m3": 6.7203428483966
+        },
+        "12UVOn4wvAJPMUExKdZLb8": {
+          "qto_slab_base_quantities_depth_m": 0.3,
+          "qto_slab_base_quantities_net_area_m2": 31.21169332156894,
+          "qto_slab_base_quantities_net_volume_m3": 9.363507996471887
+        },
+        "1AQAupaRP1txwK1AGiN61V": {
+          "qto_wall_base_quantities_length_m": 1.8,
+          "qto_wall_base_quantities_net_side_area_m2": 6.346324676317878,
+          "qto_wall_base_quantities_net_volume_m3": 1.2692649352635803,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3wdauVJT5Fx9drrREiDqA$": {
+          "qto_wall_base_quantities_length_m": 4.2,
+          "qto_wall_base_quantities_net_side_area_m2": 8.928090911402803,
+          "qto_wall_base_quantities_net_volume_m3": 1.7856181822821589,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3zR0BOEcLADRKln4HYporH": {
+          "qto_slab_base_quantities_depth_m": 0.25,
+          "qto_slab_base_quantities_net_area_m2": 25.749999999991743,
+          "qto_slab_base_quantities_net_volume_m3": 6.437500000000378
+        }
+      },
+      "mapping": {
+        "qto_slab_base_quantities_depth_m": {
+          "pset": "Qto_SlabBaseQuantities",
+          "name": "Depth",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_slab_base_quantities_net_area_m2": {
+          "pset": "Qto_SlabBaseQuantities",
+          "name": "NetArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_slab_base_quantities_net_volume_m3": {
+          "pset": "Qto_SlabBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_length_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Length",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_wall_base_quantities_net_side_area_m2": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetSideArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_wall_base_quantities_net_volume_m3": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_width_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Width",
+          "quantity": "length",
+          "unit": "m"
+        }
+      }
+    },
+    "ifc2x3-Building-Hvac.ifc": {
+      "products": {},
+      "mapping": {}
+    },
+    "ifc2x3-Building-Structural.ifc": {
+      "products": {
+        "0DyViLJJ175RvWQi1rE7a6": {
+          "qto_wall_base_quantities_length_m": 5.2,
+          "qto_wall_base_quantities_net_side_area_m2": 21.432576842688732,
+          "qto_wall_base_quantities_net_volume_m3": 4.286515368539449,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "0Lvk$Qa81D5et3l3a4S9Vk": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.02000000000000048,
+          "qto_beam_base_quantities_length_m": 4.0,
+          "qto_beam_base_quantities_net_volume_m3": 0.08000000000000054
+        },
+        "0fqX614OH1YO1Njdxms2$Q": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000503,
+          "qto_beam_base_quantities_length_m": 2.7,
+          "qto_beam_base_quantities_net_volume_m3": 0.05400000000000022
+        },
+        "0rh7bRO0L9fg1NzgGKU$Ut": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.02000000000000051,
+          "qto_beam_base_quantities_length_m": 5.8,
+          "qto_beam_base_quantities_net_volume_m3": 0.11600000000000245
+        },
+        "2ddLgAnQf4mBfh5IpUp54U": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000493,
+          "qto_beam_base_quantities_length_m": 5.8,
+          "qto_beam_base_quantities_net_volume_m3": 0.11600000000000235
+        },
+        "2fjJuPht9EIQaZQYZfC1Op": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000493,
+          "qto_beam_base_quantities_length_m": 5.8,
+          "qto_beam_base_quantities_net_volume_m3": 0.11600000000000235
+        },
+        "37GxndZsXCwBzM0QrdRDLo": {
+          "qto_wall_base_quantities_length_m": 3.9,
+          "qto_wall_base_quantities_net_side_area_m2": 15.22287013201683,
+          "qto_wall_base_quantities_net_volume_m3": 3.0445740264050034,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3SGBcf7Lv0r80vKtUCgOpf": {
+          "qto_wall_base_quantities_length_m": 3.8000000000000003,
+          "qto_wall_base_quantities_net_side_area_m2": 14.656546538889096,
+          "qto_wall_base_quantities_net_volume_m3": 2.9313093077792756,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3oNJ9yHi5FJuFnK8yg68Yt": {
+          "qto_wall_base_quantities_length_m": 1.3,
+          "qto_wall_base_quantities_net_side_area_m2": 3.728456710673145,
+          "qto_wall_base_quantities_net_volume_m3": 0.7456913421348147,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3roxUKbVv98xiUcl22_T07": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000486,
+          "qto_beam_base_quantities_length_m": 0.6,
+          "qto_beam_base_quantities_net_volume_m3": 0.011999999999998975
+        }
+      },
+      "mapping": {
+        "qto_beam_base_quantities_cross_section_area_m2": {
+          "pset": "Qto_BeamBaseQuantities",
+          "name": "CrossSectionArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_beam_base_quantities_length_m": {
+          "pset": "Qto_BeamBaseQuantities",
+          "name": "Length",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_beam_base_quantities_net_volume_m3": {
+          "pset": "Qto_BeamBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_length_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Length",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_wall_base_quantities_net_side_area_m2": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetSideArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_wall_base_quantities_net_volume_m3": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_width_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Width",
+          "quantity": "length",
+          "unit": "m"
+        }
+      }
+    },
+    "ifc4-Building-Architecture.ifc": {
+      "products": {
+        "0OfZwWc8j9QP5uX8xPTxDH": {
+          "qto_wall_base_quantities_length_m": 6.0,
+          "qto_wall_base_quantities_net_side_area_m2": 21.154415587728412,
+          "qto_wall_base_quantities_net_volume_m3": 4.230883117545889,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "0Q5LjisRjDwhFSOc_WQjlF": {
+          "qto_wall_base_quantities_length_m": 3.8000000000000003,
+          "qto_wall_base_quantities_net_side_area_m2": 6.862581386977265,
+          "qto_wall_base_quantities_net_volume_m3": 0.1647019532880213,
+          "qto_wall_base_quantities_width_m": 0.024
+        },
+        "0ZTBBPo6f6bxqV2K7Oelrq": {
+          "qto_slab_base_quantities_depth_m": 0.3,
+          "qto_slab_base_quantities_net_area_m2": 22.40114282797721,
+          "qto_slab_base_quantities_net_volume_m3": 6.7203428483966
+        },
+        "12UVOn4wvAJPMUExKdZLb8": {
+          "qto_slab_base_quantities_depth_m": 0.3,
+          "qto_slab_base_quantities_net_area_m2": 31.21169332156894,
+          "qto_slab_base_quantities_net_volume_m3": 9.363507996471887
+        },
+        "1AQAupaRP1txwK1AGiN61V": {
+          "qto_wall_base_quantities_length_m": 1.8,
+          "qto_wall_base_quantities_net_side_area_m2": 6.346324676317878,
+          "qto_wall_base_quantities_net_volume_m3": 1.2692649352635803,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3wdauVJT5Fx9drrREiDqA$": {
+          "qto_wall_base_quantities_length_m": 4.2,
+          "qto_wall_base_quantities_net_side_area_m2": 8.928090911402803,
+          "qto_wall_base_quantities_net_volume_m3": 1.7856181822821589,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3zR0BOEcLADRKln4HYporH": {
+          "qto_slab_base_quantities_depth_m": 0.25,
+          "qto_slab_base_quantities_net_area_m2": 25.749999999991743,
+          "qto_slab_base_quantities_net_volume_m3": 6.437500000000378
+        }
+      },
+      "mapping": {
+        "qto_slab_base_quantities_depth_m": {
+          "pset": "Qto_SlabBaseQuantities",
+          "name": "Depth",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_slab_base_quantities_net_area_m2": {
+          "pset": "Qto_SlabBaseQuantities",
+          "name": "NetArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_slab_base_quantities_net_volume_m3": {
+          "pset": "Qto_SlabBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_length_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Length",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_wall_base_quantities_net_side_area_m2": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetSideArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_wall_base_quantities_net_volume_m3": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_width_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Width",
+          "quantity": "length",
+          "unit": "m"
+        }
+      }
+    },
+    "ifc4-Building-Hvac.ifc": {
+      "products": {},
+      "mapping": {}
+    },
+    "ifc4-Building-Structural.ifc": {
+      "products": {
+        "0DyViLJJ175RvWQi1rE7a6": {
+          "qto_wall_base_quantities_length_m": 5.2,
+          "qto_wall_base_quantities_net_side_area_m2": 21.432576842688732,
+          "qto_wall_base_quantities_net_volume_m3": 4.286515368539449,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "0Lvk$Qa81D5et3l3a4S9Vk": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.02000000000000048,
+          "qto_beam_base_quantities_length_m": 4.0,
+          "qto_beam_base_quantities_net_volume_m3": 0.08000000000000054
+        },
+        "0fqX614OH1YO1Njdxms2$Q": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000503,
+          "qto_beam_base_quantities_length_m": 2.7,
+          "qto_beam_base_quantities_net_volume_m3": 0.05400000000000022
+        },
+        "0rh7bRO0L9fg1NzgGKU$Ut": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.02000000000000051,
+          "qto_beam_base_quantities_length_m": 5.8,
+          "qto_beam_base_quantities_net_volume_m3": 0.11600000000000245
+        },
+        "2ddLgAnQf4mBfh5IpUp54U": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000493,
+          "qto_beam_base_quantities_length_m": 5.8,
+          "qto_beam_base_quantities_net_volume_m3": 0.11600000000000235
+        },
+        "2fjJuPht9EIQaZQYZfC1Op": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000493,
+          "qto_beam_base_quantities_length_m": 5.8,
+          "qto_beam_base_quantities_net_volume_m3": 0.11600000000000235
+        },
+        "37GxndZsXCwBzM0QrdRDLo": {
+          "qto_wall_base_quantities_length_m": 3.9,
+          "qto_wall_base_quantities_net_side_area_m2": 15.22287013201683,
+          "qto_wall_base_quantities_net_volume_m3": 3.0445740264050034,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3SGBcf7Lv0r80vKtUCgOpf": {
+          "qto_wall_base_quantities_length_m": 3.8000000000000003,
+          "qto_wall_base_quantities_net_side_area_m2": 14.656546538889096,
+          "qto_wall_base_quantities_net_volume_m3": 2.9313093077792756,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3oNJ9yHi5FJuFnK8yg68Yt": {
+          "qto_wall_base_quantities_length_m": 1.3,
+          "qto_wall_base_quantities_net_side_area_m2": 3.728456710673145,
+          "qto_wall_base_quantities_net_volume_m3": 0.7456913421348147,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3roxUKbVv98xiUcl22_T07": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000486,
+          "qto_beam_base_quantities_length_m": 0.6,
+          "qto_beam_base_quantities_net_volume_m3": 0.011999999999998975
+        }
+      },
+      "mapping": {
+        "qto_beam_base_quantities_cross_section_area_m2": {
+          "pset": "Qto_BeamBaseQuantities",
+          "name": "CrossSectionArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_beam_base_quantities_length_m": {
+          "pset": "Qto_BeamBaseQuantities",
+          "name": "Length",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_beam_base_quantities_net_volume_m3": {
+          "pset": "Qto_BeamBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_length_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Length",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_wall_base_quantities_net_side_area_m2": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetSideArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_wall_base_quantities_net_volume_m3": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_width_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Width",
+          "quantity": "length",
+          "unit": "m"
+        }
+      }
+    },
+    "ifc4x3-Building-Architecture.ifc": {
+      "products": {
+        "0OfZwWc8j9QP5uX8xPTxDH": {
+          "qto_wall_base_quantities_length_m": 6.0,
+          "qto_wall_base_quantities_net_side_area_m2": 21.154415587728412,
+          "qto_wall_base_quantities_net_volume_m3": 4.230883117545889,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "0Q5LjisRjDwhFSOc_WQjlF": {
+          "qto_wall_base_quantities_length_m": 3.8000000000000003,
+          "qto_wall_base_quantities_net_side_area_m2": 6.862581386977265,
+          "qto_wall_base_quantities_net_volume_m3": 0.1647019532880213,
+          "qto_wall_base_quantities_width_m": 0.024
+        },
+        "0ZTBBPo6f6bxqV2K7Oelrq": {
+          "qto_slab_base_quantities_depth_m": 0.3,
+          "qto_slab_base_quantities_net_area_m2": 22.40114282797721,
+          "qto_slab_base_quantities_net_volume_m3": 6.7203428483966
+        },
+        "12UVOn4wvAJPMUExKdZLb8": {
+          "qto_slab_base_quantities_depth_m": 0.3,
+          "qto_slab_base_quantities_net_area_m2": 31.21169332156894,
+          "qto_slab_base_quantities_net_volume_m3": 9.363507996471887
+        },
+        "1AQAupaRP1txwK1AGiN61V": {
+          "qto_wall_base_quantities_length_m": 1.8,
+          "qto_wall_base_quantities_net_side_area_m2": 6.346324676317878,
+          "qto_wall_base_quantities_net_volume_m3": 1.2692649352635803,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3wdauVJT5Fx9drrREiDqA$": {
+          "qto_wall_base_quantities_length_m": 4.2,
+          "qto_wall_base_quantities_net_side_area_m2": 8.928090911402803,
+          "qto_wall_base_quantities_net_volume_m3": 1.7856181822821589,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3zR0BOEcLADRKln4HYporH": {
+          "qto_slab_base_quantities_depth_m": 0.25,
+          "qto_slab_base_quantities_net_area_m2": 25.749999999991743,
+          "qto_slab_base_quantities_net_volume_m3": 6.437500000000378
+        }
+      },
+      "mapping": {
+        "qto_slab_base_quantities_depth_m": {
+          "pset": "Qto_SlabBaseQuantities",
+          "name": "Depth",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_slab_base_quantities_net_area_m2": {
+          "pset": "Qto_SlabBaseQuantities",
+          "name": "NetArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_slab_base_quantities_net_volume_m3": {
+          "pset": "Qto_SlabBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_length_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Length",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_wall_base_quantities_net_side_area_m2": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetSideArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_wall_base_quantities_net_volume_m3": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_width_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Width",
+          "quantity": "length",
+          "unit": "m"
+        }
+      }
+    },
+    "ifc4x3-Building-Hvac.ifc": {
+      "products": {},
+      "mapping": {}
+    },
+    "ifc4x3-Building-Structural.ifc": {
+      "products": {
+        "0DyViLJJ175RvWQi1rE7a6": {
+          "qto_wall_base_quantities_length_m": 5.2,
+          "qto_wall_base_quantities_net_side_area_m2": 21.432576842688732,
+          "qto_wall_base_quantities_net_volume_m3": 4.286515368539449,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "0Lvk$Qa81D5et3l3a4S9Vk": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.02000000000000048,
+          "qto_beam_base_quantities_length_m": 4.0,
+          "qto_beam_base_quantities_net_volume_m3": 0.08000000000000054
+        },
+        "0fqX614OH1YO1Njdxms2$Q": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000503,
+          "qto_beam_base_quantities_length_m": 2.7,
+          "qto_beam_base_quantities_net_volume_m3": 0.05400000000000022
+        },
+        "0rh7bRO0L9fg1NzgGKU$Ut": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.02000000000000051,
+          "qto_beam_base_quantities_length_m": 5.8,
+          "qto_beam_base_quantities_net_volume_m3": 0.11600000000000245
+        },
+        "2ddLgAnQf4mBfh5IpUp54U": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000493,
+          "qto_beam_base_quantities_length_m": 5.8,
+          "qto_beam_base_quantities_net_volume_m3": 0.11600000000000235
+        },
+        "2fjJuPht9EIQaZQYZfC1Op": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000493,
+          "qto_beam_base_quantities_length_m": 5.8,
+          "qto_beam_base_quantities_net_volume_m3": 0.11600000000000235
+        },
+        "37GxndZsXCwBzM0QrdRDLo": {
+          "qto_wall_base_quantities_length_m": 3.9,
+          "qto_wall_base_quantities_net_side_area_m2": 15.22287013201683,
+          "qto_wall_base_quantities_net_volume_m3": 3.0445740264050034,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3SGBcf7Lv0r80vKtUCgOpf": {
+          "qto_wall_base_quantities_length_m": 3.8000000000000003,
+          "qto_wall_base_quantities_net_side_area_m2": 14.656546538889096,
+          "qto_wall_base_quantities_net_volume_m3": 2.9313093077792756,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3oNJ9yHi5FJuFnK8yg68Yt": {
+          "qto_wall_base_quantities_length_m": 1.3,
+          "qto_wall_base_quantities_net_side_area_m2": 3.728456710673145,
+          "qto_wall_base_quantities_net_volume_m3": 0.7456913421348147,
+          "qto_wall_base_quantities_width_m": 0.2
+        },
+        "3roxUKbVv98xiUcl22_T07": {
+          "qto_beam_base_quantities_cross_section_area_m2": 0.020000000000000486,
+          "qto_beam_base_quantities_length_m": 0.6,
+          "qto_beam_base_quantities_net_volume_m3": 0.011999999999998975
+        }
+      },
+      "mapping": {
+        "qto_beam_base_quantities_cross_section_area_m2": {
+          "pset": "Qto_BeamBaseQuantities",
+          "name": "CrossSectionArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_beam_base_quantities_length_m": {
+          "pset": "Qto_BeamBaseQuantities",
+          "name": "Length",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_beam_base_quantities_net_volume_m3": {
+          "pset": "Qto_BeamBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_length_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Length",
+          "quantity": "length",
+          "unit": "m"
+        },
+        "qto_wall_base_quantities_net_side_area_m2": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetSideArea",
+          "quantity": "area",
+          "unit": "m2"
+        },
+        "qto_wall_base_quantities_net_volume_m3": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "NetVolume",
+          "quantity": "volume",
+          "unit": "m3"
+        },
+        "qto_wall_base_quantities_width_m": {
+          "pset": "Qto_WallBaseQuantities",
+          "name": "Width",
+          "quantity": "length",
+          "unit": "m"
+        }
+      }
+    }
+  }
+}

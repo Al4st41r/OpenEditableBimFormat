@@ -1087,7 +1087,10 @@ column's path runs vertically from its base. The build-up comes from the
 layer's function guessed from its name), else from an `IfcMaterialConstituentSet` whose
 fractions are all given (one layer per constituent, its share of the thickness); and its
 property sets become element properties, with an `ifc/mapping.json` that sends them back
-to the same sets on export. An element with no layer set but one material (or a profile
+to the same sets on export. Its quantity sets (`IfcElementQuantity`, eg `Qto_WallBaseQuantities`)
+become properties too, converted to SI units, each key carrying the set and the unit
+(`qto_wall_base_quantities_net_side_area_m2`); these are the source file's quantities, not
+ones OEBF derived. An element with no layer set but one material (or a profile
 set, a constituent set without fractions or a material list, which give their main
 material) gets a one-layer profile of its thickness. Anything the IFC does not hold falls
 back to a placeholder profile and material. Each `IfcBuildingStorey` becomes a storey `Group`
@@ -1187,6 +1190,7 @@ and the `IfcSite` reference point:
 
 - `classes` changes the IFC class written for an `ifc_type`.
 - `property_sets` moves a property (by its OEBF name) into the named IFC property set and property. A property that is not listed stays in `OEBF_Properties`.
+- A `property_sets` entry with `quantity` (`length`, `area`, `volume`, `count`, `weight` or `time`) and `unit` (`m`, `m2`, `m3`, `kg` or `s`; none for a count) is a quantity the IFC importer read from an `IfcElementQuantity`, for example `"qto_wall_base_quantities_length_m": { "pset": "Qto_WallBaseQuantities", "name": "Length", "quantity": "length", "unit": "m" }`. The property holds the value in that unit, and export writes it back into a quantity set of that name. It is the source file's figure: do not take it as a quantity OEBF derived from the geometry, and do not edit it to match the geometry.
 - `materials` sets the IFC material name for a material id. Each id must be in the materials library, which `oebf validate` checks. It comes before the library entry's `ifc_material_name`, which comes before its `name`.
 
 ---

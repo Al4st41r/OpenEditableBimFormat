@@ -1247,16 +1247,33 @@ def _ifc_value(val):
     return val if isinstance(val, (bool, int, float)) else str(val)
 
 
+_QUANTITY_CLASS = {"length": ("IfcQuantityLength", "LengthValue"), "area": ("IfcQuantityArea", "AreaValue"),
+                   "volume": ("IfcQuantityVolume", "VolumeValue"), "count": ("IfcQuantityCount", "CountValue"),
+                   "weight": ("IfcQuantityWeight", "WeightValue"), "time": ("IfcQuantityTime", "TimeValue")}
+
+
+def _write_quantity_set(ifc, entity, qto_name, items: dict):
+    """One IfcElementQuantity named qto_name with an IfcQuantity<Kind> per {name: (kind, SI value)}."""
+    quantities = [ifc.create_entity(_QUANTITY_CLASS[kind][0], Name=name, **{_QUANTITY_CLASS[kind][1]: float(value)})
+                  for name, (kind, value) in items.items() if kind in _QUANTITY_CLASS]
+    if quantities:
+        qto = ifcopenshell.api.pset.add_qto(ifc, product=entity, name=qto_name)
+        qto.Quantities = quantities
+
+
 def _assign_property_set(ifc, entity, properties: dict, mapping=None):
     """Properties the mapping names go into their own property set; the rest go into OEBF_Properties."""
     if not properties:
         return
+    quants, properties = ifc_mapping.split_quantities(mapping or ifc_mapping.EMPTY, properties)
     mapped, rest = ifc_mapping.split_properties(mapping or ifc_mapping.EMPTY, properties)
     mapped, moved = _fit_common_psets(entity, mapped, _mapped_keys(mapping, properties))
     rest = {**rest, **moved}
     for pset_name, props in mapped.items():
         pset = ifcopenshell.api.pset.add_pset(ifc, product=entity, name=pset_name)
         ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties={k: _ifc_value(v) for k, v in props.items()})
+    for qto_name, items in quants.items():
+        _write_quantity_set(ifc, entity, qto_name, items)
     if rest:
         pset = ifcopenshell.api.pset.add_pset(ifc, product=entity, name="OEBF_Properties")
         ifcopenshell.api.pset.edit_pset(ifc, pset=pset, properties={k: _ifc_value(v) for k, v in rest.items()})

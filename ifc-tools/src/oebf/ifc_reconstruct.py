@@ -421,7 +421,84 @@ def properties(entity):
                 values[moved], mapping[moved] = values[key], mapping[key]
             del values[key], mapping[key]
     values.update(own)
+    for key, value in quantities(entity).items():
+        if key not in values:
+            values[key], mapping[key] = value
     return values, mapping
+
+
+# ── quantity sets (IfcElementQuantity) ───────────────────────────────────────
+
+_SI_PREFIX = {"EXA": 1e18, "PETA": 1e15, "TERA": 1e12, "GIGA": 1e9, "MEGA": 1e6, "KILO": 1e3, "HECTO": 1e2,
+              "DECA": 1e1, "DECI": 1e-1, "CENTI": 1e-2, "MILLI": 1e-3, "MICRO": 1e-6, "NANO": 1e-9,
+              "PICO": 1e-12, "FEMTO": 1e-15, "ATTO": 1e-18}
+_UNIT_POWER = {"LENGTHUNIT": 1, "AREAUNIT": 2, "VOLUMEUNIT": 3, "MASSUNIT": 1, "TIMEUNIT": 1}
+# IFC quantity class -> (quantity kind, value attribute index 3, unit type, stored unit)
+_QUANTITY = {"IfcQuantityLength": ("length", "LENGTHUNIT", "m"), "IfcQuantityArea": ("area", "AREAUNIT", "m2"),
+             "IfcQuantityVolume": ("volume", "VOLUMEUNIT", "m3"), "IfcQuantityCount": ("count", None, None),
+             "IfcQuantityWeight": ("weight", "MASSUNIT", "kg"), "IfcQuantityTime": ("time", "TIMEUNIT", "s")}
+
+
+def _one_unit_scale(unit, unit_type) -> float:
+    if unit is None:
+        return 1.0
+    if unit.is_a("IfcConversionBasedUnit"):
+        factor = unit.ConversionFactor
+        value = factor.ValueComponent
+        value = float(value.wrappedValue if hasattr(value, "wrappedValue") else value)
+        return value * _one_unit_scale(factor.UnitComponent, unit_type)
+    if unit.is_a("IfcSIUnit"):
+        multiplier = _SI_PREFIX.get(unit.Prefix, 1.0) if unit.Prefix else 1.0
+        if unit_type == "MASSUNIT" and unit.Name == "GRAM":
+            multiplier /= 1000.0
+        return multiplier ** _UNIT_POWER[unit_type]
+    return 1.0
+
+
+def quantity_unit_scale(file, unit_type) -> float:
+    """SI units (m, m2, m3, kg, s) per file unit of unit_type (LENGTHUNIT, AREAUNIT, VOLUMEUNIT, MASSUNIT,
+    TIMEUNIT), from the first IfcProject's UnitsInContext, else any IfcUnitAssignment. 1 when there is none."""
+    projects = file.by_type("IfcProject")
+    assignment = projects[0].UnitsInContext if projects else None
+    if assignment is None:
+        found = file.by_type("IfcUnitAssignment")
+        assignment = found[0] if found else None
+    for unit in (assignment.Units or ()) if assignment is not None else ():
+        if getattr(unit, "UnitType", None) == unit_type:
+            try:
+                return float(_one_unit_scale(unit, unit_type))
+            except Exception:
+                return 1.0
+    return 1.0
+
+
+def quantities(entity) -> dict:
+    """{key: (value, {pset, name, quantity, unit})} from the entity's own IfcElementQuantity sets (not its type's,
+    not OEBF_ sets, not complex quantities). Key: <set>_<name>_<unit>, or <set>_<name> for a count. Values are
+    SI (value x scale, in that order). A key already taken is skipped."""
+    out, scales = {}, {}
+    for rel in getattr(entity, "IsDefinedBy", None) or ():
+        if not rel.is_a("IfcRelDefinesByProperties"):
+            continue
+        qto = rel.RelatingPropertyDefinition
+        if qto is None or not qto.is_a("IfcElementQuantity") or str(qto.Name or "").startswith("OEBF_"):
+            continue
+        for q in qto.Quantities or ():
+            spec = _QUANTITY.get(q.is_a())
+            if spec is None or not q.Name:
+                continue
+            kind, unit_type, unit = spec
+            raw = q[3]
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
+                continue
+            if unit_type and unit_type not in scales:
+                scales[unit_type] = quantity_unit_scale(entity.file, unit_type)
+            value = raw * scales[unit_type] if unit_type else raw
+            key = "_".join(p for p in (_key(qto.Name or ""), _key(q.Name), unit) if p)
+            if key and key not in out:
+                out[key] = (value, {"pset": qto.Name, "name": q.Name, "quantity": kind,
+                                    **({"unit": unit} if unit else {})})
+    return out
 
 
 # ── curved and multi-segment axes (#125) ─────────────────────────────────────

@@ -38,7 +38,7 @@ import {
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
 import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
-import { loadMapping, readPropertySets, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
+import { loadMapping, readPropertySets, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { seedInside, pointInRing } from './seedInside.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
 import { materialColours } from './ifcColours.js';
@@ -141,13 +141,14 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const profiles = new Profiles(adapter);
   // property sets (#281): the OEBF id an export recorded, and the properties, mapped back through ifc/mapping.json
   const psets = readPropertySets(entities);
+  const qtos = readQuantitySets(entities, unitScales(entities));
   const mapping = await loadMapping(adapter);
   const rebuilt = new PropertyRebuilder(mapping);
   const usedIds = new Set();
   // an Archicad file's proxies classified Wall, Slab, Beam, Column or Roof are read as that class (#312)
   const fromArchicad = isArchicad(entities, psets);
   // presentation layer and classification (#132): a property set value of the same name wins
-  const properties = e => ({ imported_from_ifc: true, ...extras.properties(e, e.id), ...rebuilt.properties(psets.get(e.id)) });
+  const properties = e => ({ imported_from_ifc: true, ...extras.properties(e, e.id), ...rebuilt.properties(psets.get(e.id), qtos.get(e.id)) });
   /** The entity's recorded OEBF id, unless this import or the bundle already has it (`dir`); else `fallback`. */
   const idFor = async (e, dir, fallback, label) => {
     const want = oebfIdOf(psets.get(e.id));

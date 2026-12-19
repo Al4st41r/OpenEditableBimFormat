@@ -104,7 +104,7 @@ Verdicts: Pass, Partial, Fail, or N/A (does not apply to OEBF).
 | 6 | Material assignment | Pass | Partial | #330, #317 |
 | 7 | Colours | Pass (2026-12-18) | Pass (2026-12-18) | #319 (fixed) |
 | 8 | Object type, occurrence and properties | Partial | Partial | #323, #317 |
-| 9 | Quantities and quantity sets | Fail | Fail | #321 |
+| 9 | Quantities and quantity sets | Fail (fixed in #321) | Fail (fixed in #321) | #321 |
 | 10 | Classification references | Partial | Fail | #322 |
 | 11 | Assemblies | Fail | Fail | #324 |
 | 12 | Groups and systems | Fail | Fail | #325 |
@@ -165,7 +165,7 @@ Counted over criteria 0 to 12: Python 1 Pass (material assignment), 5 Partial, 7
 
 ### 3.9 Quantities and Quantity Sets
 
-- 13 of 30 files hold 148 IfcElementQuantity sets with 414 values. **Both: Fail**, 0 kept (#321).
+- 13 of 30 files hold 148 IfcElementQuantity sets with 414 values. **Both: Fail**, 0 kept (#321). Since 2026-12-19 both importers keep them as properties in SI units, marked as source quantities in `ifc/mapping.json`.
 - **Inference:** OEBF derives its own quantities (#117). Keeping the IFC values as source data allows the two to be compared, which is the use in a design review.
 
 ### 3.10 Classification References

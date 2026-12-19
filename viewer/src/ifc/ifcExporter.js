@@ -11,7 +11,7 @@ import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, ru
 import { offsetPath } from './ifcOffsetPath.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
-import { loadMapping, mappedClass, propertySets, typedValue, materialName, productAttributes } from './ifcPsets.js';
+import { loadMapping, mappedClass, propertySets, quantitySets, typedValue, materialName, productAttributes } from './ifcPsets.js';
 import { georeferenceEntities, siteReference } from './ifcGeoreference.js';
 import { parseStep } from './stepParser.js';
 import { arcPoints as shapeArcPoints, sectionFrame } from './ifcShapes.js';
@@ -647,7 +647,9 @@ class IfcGen {
 
   units() {
     const si = this._emit(this._id(), 'IFCSIUNIT', '*', '.LENGTHUNIT.', '$', '.METRE.');
-    return this._emit(this._id(), 'IFCUNITASSIGNMENT', `(${this._ref(si)})`);
+    const area = this._emit(this._id(), 'IFCSIUNIT', '*', '.AREAUNIT.', '$', '.SQUARE_METRE.');
+    const volume = this._emit(this._id(), 'IFCSIUNIT', '*', '.VOLUMEUNIT.', '$', '.CUBIC_METRE.');
+    return this._emit(this._id(), 'IFCUNITASSIGNMENT', this._refs([si, area, volume]));
   }
 
   context() {
@@ -1459,11 +1461,13 @@ class IfcGen {
 
   /**
    * An IFCELEMENTQUANTITY named `name` on `productId`: each name ending in Area as an IFCQUANTITYAREA, ending in
-   * Volume as an IFCQUANTITYVOLUME, anything else as an IFCQUANTITYLENGTH (the Qto_SpaceBaseQuantities kinds).
+   * Volume as an IFCQUANTITYVOLUME, anything else as an IFCQUANTITYLENGTH (the Qto_SpaceBaseQuantities kinds). `kinds`
+   * ({ name: 'length' | 'area' | 'volume' | 'count' | 'weight' | 'time' }) names a quantity's kind outright.
    */
-  quantitySet(productId, name, values) {
+  quantitySet(productId, name, values, kinds = null) {
     const ids = Object.entries(values).map(([q, v]) => {
-      const type = /Area$/.test(q) ? 'IFCQUANTITYAREA' : /Volume$/.test(q) ? 'IFCQUANTITYVOLUME' : 'IFCQUANTITYLENGTH';
+      const type = kinds?.[q] ? QUANTITY_TYPES[kinds[q]]
+        : /Area$/.test(q) ? 'IFCQUANTITYAREA' : /Volume$/.test(q) ? 'IFCQUANTITYVOLUME' : 'IFCQUANTITYLENGTH';
       // IFC4 IfcQuantityArea / Length / Volume: Name, Description, Unit, Value, Formula
       return this._emit(this._id(), type, `'${encodeStepString(q)}'`, '$', '$', _f(v), '$');
     });
@@ -1548,7 +1552,15 @@ class IfcGen {
   /** The OEBF_Element identity set, then the entity's properties as ifcPsets.propertySets places them (#248). */
   entityPsets(productId, ifcClass, oebfId, properties, mapping) {
     this.propertySet(productId, 'OEBF_Element', { OebfId: oebfId });
-    for (const [name, props] of propertySets(ifcClass, properties, mapping)) this.propertySet(productId, name, props);
+    // property sets, then the source quantity sets (IfcElementQuantity), then OEBF_Properties
+    const sets = propertySets(ifcClass, properties, mapping);
+    const rest = sets.at(-1)?.[0] === 'OEBF_Properties' ? sets.pop() : null;
+    for (const [name, props] of sets) this.propertySet(productId, name, props);
+    for (const [name, list] of quantitySets(properties, mapping)) {
+      this.quantitySet(productId, name, Object.fromEntries(list.map(q => [q.name, q.value])),
+        Object.fromEntries(list.map(q => [q.name, q.quantity])));
+    }
+    if (rest) this.propertySet(productId, rest[0], rest[1]);
   }
 
   // ── Output ───────────────────────────────────────────────────────────────
@@ -1640,6 +1652,10 @@ function _guid() {
   }
   return result;
 }
+
+/** The IFC entity for a source quantity's kind (ifc-mapping quantity). */
+const QUANTITY_TYPES = { length: 'IFCQUANTITYLENGTH', area: 'IFCQUANTITYAREA', volume: 'IFCQUANTITYVOLUME',
+  count: 'IFCQUANTITYCOUNT', weight: 'IFCQUANTITYWEIGHT', time: 'IFCQUANTITYTIME' };
 
 /**
  * A STEP real: rounded to 12 decimals, so geometry (a sloping top's plane, #222) comes back exactly, written in its

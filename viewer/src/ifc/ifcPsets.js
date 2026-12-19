@@ -84,6 +84,30 @@ export function splitProperties(mapping, properties) {
   return [mapped, rest];
 }
 
+const QUANTITY_KINDS = ['length', 'area', 'volume', 'count', 'weight', 'time'];
+const isQuantityKey = (mapping, key) => QUANTITY_KINDS.includes(mapping?.property_sets?.[key]?.quantity);
+
+/** The properties that are not source quantities (a mapping entry with `quantity`): those are written by quantitySets. */
+function withoutQuantities(mapping, properties) {
+  return Object.fromEntries(Object.entries(properties).filter(([k]) => !isQuantityKey(mapping, k)));
+}
+
+/**
+ * [[pset name, [{ name, quantity, value }]]] for the entity's properties the mapping marks as quantities (an entry with
+ * `quantity`), by the quantity set they came from. A value that is not a finite number is skipped. These bypass
+ * fitCommonPsets.
+ */
+export function quantitySets(properties, mapping = EMPTY_MAPPING) {
+  const sets = new Map();
+  for (const [key, value] of Object.entries(properties ?? {})) {
+    if (!isQuantityKey(mapping, key) || typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const t = mapping.property_sets[key];
+    if (!sets.has(t.pset)) sets.set(t.pset, []);
+    sets.get(t.pset).push({ name: t.name, quantity: t.quantity, value });
+  }
+  return [...sets];
+}
+
 /**
  * Move the properties the mapping puts in another class's common set into the entity's own (#219), as
  * ifc_exporter._fit_common_psets. Returns [{ pset: {name: value} }, { key: value } for OEBF_Properties].
@@ -117,6 +141,8 @@ export function fitCommonPsets(cls, mapped, mapping, properties) {
  */
 export function propertySets(cls, properties, mapping = EMPTY_MAPPING) {
   if (!properties || !Object.keys(properties).length) return [];
+  properties = withoutQuantities(mapping, properties);
+  if (!Object.keys(properties).length) return [];
   const [split, rest0] = splitProperties(mapping, properties);
   const [mapped, moved] = fitCommonPsets(cls, split, mapping, properties);
   const rest = { ...rest0, ...moved };
@@ -214,6 +240,95 @@ export function readPropertySets(entities) {
   return out;
 }
 
+// ── Quantity sets ─────────────────────────────────────────────────────────
+
+const QUANTITY_CLASSES = {
+  IFCQUANTITYLENGTH: ['length', 'm', 'length'],
+  IFCQUANTITYAREA: ['area', 'm2', 'area'],
+  IFCQUANTITYVOLUME: ['volume', 'm3', 'volume'],
+  IFCQUANTITYCOUNT: ['count', null, null],
+  IFCQUANTITYWEIGHT: ['weight', 'kg', 'mass'],
+  IFCQUANTITYTIME: ['time', 's', 'time'],
+};
+const SI_PREFIX = { EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 10,
+  DECI: 1e-1, CENTI: 1e-2, MILLI: 1e-3, MICRO: 1e-6, NANO: 1e-9, PICO: 1e-12,
+  FEMTO: 1e-15, ATTO: 1e-18 };
+const UNIT_TYPES = { length: 'LENGTHUNIT', area: 'AREAUNIT', volume: 'VOLUMEUNIT', mass: 'MASSUNIT', time: 'TIMEUNIT' };
+const DIMENSION = { length: 1, area: 2, volume: 3, mass: 1, time: 1 };
+
+function siScale(unit, kind) {
+  const prefix = unit.attrs[2]?.value;
+  const multiplier = (prefix ? (SI_PREFIX[prefix] ?? 1) : 1) ** DIMENSION[kind];
+  return kind === 'mass' && unit.attrs[3]?.value === 'GRAM' ? multiplier / 1000 : multiplier;
+}
+
+function unitScale(entities, unit, kind, depth = 0) {
+  if (unit.type === 'IFCSIUNIT') return siScale(unit, kind);
+  if (unit.type === 'IFCCONVERSIONBASEDUNIT' && depth < 4) {
+    const measure = unit.attrs[3]?.id != null ? entities.get(unit.attrs[3].id) : null;
+    const base = measure?.attrs[1]?.id != null ? entities.get(measure.attrs[1].id) : null;
+    const value = typeof measure?.attrs[0] === 'number' ? measure.attrs[0] : 1;
+    return value * (base ? unitScale(entities, base, kind, depth + 1) : 1);
+  }
+  return 1;
+}
+
+/**
+ * { length, area, volume, mass, time }: SI units (m, m2, m3, kg, s) per file unit, from the first IfcProject's
+ * UnitsInContext (else any IfcUnitAssignment). A unit the file does not set is 1.
+ */
+export function unitScales(entities) {
+  let assignment = null;
+  for (const [, e] of entities) {
+    if (e.type === 'IFCPROJECT') { assignment = e.attrs[8]?.id != null ? entities.get(e.attrs[8].id) : null; break; }
+  }
+  if (assignment?.type !== 'IFCUNITASSIGNMENT') {
+    assignment = [...entities.values()].find(e => e.type === 'IFCUNITASSIGNMENT') ?? null;
+  }
+  const out = {};
+  for (const [kind, type] of Object.entries(UNIT_TYPES)) {
+    out[kind] = 1;
+    for (const ref of Array.isArray(assignment?.attrs[0]) ? assignment.attrs[0] : []) {
+      const u = ref?.id != null ? entities.get(ref.id) : null;
+      if (u && u.attrs[1]?.value === type) { out[kind] = unitScale(entities, u, kind); break; }
+    }
+  }
+  return out;
+}
+
+/**
+ * Map(product entity id -> { set name: { quantity name: { quantity, unit, value } } }) from each
+ * IFCRELDEFINESBYPROPERTIES that leads to an IFCELEMENTQUANTITY: its simple quantities with a finite number, the value
+ * in SI units (`raw * scale`; a count unchanged, with no unit). Sets named OEBF_ are skipped.
+ */
+export function readQuantitySets(entities, scales = unitScales(entities)) {
+  const out = new Map();
+  for (const [, rel] of entities) {
+    if (rel.type !== 'IFCRELDEFINESBYPROPERTIES') continue;
+    const qto = rel.attrs[5]?.id != null ? entities.get(rel.attrs[5].id) : null;
+    if (qto?.type !== 'IFCELEMENTQUANTITY' || typeof qto.attrs[2] !== 'string' || qto.attrs[2].startsWith('OEBF_')) continue;
+    const quantities = {};
+    for (const ref of Array.isArray(qto.attrs[5]) ? qto.attrs[5] : []) {
+      const q = ref?.id != null ? entities.get(ref.id) : null;
+      const kind = q ? QUANTITY_CLASSES[q.type] : null;
+      if (!kind || typeof q.attrs[0] !== 'string') continue;
+      const raw = q.attrs[3];
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+      const [quantity, unit, dimension] = kind;
+      const value = dimension ? raw * (scales[dimension] ?? 1) : raw;
+      quantities[q.attrs[0]] = unit ? { quantity, unit, value } : { quantity, value };
+    }
+    if (!Object.keys(quantities).length) continue;
+    for (const product of Array.isArray(rel.attrs[4]) ? rel.attrs[4] : []) {
+      if (product?.id == null) continue;
+      const sets = out.get(product.id) ?? {};
+      sets[qto.attrs[2]] = { ...(sets[qto.attrs[2]] ?? {}), ...quantities };
+      out.set(product.id, sets);
+    }
+  }
+  return out;
+}
+
 /** The OEBF id an OEBF export recorded in OEBF_Element.OebfId, when it is a valid id (ifc_importer._oebf_id). */
 export function oebfIdOf(psets) {
   const v = psets?.OEBF_Element?.OebfId;
@@ -240,8 +355,9 @@ export class PropertyRebuilder {
   }
 
   /** { key: value } for one product's property sets (from readPropertySets). */
-  properties(psets) {
-    if (!psets) return {};
+  properties(psets, qtos = null) {
+    if (!psets && !qtos) return {};
+    psets ??= {};
     const entries = [];
     for (const [pset, props] of Object.entries(psets)) {
       if (pset.startsWith('OEBF_')) continue;
@@ -264,6 +380,23 @@ export class PropertyRebuilder {
         }
       }
       if (!(key in out)) out[key] = value;
+    }
+    for (const [set, quantities] of Object.entries(qtos ?? {})) {
+      for (const [name, { quantity, unit, value }] of Object.entries(quantities)) {
+        const known = this.reverse.get(`${set}\u0000${name}`);
+        let key = known;
+        if (!key) {
+          key = [propertyKey(set), propertyKey(name), unit].filter(Boolean).join('_');
+          const other = this.mapping[key];
+          if (other && (other.pset !== set || other.name !== name)) key = `${propertyKey(set)}_${key}`;
+        }
+        if (!key || key in out || Object.hasOwn(own, key)) continue;
+        out[key] = value;
+        if (!this.mapping[key]) {
+          this.mapping[key] = this.added[key] = { pset: set, name, quantity, ...(unit ? { unit } : {}) };
+          this.reverse.set(`${set}\u0000${name}`, key);
+        }
+      }
     }
     return { ...out, ...own };
   }

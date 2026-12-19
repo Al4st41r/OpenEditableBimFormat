@@ -43,3 +43,18 @@ def split_properties(mapping: dict, properties: dict):
         else:
             rest[key] = value
     return mapped, rest
+
+
+def split_quantities(mapping: dict, properties: dict):
+    """Pull the source quantities out of element properties: ({pset: {name: (quantity, value)}}, the rest).
+    A mapped key whose entry has `quantity` is one; a non-numeric value is dropped."""
+    quants: dict[str, dict] = {}
+    rest = {}
+    for key, value in (properties or {}).items():
+        target = mapping["property_sets"].get(key)
+        if target and target.get("quantity"):
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                quants.setdefault(target["pset"], {})[target["name"]] = (target["quantity"], value)
+        else:
+            rest[key] = value
+    return quants, rest
