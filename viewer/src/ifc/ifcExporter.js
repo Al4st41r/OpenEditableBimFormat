@@ -12,6 +12,7 @@ import { offsetPath } from './ifcOffsetPath.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
 import { loadMapping, mappedClass, propertySets, quantitySets, typedValue, materialName, productAttributes } from './ifcPsets.js';
+import { exportAttributes, typeClassFor } from './ifcAttributes.js';
 import { georeferenceEntities, siteReference } from './ifcGeoreference.js';
 import { parseStep } from './stepParser.js';
 import { arcPoints as shapeArcPoints, sectionFrame } from './ifcShapes.js';
@@ -84,7 +85,9 @@ export function isRegionSection(profile) {
  * Each element and slab carries its OEBF_Element identity set and its properties, mapped through ifc/mapping.json
  * (see ifcPsets.js), as the Python exporter writes them (#248); the mapping's classes and material names are applied
  * too. Openings (wall and slab), objects, the OEBF_Junction_<id> sets and the project's OEBF_Bundle set follow
- * ifc_openings.py and ifc_exporter.py (#282).
+ * ifc_openings.py and ifc_exporter.py (#282). The reserved keys ifc_description, ifc_object_type, ifc_tag and
+ * ifc_type_name of an element, slab, object or space are written as its Description, ObjectType and Tag and as a
+ * shared type object (IfcRelDefinesByType), not as properties (#323, ifcAttributes.js).
  *
  * @param {object} adapter  — FsaAdapter or MemoryAdapter
  * @param {object} [options]
@@ -157,7 +160,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       const id = gen.wall(elem, offsetPath(path, elem.start_offset ?? 0, elem.end_offset ?? 0), profile, matById, ctxId,
         { partsPerPiece, ifcClass, wholePath: path });
       if (id) {
-        gen.entityPsets(id, ifcClass, elemId, elem.properties, mapping);
+        gen.entityPsets(id, ifcClass, elemId, gen.ifcAttributes(id, elem.properties), mapping);
         archicad(id, ifcClass, elem.properties, elem);
         contained.get(storeyOf(elem, elemId)).push(id);
         exported.set(elemId, id);
@@ -189,7 +192,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       const id = gen.slab(slab, path, matById, ctxId, profile, kind);
       if (id) {
         exportedSlabs.set(slabId, { id, slab });
-        gen.entityPsets(id, ifcClass, slabId, slab.properties, mapping);
+        gen.entityPsets(id, ifcClass, slabId, gen.ifcAttributes(id, slab.properties), mapping);
         archicad(id, ifcClass, slab.properties, slab);
         contained.get(storeyOf(slab, slabId)).push(id);
         exported.set(slabId, id);
@@ -313,6 +316,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
         const id = gen.placedProduct(ifcClass, name + (many ? ` (${n} of ${nAlong * nUp})` : ''), at[0],
           at[1], across, parts, ctxId, symbol.ifc_predefined_type, n === 1 ? obj : null);
         gen.propertySet(id, 'OEBF_Element', { OebfId: objectId, ...(many ? { Instance: n } : {}) });
+        gen.ifcAttributes(id, obj.properties);   // Description, ObjectType, Tag and type (#323), on every instance
         archicad(id, ifcClass, obj.properties, obj);
         contained.get(storeyOf(obj, objectId)).push(id);
         ids.push(id);
@@ -354,6 +358,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
 
   gen.writeClassifications();   // after the property and quantity sets
   if (target === 'archicad') gen.archicadProfile(archicadItems);
+  gen.writeTypes();   // the type objects (#323), after the property sets, quantity sets and classifications
 
   return gen.toString(manifest.project_name || 'model');
 }
@@ -413,7 +418,7 @@ async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctx
     } else {
       console.warn(`IFC export: space ${spaceId} is exported with no body or quantities: ${SPACE_PROBLEM[d.status] ?? d.status}`);
     }
-    gen.entityPsets(id, 'IfcSpace', spaceId, props, mapping);
+    gen.entityPsets(id, 'IfcSpace', spaceId, gen.ifcAttributes(id, props), mapping);
     gen.classify(id, space.classifications);
     out.push(id);
   }
@@ -589,6 +594,8 @@ class IfcGen {
     this._nextId = 1;
     this._types  = new Map();   // id -> entity type, for a part's representation type
     this._placements = new Map();   // product id -> its IFCLOCALPLACEMENT id, for a feature placed relative to its host
+    this._lineAt = new Map();   // id -> [index in _lines, attributes], so a product's attributes can be set later (#323)
+    this._typed = new Map();    // "type class\u0000name" -> { typeClass, name, ids }, in order of first appearance (#323)
   }
 
   _id()          { return this._nextId++; }
@@ -597,8 +604,17 @@ class IfcGen {
 
   _emit(id, type, ...attrs) {
     this._types.set(id, type);
+    this._lineAt.set(id, [this._lines.length, attrs]);
     this._lines.push(`#${id}=${type}(${attrs.join(',')});`);
     return id;
+  }
+
+  /** Sets attribute `index` of an entity already written to `value` (STEP text). */
+  _setAttribute(id, index, value) {
+    const [at, attrs] = this._lineAt.get(id);
+    while (attrs.length <= index) attrs.push('$');
+    attrs[index] = value;
+    this._lines[at] = `#${id}=${this._types.get(id)}(${attrs.join(',')});`;
   }
 
   // ── Geometric helpers ────────────────────────────────────────────────────
@@ -1560,6 +1576,44 @@ class IfcGen {
     const pset = this._emit(this._id(), 'IFCPROPERTYSET', `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', this._refs(ids));
     this._emit(this._id(), 'IFCRELDEFINESBYPROPERTIES', `'${this._newGuid()}'`, '$', '$', '$', `(${this._ref(productId)})`, this._ref(pset));
     return pset;
+  }
+
+  /**
+   * The IFC attributes of product `id` from its entity's `properties` (#323, exportAttributes): ifc_description,
+   * ifc_object_type and ifc_tag set Description, ObjectType and Tag; ifc_type_name records the product for a type
+   * object of its class's type class (writeTypes). Returns the rest of the properties, for the property sets.
+   */
+  ifcAttributes(id, properties) {
+    const stepType = this._types.get(id);
+    const cls = productAttributes(stepType)?.name ?? stepType;
+    const { attributes, properties: rest } = exportAttributes(cls, properties);
+    const str = v => `'${encodeStepString(v)}'`;
+    if (attributes.description !== undefined) this._setAttribute(id, 3, str(attributes.description));
+    if (attributes.objectType !== undefined) this._setAttribute(id, 4, str(attributes.objectType));
+    if (attributes.tag !== undefined) this._setAttribute(id, 7, str(attributes.tag));
+    if (attributes.typeName !== undefined) {
+      const typeClass = typeClassFor(cls);
+      const key = `${typeClass.name}\u0000${attributes.typeName}`;
+      if (!this._typed.has(key)) this._typed.set(key, { typeClass, name: attributes.typeName, ids: [] });
+      this._typed.get(key).ids.push(id);
+    }
+    return rest;
+  }
+
+  /**
+   * One type object per (type class, name) recorded by ifcAttributes, in order of first appearance, with a new
+   * GlobalId, the name, every other attribute $ (a required enumeration .NOTDEFINED.) and no property sets; and one
+   * IFCRELDEFINESBYTYPE relating it to its products. Writes nothing when none was recorded.
+   */
+  writeTypes() {
+    for (const { typeClass, name, ids } of this._typed.values()) {
+      const values = [`'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`];
+      while (values.length < typeClass.count) values.push('$');
+      for (const i of typeClass.notDefined) values[i] = '.NOTDEFINED.';
+      const type = this._emit(this._id(), typeClass.name.toUpperCase(), ...values);
+      // IFC4 IfcRelDefinesByType: GlobalId, OwnerHistory, Name, Description, RelatedObjects, RelatingType
+      this._emit(this._id(), 'IFCRELDEFINESBYTYPE', `'${this._newGuid()}'`, '$', '$', '$', this._refs(ids), this._ref(type));
+    }
   }
 
   /** The OEBF_Element identity set, then the entity's properties as ifcPsets.propertySets places them (#248). */

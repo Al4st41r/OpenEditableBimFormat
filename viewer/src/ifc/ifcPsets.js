@@ -64,6 +64,13 @@ export function isA(cls, target) {
   return false;
 }
 
+/** The class (canonical name) and each of its supertypes, nearest first: IfcWallStandardCase, IfcWall, IfcBuildingElement... */
+export function supertypes(cls) {
+  const out = [];
+  for (let c = canonical(cls); c; c = SUPERTYPES[c]) out.push(c);
+  return out;
+}
+
 /** The IFC4 Pset_<Class>Common name for the class or its nearest supertype (IfcWallStandardCase: Pset_WallCommon), or null. */
 export function commonPsetFor(cls) {
   for (let c = canonical(cls); c; c = SUPERTYPES[c]) {
@@ -198,6 +205,8 @@ export function typedValue(psetName, propName, value) {
 // ── Import (#281) ─────────────────────────────────────────────────────────
 
 const OEBF_ID = /^[a-z0-9][a-z0-9-]*$/;
+// the IFC attribute keys (ifcAttributes.IFC_ATTRIBUTE_KEYS, #323): never given a mapping entry
+const RESERVED_KEYS = ['ifc_description', 'ifc_object_type', 'ifc_tag', 'ifc_type_name'];
 const isCommon = pset => pset.startsWith('Pset_') && pset.endsWith('Common');
 
 /** An IFC property name as an OEBF property key: FireRating -> fire_rating (ifc_reconstruct._key). */
@@ -212,10 +221,22 @@ function plainValue(v) {
   return undefined;
 }
 
+/** { property: value } for one parsed IFCPROPERTYSET: its IFCPROPERTYSINGLEVALUEs with a plain value. */
+export function readPropertySet(entities, pset) {
+  const props = {};
+  for (const ref of Array.isArray(pset?.attrs[4]) ? pset.attrs[4] : []) {
+    const p = ref?.id != null ? entities.get(ref.id) : null;
+    if (p?.type !== 'IFCPROPERTYSINGLEVALUE' || typeof p.attrs[0] !== 'string') continue;
+    const value = plainValue(p.attrs[2]);
+    if (value !== undefined) props[p.attrs[0]] = value;
+  }
+  return props;
+}
+
 /**
  * Map(product entity id -> { pset name: { property: value } }) from the parsed STEP entities: each
  * IFCRELDEFINESBYPROPERTIES followed to its IFCPROPERTYSET of IFCPROPERTYSINGLEVALUEs. Quantity sets, type property
- * sets and complex properties are not read.
+ * sets (ifcAttributes.withTypePropertySets merges those) and complex properties are not read.
  */
 export function readPropertySets(entities) {
   const out = new Map();
@@ -223,13 +244,7 @@ export function readPropertySets(entities) {
     if (rel.type !== 'IFCRELDEFINESBYPROPERTIES') continue;
     const pset = rel.attrs[5]?.id != null ? entities.get(rel.attrs[5].id) : null;
     if (pset?.type !== 'IFCPROPERTYSET' || typeof pset.attrs[2] !== 'string') continue;
-    const props = {};
-    for (const ref of Array.isArray(pset.attrs[4]) ? pset.attrs[4] : []) {
-      const p = ref?.id != null ? entities.get(ref.id) : null;
-      if (p?.type !== 'IFCPROPERTYSINGLEVALUE' || typeof p.attrs[0] !== 'string') continue;
-      const value = plainValue(p.attrs[2]);
-      if (value !== undefined) props[p.attrs[0]] = value;
-    }
+    const props = readPropertySet(entities, pset);
     for (const product of Array.isArray(rel.attrs[4]) ? rel.attrs[4] : []) {
       if (product?.id == null) continue;
       const sets = out.get(product.id) ?? {};
@@ -374,7 +389,7 @@ export class PropertyRebuilder {
         const known = this.mapping[key];
         if ((known && (known.pset !== pset || known.name !== name)) || Object.hasOwn(own, key)) key = `${propertyKey(pset)}_${key}`;
         if (!key || key in out) continue;
-        if (!this.mapping[key]) {
+        if (!this.mapping[key] && !RESERVED_KEYS.includes(key)) {   // a reserved IFC attribute key is never mapped (#323)
           this.mapping[key] = this.added[key] = { pset, name };
           this.reverse.set(`${pset}\u0000${name}`, key);
         }

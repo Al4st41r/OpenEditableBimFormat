@@ -90,6 +90,23 @@ ARCHICAD Classification item for each element that has none in `classifications`
 (`properties.archicad_classification`, else a default), so an Archicad round trip keeps both
 (see `docs/archicad.md`).
 
+### IFC attributes (optional)
+
+An imported element, slab, object or opening may hold four reserved properties, read from
+attributes of the IFC product rather than from property sets: `ifc_description` (its
+Description), `ifc_object_type` (ObjectType), `ifc_tag` (Tag) and `ifc_type_name` (the Name of
+its IFC type object, eg an `IfcWallType`). A space gets `ifc_object_type` and `ifc_type_name`
+only: its Description is its `description`.
+
+```json
+"properties": { "ifc_description": "A solid outer wall", "ifc_object_type": "solidwall", "ifc_tag": "W-01", "ifc_type_name": "Cavity wall type", "fire_rating": "REI90" }
+```
+
+They have no entry in `ifc/mapping.json`. The exporters write them back to the same
+attributes, and give the products that share an `ifc_type_name` one type object of that name.
+The properties of an IFC type object's property sets are on each of its products, where a
+product's own value wins.
+
 ### Classifications (optional)
 
 An element, slab, object, opening, space or storey group may hold `classifications`: the

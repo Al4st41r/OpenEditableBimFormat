@@ -19,6 +19,7 @@ from .spaces import point_in_polygon, seed_inside
 from .ifc_import_report import ImportReport
 from .georeference import read_georeference
 from . import ifc_classifications as classif
+from . import ifc_attributes
 
 
 IFC_TO_OEBF = {
@@ -79,7 +80,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             oebf_type = group_type or _OEBF_TYPE.get(entity.is_a(), entity.is_a())
             element_id = _fresh(_oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4())), used_element_ids)
             restored = _restore_entity(bundle, element_id, out_dir, _provenance(entity, source_file),
-                                       _cls(entity).get("classifications"))
+                                       _cls(entity).get("classifications"), ifc_attributes.attributes(entity))
             if restored:
                 kind, parent = restored
                 _warn_if_moved(entity, element_id, out_dir, kind)
@@ -469,8 +470,9 @@ def _bundle_props(project) -> dict:
     return out
 
 
-def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None, classifications=None):
-    """Write the element or slab (and its path) an OEBF export recorded. Returns (kind, parent group) or None."""
+def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None, classifications=None, attributes=None):
+    """Write the element or slab (and its path) an OEBF export recorded. Returns (kind, parent group) or None.
+    The IFC attributes (#323) in the IFC replace those of the record, as classifications do."""
     for key, folder, kind, path_key in (("Elements", "elements", "element", "path_id"), ("Slabs", "slabs", "slab", "boundary_path_id")):
         doc = (bundle.get(key) or {}).get(entity_id)
         if not isinstance(doc, dict):
@@ -485,6 +487,8 @@ def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None
         if provenance:
             doc = {**doc, "provenance": provenance}   # the record may come from an earlier import
         doc = _replace_classifications(doc, classifications)
+        if attributes:
+            doc = {**doc, "properties": {**(doc.get("properties") or {}), **attributes}}
         (out_dir / folder / f"{entity_id}.json").write_text(json.dumps(doc, indent=2))
         (out_dir / "paths" / f"{path['id']}.json").write_text(json.dumps(path, indent=2))
         return kind, doc.get("parent_group_id") or DEFAULT_GROUP
@@ -582,9 +586,13 @@ class Rebuilt:
         """The entity's property sets as OEBF properties. A key already mapped to another set gets its set in front."""
         values, mapping = rebuild.properties(entity)
         out = {}
+        attrs = ifc_attributes.attributes(entity)
         for key, value in values.items():
             target = mapping.get(key)
             if target is None:   # from OEBF_Properties: kept verbatim, not part of the mapping
+                out[key] = value
+                continue
+            if key in ifc_attributes.KEYS:   # reserved for the IFC attributes (#323): never in the mapping
                 out[key] = value
                 continue
             if key in self.mapping and self.mapping[key] != target:
@@ -594,6 +602,8 @@ class Rebuilt:
         # presentation layer and classification (#132): a property set value of the same name wins
         for key, value in archicad.extra_properties(entity).items():
             out.setdefault(key, value)
+        # Description, ObjectType, Tag and type name (#323): they win over a property set key of the same name
+        out.update(attrs)
         return out
 
     def profile_for(self, entity, thickness=None, height=None, centred=False) -> str:
@@ -1210,6 +1220,7 @@ def _import_spaces(model, storeys, out_dir, used, groups, source_file) -> list:
                  if k != "id" and isinstance(v, (str, int, float, bool))}
         if number is not None:
             props["number"] = number
+        props.update(ifc_attributes.attributes(entity, space=True))   # ObjectType and type name (#323)
         doc = {"$schema": "oebf://schema/0.1/space", "id": space_id, "type": "Space", "name": name,
                "storey_id": storey_id, "seed": {"x": sx, "y": sy}}
         if entity.Description:

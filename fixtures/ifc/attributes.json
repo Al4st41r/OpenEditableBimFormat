@@ -1,0 +1,61 @@
+{
+  "description": "Expected IFC attributes and type property sets for imported products, shared by the Python importer (ifc-tools/tests/test_ifc_attributes.py) and the browser importer (viewer/src/ifc/ifcAttributes.test.js). `entities` is keyed by the IFC GlobalId of the product (provenance.global_id); `properties` is the entity's properties with imported_from_ifc left out, compared exactly; `mapping` is the ifc/mapping.json property_sets entries for those keys, compared exactly. Paths are relative to the repository root. Rules: docs/plans/2026-12-19-ifc-attributes.md.",
+  "cases": [
+    {
+      "file": "fixtures/ifc/attributes-ifc4.ifc",
+      "note": "IFC4. Wall: Description, ObjectType and Tag on the occurrence; IfcWallType 'Cavity wall type' with Pset_WallCommon (FireRating REI60, AcousticRating) and a type-only Acme_Sizes; the occurrence's Pset_WallCommon (FireRating REI90, IsExternal) wins. Slab: Tag only; IfcSlabType 'house - groundfloor' with Pset_SlabCommon (Combustible true, SurfaceSpreadOfFlame); the occurrence's Combustible false wins.",
+      "entities": {
+        "18a5wkkgD1HvggCfKqoAmV": {
+          "properties": {
+            "fire_rating": "REI90", "acoustic_rating": "Rw 45", "is_external": true, "width": 0.3,
+            "ifc_description": "A solid outer wall, forming the right front side of the house.",
+            "ifc_object_type": "solidwall", "ifc_tag": "W-01", "ifc_type_name": "Cavity wall type"
+          }
+        },
+        "1lB_B5N1Z0_8ijDudgE47B": {
+          "properties": {
+            "combustible": false, "surface_spread_of_flame": "Class 1", "load_bearing": true,
+            "ifc_tag": "S-01", "ifc_type_name": "house - groundfloor"
+          }
+        }
+      },
+      "mapping": {
+        "fire_rating": {"pset": "Pset_WallCommon", "name": "FireRating"},
+        "acoustic_rating": {"pset": "Pset_WallCommon", "name": "AcousticRating"},
+        "is_external": {"pset": "Pset_WallCommon", "name": "IsExternal"},
+        "width": {"pset": "Acme_Sizes", "name": "Width"},
+        "combustible": {"pset": "Pset_SlabCommon", "name": "Combustible"},
+        "surface_spread_of_flame": {"pset": "Pset_SlabCommon", "name": "SurfaceSpreadOfFlame"},
+        "load_bearing": {"pset": "Pset_SlabCommon", "name": "LoadBearing"}
+      }
+    },
+    {
+      "file": "fixtures/ifc/attributes-ifc2x3.ifc",
+      "note": "IFC2X3: the same model, the wall an IfcWallStandardCase.",
+      "entities": {
+        "18a5wkkgD1HvggCfKqoAmV": {
+          "properties": {
+            "fire_rating": "REI90", "acoustic_rating": "Rw 45", "is_external": true, "width": 0.3,
+            "ifc_description": "A solid outer wall, forming the right front side of the house.",
+            "ifc_object_type": "solidwall", "ifc_tag": "W-01", "ifc_type_name": "Cavity wall type"
+          }
+        },
+        "1lB_B5N1Z0_8ijDudgE47B": {
+          "properties": {
+            "combustible": false, "surface_spread_of_flame": "Class 1", "load_bearing": true,
+            "ifc_tag": "S-01", "ifc_type_name": "house - groundfloor"
+          }
+        }
+      },
+      "mapping": {
+        "fire_rating": {"pset": "Pset_WallCommon", "name": "FireRating"},
+        "acoustic_rating": {"pset": "Pset_WallCommon", "name": "AcousticRating"},
+        "is_external": {"pset": "Pset_WallCommon", "name": "IsExternal"},
+        "width": {"pset": "Acme_Sizes", "name": "Width"},
+        "combustible": {"pset": "Pset_SlabCommon", "name": "Combustible"},
+        "surface_spread_of_flame": {"pset": "Pset_SlabCommon", "name": "SurfaceSpreadOfFlame"},
+        "load_bearing": {"pset": "Pset_SlabCommon", "name": "LoadBearing"}
+      }
+    }
+  ]
+}

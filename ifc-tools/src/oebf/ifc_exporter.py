@@ -1,5 +1,6 @@
 import json
 import math
+import weakref
 from pathlib import Path
 
 import ifcopenshell
@@ -24,6 +25,7 @@ from . import top_attach
 from . import wall_top
 from . import slab_profile
 from . import ifc_classifications
+from . import ifc_attributes
 from .georeference import write_georeference
 from . import spaces as oebf_spaces
 
@@ -99,6 +101,8 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     _export_junctions(ifc, oebf_dir, model_data, exported)
     _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported)
     _export_classifications(ifc, oebf_dir, model_data, storeys, site, building)
+    # after property sets, quantity sets and classifications (#323)
+    ifc_attributes.write_types(ifc, _PENDING_TYPES.pop(ifc, []))
     if target == "archicad":
         from . import archicad
         archicad.apply_export_profile(ifc, oebf_dir, model_data, exported)
@@ -1289,8 +1293,16 @@ def _write_quantity_set(ifc, entity, qto_name, items: dict):
         qto.Quantities = quantities
 
 
+_PENDING_TYPES = weakref.WeakKeyDictionary()   # IFC file -> [(product, type class, type name)] for write_types (#323)
+
+
 def _assign_property_set(ifc, entity, properties: dict, mapping=None):
-    """Properties the mapping names go into their own property set; the rest go into OEBF_Properties."""
+    """Properties the mapping names go into their own property set; the rest go into OEBF_Properties. The reserved
+    keys ifc_description, ifc_object_type, ifc_tag and ifc_type_name are written as attributes and type objects
+    instead (#323)."""
+    if not properties:
+        return
+    properties = ifc_attributes.apply(ifc, entity, properties, _PENDING_TYPES.setdefault(ifc, []))
     if not properties:
         return
     quants, properties = ifc_mapping.split_quantities(mapping or ifc_mapping.EMPTY, properties)

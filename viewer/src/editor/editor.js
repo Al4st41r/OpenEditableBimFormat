@@ -107,6 +107,8 @@ import { showBusy, setBusy, hideBusy, showError } from '../ui/notice.js';
 import { renderIcons } from '../ui/icons.js';
 import * as THREE from 'three';
 import { resolveTopAttach } from '../geometry/topAttach.js';
+import { loadMapping } from '../ifc/ifcPsets.js';
+import { groupProperties, propertyText } from './propertyGroups.js';
 
 
 // ── DOM refs ─────────────────────────────────────────────────────────────────
@@ -998,6 +1000,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   _modelState.paths.length     = 0;
   _modelState.groups.length    = 0;
   _modelState.storeys.length   = 0;
+  _ifcMapping = await loadMapping(adapter);   // absent: an empty mapping (#323)
 
   let bundleData;
   if (adapter.type === 'fsa') {
@@ -1936,6 +1939,21 @@ async function _stackedSlabProfile(slab, read) {
 }
 
 let _propsGen = 0;   // a slower, earlier call must not overwrite the panel of a later selection
+let _ifcMapping = null;   // the bundle's ifc/mapping.json, read on open (and after an IFC import), for the property groups (#323)
+
+/**
+ * An entity's `properties`, read-only, in the Properties tab (#323): grouped under "IFC attributes", each property
+ * set ifc/mapping.json names and "Other" (propertyGroups.js); a flat "Properties" list when none of its keys is mapped
+ * or an IFC attribute. `keyPrefix` names the folds (eg 'element'); `skip` lists keys shown elsewhere in the panel.
+ */
+function _addPropertyGroups(view, keyPrefix, properties, skip = []) {
+  const shown = Object.fromEntries(Object.entries(properties ?? {}).filter(([k]) => !skip.includes(k)));
+  for (const { heading, entries } of groupProperties(shown, _ifcMapping)) {
+    const panel = view.fold('properties', `${keyPrefix}.props.${heading ?? 'all'}`, heading ?? 'Properties', { open: true });
+    panel.classList.add('prop-group');
+    for (const [k, v] of entries) _propRow(panel, k, propertyText(v), true);
+  }
+}
 
 /**
  * Show an element's panel again after an edit made from it, but only while it is still the selection: an edit that
@@ -2025,6 +2043,7 @@ async function _showElementProps(id) {
     const mats = view.fold('properties', 'element.materials', 'Materials', { open: true });
     for (const mid of materialIds) _materialOpacityRow(mats, mid, { label: true });
   }
+  _addPropertyGroups(view, reg.kind, entity?.properties);
 
   // Segment lengths: type a new length, 2400, 2.4m or 1200+300 (issue #105)
   _addLengthRows(view, id, reg);
@@ -3955,6 +3974,7 @@ function _showFreeObjectProps(id) {
   del.style.cssText = 'padding:4px 10px;cursor:pointer;background:#4a2a2a;color:#f88;border:1px solid #555;border-radius:3px;font-size:12px;margin:8px 0;width:100%';
   del.addEventListener('click', () => _removeObject(id, null));
   panel.appendChild(del);
+  _addPropertyGroups(view, 'object', object.properties);
 }
 
 /** Write one field of a free-standing object and redraw the objects: one undo step. */
@@ -4452,6 +4472,7 @@ function _showSpaceProps(id) {
   del.style.cssText = 'padding:4px 10px;cursor:pointer;background:#4a2a2a;color:#f88;border:1px solid #555;border-radius:3px;font-size:12px;margin:8px 0;width:100%';
   del.addEventListener('click', () => _removeSpace(id));
   panel.appendChild(del);
+  _addPropertyGroups(view, 'space', space.properties, ['number']);   // the number is a field above
 }
 
 /** Put the latest derived values in the panel's read-only rows, without rebuilding it (a field may have the focus). */

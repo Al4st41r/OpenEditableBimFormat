@@ -39,7 +39,8 @@ import {
 } from './ifcShapes.js';
 import { IfcClassifications, classificationsDoc } from './ifcClassifications.js';
 import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
-import { loadMapping, readPropertySets, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
+import { loadMapping, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
+import { IfcAttributes, withTypePropertySets } from './ifcAttributes.js';
 import { seedInside, pointInRing } from './seedInside.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
 import { materialColours } from './ifcColours.js';
@@ -109,6 +110,9 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   // classification references (#322), read for every product an entity is written from
   const classes = new IfcClassifications(entities);
   sourceFile.classes = classes;
+  // Description, ObjectType, Tag and type name as the ifc_ keys (#323)
+  const attributes = new IfcAttributes(entities, fileSchema(text), classes.typeOf);
+  sourceFile.attributes = attributes;
 
   // Project name
   let projectName = 'Imported Project';
@@ -144,15 +148,19 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
 
   const profiles = new Profiles(adapter);
   // property sets (#281): the OEBF id an export recorded, and the properties, mapped back through ifc/mapping.json
-  const psets = readPropertySets(entities);
+  // the type object's property sets under the product's own, as get_psets (#323)
+  const psets = withTypePropertySets(entities, readPropertySets(entities), attributes.typeOf, (p) => readPropertySet(entities, p));
   const qtos = readQuantitySets(entities, unitScales(entities));
   const mapping = await loadMapping(adapter);
   const rebuilt = new PropertyRebuilder(mapping);
   const usedIds = new Set();
   // an Archicad file's proxies classified Wall, Slab, Beam, Column or Roof are read as that class (#312)
   const fromArchicad = isArchicad(entities, psets);
-  // presentation layer and classification (#132): a property set value of the same name wins
-  const properties = e => ({ imported_from_ifc: true, ...extras.properties(e, e.id), ...rebuilt.properties(psets.get(e.id), qtos.get(e.id)) });
+  // presentation layer and classification (#132): a property set value of the same name wins; the IFC attributes
+  // (#323) win over both
+  const properties = e => ({
+    imported_from_ifc: true, ...extras.properties(e, e.id), ...rebuilt.properties(psets.get(e.id), qtos.get(e.id)), ...attributes.of(e),
+  });
   /** The entity's recorded OEBF id, unless this import or the bundle already has it (`dir`); else `fallback`. */
   const idFor = async (e, dir, fallback, label) => {
     const want = oebfIdOf(psets.get(e.id));
@@ -559,6 +567,7 @@ async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, use
       if (k !== 'id' && ['string', 'number', 'boolean'].includes(typeof v)) props[k] = v;
     }
     if (number !== null) props.number = number;
+    Object.assign(props, sourceFile.attributes?.of(e));   // ObjectType and type name (#323); Description is description
     const doc = { $schema: 'oebf://schema/0.1/space', id, type: 'Space', name, storey_id: storeyId, seed: { x: sx, y: sy } };
     if (typeof e.attrs[3] === 'string' && e.attrs[3]) doc.description = e.attrs[3];
     if (Object.keys(props).length) doc.properties = props;
@@ -814,7 +823,10 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
   const path = doc && ctx.bundle?.Paths?.[doc.boundary_path_id];
   if (doc?.id === id && doc.host_element_id === slab.slabId && path && SLUG.test(String(path.id ?? '')) && path.id === doc.boundary_path_id) {
     await adapter.writeJson(`paths/${path.id}.json`, path);
-    await adapter.writeJson(`openings/${id}.json`, { ...doc, provenance, ...classified });
+    // the IFC's attribute values replace the record's (#323), as its classifications do (#322)
+    const attrs = ctx.sourceFile.attributes?.of(opening) ?? {};
+    const restored = Object.keys(attrs).length ? { ...doc, properties: { ...(doc.properties ?? {}), ...attrs } } : doc;
+    await adapter.writeJson(`openings/${id}.json`, { ...restored, provenance, ...classified });
     openingIds.push(id);
     ctx.report?.imported(opening, 'opening', id);
     return;

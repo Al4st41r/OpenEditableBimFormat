@@ -103,7 +103,7 @@ Verdicts: Pass, Partial, Fail, or N/A (does not apply to OEBF).
 | 5 | Spatial breakdown | Partial | Partial | #326 (storeys: #299) |
 | 6 | Material assignment | Pass | Partial | #330, #317 |
 | 7 | Colours | Pass (2026-12-18) | Pass (2026-12-18) | #319 (fixed) |
-| 8 | Object type, occurrence and properties | Partial | Partial | #323, #317 |
+| 8 | Object type, occurrence and properties | Partial (fixed in #323) | Partial (fixed in #323) | #323, #317 |
 | 9 | Quantities and quantity sets | Fail (fixed in #321) | Fail (fixed in #321) | #321 |
 | 10 | Classification references | Partial (fixed in #322) | Fail (fixed in #322) | #322 |
 | 11 | Assemblies | Fail | Fail | #324 |
@@ -162,6 +162,7 @@ Counted over criteria 0 to 12: Python 1 Pass (material assignment), 5 Partial, 7
 - **Grouping:** Python and browser flatten properties to keys; the property set survives only in `ifc/mapping.json`, so it is not shown.
 - **Attributes:** Description, ObjectType, Tag and the type object's name are lost in both. Only Name survives, as `description`.
 - **Python: Partial. Browser: Partial** (#323; browser coverage #317).
+- **Fixed in #323:** both importers keep Description, ObjectType, Tag and the type name as `ifc_description`, `ifc_object_type`, `ifc_tag` and `ifc_type_name`, and both exporters write them back (with one type object per type name); the browser importer inherits type property sets with the occurrence winning; the editor groups properties by the set recorded in `ifc/mapping.json`.
 
 ### 3.9 Quantities and Quantity Sets
 
