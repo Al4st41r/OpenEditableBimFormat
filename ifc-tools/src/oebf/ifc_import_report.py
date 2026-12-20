@@ -5,6 +5,10 @@ Outcomes:
 - imported: written as an OEBF element, slab, object, opening or space (`as` names which).
 - folded: not written itself, but held by what was: a storey, a stair whose flights were imported, a wall's parts.
 - skipped: not imported; `reason` says why, and a warning is printed.
+
+IFC groups and systems (IfcGroup, IfcZone, IfcDistributionSystem..., #325) are not products: each imported one is
+listed under `groups` with a note of its members kept, has a row in the summary per class, and is counted apart from
+the products (`totals.groups`), so the product counts do not change.
 """
 
 from collections import Counter
@@ -62,6 +66,7 @@ class ImportReport:
         self.source = source
         self.schema = schema
         self._outcomes = {}   # entity id -> dict
+        self._groups = {}     # entity id -> dict, for IFC groups and systems, which are not products (#325)
         self._warned = Counter()
         self.georeference = False   # the file held georeferencing, written to model.json
         self.colours = []   # per material that got a colour from a surface style (ifc_colours.py)
@@ -96,9 +101,27 @@ class ImportReport:
     def has(self, entity) -> bool:
         return entity.id() in self._outcomes
 
-    def imported(self, entity, kind: str, oebf_id: str) -> None:
-        """`kind` is element, slab, object, opening or space."""
+    def imported(self, entity, kind: str, oebf_id: str, members=None) -> None:
+        """`kind` is element, slab, object, opening, space or group. `members` is (found, kept) for an IFC group or
+        system (#325), which is listed apart from the products."""
+        if _is_a(entity, "IfcGroup"):
+            found, kept = members or (0, 0)
+            self._groups[entity.id()] = {
+                "ifc_class": entity.is_a(), "global_id": getattr(entity, "GlobalId", None),
+                "name": getattr(entity, "Name", None), "outcome": "imported", "as": kind, "id": oebf_id,
+                "members": [found, kept], "note": f"{kept} of {found} member{'s' if found != 1 else ''} kept",
+            }
+            return
         self._set(entity, {"outcome": "imported", "as": kind, "id": oebf_id})
+
+    def imported_id(self, entity):
+        """The OEBF id a product or group was imported as, else None."""
+        o = self._outcomes.get(entity.id()) or self._groups.get(entity.id())
+        return o["id"] if o is not None and o["outcome"] == "imported" else None
+
+    def imported_ids(self) -> set:
+        """The OEBF ids of every product imported so far."""
+        return {o["id"] for o in self._outcomes.values() if o["outcome"] == "imported"}
 
     def folded(self, entity, into: str) -> None:
         self._set(entity, {"outcome": "folded", "into": into})
@@ -135,7 +158,7 @@ class ImportReport:
         """One row per IFC class, sorted by class: found, imported (count per OEBF kind), folded, skipped (count per
         reason)."""
         rows = {}
-        for o in self._outcomes.values():
+        for o in [*self._outcomes.values(), *self._groups.values()]:
             row = rows.setdefault(o["ifc_class"], {"ifc_class": o["ifc_class"], "found": 0, "imported": {},
                                                    "folded": 0, "folded_into": {}, "skipped": 0, "reasons": {}})
             row["found"] += 1
@@ -152,15 +175,17 @@ class ImportReport:
     def to_dict(self) -> dict:
         products = sorted(self._outcomes.values(), key=lambda o: (o["ifc_class"], o.get("global_id") or ""))
         totals = Counter(o["outcome"] for o in products)
+        groups = sorted(self._groups.values(), key=lambda o: (o["ifc_class"], o.get("global_id") or ""))
         return {
             "source": self.source,
             "schema": self.schema,
             "totals": {"found": len(products), "imported": totals["imported"], "folded": totals["folded"],
-                       "skipped": totals["skipped"]},
+                       "skipped": totals["skipped"], "groups": len(groups)},
             "classes": self.classes(),
             "georeference": self.georeference,
             "material_colours": self.colours,
             "products": products,
+            "groups": groups,
         }
 
     def table(self) -> str:
@@ -176,6 +201,7 @@ class ImportReport:
             + ("  " + row[5] if row[5] else "")
         d = self.to_dict()["totals"]
         out = [fmt(head), fmt(tuple("-" * w for w in widths) + ("",)).rstrip(), *(fmt(x) for x in lines),
-               f"{d['found']} products: {d['imported']} imported, {d['folded']} folded in, {d['skipped']} skipped"]
+               f"{d['found']} products: {d['imported']} imported, {d['folded']} folded in, {d['skipped']} skipped"
+               + (f"; {d['groups']} group{'s' if d['groups'] != 1 else ''} imported" if d["groups"] else "")]
         out += [f"  Warning: {w}" for w in self.colour_warnings()]
         return "\n".join(line.rstrip() for line in out)

@@ -210,9 +210,11 @@ describe('Archicad proxies and the Element ID on import (#312)', () => {
       withLines(unclassified(asProxy(archicad, 'IFCWALL')), ARCHICAD_APP),
       withLines(asProxy(archicad, 'IFCWALL').replace(/ARCHICAD Classification/g, 'Uniclass'), ARCHICAD_APP),
     ];
+    // not read as a wall: the OEBF export's element (in OEBF_Bundle.Elements, #325) comes back as a proxy element
     for (const text of cases) {
-      const { elementIds } = await importIfcText(text, memoryAdapter());
-      expect(elementIds).toHaveLength(0);
+      const back = memoryAdapter();
+      const { elementIds } = await importIfcText(text, back);
+      for (const id of elementIds) expect(read(back, 'elements', id).ifc_type).toBe('IfcBuildingElementProxy');
     }
   });
 

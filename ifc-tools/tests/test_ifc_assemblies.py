@@ -9,7 +9,7 @@ import ifcopenshell
 import ifcopenshell.util.element
 import pytest
 
-from oebf.ifc_exporter import export_ifc
+from oebf.ifc_exporter import export_ifc, is_group_class
 from oebf.ifc_importer import import_ifc
 from oebf.validate import validate_bundle
 
@@ -36,11 +36,12 @@ def _gid(doc):
 
 
 def _groups(out):
-    """GlobalId -> {doc, children (GlobalIds), storey name} of the assembly groups of a bundle."""
+    """GlobalId -> {doc, children (GlobalIds), storey name} of the assembly groups of a bundle (not the storey groups,
+    nor the IFC groups and systems of #325)."""
     docs = _docs(out)
     result = {}
     for folder, doc in docs.values():
-        if folder != "groups" or doc.get("ifc_type") == "IfcBuildingStorey":
+        if folder != "groups" or doc.get("ifc_type") == "IfcBuildingStorey" or is_group_class(doc.get("ifc_type")):
             continue
         result[_gid(doc)] = {
             "doc": doc,

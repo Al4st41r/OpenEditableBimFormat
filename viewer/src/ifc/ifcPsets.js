@@ -205,8 +205,8 @@ export function typedValue(psetName, propName, value) {
 // ── Import (#281) ─────────────────────────────────────────────────────────
 
 const OEBF_ID = /^[a-z0-9][a-z0-9-]*$/;
-// the IFC attribute keys (ifcAttributes.IFC_ATTRIBUTE_KEYS, #323): never given a mapping entry
-const RESERVED_KEYS = ['ifc_description', 'ifc_object_type', 'ifc_tag', 'ifc_type_name'];
+// the IFC attribute keys (ifcAttributes.IFC_ATTRIBUTE_KEYS, #323) and a group's LongName (#325): never given a mapping entry
+const RESERVED_KEYS = ['ifc_description', 'ifc_object_type', 'ifc_tag', 'ifc_type_name', 'ifc_long_name'];
 const isCommon = pset => pset.startsWith('Pset_') && pset.endsWith('Common');
 
 /** An IFC property name as an OEBF property key: FireRating -> fire_rating (ifc_reconstruct._key). */

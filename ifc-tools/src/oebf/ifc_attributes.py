@@ -7,7 +7,8 @@ import ifcopenshell.ifcopenshell_wrapper as wrapper
 import ifcopenshell.util.element as ifc_element
 
 DESCRIPTION, OBJECT_TYPE, TAG, TYPE_NAME = "ifc_description", "ifc_object_type", "ifc_tag", "ifc_type_name"
-KEYS = (DESCRIPTION, OBJECT_TYPE, TAG, TYPE_NAME)
+LONG_NAME = "ifc_long_name"   # the LongName of an IFC group or system (#325)
+KEYS = (DESCRIPTION, OBJECT_TYPE, TAG, TYPE_NAME, LONG_NAME)
 
 
 def _text(value):
@@ -27,6 +28,11 @@ def type_name(entity) -> str | None:
     except Exception:
         type_object = None
     return _text(_attr(type_object, "Name")) if type_object is not None else None
+
+
+def long_name(entity) -> str | None:
+    """LongName (IFC4 IfcZone, IfcDistributionSystem, IfcBuildingSystem, IfcBuiltSystem) when not empty (#325)."""
+    return _text(_attr(entity, "LongName")) if has_attribute(entity, "LongName") else None
 
 
 def attributes(entity, space=False) -> dict:
@@ -90,12 +96,13 @@ def apply(ifc, entity, properties: dict, pending: list, space=False) -> dict:
     """Take the reserved keys out of `properties`, set them on `entity` as attributes and add (entity, type class,
     name) to `pending` for write_types. Returns the remaining properties; `ifc_tag` stays when the class has no Tag
     and `ifc_type_name` when it has no type class, so nothing is lost. A space's `description` is written by the
-    caller; its `ifc_description` wins here."""
+    caller; its `ifc_description` wins here. `ifc_long_name` (#325) is written as LongName where the class has one
+    and it is not a space (a space's LongName is its number)."""
     if not properties or not any(k in properties for k in KEYS):
         return properties
     rest = dict(properties)
-    for key, attr in ((DESCRIPTION, "Description"), (OBJECT_TYPE, "ObjectType"), (TAG, "Tag")):
-        if key not in rest:
+    for key, attr in ((DESCRIPTION, "Description"), (OBJECT_TYPE, "ObjectType"), (TAG, "Tag"), (LONG_NAME, "LongName")):
+        if key not in rest or (key == LONG_NAME and (space or entity.is_a("IfcSpace"))):
             continue
         if not has_attribute(entity, attr):
             continue   # IfcSpace has no Tag: the key stays in OEBF_Properties

@@ -13,6 +13,7 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
 import { loadMapping, mappedClass, propertySets, quantitySets, typedValue, materialName, productAttributes, isA as isAInPsets } from './ifcPsets.js';
 import { exportAttributes, typeClassFor } from './ifcAttributes.js';
+import { isGroupFamily, ifc4GroupClass } from './ifcGroups.js';
 import { georeferenceEntities, siteReference } from './ifcGeoreference.js';
 import { parseStep } from './stepParser.js';
 import { arcPoints as shapeArcPoints, sectionFrame } from './ifcShapes.js';
@@ -338,7 +339,11 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
 
   // ── Spaces (#302) ──────────────────────────────────────────────────────────
   // As ifc_exporter._export_spaces: after containment, since a space is aggregated by its storey, not contained in it
-  await exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping });
+  await exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping, exported });
+
+  // ── Groups and systems (#325) ──────────────────────────────────────────────
+  // After the spaces, which a zone lists: one IfcGroup, IfcSystem, IfcZone... per group-family group, no placement
+  await exportGroups(adapter, model, gen, { exported, mapping });
 
   // ── Classifications of the storeys, the site and the building (#322) ───────
   for (const [oebfId, ifcId] of storeyIds) {
@@ -391,7 +396,7 @@ async function exportAssemblies(adapter, model, gen, { exported, contained, stor
   const docs = new Map();
   for (const groupId of (model.groups ?? [])) {
     const doc = await readOptional(adapter, `groups/${groupId}.json`);
-    if (!doc || doc.ifc_type === 'IfcBuildingStorey') continue;
+    if (!doc || doc.ifc_type === 'IfcBuildingStorey' || isGroupFamily(doc.ifc_type)) continue;   // a system or zone: exportGroups
     docs.set(groupId, doc);
   }
   if (!docs.size) return;
@@ -447,6 +452,41 @@ async function exportAssemblies(adapter, model, gen, { exported, contained, stor
 
 const isElement = (cls) => isAInPsets(cls, 'IfcElement');
 
+/**
+ * One IFC4 group entity per group of model.json `groups` whose ifc_type is in the group family (#325,
+ * docs/plans/2026-12-20-ifc-groups.md; ifcGroups.ifc4GroupClass): no placement, representation or containment;
+ * Name, Description, ObjectType, LongName and PredefinedType (when a value of the class's enumeration); its property
+ * sets, classifications and OEBF_Element OebfId. Every group entity is made first, then one IfcRelAssignsToGroup per
+ * group with the IFC objects of its exported children in `children` order, so a group may list one written after it.
+ */
+async function exportGroups(adapter, model, gen, { exported, mapping }) {
+  const written = [];   // [group id, doc, IFC id]
+  for (const groupId of (model.groups ?? [])) {
+    const doc = await readOptional(adapter, `groups/${groupId}.json`);
+    if (!doc || !isGroupFamily(doc.ifc_type) || exported.has(groupId)) continue;
+    const cls = ifc4GroupClass(doc.ifc_type);
+    const props = isObj(doc.properties) ? doc.properties : {};
+    const predefined = String(doc.ifc_predefined_type ?? '').toUpperCase();
+    const id = gen.group(cls, doc, {
+      longName: typeof props.ifc_long_name === 'string' && props.ifc_long_name ? props.ifc_long_name : null,
+      predefined: cls.values?.includes(predefined) ? predefined : null,
+    });
+    const { ifc_long_name: _, ...rest } = gen.ifcAttributes(id, props);   // Description, ObjectType; LongName is written above
+    gen.entityPsets(id, cls.name, groupId, rest, mapping);
+    gen.classify(id, doc.classifications);
+    exported.set(groupId, id);
+    written.push([groupId, doc, id]);
+  }
+  for (const [, doc, id] of written) {
+    const ids = [];
+    for (const child of Array.isArray(doc.children) ? doc.children : []) {
+      const c = exported.get(child);
+      if (c !== undefined && c !== id && !ids.includes(c)) ids.push(c);
+    }
+    if (ids.length) gen.assignToGroup(id, ids);
+  }
+}
+
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -462,7 +502,7 @@ const round6 = v => Math.round(v * 1e6) / 1e6;
  * properties go into property sets as an element's do, after its OEBF_Element identity set. A space the walls do not
  * enclose, or whose seed is in a wall, is written with no body or quantities, and a warning. Returns the IFC ids.
  */
-async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping }) {
+async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping, exported }) {
   if (!Array.isArray(model.spaces) || !model.spaces.length) return [];
   const inputs = await readSpaceInputs((rel) => adapter.readJson(rel), model);
   const read = new Map(inputs.spaces.map((s) => [s.id, s]));
@@ -504,6 +544,7 @@ async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctx
     }
     gen.entityPsets(id, 'IfcSpace', spaceId, gen.ifcAttributes(id, props), mapping);
     gen.classify(id, space.classifications);
+    exported?.set(spaceId, id);   // for the zones that list it (#325)
     out.push(id);
   }
   return out;
@@ -827,6 +868,24 @@ class IfcGen {
     const lp = this._emit(this._id(), 'IFCLOCALPLACEMENT', this._ref(this._storeyPlacements.get(storeyId)), this._ref(place));
     this._setAttribute(id, 5, this._ref(lp));
     this._placements.set(id, lp);
+  }
+
+  /**
+   * A group entity (#325) of IFC4 class `cls` (ifcGroups.ifc4GroupClass: name, count, longName and predefined
+   * indices): GlobalId from `doc`'s provenance, Name from doc.name, LongName and PredefinedType when given, every
+   * other attribute $ (ifcAttributes sets Description and ObjectType).
+   */
+  group(cls, doc, { longName = null, predefined = null } = {}) {
+    const values = [`'${this._productGuid(doc)}'`, '$', typeof doc.name === 'string' && doc.name ? `'${encodeStepString(doc.name)}'` : '$'];
+    while (values.length < cls.count) values.push('$');
+    if (longName && cls.longName != null) values[cls.longName] = `'${encodeStepString(longName)}'`;
+    if (predefined && cls.predefined != null) values[cls.predefined] = `.${predefined}.`;
+    return this._emit(this._id(), cls.name.toUpperCase(), ...values);
+  }
+
+  /** IFC4 IfcRelAssignsToGroup: GlobalId, OwnerHistory, Name, Description, RelatedObjects, RelatedObjectsType, RelatingGroup. */
+  assignToGroup(groupId, ids) {
+    return this._emit(this._id(), 'IFCRELASSIGNSTOGROUP', `'${this._newGuid()}'`, '$', '$', '$', this._refs(ids), '$', this._ref(groupId));
   }
 
   aggregate(parentId, childIds) {

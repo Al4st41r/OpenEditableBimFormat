@@ -78,6 +78,15 @@
         },
         "reasons": {},
         "skipped": 0
+      },
+      "IfcZone": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "group": 1
+        },
+        "reasons": {},
+        "skipped": 0
       }
     },
     "ifc2x3-Building-Hvac.ifc": {
@@ -128,6 +137,15 @@
         "folded": 1,
         "found": 1,
         "imported": {},
+        "reasons": {},
+        "skipped": 0
+      },
+      "IfcSystem": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "group": 1
+        },
         "reasons": {},
         "skipped": 0
       }
@@ -293,6 +311,15 @@
         },
         "reasons": {},
         "skipped": 0
+      },
+      "IfcZone": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "group": 1
+        },
+        "reasons": {},
+        "skipped": 0
       }
     },
     "ifc4-Building-Hvac.ifc": {
@@ -336,6 +363,15 @@
           "it has no body shape": 1
         },
         "skipped": 1
+      },
+      "IfcDistributionSystem": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "group": 1
+        },
+        "reasons": {},
+        "skipped": 0
       },
       "IfcDuctSegment": {
         "folded": 0,
@@ -542,6 +578,15 @@
         },
         "reasons": {},
         "skipped": 0
+      },
+      "IfcZone": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "group": 1
+        },
+        "reasons": {},
+        "skipped": 0
       }
     },
     "ifc4x3-Building-Hvac.ifc": {
@@ -585,6 +630,15 @@
           "it has no body shape": 1
         },
         "skipped": 1
+      },
+      "IfcDistributionSystem": {
+        "folded": 0,
+        "found": 1,
+        "imported": {
+          "group": 1
+        },
+        "reasons": {},
+        "skipped": 0
       },
       "IfcDuctSegment": {
         "folded": 0,

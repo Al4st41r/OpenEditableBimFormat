@@ -326,13 +326,16 @@ def validate_bundle(bundle_dir) -> list:
                 add("path-missing", rel, f'path "{o.get("path_id")}" does not exist', "/path_id")
         if o.get("opening_id") and o["opening_id"] not in entities["openings"]:
             add("opening-missing", rel, f'opening "{o["opening_id"]}" does not exist', "/opening_id")
+    # a group may hold elements, slabs, objects and groups; a group or system also spaces and openings (#325)
+    holdable = {*elements, *entities["slabs"], *entities["objects"], *entities["groups"], *entities["spaces"],
+                *entities["openings"]}
     for gid, g in entities["groups"].items():
         parent = g.get("parent_group_id")
         if parent is not None and parent not in storeys:
             add("storey-missing", f"groups/{gid}.json", f'parent group "{parent}" is not a storey in model.json or a storey group',
                 "/parent_group_id")
         for ci, child in enumerate(g.get("children", [])):
-            if child not in {*elements, *entities["slabs"], *entities["objects"], *entities["groups"]}:
+            if child not in holdable:
                 add("child-missing", f"groups/{gid}.json", f'child "{child}" does not exist', f"/children/{ci}")
     for oid, o in entities["openings"].items():
         rel, host = f"openings/{oid}.json", o.get("host_element_id")

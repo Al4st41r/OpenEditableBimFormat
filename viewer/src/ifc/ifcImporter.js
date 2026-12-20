@@ -26,7 +26,8 @@
  * railings and furniture become free-standing Objects with a box Symbol of their size (#316); an aggregate with no
  * body (IfcStair, IfcCurtainWall, IfcElementAssembly, a roof made of slabs) is folded into its parts. The returned
  * `report` (importReport.js) says what each IfcProduct became: imported, folded or skipped with the reason.
- * importOutcomes.test.js checks it per class against the Python importer's on the buildingSMART files.
+ * An assembly with no body becomes a group of its parts (#324); each IfcGroup, IfcZone or IfcSystem a group of its
+ * members (#325, _importGroups); `groupIds` lists both, for model.json groups. importOutcomes.test.js checks it per class against the Python importer's on the buildingSMART files.
  */
 
 import { readGeoreference } from './ifcGeoreference.js';
@@ -45,6 +46,7 @@ import { seedInside, pointInRing } from './seedInside.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
 import { materialColours } from './ifcColours.js';
 import { ImportReport, skipReason, productLabel } from './importReport.js';
+import { groupClass } from './ifcGroups.js';
 
 // The classes read first, each with its subtypes (as IFC_TO_OEBF in ifc_importer.py): STEP type -> OEBF ifc_type
 const IFC_TO_OEBF_TYPE = {
@@ -375,7 +377,9 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
         continue;
       }
     }
-    if (oebfIdOf(sets)) {
+    // an OEBF export's element of another class (a duct a system lists, #325) is in OEBF_Bundle.Elements: re-imported
+    // from its shape, as a wall is; anything else with an OEBF id was an object
+    if (oebfIdOf(sets) && !Object.hasOwn(bundle.Elements ?? {}, oebfIdOf(sets))) {
       report.skipped(e, 'an OEBF export wrote it as an object; only doors and windows in openings and '
         + 'free-standing stairs, ramps, railings and furniture are re-imported');
       continue;
@@ -390,6 +394,13 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
     { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, report, importedIds, freeHosts, partsOf });
   const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, storeys: storeys.list, report });
+  // IFC groups and systems (#325): after every entity they may list as a member
+  const ifcGroupIds = await _importGroups(entities, adapter, {
+    idFor, report, sourceFile, classes,
+    properties: e => ({ imported_from_ifc: true, ...rebuilt.properties(psets.get(e.id), qtos.get(e.id)), ...attributes.of(e) }),
+    taken: new Set([...usedIds, ...storeys.list.map(s => s.id), ...groupIds, ...elementIds, ...slabIds, ...openingIds, ...objectIds, ...spaceIds]),
+  });
+  groupIds.push(...ifcGroupIds);
   // the parts of an imported element (a wall written as parts, #202) are in it
   for (const [e, id] of imported) {
     for (const part of partsOf.get(e.id) ?? []) report.folded(part, `${ifcCase(e.type)} ${oebfIdOf(psets.get(e.id)) ?? _text(e.attrs[0]) ?? id}`);
@@ -410,7 +421,7 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   if (georeference || site || building || groupIds.length) {
     let model = null;
     try { model = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
-    // the assembly groups (#324) join any groups model.json already lists, none twice
+    // the assembly groups (#324), then the IFC groups (#325), join any groups model.json already lists, none twice
     const groups = groupIds.length ? { groups: [...new Set([...(Array.isArray(model?.groups) ? model.groups : []), ...groupIds])] } : {};
     if (model) await adapter.writeJson('model.json', {
       ...model, ...groups, ...(georeference ? { georeference } : {}), ...(site ? { site } : {}), ...(building ? { building } : {}),
@@ -481,6 +492,66 @@ async function _importAssemblies(adapter, assemblies, ctx) {
     report.imported(e, 'group', id);
   }
   return ordered.map(e => groupOf.get(e.id));
+}
+
+/**
+ * Each IFC group and system (#325, docs/plans/2026-12-20-ifc-groups.md; the classes of ifcGroups.js) as
+ * groups/<id>.json, in file order: its imported members as children, in the order of the IfcRelAssignsToGroup (and
+ * IfcRelAssignsToGroupByFactor) RelatedObjects, relations by ascending STEP id, none twice; no parent_group_id (a
+ * system may span storeys). A group with no imported member is still written. Each is reported as imported, with the
+ * count of members found and kept. `taken` holds every id the import has given so far. Returns the group ids.
+ */
+async function _importGroups(entities, adapter, { idFor, report, sourceFile, classes, properties, taken }) {
+  const groups = [...entities.values()].filter(e => groupClass(e.type));
+  if (!groups.length) return [];
+  const members = new Map(groups.map(e => [e.id, []]));   // group STEP id -> member STEP ids, in order, none twice
+  const rels = [...entities.values()].filter(e => e.type === 'IFCRELASSIGNSTOGROUP' || e.type === 'IFCRELASSIGNSTOGROUPBYFACTOR')
+    .sort((a, b) => a.id - b.id);
+  for (const rel of rels) {
+    const list = members.get(rel.attrs[6]?.id);
+    if (!list) continue;
+    for (const ref of Array.isArray(rel.attrs[4]) ? rel.attrs[4] : []) {
+      if (ref?.id != null && ref.id !== rel.attrs[6].id && !list.includes(ref.id)) list.push(ref.id);
+    }
+  }
+  const groupOf = new Map();   // group STEP id -> group id
+  for (const e of groups) {
+    const name = _text(e.attrs[2]);
+    const base = `group-${_slugify(_text(e.attrs[0]) ?? name ?? _makeId())}`;
+    let id = await idFor(e, 'groups', base, `${groupClass(e.type).name} ${name ?? ''}`.trim());
+    if (taken.has(id)) {
+      id = base;
+      for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    }
+    taken.add(id);
+    groupOf.set(e.id, id);
+  }
+  for (const e of groups) {
+    const cls = groupClass(e.type);
+    const id = groupOf.get(e.id);
+    const name = _text(e.attrs[2]);
+    const children = [];
+    for (const m of members.get(e.id)) {
+      const child = groupOf.get(m) ?? report.importedId(m);
+      if (child && child !== id && !children.includes(child)) children.push(child);
+    }
+    const raw = cls.predefined == null ? null : e.attrs[cls.predefined];
+    const predefined = raw?.type === 'enum' && raw.value !== 'NOTDEFINED' && raw.value !== 'USERDEFINED' ? raw.value : null;
+    const longName = cls.longName == null ? null : _text(e.attrs[cls.longName]);
+    await adapter.writeJson(`groups/${id}.json`, {
+      $schema: 'oebf://schema/0.1/group', id, type: 'Group',
+      description: name ?? cls.name,
+      ifc_type: cls.name,
+      ...(name ? { name } : {}),
+      ...(predefined ? { ifc_predefined_type: predefined } : {}),
+      children,
+      properties: { ...properties(e), ...(longName ? { ifc_long_name: longName } : {}) },
+      provenance: { ..._provenance(sourceFile, e), ifc_class: cls.name },
+      ...classificationsDoc(classes, e),
+    });
+    report.importedGroup(e, cls.name, id, members.get(e.id).length, children.length);
+  }
+  return groups.map(e => groupOf.get(e.id));
 }
 
 /**
@@ -874,7 +945,7 @@ function _bundleProps(entities, psets, warnings) {
   const project = [...entities.values()].find(e => e.type === 'IFCPROJECT');
   const props = (project && psets.get(project.id)?.OEBF_Bundle) ?? {};
   const out = {};
-  for (const key of ['Openings', 'Paths', 'Levels']) {
+  for (const key of ['Openings', 'Paths', 'Levels', 'Elements']) {
     if (typeof props[key] !== 'string' || !props[key]) continue;
     try { out[key] = JSON.parse(props[key]); } catch { warnings.push(`OEBF_Bundle.${key} is not valid JSON; ignored`); }
   }

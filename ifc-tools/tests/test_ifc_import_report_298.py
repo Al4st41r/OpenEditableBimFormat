@@ -61,7 +61,14 @@ def check_complete(ifc_path, report, out):
         expected_counts[product.is_a()] = expected_counts.get(product.is_a(), 0) + 1
 
     classes = by_class(report)
-    assert {k: c["found"] for k, c in classes.items()} == expected_counts
+    # IFC groups and systems are not products: they have rows of their own and are counted apart (#325)
+    group_classes = {g["ifc_class"] for g in report["groups"]}
+    assert {k: c["found"] for k, c in classes.items() if k not in group_classes} == expected_counts
+    assert totals_groups(report) == len(report["groups"])
+    for g in report["groups"]:
+        assert g["outcome"] == "imported" and g["as"] == "group"
+        found, kept = g["members"]
+        assert 0 <= kept <= found and g["note"].startswith(f"{kept} of {found} member")
     for c in classes.values():
         assert sum(c["imported"].values()) + c["folded"] + c["skipped"] == c["found"]
         assert sum(c["reasons"].values()) == c["skipped"]
@@ -78,7 +85,7 @@ def check_complete(ifc_path, report, out):
         files = list((out / folder).glob("*.json")) if (out / folder).exists() else []
         gids = [json.loads(f.read_text()).get("provenance", {}).get("global_id") for f in files]
         gids = [g for g in gids if g]
-        wanted = {e["global_id"] for e in imported if e["as"] == kind}
+        wanted = {e["global_id"] for e in imported + report["groups"] if e["as"] == kind}
         # one file per imported product: a product read twice (IfcWall also lists each IfcWallStandardCase) would
         # write a second file under `<id>-2`
         assert set(gids) == wanted, kind
@@ -97,6 +104,10 @@ def check_complete(ifc_path, report, out):
             assert provenance.get("global_id") == entry["global_id"]
             assert provenance.get("ifc_class") == entry["ifc_class"]
     return classes
+
+
+def totals_groups(report):
+    return report["totals"]["groups"]
 
 
 def check_valid(out):
@@ -130,6 +141,9 @@ def test_architecture_outcomes(schema, tmp_path):
     assert classes["IfcRoof"]["imported"] == {"group": 1} and not classes["IfcRoof"]["folded"]   # an assembly (#324)
     assert classes["IfcSlab"]["imported"] == {"element": 3}
     assert classes["IfcWall"]["imported"] == {"element": 4}
+    assert classes["IfcZone"]["imported"] == {"group": 1}   # a group, not a product (#325)
+    (zone,) = report["groups"]
+    assert zone["name"] == "house - living space" and zone["note"] == "2 of 2 members kept"
     if schema == "ifc2x3":
         assert classes["IfcFurnishingElement"]["imported"] == {"object": 1}   # free-standing (#316)
         proxy = classes["IfcBuildingElementProxy"]
@@ -166,7 +180,7 @@ def test_cli_json_matches_the_report(tmp_path):
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["output"] == str(out)
-    assert data["totals"] == {"found": 20, "imported": 14, "folded": 4, "skipped": 2}
+    assert data["totals"] == {"found": 20, "imported": 14, "folded": 4, "skipped": 2, "groups": 1}
     assert len(data["products"]) == 20
     assert "Warning: skipped IfcSpatialZone" in result.stderr   # warnings stay off stdout so the JSON parses
     expected, _ = run_import(src, tmp_path / "again")
@@ -178,7 +192,7 @@ def test_cli_table_and_warnings(tmp_path):
     result = CliRunner().invoke(cli, ["ifc-import", str(src), "-o", str(tmp_path / "t.oebf")])
     assert result.exit_code == 0, result.output
     assert "IFC class" in result.stdout
-    assert "20 products: 14 imported, 4 folded in, 2 skipped" in result.stdout
+    assert "20 products: 14 imported, 4 folded in, 2 skipped; 1 group imported" in result.stdout
     assert not [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpace ")]
     zone_warnings = [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpatialZone ")]
     assert len(zone_warnings) == 1 and all("#300" in line for line in zone_warnings)
@@ -245,7 +259,7 @@ def test_local_sample_report_is_complete(ifc_path, tmp_path):
     check_valid(out)
     if ifc_path.stem.startswith("Ifc2x3_Duplex"):
         # the 10 voids in kitchen cabinets and worktops are folded into their free-standing objects (#316)
-        assert report["totals"] == {"found": 295, "imported": 279, "folded": 16, "skipped": 0}
+        assert report["totals"] == {"found": 295, "imported": 279, "folded": 16, "skipped": 0, "groups": 0}
         assert classes["IfcStairFlight"]["imported"] == {"object": 2}   # free-standing (#316)
         assert classes["IfcStair"]["imported"] == {"group": 2}   # assemblies of flights (#324)
         assert classes["IfcMember"]["imported"] == {"element": 4}

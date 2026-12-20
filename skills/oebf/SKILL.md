@@ -169,7 +169,7 @@ After writing a new entity file, add its ID to `model.json`:
 | Array | `arrays[]` |
 | Grid | `grids[]` |
 | Detail | `details[]` |
-| Assembly Group | `groups[]` |
+| Assembly Group, IFC group or system | `groups[]` |
 
 Paths, Profiles, Symbols, storey Groups, and Materials are **not registered** in
 `model.json` — they are found by ID reference from the entities that use them.

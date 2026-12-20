@@ -420,6 +420,16 @@ describe('spaces (#302)', () => {
     expect(ok.filter(x => x.path === G && x.code === 'storey-missing')).toEqual([]);
   });
 
+  test('a group (#325) may list a space or an opening as a child; an unknown child is child-missing', async () => {
+    const G = 'groups/group-external-doors.json';
+    const childCodes = async (children) => (await validateBundle(editedBundle(map => {
+      const { parent_group_id: _, ...g } = readMap(map, G);
+      setJson(map, G, { ...g, ifc_type: 'IfcZone', children });
+    }))).filter(x => x.path === G).map(x => x.code);
+    expect(await childCodes(['space-living-gf', 'opening-door-south-gf'])).toEqual([]);
+    expect(await childCodes(['space-ghost'])).toEqual(['child-missing']);
+  });
+
   test('a seed outside the walls is space-not-enclosed (a warning)', async () => {
     const problems = await validateBundle(editedBundle(map => setJson(map, S, { ...readMap(map, S), seed: { x: -20, y: -20 } })));
     const p = problems.find(x => x.code === 'space-not-enclosed');

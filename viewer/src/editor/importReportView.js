@@ -17,10 +17,11 @@ function reasonsText(c) {
   return Object.entries(c.reasons ?? {}).map(([reason, n]) => (n > 1 ? `${reason} (${n})` : reason)).join('; ');
 }
 
-/** "20 products: 13 imported, 5 folded in, 2 skipped" */
+/** "20 products: 13 imported, 5 folded in, 2 skipped", then "; 3 groups imported" when the file had IFC groups (#325) */
 export function totalsLine(report) {
   const t = report?.totals ?? {};
-  return `${t.found ?? 0} products: ${t.imported ?? 0} imported, ${t.folded ?? 0} folded in, ${t.skipped ?? 0} skipped`;
+  const groups = t.groups ? `; ${t.groups} group${t.groups === 1 ? '' : 's'} imported` : '';
+  return `${t.found ?? 0} products: ${t.imported ?? 0} imported, ${t.folded ?? 0} folded in, ${t.skipped ?? 0} skipped${groups}`;
 }
 
 /** The warnings to show and the count left out. */

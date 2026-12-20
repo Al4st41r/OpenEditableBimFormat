@@ -134,6 +134,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     assembly_groups = _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_file, report)
 
     spaces = _import_spaces(model, storeys, out_dir, used_element_ids, groups, source_file)
+    # after every product is imported, so any member (a space, an opening, an assembly) can be a child (#325)
+    ifc_groups = _write_ifc_groups(model, report, used_element_ids, out_dir, rebuilt, source_file)
 
     _write_manifest(out_dir, project_name)
     georef = read_georeference(model)
@@ -141,7 +143,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     _write_model(out_dir, elements, junctions, details, grids, storeys.levels, slabs=slabs, groups=groups, openings=openings,
                  objects=objects, spaces=spaces, georeference=georef,
                  storey_classifications=storeys.classifications, site=classif.site_classifications(model),
-                 building=classif.building_classifications(model), assembly_groups=assembly_groups)
+                 building=classif.building_classifications(model), assembly_groups=assembly_groups,
+                 ifc_groups=ifc_groups)
     _write_profiles(bundle, out_dir)
     placeholder_used = rebuilt.placeholder_used
     _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used, report)
@@ -370,6 +373,66 @@ def _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_fi
         report.imported(whole, "group", gid)
         ids.append(gid)
     return ids
+
+
+# IfcGroup subclasses that describe analysis or asset data, not the building: not imported (#325)
+_NOT_GROUPS = ("IfcStructuralLoadGroup", "IfcStructuralResultGroup", "IfcStructuralAnalysisModel", "IfcAsset",
+               "IfcInventory")
+
+
+def _is_a(entity, cls) -> bool:
+    try:
+        return entity.is_a(cls)
+    except Exception:   # a class the file's schema does not have
+        return False
+
+
+def _write_ifc_groups(model, report, used, out_dir, rebuilt, source_file) -> list:
+    """One Group file per IfcGroup, IfcSystem, IfcZone... (#325): ifc_type, name, predefined type, the imported
+    members as children (in the order of the IfcRelAssignsToGroup RelatedObjects, several relations in ascending STEP
+    id), properties, classifications and provenance, and no parent_group_id (a system may span storeys). A member
+    that was not imported is not a child; a group with no imported member is still written. `used` holds the ids
+    taken so far; the ids of openings and other products the report lists are added to it. Returns the group ids in
+    file order."""
+    entities = sorted((g for g in model.by_type("IfcGroup") if not any(_is_a(g, c) for c in _NOT_GROUPS)),
+                      key=lambda g: g.id())
+    if not entities:
+        return []
+    used.update(report.imported_ids())
+    ids = {}
+    for entity in entities:
+        ids[entity.id()] = _fresh(_oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4())), used)
+    rels = {}
+    for rel in sorted(model.by_type("IfcRelAssignsToGroup"), key=lambda r: r.id()):
+        if rel.RelatingGroup is not None:
+            rels.setdefault(rel.RelatingGroup.id(), []).append(rel)
+    (out_dir / "groups").mkdir(exist_ok=True)
+    out = []
+    for entity in entities:
+        gid = ids[entity.id()]
+        members = list(dict.fromkeys(o for rel in rels.get(entity.id(), []) for o in rel.RelatedObjects or ()))
+        children = []
+        for member in members:
+            child = ids.get(member.id()) or report.imported_id(member)
+            if child and child != gid and child not in children:
+                children.append(child)
+        doc = {"$schema": "oebf://schema/0.1/group", "id": gid, "type": "Group",
+               "description": entity.Name or entity.is_a(), "ifc_type": entity.is_a()}
+        if entity.Name:
+            doc["name"] = entity.Name
+        predefined = _predefined_type(entity)
+        if predefined:
+            doc["ifc_predefined_type"] = predefined
+        properties = {"imported_from_ifc": True, **rebuilt.properties(entity)}
+        long_name = ifc_attributes.long_name(entity)
+        if long_name:
+            properties[ifc_attributes.LONG_NAME] = long_name
+        doc.update({"children": children, "properties": properties, **_cls(entity),
+                    "provenance": _provenance(entity, source_file)})
+        (out_dir / "groups" / f"{gid}.json").write_text(json.dumps(doc, indent=2))
+        report.imported(entity, "group", gid, members=(len(members), len(children)))
+        out.append(gid)
+    return out
 
 
 def _whole(entity):
@@ -1138,7 +1201,7 @@ def _write_manifest(out_dir: Path, project_name: str) -> None:
 
 
 def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=(), spaces=(), georeference=None,
-                 storey_classifications=None, site=(), building=(), assembly_groups=()) -> None:
+                 storey_classifications=None, site=(), building=(), assembly_groups=(), ifc_groups=()) -> None:
     groups = groups or {}
     levels = [lv for lv in levels if isinstance(lv, dict) and "id" in lv and isinstance(lv.get("elevation"), (int, float))]
     if DEFAULT_GROUP in groups or (not levels and (elements or slabs)):
@@ -1187,8 +1250,8 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
         model_data["grids"] = list(grids)
     if georeference is not None:
         model_data["georeference"] = georeference
-    if assembly_groups:
-        model_data["groups"] = list(assembly_groups)
+    if assembly_groups or ifc_groups:
+        model_data["groups"] = list(assembly_groups) + list(ifc_groups)   # IFC groups after the assemblies (#325)
     if site:
         model_data["site"] = {"classifications": list(site)}
     if building:

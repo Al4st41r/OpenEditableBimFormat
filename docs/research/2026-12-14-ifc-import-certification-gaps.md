@@ -107,7 +107,7 @@ Verdicts: Pass, Partial, Fail, or N/A (does not apply to OEBF).
 | 9 | Quantities and quantity sets | Fail (fixed in #321) | Fail (fixed in #321) | #321 |
 | 10 | Classification references | Partial (fixed in #322) | Fail (fixed in #322) | #322 |
 | 11 | Assemblies | Fail (fixed in #324) | Fail (fixed in #324) | #324 |
-| 12 | Groups and systems | Fail | Fail | #325 |
+| 12 | Groups and systems | Fail (fixed in #325) | Fail (fixed in #325) | #325 |
 | 13 | Spaces | Deferred to #302 | Deferred to #302 | #302, #331 |
 | 14 | Road surface and markings (IFC 4.3 only) | N/A | N/A | none |
 
@@ -186,6 +186,7 @@ Counted over criteria 0 to 12: Python 1 Pass (material assignment), 5 Partial, 7
 
 - 12 of 30 files hold a group: an IfcZone (Building-Architecture) and IfcDistributionSystem (Building-Hvac, Infra-Electrical, Infra-Plumbing), with 2 to 26 members.
 - **Both: Fail.** No group other than storeys in any bundle; the import report does not list them, as IfcGroup is not a product (#325).
+- **Fixed in #325:** both importers write each IfcGroup (IfcZone, IfcSystem, IfcDistributionSystem and the other group classes, not structural load or result groups, assets or inventories) as a `Group` with `ifc_type`, name, predefined type, `ifc_long_name`, property sets, classifications, provenance and `children` its imported members (elements, slabs, objects, spaces, openings, assembly and other groups), with no storey, listed in `model.json` `groups`; the import report lists each as imported as a group with the members found and kept, apart from the product count; both exporters write it back with an `IfcRelAssignsToGroup`. On the nine Building files: the zone keeps its two spaces and the chimney flue system its three members, in each schema version.
 
 ### 3.13 Spaces
 

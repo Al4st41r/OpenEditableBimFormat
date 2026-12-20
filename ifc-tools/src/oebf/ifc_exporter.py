@@ -97,9 +97,13 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
                                            used_ids)
     _assign_storeys(ifc, oebf_dir, model_data, storeys, storey)
     # after _assign_storeys, which moves the parts to their storeys: the assemblies take them out again (#324)
-    _export_assemblies(ifc, oebf_dir, model_data, storeys, storey, exported, used_ids, mapping)
+    assemblies = _export_assemblies(ifc, oebf_dir, model_data, storeys, storey, exported, used_ids, mapping)
     # after _assign_storeys: a space is aggregated by its storey, not contained in it
-    _export_spaces(ifc, oebf_dir, model_data, storeys, storey, body_context, mapping, used_ids)
+    spaces = _export_spaces(ifc, oebf_dir, model_data, storeys, storey, body_context, mapping, used_ids)
+    # after every product, so any of them can be a member of a group or system (#325)
+    members = {**exported, **assemblies,
+               **{ifcopenshell.util.element.get_pset(e, "OEBF_Element", "OebfId"): e for e in spaces}}
+    _export_groups(ifc, oebf_dir, model_data, members, used_ids, mapping)
     _export_junctions(ifc, oebf_dir, model_data, exported)
     _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported)
     _export_classifications(ifc, oebf_dir, model_data, storeys, site, building)
@@ -131,7 +135,7 @@ def _export_classifications(ifc, oebf_dir, model_data, storeys, site, building) 
     for storey_id, st in storeys.items():
         group = _read_json(oebf_dir / "groups" / f"{storey_id}.json") if storey_id else None
         carriers.append((st, group.get("classifications") if isinstance(group, dict) else None))
-    for entity in list(ifc.by_type("IfcElement")) + list(ifc.by_type("IfcSpace")):
+    for entity in list(ifc.by_type("IfcElement")) + list(ifc.by_type("IfcSpace")) + list(ifc.by_type("IfcGroup")):
         oebf_id = ifcopenshell.util.element.get_pset(entity, "OEBF_Element", "OebfId")
         if oebf_id:
             carriers.append((entity, items_of(oebf_id)))
@@ -1232,18 +1236,20 @@ def _is_element_class(schema, ifc_class) -> bool:
     return decl is not None and not decl.is_abstract() and ifc_attributes._is_subtype(decl, "IfcElement")
 
 
-def _export_assemblies(ifc, oebf_dir, model_data, storeys, default, exported, used, mapping) -> None:
+def _export_assemblies(ifc, oebf_dir, model_data, storeys, default, exported, used, mapping) -> dict:
     """One product per assembly group model.json lists (#324): an IfcElement of the group's ifc_type (else
     IfcElementAssembly) with no body, contained in its storey, and one IfcRelAggregates to the products of its
     children. A part leaves the storey containment (an element is aggregated or contained, not both); an OEBF
-    re-import finds its storey up the aggregation. Nested groups are aggregated by their parent."""
+    re-import finds its storey up the aggregation. Nested groups are aggregated by their parent. A group or system
+    (#325) is left to _export_groups. Returns group id -> product."""
     groups = {}
     for group_id in model_data.get("groups", []) or []:
         doc = _read_json(oebf_dir / "groups" / f"{group_id}.json")
-        if isinstance(doc, dict) and doc.get("ifc_type") != "IfcBuildingStorey" and group_id not in groups:
+        if (isinstance(doc, dict) and doc.get("ifc_type") != "IfcBuildingStorey" and not is_group_class(doc.get("ifc_type"))
+                and group_id not in groups):
             groups[group_id] = doc
     if not groups:
-        return
+        return {}
     placement = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
     products = {}
     for group_id, doc in groups.items():
@@ -1290,6 +1296,75 @@ def _export_assemblies(ifc, oebf_dir, model_data, storeys, default, exported, us
                 rel.RelatedObjects = parts   # assign_object keeps no order: write the order of `children`
         if entity.id() not in nested:
             ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[entity])
+    return products
+
+
+# ── groups and systems (#325) ────────────────────────────────────────────────
+
+# The IFC classes of the group family (IfcGroup and its subclasses that collect objects by IfcRelAssignsToGroup)
+GROUP_CLASSES = ("IfcGroup", "IfcSystem", "IfcDistributionSystem", "IfcDistributionCircuit", "IfcBuildingSystem",
+                 "IfcBuiltSystem", "IfcZone", "IfcElectricalCircuit")
+# The group classes the exporters write (IFC4), and the IFC4 class of a group of another schema; any other class
+# is written as IfcGroup
+_IFC4_GROUPS = ("IfcGroup", "IfcSystem", "IfcDistributionSystem", "IfcDistributionCircuit", "IfcBuildingSystem", "IfcZone")
+_IFC4_GROUP_CLASS = {"IfcBuiltSystem": "IfcBuildingSystem", "IfcElectricalCircuit": "IfcDistributionCircuit"}
+
+
+def is_group_class(ifc_class) -> bool:
+    """True for an IfcGroup class of any schema the importers read (IFC2X3, IFC4, IFC4X3)."""
+    if not isinstance(ifc_class, str):
+        return False
+    if ifc_class in GROUP_CLASSES:
+        return True
+    for schema in ("IFC4", "IFC4X3", "IFC2X3"):
+        decl = ifc_attributes._declaration(schema, ifc_class)
+        decl = decl.as_entity() if decl is not None else None
+        if decl is not None and ifc_attributes._is_subtype(decl, "IfcGroup"):
+            return True
+    return False
+
+
+def _group_export_class(ifc_class: str) -> str:
+    ifc_class = _IFC4_GROUP_CLASS.get(ifc_class, ifc_class)
+    return ifc_class if ifc_class in _IFC4_GROUPS else "IfcGroup"
+
+
+def _export_groups(ifc, oebf_dir, model_data, members, used, mapping) -> None:
+    """One IFC group entity per group or system model.json lists (#325): its class (IFC4), GlobalId, Name, the
+    attributes its reserved properties hold, PredefinedType when the class's enumeration has it, property sets,
+    OEBF_Element.OebfId, and no placement, representation or containment. Then one IfcRelAssignsToGroup per group to
+    the IFC objects of its children, in order; `members` maps OEBF ids to exported products. Every group entity is
+    made before any relation, so a group can hold a group listed after it."""
+    docs = {}
+    for group_id in model_data.get("groups", []) or []:
+        doc = _read_json(oebf_dir / "groups" / f"{group_id}.json")
+        if isinstance(doc, dict) and is_group_class(doc.get("ifc_type")) and group_id not in docs:
+            docs[group_id] = doc
+    if not docs:
+        return
+    entities = {}
+    for group_id, doc in docs.items():
+        ifc_class = _group_export_class(doc["ifc_type"])
+        entity = ifc.create_entity(ifc_class, GlobalId=ifc_openings.product_guid(doc, used))
+        if doc.get("name"):
+            entity.Name = str(doc["name"])
+        predefined = doc.get("ifc_predefined_type")
+        allowed = _enum_values(ifc.schema, ifc_class, "PredefinedType")
+        if allowed is not None and isinstance(predefined, str) and predefined in allowed:
+            entity.PredefinedType = predefined
+        _set_pset(ifc, entity, "OEBF_Element", {"OebfId": group_id})
+        _assign_property_set(ifc, entity, doc.get("properties") or {}, mapping)
+        entities[group_id] = entity
+    for group_id, doc in docs.items():
+        group = entities[group_id]
+        related = []
+        for child_id in doc.get("children") or []:
+            child = entities.get(child_id) or members.get(child_id)
+            if child is not None and child is not group and child not in related:
+                related.append(child)
+        if related:
+            ifc.create_entity("IfcRelAssignsToGroup", GlobalId=ifcopenshell.guid.new(), RelatedObjects=related,
+                              RelatingGroup=group)
 
 
 def _is_ancestor(candidate, entity) -> bool:

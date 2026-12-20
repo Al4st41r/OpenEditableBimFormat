@@ -66,13 +66,14 @@ export class ImportReport {
     this._outcomes = new Map();   // STEP id -> outcome
     this._warned = new Map();     // "class|reason" -> count
     this._materialColours = [];   // see setMaterialColours
+    this._groups = new Set();     // STEP ids of the IFC groups (#325): not products, so counted apart
   }
 
-  _set(e, outcome) {
+  _set(e, outcome, ifcClass = ifcCase(e.type)) {
     const previous = this._outcomes.get(e.id);
     // an import wins over anything recorded before it; otherwise the first outcome stands
     if (!previous || (outcome.outcome === 'imported' && previous.outcome !== 'imported')) {
-      this._outcomes.set(e.id, { ifc_class: ifcCase(e.type), global_id: text(e.attrs?.[0]), name: text(e.attrs?.[2]), ...outcome });
+      this._outcomes.set(e.id, { ifc_class: ifcClass, global_id: text(e.attrs?.[0]), name: text(e.attrs?.[2]), ...outcome });
     }
   }
 
@@ -91,8 +92,26 @@ export class ImportReport {
 
   has(e) { return this._outcomes.has(e.id); }
 
-  /** `kind` is element, slab, object, opening or space. */
+  /** `kind` is element, slab, object, opening, space or group (an assembly, #324). */
   imported(e, kind, oebfId) { this._set(e, { outcome: 'imported', as: kind, id: oebfId }); }
+
+  /**
+   * An IFC group (#325, IfcZone, IfcSystem...) imported as group `oebfId`, `ifcClass` in IFC casing (ifcClassTree.js
+   * knows products only), with `members` [found, kept] and a note of them, `2 of 3 members kept`, as
+   * ifc_import_report.py. It has a row in classes() as a product has; toDict lists it under `groups` and counts it in
+   * totals.groups, apart from the products.
+   */
+  importedGroup(e, ifcClass, oebfId, found, kept) {
+    this._groups.add(e.id);
+    this._set(e, { outcome: 'imported', as: 'group', id: oebfId, members: [found, kept],
+      note: `${kept} of ${found} member${found === 1 ? '' : 's'} kept` }, ifcClass);
+  }
+
+  /** The OEBF id the product with STEP id `stepId` was imported as, or null. */
+  importedId(stepId) {
+    const o = this._outcomes.get(stepId);
+    return o?.outcome === 'imported' ? o.id : null;
+  }
 
   folded(e, into) { this._set(e, { outcome: 'folded', into }); }
 
@@ -141,15 +160,19 @@ export class ImportReport {
   }
 
   toDict() {
-    const products = [...this._outcomes.values()].sort((a, b) =>
-      (a.ifc_class < b.ifc_class ? -1 : a.ifc_class > b.ifc_class ? 1 : (a.global_id ?? '') < (b.global_id ?? '') ? -1 : (a.global_id ?? '') > (b.global_id ?? '') ? 1 : 0));
+    const order = (a, b) =>
+      (a.ifc_class < b.ifc_class ? -1 : a.ifc_class > b.ifc_class ? 1 : (a.global_id ?? '') < (b.global_id ?? '') ? -1 : (a.global_id ?? '') > (b.global_id ?? '') ? 1 : 0);
+    const products = [...this._outcomes].filter(([id]) => !this._groups.has(id)).map(([, o]) => o).sort(order);
+    const groups = [...this._outcomes].filter(([id]) => this._groups.has(id)).map(([, o]) => o).sort(order);
     const count = (k) => products.filter((p) => p.outcome === k).length;
     return {
       source: this.source,
       schema: this.schema,
-      totals: { found: products.length, imported: count('imported'), folded: count('folded'), skipped: count('skipped') },
+      // the products only; the IFC groups (#325) are counted apart, so the product count does not change
+      totals: { found: products.length, imported: count('imported'), folded: count('folded'), skipped: count('skipped'), groups: groups.length },
       classes: this.classes(),
       products,
+      groups,
       material_colours: this._materialColours,
     };
   }

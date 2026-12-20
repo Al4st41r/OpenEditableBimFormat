@@ -139,6 +139,35 @@ elements into an assembly, write such a group (without `provenance`) and list it
 A product with a body of its own (a wall written as parts) stays one element, its parts
 folded into it.
 
+### Groups and systems (optional)
+
+An IFC group (an `IfcZone` of rooms, an `IfcDistributionSystem` or `IfcSystem` of ducts or
+pipes, a plain `IfcGroup`) becomes a `Group` with that `ifc_type`. Its `children` are its
+members that were imported: elements, slabs, objects, spaces, openings, assembly groups and
+other groups. It has no `parent_group_id`, as a system may span storeys and its members keep
+their own. It keeps the group's name, `ifc_predefined_type`, attributes (`ifc_long_name` for
+LongName) and property sets in `properties`, `classifications` and `provenance`:
+
+```json
+{
+  "$schema": "oebf://schema/0.1/group",
+  "id": "1afluesystem0000000000",
+  "type": "Group",
+  "description": "Flue system",
+  "name": "Flue system",
+  "ifc_type": "IfcDistributionSystem",
+  "ifc_predefined_type": "EXHAUST",
+  "children": ["1aflue2000000000000000", "1aflue1000000000000000"],
+  "properties": { "imported_from_ifc": true, "ifc_long_name": "Flue", "reference": "SYS-1" },
+  "provenance": { "format": "ifc", "file": "house.ifc", "global_id": "1aFlueSystem0000000000", "ifc_class": "IfcDistributionSystem" }
+}
+```
+
+List each group in `model.json` `groups`. The import report lists it as imported as a group,
+with the number of its members kept. The exporters write it as an entity of its `ifc_type`
+and an `IfcRelAssignsToGroup` to its children. To put existing elements or spaces in a zone or
+system, write such a group (without `provenance`) and list it in `groups`.
+
 ### Classifications (optional)
 
 An element, slab, object, opening, space or storey group may hold `classifications`: the

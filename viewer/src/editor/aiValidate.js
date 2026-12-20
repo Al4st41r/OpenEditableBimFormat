@@ -429,7 +429,9 @@ export async function validateBundle(reader, { rules = true } = {}) {
       add('storey-missing', `groups/${gid}.json`, `parent group "${py(g.parent_group_id)}" is not a storey in model.json or a storey group`, '/parent_group_id');
     }
     (g.children ?? []).forEach((child, ci) => {
-      if (!(has(elements, child) || has(entities.slabs, child) || has(entities.objects, child) || has(entities.groups, child))) {
+      // a zone lists spaces, a system may list openings (#325)
+      if (!(has(elements, child) || has(entities.slabs, child) || has(entities.objects, child) || has(entities.groups, child)
+        || has(entities.spaces, child) || has(entities.openings, child))) {
         add('child-missing', `groups/${gid}.json`, `child "${child}" does not exist`, `/children/${ci}`);
       }
     });
