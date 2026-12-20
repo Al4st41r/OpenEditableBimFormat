@@ -46,6 +46,23 @@ uv run oebf ifc-import model.ifc --output my-model.oebf --json > report.json
 
 `--json` prints the report as JSON instead of the table (warnings go to stderr): `totals`, one row per class in `classes`, and one entry per product in `products` with its `global_id`, `outcome` (`imported`, `folded` or `skipped`) and the OEBF id, what it was folded into, or the reason it was skipped.
 
+### Import several IFC files into one bundle
+
+```bash
+uv run oebf ifc-import architecture.ifc structure.ifc services.ifc --output building.oebf
+uv run oebf ifc-import services.ifc --into building.oebf          # merge into an existing bundle
+```
+
+With several files, the first is imported into `--output` and each further file is imported into a temporary directory and merged in; `--into` merges every file into an existing bundle (one with a `model.json`). `--output` and `--into` are one or the other (#327). Nothing already in the bundle is overwritten:
+
+- A product, space, opening or group whose GlobalId is already in the bundle keeps its first copy; the later one is dropped and listed as a duplicate (GlobalId, id, IFC class, kept from, dropped from), with references to it pointing to the kept id. Paths and profiles used only by dropped products are dropped too. An assembly or group keeps its first doc and takes the children of the dropped copy (the Simple-Scene roof holds the architecture's two slabs and the structure's beams and beam shoes).
+- Storeys match by GlobalId, else by name and elevation (within 1 mm); sites, buildings and facilities by GlobalId, else by IFC class and name.
+- Any other id already in the bundle with different content (a profile, a path, a storey at another height) gets a fresh id (`<id>-2`, `-3`, ...; a profile's SVG and `svg_file` follow), and every reference to it in the merged file is rewritten. The same id with identical content is shared.
+- `model.json` lists and hierarchy are unioned (first file first). The first file's georeference is kept; a file with a different one is reported. `materials/library.json` and `ifc/mapping.json` are merged by key (first file wins).
+- Each entity keeps `provenance.file`, naming the file it came from.
+
+The text output is each file's report table, then the duplicates kept first and the renamed ids. With `--json`, several files or `--into` print `{"output", "imports": [one import report per file], "merge": {"duplicates", "renamed", "georeference_differs"}}`; one file with `--output` prints the single report as before.
+
 ### Export OEBF → IFC
 
 ```bash

@@ -12,6 +12,9 @@ import { isA, isProduct, ifcCase } from './ifcClassTree.js';
 /** Warnings per (class, reason) before the rest are counted in one line, as WARNINGS_PER_REASON in Python. */
 export const WARNINGS_PER_REASON = 10;
 
+/** The skip reason of a product whose GlobalId the bundle already holds from an earlier import (#327). */
+export const DUPLICATE_REASON = 'its GlobalId is already in the bundle; the first import is kept';
+
 /** Classes that are never imported, with the reason (SKIPPED_CLASSES in ifc_import_report.py; keep them identical). */
 export const SKIPPED_CLASSES = [
   ['IfcSpatialZone', 'OEBF has no zone entity yet (#300); spaces are imported (#302)'],
@@ -67,6 +70,7 @@ export class ImportReport {
     this._warned = new Map();     // "class|reason" -> count
     this._materialColours = [];   // see setMaterialColours
     this._groups = new Set();     // STEP ids of the IFC groups (#325): not products, so counted apart
+    this._duplicates = [];        // products and groups whose GlobalId the bundle already held (#327)
   }
 
   _set(e, outcome, ifcClass = ifcCase(e.type)) {
@@ -107,10 +111,33 @@ export class ImportReport {
       note: `${kept} of ${found} member${found === 1 ? '' : 's'} kept` }, ifcClass);
   }
 
-  /** The OEBF id the product with STEP id `stepId` was imported as, or null. */
+  /**
+   * A product or group whose GlobalId the bundle already holds (#327), as entity `keptId` from file `keptFrom`. The
+   * first import is kept: a product is not written again and is counted as skipped with DUPLICATE_REASON, anything this
+   * import has referring to it pointing at `keptId`; a group (`childrenAdded` given) takes this import's children and
+   * keeps its own outcome. Each is listed in toDict().duplicates.
+   */
+  duplicate(e, keptId, keptFrom, childrenAdded = null) {
+    const ifcClass = this._outcomes.get(e.id)?.ifc_class ?? ifcCase(e.type);
+    this._duplicates.push({
+      global_id: text(e.attrs?.[0]), id: keptId, ifc_class: ifcClass, kept_from: keptFrom ?? null, dropped_from: this.source,
+      ...(childrenAdded == null ? {} : { children_added: childrenAdded }),
+    });
+    if (childrenAdded == null) {
+      this._set(e, { outcome: 'skipped', reason: DUPLICATE_REASON, detail: `${keptId}${keptFrom ? ` from ${keptFrom}` : ''}`, id: keptId, duplicate: true });
+    }
+  }
+
+  /** {dropped, merged}: products not written again and groups that took new children, of the duplicates (#327). */
+  duplicateCount() {
+    const merged = this._duplicates.filter(d => d.children_added !== undefined).length;
+    return { dropped: this._duplicates.length - merged, merged };
+  }
+
+  /** The OEBF id the product with STEP id `stepId` was imported as (or is kept as, #327), or null. */
   importedId(stepId) {
     const o = this._outcomes.get(stepId);
-    return o?.outcome === 'imported' ? o.id : null;
+    return o?.outcome === 'imported' || o?.duplicate ? o.id : null;
   }
 
   folded(e, into) { this._set(e, { outcome: 'folded', into }); }
@@ -169,10 +196,15 @@ export class ImportReport {
       source: this.source,
       schema: this.schema,
       // the products only; the IFC groups (#325) are counted apart, so the product count does not change
-      totals: { found: products.length, imported: count('imported'), folded: count('folded'), skipped: count('skipped'), groups: groups.length },
+      totals: {
+        found: products.length, imported: count('imported'), folded: count('folded'), skipped: count('skipped'), groups: groups.length,
+        duplicates: this._duplicates.length,
+      },
       classes: this.classes(),
       products,
       groups,
+      // GlobalIds the bundle already held (#327): the first import kept, sorted as the products
+      duplicates: [...this._duplicates].sort(order),
       material_colours: this._materialColours,
     };
   }

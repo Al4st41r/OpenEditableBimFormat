@@ -152,6 +152,8 @@ uv run oebf pack ../example/terraced-house.oebf ./terraced-house.oebfz
 uv run oebf unpack ./terraced-house.oebfz ./unpacked.oebf
 uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/   # prints a report of what each IFC class became
 uv run oebf ifc-import path/to/model.ifc --output ./output.oebf/ --json   # the import report as JSON
+uv run oebf ifc-import arch.ifc struct.ifc --output ./output.oebf/   # several files into one bundle; shared GlobalIds keep the first copy
+uv run oebf ifc-import mep.ifc --into ./output.oebf/   # merge into an existing bundle
 uv run oebf ifc-export ../example/terraced-house.oebf --output ./model.ifc
 uv run oebf mcp ../example/terraced-house.oebf               # MCP server on stdio (docs/mcp.md)
 uv run oebf query ../example/terraced-house.oebf "SELECT sum(length_m) FROM elements"   # SQL over the model

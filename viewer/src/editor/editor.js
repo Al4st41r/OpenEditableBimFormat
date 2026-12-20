@@ -99,7 +99,7 @@ import { askNewMaterial } from '../detail-editor/newMaterial.js';
 import { importIfcText } from '../ifc/ifcImporter.js';
 import { exportBundleToIfc } from '../ifc/ifcExporter.js';
 import { ask, askForm, confirmDialog, notify, idValidator } from '../ui/dialog.js';
-import { showImportReport } from './importReportView.js';
+import { showImportReport, duplicatesText } from './importReportView.js';
 import { tidyToolbarSeparators } from '../ui/toolbar.js';
 import { noteSmallScreen } from '../ui/smallScreen.js';
 import { enableTreeKeyboard } from '../ui/treeKeys.js';
@@ -373,7 +373,7 @@ _ifcInput.addEventListener('change', async () => {
 
     await _loadAndRenderBundle(adapter);
     _modelSyncHeld = wasHeld;   // the storey manager has the new storeys now
-    const imported = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} object${objectIds.length === 1 ? '' : 's'}` : ''}${spaceIds.length ? `, ${spaceIds.length} space${spaceIds.length === 1 ? '' : 's'}` : ''}${storeys.length ? `, ${storeys.length} storey${storeys.length === 1 ? '' : 's'}` : ''} from ${file.name}${report?.totals?.skipped > 0 ? `; ${report.totals.skipped} skipped` : ''}`;
+    const imported = `Imported ${elementIds.length} elements, ${slabIds.length} slabs${openingIds.length ? `, ${openingIds.length} openings` : ''}${objectIds.length ? `, ${objectIds.length} object${objectIds.length === 1 ? '' : 's'}` : ''}${spaceIds.length ? `, ${spaceIds.length} space${spaceIds.length === 1 ? '' : 's'}` : ''}${storeys.length ? `, ${storeys.length} storey${storeys.length === 1 ? '' : 's'}` : ''} from ${file.name}${report?.totals?.skipped > 0 ? `; ${report.totals.skipped} skipped` : ''}${duplicatesText(report)}`;
     statusBar.textContent = imported;
     if (report) await showImportReport(report, warnings);   // the table per IFC class and the warnings (#317)
     // Offer the junction survey when walls came in (#129): review the distinct junctions, then model their details

@@ -17,11 +17,27 @@ function reasonsText(c) {
   return Object.entries(c.reasons ?? {}).map(([reason, n]) => (n > 1 ? `${reason} (${n})` : reason)).join('; ');
 }
 
-/** "20 products: 13 imported, 5 folded in, 2 skipped", then "; 3 groups imported" when the file had IFC groups (#325) */
+/**
+ * "20 products: 13 imported, 5 folded in, 2 skipped", then "; 3 groups imported" when the file had IFC groups (#325),
+ * then "; 4 already in the bundle, first import kept" when GlobalIds were already in the bundle (#327)
+ */
 export function totalsLine(report) {
   const t = report?.totals ?? {};
   const groups = t.groups ? `; ${t.groups} group${t.groups === 1 ? '' : 's'} imported` : '';
-  return `${t.found ?? 0} products: ${t.imported ?? 0} imported, ${t.folded ?? 0} folded in, ${t.skipped ?? 0} skipped${groups}`;
+  return `${t.found ?? 0} products: ${t.imported ?? 0} imported, ${t.folded ?? 0} folded in, ${t.skipped ?? 0} skipped${groups}${duplicatesText(report)}`;
+}
+
+/** "; 4 already in the bundle, first import kept", or '' (#327) */
+export function duplicatesText(report) {
+  const n = report?.totals?.duplicates ?? report?.duplicates?.length ?? 0;
+  return n ? `; ${n} already in the bundle, first import kept` : '';
+}
+
+/** One line per duplicate (#327): "IfcRoof 2iPw... kept as imp-2ipw... from A.ifc (not written again)". */
+function duplicateLine(d) {
+  const from = d.kept_from ? ` from ${d.kept_from}` : '';
+  const what = d.children_added !== undefined ? `${d.children_added} member${d.children_added === 1 ? '' : 's'} added` : 'not written again';
+  return `${d.ifc_class} ${d.global_id ?? ''} kept as ${d.id}${from} (${what})`;
 }
 
 /** The warnings to show and the count left out. */
@@ -46,6 +62,11 @@ export function reportTable(report, warnings = []) {
   const fmt = (row) => row.slice(0, 5).map((cell, i) => (i === 0 || i === 2 ? cell.padEnd(widths[i]) : cell.padStart(widths[i]))).join('  ')
     + (row[5] ? `  ${row[5]}` : '');
   const out = [fmt(head), fmt([...widths.map((w) => '-'.repeat(w)), '']), ...lines.map(fmt), totalsLine(report)];
+  const dups = report.duplicates ?? [];
+  if (dups.length) {
+    out.push('', `Already in the bundle (${dups.length})`, ...dups.slice(0, MAX_WARNINGS_SHOWN).map((d) => `- ${duplicateLine(d)}`));
+    if (dups.length > MAX_WARNINGS_SHOWN) out.push(`... and ${dups.length - MAX_WARNINGS_SHOWN} more`);
+  }
   const text = out.map((l) => l.trimEnd()).join('\n');
   if (!warnings.length) return text;
   const { shown, more } = warningSlice(warnings);
@@ -88,6 +109,16 @@ export function renderImportReport(report, warnings = [], doc = document) {
   }
   table.append(tbody);
   root.append(table);
+
+  // the products and groups whose GlobalId the bundle already held (#327)
+  const dups = report.duplicates ?? [];
+  if (dups.length) {
+    root.append(mk('h4', `Already in the bundle (${dups.length}): the first import is kept`));
+    const ul = mk('ul', null, 'import-report-duplicates');
+    for (const d of dups.slice(0, MAX_WARNINGS_SHOWN)) ul.append(mk('li', duplicateLine(d)));
+    if (dups.length > MAX_WARNINGS_SHOWN) ul.append(mk('li', `and ${dups.length - MAX_WARNINGS_SHOWN} more`, 'import-report-more'));
+    root.append(ul);
+  }
 
   if (warnings.length) {
     const { shown, more } = warningSlice(warnings);

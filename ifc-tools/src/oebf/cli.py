@@ -9,23 +9,77 @@ def cli():
 
 
 @cli.command()
-@click.argument("ifc_file", type=click.Path(exists=True))
-@click.option("--output", "-o", required=True, help="Output .oebf bundle directory")
+@click.argument("ifc_files", nargs=-1, required=True, type=click.Path(exists=True))
+@click.option("--output", "-o", help="Output .oebf bundle directory (several files: the first is imported into it, "
+                                     "the rest merged in)")
+@click.option("--into", "into", type=click.Path(),
+              help="Merge every file into this existing bundle instead of writing a new one")
 @click.option("--json", "as_json", is_flag=True,
               help="Print the import report (what each IFC product became) as JSON; warnings go to stderr")
-def ifc_import(ifc_file, output, as_json):
-    """Import an IFC file into an OEBF bundle, and report what each IFC class became."""
+def ifc_import(ifc_files, output, into, as_json):
+    """Import one or more IFC files into an OEBF bundle, and report what each IFC class became.
+
+    With several files (or --into), each further file is merged in: a product whose GlobalId is already in the bundle
+    keeps its first copy and is reported as a duplicate; any other id that is taken with different content gets a
+    fresh id (#327)."""
     import contextlib
     import json
     import sys
+    import tempfile
     from .ifc_importer import import_ifc
-    with contextlib.redirect_stdout(sys.stderr) if as_json else contextlib.nullcontext():
-        report = import_ifc(Path(ifc_file), Path(output))
-    if as_json:
-        click.echo(json.dumps({"output": output, **report.to_dict()}, indent=2, ensure_ascii=False))
+    from .ifc_merge import merge_bundle
+    if bool(output) == bool(into):
+        raise click.UsageError("give either --output/-o (a new bundle) or --into (an existing bundle), not both")
+    if into and not (Path(into) / "model.json").is_file():
+        raise click.UsageError(f"--into {into}: not an OEBF bundle (no model.json)")
+    if output and len(ifc_files) == 1:
+        ifc_file = ifc_files[0]
+        with contextlib.redirect_stdout(sys.stderr) if as_json else contextlib.nullcontext():
+            report = import_ifc(Path(ifc_file), Path(output))
+        if as_json:
+            click.echo(json.dumps({"output": output, **report.to_dict()}, indent=2, ensure_ascii=False))
+            return
+        click.echo(report.table())
+        click.echo(f"Imported {ifc_file} → {output}")
         return
-    click.echo(report.table())
-    click.echo(f"Imported {ifc_file} → {output}")
+
+    target = Path(output or into)
+    reports, merge = [], {"duplicates": [], "renamed": [], "georeference_differs": []}
+    for i, ifc_file in enumerate(ifc_files):
+        with contextlib.redirect_stdout(sys.stderr) if as_json else contextlib.nullcontext():
+            if output and i == 0:
+                report = import_ifc(Path(ifc_file), target)
+                line = f"Imported {ifc_file} → {target}"
+            else:
+                with tempfile.TemporaryDirectory(prefix="oebf-import-") as tmp:
+                    report = import_ifc(Path(ifc_file), Path(tmp) / "import.oebf")
+                    result = merge_bundle(Path(tmp) / "import.oebf", target)
+                for key in merge:
+                    merge[key] += result[key]
+                line = (f"Merged {ifc_file} → {target}: {len(result['duplicates'])} duplicate(s) kept first, "
+                        f"{len(result['renamed'])} id(s) renamed")
+        reports.append(report)
+        if not as_json:
+            click.echo(f"== {ifc_file}")
+            click.echo(report.table())
+            click.echo(line)
+            click.echo()
+    if as_json:
+        click.echo(json.dumps({"output": str(target), "imports": [r.to_dict() for r in reports], "merge": merge},
+                              indent=2, ensure_ascii=False))
+        return
+    click.echo(_merge_summary(merge))
+
+
+def _merge_summary(merge) -> str:
+    out = [f"{len(merge['duplicates'])} duplicate product(s) kept from the first file:"]
+    out += [f"  {d['id']} ({d['ifc_class']}, GlobalId {d['global_id']}): kept from {d['kept_from']}, "
+            f"dropped from {d['dropped_from']}" for d in merge["duplicates"]]
+    out.append(f"{len(merge['renamed'])} id(s) renamed (already taken with different content):")
+    out += [f"  {r['kind']}/{r['from']} → {r['to']} (from {r['file']})" for r in merge["renamed"]]
+    for g in merge["georeference_differs"]:
+        out.append(f"  Warning: {g['file']} has a different georeference; the first file's is kept")
+    return "\n".join(out)
 
 
 @cli.command()

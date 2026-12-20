@@ -112,7 +112,7 @@ const GREYS = ['#8a8a8a', '#b4b4b4', '#6e6e6e', '#c8c8c8'];
  *   `storeys`: the file's storeys, lowest first, each written as groups/<id>.json (#299); `spaceIds`: the Spaces
  *   written (#302), for model.json spaces[]
  */
-export async function importIfcText(text, adapter, { sourceFile: fileName = 'imported.ifc' } = {}) {
+export async function importIfcText(text, bundleAdapter, { sourceFile: fileName = 'imported.ifc' } = {}) {
   const entities = parseStep(text);
   // the file name, carrying the authoring application the file names to every _provenance call (#132)
   const sourceFile = Object.assign(new String(fileName), { application: authoringApplication(entities) });
@@ -139,6 +139,9 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const openingIds = [];
   const materials  = [];
   const warnings   = [];
+  // a file of the bundle is never replaced by a different one (#327): every write goes through the guard
+  const guard = new WriteGuard(bundleAdapter, warnings);
+  const adapter = guard.adapter;
   const seenMatIds = new Set();
   const colours = materialColours(entities, fileSchema(text));   // material name -> colour from surface styles
   const addMaterial = (id, name) => {
@@ -172,14 +175,20 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const properties = e => ({
     imported_from_ifc: true, ...extras.properties(e, e.id), ...rebuilt.properties(psets.get(e.id), qtos.get(e.id)), ...attributes.of(e),
   });
-  /** The entity's recorded OEBF id, unless this import or the bundle already has it (`dir`); else `fallback`. */
+  /**
+   * The entity's recorded OEBF id, unless this import or the bundle already has it (`dir`); else `fallback`, or
+   * `fallback-2`, `-3`... when this import or the bundle already has that id (#327: a GlobalId that slugifies to the same
+   * id, eg one differing only in case). A product whose GlobalId the bundle holds never gets here (`keptOf`).
+   */
   const idFor = async (e, dir, fallback, label) => {
     const want = oebfIdOf(psets.get(e.id));
-    let id = fallback;
     if (want && !usedIds.has(want)) {
-      if (await _exists(adapter, `${dir}/${want}.json`)) warnings.push(`${label}: ${dir}/${want}.json is already in the bundle; imported as ${fallback}`);
-      else id = want;
+      if (!await _exists(adapter, `${dir}/${want}.json`)) { usedIds.add(want); return want; }
     }
+    let id = fallback;
+    for (let n = 2; usedIds.has(id) || await _exists(adapter, `${dir}/${id}.json`); n++) id = `${fallback}-${n}`;
+    if (want && want !== id && !usedIds.has(want)) warnings.push(`${label}: ${dir}/${want}.json is already in the bundle; imported as ${id}`);
+    else if (id !== fallback) warnings.push(`${label}: ${dir}/${fallback}.json is already in the bundle as another entity; imported as ${id}`);
     usedIds.add(id);
     return id;
   };
@@ -188,10 +197,16 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const schema = fileSchema(text);
   const bundle = _bundleProps(entities, psets, warnings);
   const spatial = storeyContainment(reader, schema);
-  const storeys = await _writeStoreys(adapter, spatial.storeys, bundle.Levels, classes);
   let existingModel = null;
   try { existingModel = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
+  const storeys = await _writeStoreys(adapter, spatial.storeys, bundle.Levels, classes, existingModel);
   const nodes = await _containerNodes(adapter, spatial, storeys, reader, existingModel);
+  // what the bundle already holds by GlobalId (#327), so a product another import wrote is kept, not written again
+  const kept = await BundleIndex.read(adapter, existingModel);
+  /** The entity the bundle already holds with `e`'s GlobalId (#327), {id, dir, doc, file}, or null; `dir`/`id` where its own import would write it. */
+  const keptOf = (e, dir = null, id = null) => kept.of(e, dir, id);
+  /** Report product `e` as kept from an earlier import (#327). */
+  const dropDuplicate = (e, k) => report.duplicate(e, k.id, k.file);
   const storeyIdSet = new Set(storeys.list.map(s => s.id));
   let defaultUsed = false;
   const held = new Map();          // node id -> ids of the elements, slabs and objects it holds, in import order
@@ -272,9 +287,25 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     const stubSlab = !outline && !shape && SLAB_TYPES.has(kind) && !covering;
 
     const baseId = `imp-${_slugify(globalId).slice(0, 22)}`;
-    const elemId = await idFor(e, outline || stubSlab ? 'slabs' : 'elements', baseId, label);
-    // a recorded id may meet a path of the bundle's; the GlobalId one replaces its own earlier import, as before
-    const pathId = elemId === baseId ? `path-${baseId}` : await _freePathId(adapter, `path-${elemId}`, usedIds);
+    const dir = outline || stubSlab ? 'slabs' : 'elements';
+    // the bundle already holds this product from an earlier import (#327): the first is kept and this one is not
+    // written; openings, groups and parts of this import refer to the kept entity
+    const k = await keptOf(e, dir, baseId);
+    if (k) {
+      dropDuplicate(e, k);
+      imported.push([e, k.id]);
+      importedIds.set(e.id, k.id);
+      if (k.dir === 'slabs') slabs.set(e.id, { slabId: k.id, name });
+      else if (k.dir === 'elements' && typeof k.doc.path_id === 'string') {
+        let segs = shape?.segments ?? null;
+        if (shape && !shape.regions) { try { segs = clipPath(reader, shape.items, shape.segments, shape.height, shape.thickness).segments; } catch { /* the axis */ } }
+        if (segs) walls.set(e.id, { elemId: k.id, pathId: k.doc.path_id, segments: segs, name, thickness: shape?.thickness ?? 0.2, storeyId: k.doc.parent_group_id ?? '' });
+      }
+      return;
+    }
+    const elemId = await idFor(e, dir, baseId, label);
+    // never a path of the bundle's or of this import (#327)
+    const pathId = await _freePathId(adapter, `path-${elemId}`, usedIds);
 
     const parent = storeyIdOf(e);
     hold(parent, elemId);
@@ -411,6 +442,12 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
       continue;
     }
     if (free) {
+      const k = await keptOf(e, 'objects', `object-${_slugify(_text(e.attrs[0]) ?? '')}`);
+      if (k) {   // kept from an earlier import (#327)
+        dropDuplicate(e, k);
+        freeHosts.set(e.id, k.id);
+        continue;
+      }
       const objectId = await _importFreeObject(reader, adapter, e, freeSymbols, symbolIds,
         { idFor, properties, sourceFile, storeyIdOf, hold, schema, name: description(e, sets, e.type) });
       if (objectId) {
@@ -431,16 +468,16 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   }
 
   const groupIds = await _importAssemblies(adapter, assemblies, {
-    partsOf, wholeOf, childIds: new Map([...importedIds, ...freeHosts]), idFor, properties, sourceFile, storeyIdOf, report,
+    partsOf, wholeOf, childIds: new Map([...importedIds, ...freeHosts]), idFor, properties, sourceFile, storeyIdOf, report, keptOf, guard,
     taken: [...storeys.list.map(s => s.id), ...nodes.list.map(n => n.id), DEFAULT_STOREY],
   });
 
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
-    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, partsOf });
-  const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf: spaceStoreyOf, report });
+    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, partsOf, keptOf, dropDuplicate, guard });
+  const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf: spaceStoreyOf, report, keptOf, dropDuplicate });
   // IFC groups and systems (#325): after every entity they may list as a member
   const ifcGroupIds = await _importGroups(entities, adapter, {
-    idFor, report, sourceFile, classes,
+    idFor, report, sourceFile, classes, keptOf, guard,
     properties: e => ({ imported_from_ifc: true, ...rebuilt.properties(psets.get(e.id), qtos.get(e.id)), ...attributes.of(e) }),
     taken: new Set([...usedIds, ...storeys.list.map(s => s.id), ...nodes.list.map(n => n.id), DEFAULT_STOREY, ...groupIds, ...elementIds, ...slabIds, ...openingIds, ...objectIds, ...spaceIds]),
   });
@@ -450,6 +487,10 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
     for (const part of partsOf.get(e.id) ?? []) report.folded(part, `${ifcCase(e.type)} ${oebfIdOf(psets.get(e.id)) ?? _text(e.attrs[0]) ?? id}`);
   }
   report.finish(entities);
+  // one line for the GlobalIds the bundle already held (#327); the report lists each under duplicates
+  const dropped = report.duplicateCount();
+  if (dropped.dropped) warnings.push(`${dropped.dropped} product${dropped.dropped === 1 ? ' was' : 's were'} already in the bundle from an earlier import (same GlobalId) and ${dropped.dropped === 1 ? 'was' : 'were'} not written again; the first import is kept`);
+  if (dropped.merged) warnings.push(`${dropped.merged} group${dropped.merged === 1 ? ' was' : 's were'} already in the bundle from an earlier import (same GlobalId); the first is kept and takes this file's members`);
   report.setMaterialColours(materials.filter(m => m.id !== PLACEHOLDER_MATERIAL && colours.has(m.name))
     .map(m => ({ material: m.name, ...colours.get(m.name) })));
   // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json)
@@ -477,11 +518,12 @@ export async function importIfcText(text, adapter, { sourceFile: fileName = 'imp
   const containerIds = [];
   for (const n of nodes.list) {
     if (!containersUsed.has(n.id)) continue;
+    containerIds.push(n.id);
+    if (await _exists(adapter, `groups/${n.id}.json`)) continue;   // the same node, kept from an earlier import (#327)
     await adapter.writeJson(`groups/${n.id}.json`, {
       $schema: 'oebf://schema/0.1/group', id: n.id, type: 'Group', description: n.name, ifc_type: n.ifc_type, name: n.name, z_m: n.z_m,
       provenance: _provenance(sourceFile, n.entity),
     });
-    containerIds.push(n.id);
   }
   const hierarchy = _hierarchy(spatial, storeys, nodes, held, defaultUsed);
   let model = null;
@@ -538,7 +580,7 @@ function _hierarchy(spatial, storeys, nodes, held, defaultUsed) {
 
 /**
  * The bundle's hierarchy with an import's merged in (#326): a node the bundle already has (by id, anywhere) takes the
- * imported fields and children, none twice; a new node is added under its imported parent. No bundle hierarchy: the
+ * imported fields (but keeps its GlobalId, #327) and children, none twice; a new node is added under its imported parent. No bundle hierarchy: the
  * imported one.
  */
 export function mergeHierarchy(existing, imported) {
@@ -560,7 +602,8 @@ export function mergeHierarchy(existing, imported) {
       if (!c || typeof c !== 'object') continue;
       const { children, ...fields } = c;
       let node = find(root, c.id);
-      if (node) Object.assign(node, fields);
+      // a node already there keeps its GlobalId: the first import's (#327), so a later file can still find it by it
+      if (node) Object.assign(node, fields, typeof node.global_id === 'string' ? { global_id: node.global_id } : {});
       else { node = { ...fields, children: [] }; target.children.push(node); }
       merge(node, c);
     }
@@ -584,11 +627,20 @@ async function _containerNodes(adapter, spatial, storeys, reader, model) {
     for (const c of node.children ?? []) { const hit = findNode(c, id); if (hit) return hit; }
     return null;
   };
+  // the bundle's nodes by GlobalId (#327): an earlier import's site, building or facility of the same GlobalId is reused
+  const byGlobalId = new Map();
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (CONTAINER_TYPES.includes(node.type) && typeof node.global_id === 'string' && typeof node.id === 'string' && !byGlobalId.has(node.global_id)) byGlobalId.set(node.global_id, node.id);
+    for (const c of Array.isArray(node.children) ? node.children : []) walk(c);
+  };
+  walk(model?.hierarchy);
   for (const n of spatial.nodes) {
     if (!CONTAINER_TYPES.includes(n.type)) continue;
     const base = `${NODE_PREFIX[n.type]}${_slugify(n.name) || 'unnamed'}`;
-    let id = base;
-    for (let k = 2; ; k++) {
+    const known = byGlobalId.get(_text(n.entity.attrs[0]));
+    let id = known && !taken.has(known) ? known : base;
+    for (let k = 2; id !== known; k++) {
       if (!taken.has(id)) {
         let g = null;
         try { g = await adapter.readJson(`groups/${id}.json`); } catch { /* free */ }
@@ -627,11 +679,19 @@ async function _importAssemblies(adapter, assemblies, ctx) {
   const { partsOf, wholeOf, childIds, idFor, properties, sourceFile, storeyIdOf, report } = ctx;
   const taken = new Set(ctx.taken);
   const groupOf = new Map();   // IFC entity id -> group id
+  const keptGroups = new Map();   // IFC entity id -> the bundle's group of the same GlobalId (#327)
   for (const e of assemblies) {
     const name = _text(e.attrs[2]);
     const base = `group-${_slugify(_text(e.attrs[0]) ?? name ?? _makeId())}`;
+    const k = await ctx.keptOf?.(e, 'groups', base);
+    if (k?.dir === 'groups') {
+      keptGroups.set(e.id, k);
+      taken.add(k.id);
+      groupOf.set(e.id, k.id);
+      continue;
+    }
     let id = await idFor(e, 'groups', base, `${e.type} ${name ?? ''}`.trim());
-    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    for (let n = 2; taken.has(id) || await _exists(adapter, `groups/${id}.json`); n++) id = `${base}-${n}`;
     taken.add(id);
     groupOf.set(e.id, id);
   }
@@ -652,6 +712,13 @@ async function _importAssemblies(adapter, assemblies, ctx) {
     for (const p of partsOf.get(e.id) ?? []) {
       const child = groupOf.get(p.id) ?? childIds.get(p.id);
       if (child && !children.includes(child)) children.push(child);
+    }
+    const k = keptGroups.get(e.id);
+    if (k) {   // the first import's group is kept and takes this import's parts too (#327)
+      const added = await _addChildren(adapter, ctx.guard, k, children);
+      report.imported(e, 'group', id);
+      report.duplicate(e, id, k.file, added);
+      continue;
     }
     const predefined = _predefinedType(e);
     const parent = storeyIdOf(e);
@@ -679,7 +746,7 @@ async function _importAssemblies(adapter, assemblies, ctx) {
  * system may span storeys). A group with no imported member is still written. Each is reported as imported, with the
  * count of members found and kept. `taken` holds every id the import has given so far. Returns the group ids.
  */
-async function _importGroups(entities, adapter, { idFor, report, sourceFile, classes, properties, taken }) {
+async function _importGroups(entities, adapter, { idFor, report, sourceFile, classes, properties, taken, keptOf, guard }) {
   const groups = [...entities.values()].filter(e => groupClass(e.type));
   if (!groups.length) return [];
   const members = new Map(groups.map(e => [e.id, []]));   // group STEP id -> member STEP ids, in order, none twice
@@ -693,13 +760,21 @@ async function _importGroups(entities, adapter, { idFor, report, sourceFile, cla
     }
   }
   const groupOf = new Map();   // group STEP id -> group id
+  const keptGroups = new Map();   // group STEP id -> the bundle's group of the same GlobalId (#327)
   for (const e of groups) {
     const name = _text(e.attrs[2]);
     const base = `group-${_slugify(_text(e.attrs[0]) ?? name ?? _makeId())}`;
+    const k = await keptOf?.(e, 'groups', base);
+    if (k?.dir === 'groups') {
+      keptGroups.set(e.id, k);
+      taken.add(k.id);
+      groupOf.set(e.id, k.id);
+      continue;
+    }
     let id = await idFor(e, 'groups', base, `${groupClass(e.type).name} ${name ?? ''}`.trim());
     if (taken.has(id)) {
       id = base;
-      for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+      for (let n = 2; taken.has(id) || await _exists(adapter, `groups/${id}.json`); n++) id = `${base}-${n}`;
     }
     taken.add(id);
     groupOf.set(e.id, id);
@@ -712,6 +787,13 @@ async function _importGroups(entities, adapter, { idFor, report, sourceFile, cla
     for (const m of members.get(e.id)) {
       const child = groupOf.get(m) ?? report.importedId(m);
       if (child && child !== id && !children.includes(child)) children.push(child);
+    }
+    const k = keptGroups.get(e.id);
+    if (k) {   // the first import's group is kept and takes this import's members too (#327)
+      const added = await _addChildren(adapter, guard, k, children);
+      report.importedGroup(e, cls.name, id, members.get(e.id).length, children.length);
+      report.duplicate(e, id, k.file, added);
+      continue;
     }
     const raw = cls.predefined == null ? null : e.attrs[cls.predefined];
     const predefined = raw?.type === 'enum' && raw.value !== 'NOTDEFINED' && raw.value !== 'USERDEFINED' ? raw.value : null;
@@ -730,6 +812,17 @@ async function _importGroups(entities, adapter, { idFor, report, sourceFile, cla
     report.importedGroup(e, cls.name, id, members.get(e.id).length, children.length);
   }
   return groups.map(e => groupOf.get(e.id));
+}
+
+/** Add `children` to the bundle's group `kept` ({id, doc}), none twice (#327); returns how many were added. */
+async function _addChildren(adapter, guard, kept, children) {
+  const have = Array.isArray(kept.doc.children) ? kept.doc.children : [];
+  const extra = children.filter(c => c !== kept.id && !have.includes(c));
+  if (!extra.length) return 0;
+  kept.doc = { ...kept.doc, children: [...have, ...extra] };
+  guard?.allow(`groups/${kept.id}.json`);
+  await adapter.writeJson(`groups/${kept.id}.json`, kept.doc);
+  return extra.length;
 }
 
 /**
@@ -811,16 +904,15 @@ async function _importFreeObject(reader, adapter, e, symbols, symbolIds, ctx) {
     let symbolId = `symbol-imported-${kind}-${w}x${d}x${h}`;
     if (taken.has(symbolId) && predefined) symbolId += `-${_slugify(predefined)}`;
     for (let n = 2, base = symbolId; taken.has(symbolId); n++) symbolId = `${base}-${n}`;
-    symbols.set(key, symbolId);
-    await adapter.writeJson(`symbols/${symbolId}.json`, {
-      $schema: 'oebf://schema/0.1/symbol', id: symbolId, type: 'Symbol',
+    symbolId = await _writeSymbol(adapter, symbolId, taken, {
+      $schema: 'oebf://schema/0.1/symbol', type: 'Symbol',
       description: `Imported ${kind.replace(/-/g, ' ')}, ${w} x ${d} x ${h} mm`,
       ifc_type: ifcClass,
       parameters: { width_m: _r4(width), depth_m: _r4(depth), height_m: _r4(height) },
       geometry_definition: 'box',
       ...(predefined ? { ifc_predefined_type: predefined } : {}),
-    });
-    symbolIds.push(symbolId);
+    }, symbolIds);
+    symbols.set(key, symbolId);
   }
   const name = _text(e.attrs[2]) ?? ctx.name ?? ifcClass;
   const objectId = await ctx.idFor(e, 'objects', `object-${_slugify(_text(e.attrs[0]) ?? _makeId())}`, `${e.type} ${name}`);
@@ -859,11 +951,13 @@ export function spaceNames(e, oebfId) {
  * this import and against the bundle's spaces. A space whose footprint cannot be read is skipped with a warning. A
  * space whose nearest node is not a storey goes to the default storey (#326; `storeyIdOf`). Returns the space ids written.
  */
-async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, report }) {
+async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, report, keptOf, dropDuplicate }) {
   const skip = (e, label, reason) => (report ? report.skipped(e, reason) : warnings.push(`skipped ${label}: ${reason}`));
   const out = [];
   for (const [, e] of reader.entities) {
     if (e.type !== 'IFCSPACE') continue;
+    const k = await keptOf?.(e);
+    if (k) { dropDuplicate(e, k); continue; }   // kept from an earlier import (#327)
     const sets = psets.get(e.id);
     const oebfId = oebfIdOf(sets);
     const [name, number] = spaceNames(e, oebfId);
@@ -988,8 +1082,16 @@ export function storeyContainment(reader, schema = null) {
  * already has with the same name and elevation (to 1 mm) is reused, so importing a file again does not repeat its
  * storeys; another file of that id moves the new one to `-2`, `-3`... Returns {list: [{id, name, z_m}], byEntity}.
  */
-async function _writeStoreys(adapter, storeys, levels = [], classes = null) {
+async function _writeStoreys(adapter, storeys, levels = [], classes = null, model = null) {
   const list = [], byEntity = new Map(), taken = new Set([DEFAULT_STOREY]);   // the default storey's id is reserved (#326)
+  // the storeys of the bundle's hierarchy by GlobalId (#327): an earlier import's storey of the same GlobalId is reused
+  const byGlobalId = new Map();
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (n.type === 'Storey' && typeof n.global_id === 'string' && typeof n.id === 'string' && !byGlobalId.has(n.global_id)) byGlobalId.set(n.global_id, n.id);
+    for (const c of Array.isArray(n.children) ? n.children : []) walk(c);
+  };
+  walk(model?.hierarchy);
   // levels an OEBF export recorded (OEBF_Bundle.Levels): a storey of the same name and elevation (1 mm) is that level
   // again, so a round trip keeps the storey ids (#299).
   const recorded = (Array.isArray(levels) ? levels : []).filter(lv => lv && typeof lv.id === 'string' && SLUG.test(lv.id) && typeof lv.elevation === 'number');
@@ -1007,6 +1109,13 @@ async function _writeStoreys(adapter, storeys, levels = [], classes = null) {
       taken.add(lv.id);
       byEntity.set(s.entity.id, lv.id);
       list.push({ id: lv.id, name: s.name, z_m: s.z_m });
+      continue;
+    }
+    const same = byGlobalId.get(_text(s.entity.attrs[0]));
+    if (same && !taken.has(same) && await _exists(adapter, `groups/${same}.json`)) {
+      taken.add(same);
+      byEntity.set(s.entity.id, same);
+      list.push({ id: same, name: s.name, z_m: s.z_m });
       continue;
     }
     const base = `storey-${_slugify(s.name) || 'unnamed'}`;
@@ -1109,8 +1218,15 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
       continue;
     }
     const baseId = `opening-${_slugify(typeof opening.attrs[0] === 'string' ? opening.attrs[0] : _makeId())}`;
-    const id = await ctx.idFor(opening, 'openings', baseId, `IFCOPENINGELEMENT ${label ?? ''}`);
-    await write(id, label, wall, placed, fillers.get(opening.id), opening);
+    const k = await ctx.keptOf?.(opening, 'openings', baseId);
+    let id;
+    if (k) {   // kept from an earlier import (#327): its doors and windows are hung in the kept opening
+      ctx.dropDuplicate(opening, k);
+      id = k.id;
+    } else {
+      id = await ctx.idFor(opening, 'openings', baseId, `IFCOPENINGELEMENT ${label ?? ''}`);
+      await write(id, label, wall, placed, fillers.get(opening.id), opening);
+    }
     for (const filler of fillerEntities.get(opening.id) ?? []) {
       if (await _writeFiller(reader, adapter, filler, id, placed, wall, symbols, objectIds, symbolIds, ctx)) placedFillers.add(filler.id);
     }
@@ -1130,7 +1246,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
     for (const [n, ring] of rings.entries()) {
       const id = `opening-${slabId}-cut-${n + 1}`.slice(0, 120);
       ctx.usedIds?.add(id);
-      await _writeSlabOpening(adapter, id, `Cut ${n + 1} in slab ${slabId}`, slabId, ring, null, _provenance(ctx.sourceFile, null));
+      await _writeSlabOpening(adapter, id, `Cut ${n + 1} in slab ${slabId}`, slabId, ring, null, _provenance(ctx.sourceFile, null), {}, ctx.usedIds);
       openingIds.push(id);
     }
   }
@@ -1181,6 +1297,8 @@ function _bundleProps(entities, psets, warnings) {
 async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, openingIds, warnings, ctx) {
   const label = typeof opening.attrs[2] === 'string' ? opening.attrs[2] : null;
   const baseId = `opening-${_slugify(typeof opening.attrs[0] === 'string' ? opening.attrs[0] : _makeId())}`;
+  const k = await ctx.keptOf?.(opening, 'openings', baseId);
+  if (k) { ctx.dropDuplicate(opening, k); return; }   // kept from an earlier import (#327)
   const id = await ctx.idFor(opening, 'openings', baseId, `IFCOPENINGELEMENT ${label ?? ''}`);
   const provenance = _provenance(ctx.sourceFile, opening);
   const classified = classificationsDoc(ctx.sourceFile.classes, opening);
@@ -1203,15 +1321,16 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
     else warnings.push(`skipped opening ${label ?? opening.attrs[0]} in slab ${slab.slabId}: its plan outline cannot be read`);
     return;
   }
-  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance, classified);
+  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance, classified, ctx.usedIds);
   openingIds.push(id);
   ctx.report?.imported(opening, 'opening', id);
 }
 
 /** A slab opening and its closed boundary path, `ring` in world plan metres, written anticlockwise (as ifc_importer._write_slab_opening). */
-async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, provenance, classified = {}) {
+async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, provenance, classified = {}, usedIds = null) {
   if (area(ring) < 0) ring = [...ring].reverse();
-  const pathId = `path-${id}`.slice(0, 128);
+  // never a path of the bundle's (#327)
+  const pathId = usedIds ? await _freePathId(adapter, `path-${id}`.slice(0, 120), usedIds) : `path-${id}`.slice(0, 128);
   await adapter.writeJson(`paths/${pathId}.json`, {
     $schema: 'oebf://schema/0.1/path', id: pathId, type: 'Path', description: `Imported outline of ${name || id}`, closed: true,
     segments: ring.map((a, i) => ({ type: 'line', start: _pt(a), end: _pt(ring[(i + 1) % ring.length]) })),
@@ -1230,6 +1349,9 @@ async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, prove
  * Returns true when written.
  */
 async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbols, objectIds, symbolIds, ctx) {
+  const baseObjectId = `object-${_slugify(typeof filler.attrs[0] === 'string' ? filler.attrs[0] : _makeId())}`;
+  const k = await ctx.keptOf?.(filler, 'objects', baseObjectId);
+  if (k) { ctx.dropDuplicate(filler, k); return true; }   // kept from an earlier import (#327)
   let own = null;
   try { const pts = bodyPoints(reader, filler); own = pts && placeOnPath(pts, wall.segments); } catch { /* the sizes below */ }
   const attr = (n) => (typeof filler.attrs[n] === 'number' ? filler.attrs[n] * (reader.scale ?? 1) : 0);
@@ -1245,18 +1367,16 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
     const kind = ifcClass === 'IfcDoor' ? 'door' : 'window';
     let symbolId = `symbol-imported-${kind}-${mm(width)}x${mm(height)}`;
     if ([...symbols.values()].includes(symbolId)) symbolId += `-${mm(depth)}`;
-    symbols.set(key, symbolId);
-    await adapter.writeJson(`symbols/${symbolId}.json`, {
-      $schema: 'oebf://schema/0.1/symbol', id: symbolId, type: 'Symbol',
+    symbolId = await _writeSymbol(adapter, symbolId, new Set(symbols.values()), {
+      $schema: 'oebf://schema/0.1/symbol', type: 'Symbol',
       description: `Imported ${kind}, ${mm(width)} x ${mm(height)} mm`,
       ifc_type: ifcClass, parameters: { width_m: _r4(width), depth_m: _r4(depth), height_m: _r4(height) },
       geometry_definition: 'box',
       ...(predefined ? { ifc_predefined_type: predefined } : {}),
-    });
-    symbolIds.push(symbolId);
+    }, symbolIds);
+    symbols.set(key, symbolId);
   }
   const name = typeof filler.attrs[2] === 'string' && filler.attrs[2] ? filler.attrs[2] : ifcClass;
-  const baseObjectId = `object-${_slugify(typeof filler.attrs[0] === 'string' ? filler.attrs[0] : _makeId())}`;
   const objectId = await ctx.idFor(filler, 'objects', baseObjectId, `${filler.type} ${name}`);
   const parent = ctx.storeyIdOf ? ctx.storeyIdOf(filler, wall.storeyId) : (wall.storeyId || '');
   ctx.hold?.(parent, objectId);
@@ -1274,6 +1394,25 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
   objectIds.push(objectId);
   ctx.report?.imported(filler, 'object', objectId);
   return true;
+}
+
+/**
+ * Write symbol `doc` as `id`, or reuse the bundle's symbol of that id when it is the same (#327: a door of the same size
+ * from another file); a different symbol of that id moves this one to `id-2`, `-3`... `taken`: ids this import gave
+ * other symbols. Returns the id; a symbol written is added to `symbolIds`.
+ */
+async function _writeSymbol(adapter, id, taken, doc, symbolIds) {
+  for (let n = 2, base = id; ; id = `${base}-${n++}`) {
+    if (taken.has(id)) continue;
+    const full = { $schema: doc.$schema, id, ...doc };
+    let have = null;
+    try { have = await adapter.readJson(`symbols/${id}.json`); } catch { /* free */ }
+    if (have && JSON.stringify(have) === JSON.stringify(full)) return id;
+    if (have) continue;
+    await adapter.writeJson(`symbols/${id}.json`, full);
+    symbolIds.push(id);
+    return id;
+  }
 }
 
 /** A slab has one material: its thickest layer's, else its single material, else the placeholder. */
@@ -1572,6 +1711,87 @@ async function _freePathId(adapter, id, used) {
   for (let n = 2; used.has(out) || await _exists(adapter, `paths/${out}.json`); n++) out = `${id}-${n}`;
   used.add(out);
   return out;
+}
+
+// The entity folders whose files may carry an IFC GlobalId in provenance.global_id (#327)
+const INDEXED_DIRS = ['elements', 'slabs', 'objects', 'openings', 'spaces', 'groups'];
+
+/**
+ * What the bundle holds by GlobalId before an import (#327): each entity file of INDEXED_DIRS (those listDir finds and
+ * those model.json lists) whose provenance names an IFC GlobalId, the first of each kept. `of(e, dir, id)` is the
+ * entry {id, dir, doc, file} for product `e`'s GlobalId, else null; given `dir` and `id` (where its own import writes
+ * it) a file the index did not see is read there too, so a bundle with no listDir and no model.json is still checked.
+ */
+class BundleIndex {
+  constructor(adapter) {
+    this.adapter = adapter;
+    this.byGlobalId = new Map();
+  }
+
+  static async read(adapter, model) {
+    const index = new BundleIndex(adapter);
+    for (const dir of INDEXED_DIRS) {
+      const ids = new Set((Array.isArray(model?.[dir]) ? model[dir] : []).filter(id => typeof id === 'string'));
+      if (typeof adapter.listDir === 'function') {
+        try { for (const n of await adapter.listDir(dir)) if (n.endsWith('.json')) ids.add(n.slice(0, -5)); } catch { /* no folder */ }
+      }
+      for (const id of ids) {
+        let doc = null;
+        try { doc = await adapter.readJson(`${dir}/${id}.json`); } catch { continue; }
+        index._add(dir, id, doc);
+      }
+    }
+    return index;
+  }
+
+  _add(dir, id, doc) {
+    const p = doc?.provenance;
+    if (!p || typeof p.global_id !== 'string' || (p.format && p.format !== 'ifc') || this.byGlobalId.has(p.global_id)) return;
+    this.byGlobalId.set(p.global_id, { id: typeof doc.id === 'string' ? doc.id : id, dir, doc, file: typeof p.file === 'string' ? p.file : null });
+  }
+
+  async of(e, dir = null, id = null) {
+    const gid = _text(e?.attrs?.[0]);
+    if (!gid || !GLOBAL_ID.test(gid)) return null;
+    if (!this.byGlobalId.has(gid) && dir && id) {
+      try { const doc = await this.adapter.readJson(`${dir}/${id}.json`); if (doc?.provenance?.global_id === gid) this._add(dir, id, doc); } catch { /* not there */ }
+    }
+    return this.byGlobalId.get(gid) ?? null;
+  }
+}
+
+/**
+ * Every write of an import goes through `adapter` (#327): a file the bundle already holds is never replaced unless the
+ * import wrote it itself or `allow`ed it (model.json and ifc/mapping.json, which the importer merges, and a kept group
+ * taking new children). A refused write of different content adds a warning; the importer picks free ids first, so
+ * this is the last line of defence, not the way ids are chosen.
+ */
+class WriteGuard {
+  constructor(base, warnings) {
+    this.base = base;
+    this.warnings = warnings;
+    this.mine = new Set();
+    this.allowed = new Set(['model.json', 'ifc/mapping.json']);
+    const adapter = { readJson: (p) => base.readJson(p), writeJson: (p, d) => this._write(p, d) };
+    for (const k of ['writeRaw', 'readRaw', 'listDir', 'deleteFile']) if (typeof base[k] === 'function') adapter[k] = base[k].bind(base);
+    if (base.type !== undefined) adapter.type = base.type;
+    this.adapter = adapter;
+  }
+
+  allow(path) { this.allowed.add(path); }
+
+  async _write(path, data) {
+    if (!this.mine.has(path) && !this.allowed.has(path)) {
+      let have;
+      try { have = await this.base.readJson(path); } catch { /* free */ }
+      if (have !== undefined) {
+        if (JSON.stringify(have) !== JSON.stringify(data)) this.warnings.push(`${path} is already in the bundle; the import kept it and did not write its own`);
+        return;
+      }
+    }
+    this.mine.add(path);
+    await this.base.writeJson(path, data);
+  }
 }
 
 function _makeId()    { return Math.random().toString(36).slice(2, 10); }
