@@ -70,7 +70,9 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     done = {e.id() for _, _, entities in groups_of_work for e in entities}
     # every other element with a body of its own: footings, stairs, railings, members, plates, furniture... (#298)
     groups_of_work += [(None, None, [e for e in _other_elements(model, done, report)])]
-    used_element_ids, seen = {lv["id"] for lv in storeys.levels} | {DEFAULT_GROUP}, set()
+    used_element_ids, seen = {lv["id"] for lv in storeys.levels} | set(storeys.nodes) | {DEFAULT_GROUP}, set()
+    for node_id, node in storeys.containers().items():   # sites, buildings and facilities are kept (#326)
+        report.imported(node["entity"], "spatial", node_id)
     assemblies = []   # (whole, group id): aggregates with no body of their own, written as groups below (#324)
     free_objects, free_symbols, free_hosts = [], {}, {}   # free-standing objects (#316), their box symbols, IFC id -> object id
     for ifc_type, group_type, entities in groups_of_work:
@@ -141,7 +143,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     georef = read_georeference(model)
     report.georeference = georef is not None
     _write_model(out_dir, elements, junctions, details, grids, storeys.levels, slabs=slabs, groups=groups, openings=openings,
-                 objects=objects, spaces=spaces, georeference=georef,
+                 objects=objects, spaces=spaces, georeference=georef, spatial=storeys, source_file=source_file,
+                 project_name=project.Name if project is not None and project.Name else None,
                  storey_classifications=storeys.classifications, site=classif.site_classifications(model),
                  building=classif.building_classifications(model), assembly_groups=assembly_groups,
                  ifc_groups=ifc_groups)
@@ -519,22 +522,53 @@ def _oebf_id(entity):
 
 DEFAULT_GROUP = "storey-imported"   # the storey of elements that are in no IfcBuildingStorey
 
+# The spatial classes kept as hierarchy nodes (#326): node type and id prefix. A storey is a Storey node as well (#299).
+NODE_PREFIX = {"Storey": "storey-", "Building": "building-", "Site": "site-", "Facility": "facility-",
+               "FacilityPart": "facility-part-"}
+CONTAINER_TYPES = ("Site", "Building", "Facility", "FacilityPart")
+
+
+def spatial_kind(entity):
+    """(node type, ifc_type) of a spatial element kept as a hierarchy node, else None. An IfcBuilding whose ObjectType
+    names a facility class (an OEBF IFC4 export) is read back as that class."""
+    if _is_a(entity, "IfcBuildingStorey"):
+        return "Storey", entity.is_a()
+    if _is_a(entity, "IfcBuilding"):
+        object_type = getattr(entity, "ObjectType", None)
+        kind = ifc_attributes.facility_kind(object_type)
+        return (kind, object_type) if kind else ("Building", entity.is_a())
+    if _is_a(entity, "IfcSite"):
+        return "Site", entity.is_a()
+    if _is_a(entity, "IfcFacilityPart"):
+        return "FacilityPart", entity.is_a()
+    if _is_a(entity, "IfcFacility"):
+        return "Facility", entity.is_a()
+    return None
+
+
+def _spatial_name(entity, ifc_type) -> str:
+    return entity.Name or getattr(entity, "LongName", None) or (ifc_type[3:] if ifc_type.startswith("Ifc") else ifc_type)
+
 
 class Storeys:
-    """One storey group per IfcBuildingStorey, with its name and elevation (#299).
+    """The spatial structure of the file (#299, #326): one storey group per IfcBuildingStorey, with its name and
+    elevation, and one hierarchy node per IfcSite, IfcBuilding, IfcFacility and IfcFacilityPart.
 
     `levels` are the storeys an OEBF export recorded in OEBF_Bundle; an IFC storey with the same name and elevation is
-    that level again, so a round trip keeps its ids. `of(entity)` is the group of the storey that contains the entity
-    (through IfcRelContainedInSpatialStructure, a space or other spatial element under the storey, or the whole it is a
-    part of); an entity in no storey is in `default`: the first recorded level, else DEFAULT_GROUP."""
+    that level again, so a round trip keeps its ids. `of(entity)` is the id of the nearest kept node above the entity
+    (through IfcRelContainedInSpatialStructure, a space or other spatial element, or the whole it is a part of): a
+    storey group, or a container node (site, building, facility); an entity under no node is in `default`: the first
+    recorded level, else DEFAULT_GROUP. `storey_of(entity)` is the same for a space, which must be on a storey."""
 
     def __init__(self, model, levels=()):
         self.levels = [{"id": lv["id"], "name": lv.get("name") or lv["id"], "elevation": float(lv["elevation"])}
                        for lv in levels if isinstance(lv, dict) and isinstance(lv.get("id"), str) and _SLUG.match(lv["id"])
                        and isinstance(lv.get("elevation"), (int, float))]
         self.default = self.levels[0]["id"] if self.levels else DEFAULT_GROUP
-        self._group = {}   # IFC storey entity id -> group id
+        self._group = {}   # IFC spatial entity id -> node id (storey or container)
         self.classifications = {}   # group id -> the storey's classification items (#322)
+        self.nodes = {}    # node id -> {type, id, name, ifc_type, global_id, entity, parent (node id or None)}
+        self.project = None
         used, matched = {lv["id"] for lv in self.levels} | {DEFAULT_GROUP}, set()
         for storey in model.by_type("IfcBuildingStorey"):
             name = storey.Name or getattr(storey, "LongName", None) or "Storey"
@@ -546,9 +580,57 @@ class Storeys:
                 self.levels.append(level)
             matched.add(level["id"])
             self._group[storey.id()] = level["id"]
+            self.nodes[level["id"]] = {"type": "Storey", "id": level["id"], "name": name, "ifc_type": storey.is_a(),
+                                       "global_id": storey.GlobalId, "entity": storey}
             items = classif.storey_classifications(storey)
             if items:
                 self.classifications[level["id"]] = items
+        # file order: a walk down IfcRelAggregates from the project, relations by ascending STEP id
+        projects = model.by_type("IfcProject")
+        self.project = projects[0] if projects else None
+        self._order = {}
+        for project in projects:
+            self._visit(project)
+        kept = {}
+        for cls in ("IfcSite", "IfcBuilding", "IfcFacility", "IfcFacilityPart"):
+            try:
+                found = model.by_type(cls)
+            except Exception:   # a class the file's schema does not have
+                found = []
+            for entity in found:
+                kept.setdefault(entity.id(), entity)
+        for entity in sorted(kept.values(), key=self._rank):
+            node_type, ifc_type = spatial_kind(entity)
+            name = _spatial_name(entity, ifc_type)
+            node_id = _fresh(f"{NODE_PREFIX[node_type]}{_slugify(name) or 'unnamed'}", used)
+            self._group[entity.id()] = node_id
+            self.nodes[node_id] = {"type": node_type, "id": node_id, "name": name, "ifc_type": ifc_type,
+                                   "global_id": entity.GlobalId, "entity": entity}
+        for node in self.nodes.values():
+            node["parent"] = self._parent(node["entity"])
+
+    def _visit(self, entity):
+        if entity.id() in self._order:
+            return
+        self._order[entity.id()] = len(self._order)
+        rels = sorted((r for r in getattr(entity, "IsDecomposedBy", None) or () if r.is_a("IfcRelAggregates")),
+                      key=lambda r: r.id())
+        for rel in rels:
+            for child in rel.RelatedObjects or ():
+                self._visit(child)
+
+    def _rank(self, entity):
+        return (self._order.get(entity.id(), len(self._order)), entity.id())
+
+    def _parent(self, entity):
+        """The node id of the nearest kept spatial element the entity is aggregated into, else None (the project)."""
+        node, seen = ifc_element.get_aggregate(entity), {entity.id()}
+        while node is not None and node.id() not in seen:
+            seen.add(node.id())
+            if node.id() in self._group:
+                return self._group[node.id()]
+            node = ifc_element.get_aggregate(node) or _container(node)
+        return None
 
     def of(self, entity) -> str:
         node, seen = entity, set()
@@ -559,12 +641,61 @@ class Storeys:
             node = _container(node) or ifc_element.get_aggregate(node)
         return self.default
 
+    def storey_of(self, entity) -> str:
+        """The storey a space is on: its nearest node when that is a storey, else `default` (#326)."""
+        found = self.of(entity)
+        return found if found not in self.containers() else self.default
+
+    def containers(self) -> dict:
+        """{node id: node} for the sites, buildings and facilities, in file order."""
+        return {nid: n for nid, n in self.nodes.items() if n["type"] in CONTAINER_TYPES}
+
+    def hierarchy(self, project_name, levels, groups) -> dict:
+        """The model.json hierarchy (#326): the kept nodes nested as in the file, node children first (in file
+        order), then the ids of the products each holds. `levels` are the storeys to write (with the default storey
+        when anything fell to it), `groups` maps node ids to the products they hold. A storey with no IFC storey
+        behind it (the default storey, a recorded level) hangs from the project root after the nodes."""
+        level_ids = {lv["id"] for lv in levels}
+        nodes = {nid: n for nid, n in self.nodes.items() if n["type"] != "Storey" or nid in level_ids}
+        out = {}
+        for nid, n in nodes.items():
+            doc = {"type": n["type"], "id": nid, "name": n["name"], "description": n["name"], "ifc_type": n["ifc_type"]}
+            if isinstance(n.get("global_id"), str) and n["global_id"]:
+                doc["global_id"] = n["global_id"]
+            if n["type"] == "Storey":
+                doc["elevation"] = next(lv["elevation"] for lv in levels if lv["id"] == nid)
+            doc["children"] = []
+            out[nid] = doc
+        root = {"type": "Project", "id": "project-root", "description": project_name or "Imported", "children": []}
+        for nid in sorted(nodes, key=lambda i: self._rank(nodes[i]["entity"])):
+            parent = nodes[nid].get("parent")
+            (out[parent]["children"] if parent in out else root["children"]).append(out[nid])
+        for lv in levels:
+            if lv["id"] not in out:
+                out[lv["id"]] = {"type": "Storey", "id": lv["id"], "name": lv.get("name", lv["id"]),
+                                 "description": lv.get("name", lv["id"]), "elevation": lv["elevation"], "children": []}
+                root["children"].append(out[lv["id"]])
+        for nid, doc in out.items():
+            doc["children"].extend(groups.get(nid, []))
+        return root
+
 
 def _container(entity):
     try:
         return ifc_element.get_container(entity)
     except Exception:
         return None
+
+
+def _placement_z(entity) -> float:
+    """Metres: the world height of the entity's placement, else 0."""
+    if getattr(entity, "ObjectPlacement", None) is not None:
+        try:
+            return round(float(ifcopenshell.util.placement.get_local_placement(entity.ObjectPlacement)[2][3])
+                         * rebuild.unit_scale(entity), 6)
+        except Exception:
+            pass
+    return 0.0
 
 
 def _storey_elevation(storey) -> float:
@@ -1201,16 +1332,15 @@ def _write_manifest(out_dir: Path, project_name: str) -> None:
 
 
 def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=(), spaces=(), georeference=None,
-                 storey_classifications=None, site=(), building=(), assembly_groups=(), ifc_groups=()) -> None:
+                 storey_classifications=None, site=(), building=(), assembly_groups=(), ifc_groups=(), spatial=None,
+                 source_file=None, project_name=None) -> None:
     groups = groups or {}
+    containers = spatial.containers() if spatial is not None else {}
     levels = [lv for lv in levels if isinstance(lv, dict) and "id" in lv and isinstance(lv.get("elevation"), (int, float))]
-    if DEFAULT_GROUP in groups or (not levels and (elements or slabs)):
+    held = {gid for gid, ids in groups.items() if gid not in containers}
+    if DEFAULT_GROUP in held or (not levels and not containers and (elements or slabs)):
         levels.append({"id": DEFAULT_GROUP, "name": "Imported", "elevation": 0.0})
     levels.sort(key=lambda lv: lv["elevation"])   # stable: storeys at one height keep the file's order
-    storeys = [
-        {"type": "Storey", "id": lv["id"], "description": lv.get("name", lv["id"]), "elevation": lv["elevation"], "children": list(groups.get(lv["id"], []))}
-        for lv in levels
-    ]
     # each storey is also a storey group, as the editor writes them, listed in order in model.json (#299)
     for lv in levels:
         if _SLUG.match(str(lv["id"])):
@@ -1222,17 +1352,24 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
             if (storey_classifications or {}).get(lv["id"]):
                 group["classifications"] = storey_classifications[lv["id"]]
             (out_dir / "groups" / f"{lv['id']}.json").write_text(json.dumps(group, indent=2))
+    # a site, building or facility that holds products directly is a container group of its own (#326)
+    container_groups = []
+    for node_id, node in containers.items():
+        if not groups.get(node_id):
+            continue
+        group = {"$schema": "oebf://schema/0.1/group", "id": node_id, "type": "Group", "description": node["name"],
+                 "ifc_type": node["ifc_type"], "name": node["name"], "z_m": _placement_z(node["entity"]),
+                 "provenance": _provenance(node["entity"], source_file or "")}
+        (out_dir / "groups" / f"{node_id}.json").write_text(json.dumps(group, indent=2))
+        container_groups.append(node_id)
+    if spatial is not None:
+        hierarchy = spatial.hierarchy(project_name, levels, groups)
+    else:
+        hierarchy = {"type": "Project", "id": "project-root", "description": project_name or "Imported", "children": [
+            {"type": "Storey", "id": lv["id"], "name": lv.get("name", lv["id"]), "description": lv.get("name", lv["id"]),
+             "elevation": lv["elevation"], "children": list(groups.get(lv["id"], []))} for lv in levels]}
     model_data = {
-        "hierarchy": {
-            "type": "Project",
-            "id": "project-root",
-            "description": "Imported",
-            "children": [{
-                "type": "Site", "id": "site-main", "children": [{
-                    "type": "Building", "id": "building-main", "children": storeys,
-                }],
-            }] if storeys else [],
-        },
+        "hierarchy": hierarchy,
         "storeys": [lv["id"] for lv in levels if _SLUG.match(str(lv["id"]))],
         "elements": elements,
         "slabs": list(slabs),
@@ -1250,8 +1387,9 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
         model_data["grids"] = list(grids)
     if georeference is not None:
         model_data["georeference"] = georeference
-    if assembly_groups or ifc_groups:
-        model_data["groups"] = list(assembly_groups) + list(ifc_groups)   # IFC groups after the assemblies (#325)
+    if container_groups or assembly_groups or ifc_groups:
+        # spatial containers (#326), then assemblies (#324), then IFC groups (#325)
+        model_data["groups"] = container_groups + list(assembly_groups) + list(ifc_groups)
     if site:
         model_data["site"] = {"classifications": list(site)}
     if building:
@@ -1361,7 +1499,7 @@ def _import_spaces(model, storeys, out_dir, used, groups, source_file) -> list:
             sx, sy = seed
         name, number = _space_names(entity)
         space_id = _fresh(_oebf_id(entity) or f"space-{_slugify(name) or _slugify(entity.GlobalId or str(uuid.uuid4()))}", used)
-        storey_id = storeys.of(entity)
+        storey_id = storeys.storey_of(entity)   # a space in a site or building goes to the default storey (#326)
         groups.setdefault(storey_id, [])   # the storey is written even when it holds no element
         props = {k: v for k, v in ((_psets(entity).get("OEBF_Properties") or {}).items())
                  if k != "id" and isinstance(v, (str, int, float, bool))}

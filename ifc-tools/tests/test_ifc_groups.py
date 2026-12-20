@@ -106,7 +106,7 @@ def test_report_lists_groups_apart_from_products(case, imported):
     classes = {c["ifc_class"]: c for c in data["classes"]}
     for expected in case["groups"].values():
         assert classes[expected["ifc_type"]]["imported"] == {"group": 1}
-    assert "8 products: 4 imported, 3 folded in, 1 skipped; 3 groups imported" in report.table()
+    assert "8 products: 6 imported, 1 folded in, 1 skipped; 3 groups imported" in report.table()
 
 
 # ----- round trips -----

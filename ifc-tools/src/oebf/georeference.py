@@ -235,7 +235,7 @@ def write_georeference(ifc, georef, body_context, site) -> None:
             warnings.warn("georeference has a map_conversion but no projected_crs; no IfcMapConversion is written")
     elif crs_in:
         warnings.warn("georeference has a projected_crs but no map_conversion; nothing is written for it")
-    s = georef.get("site") or {}
+    s = (georef.get("site") or {}) if site is not None else {}   # no IfcSite (#326): the conversion only
     if s.get("latitude_deg") is not None:
         site.RefLatitude = degrees_to_angle(float(s["latitude_deg"]))
     if s.get("longitude_deg") is not None:

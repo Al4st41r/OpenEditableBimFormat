@@ -16,6 +16,7 @@ import { deriveSpaceBoundary } from '../spaces/spaceBoundary.js';
 import { isBoundingWall, wallFaceOffsets } from '../spaces/bundleSpaces.js';
 import { checkRules } from './aiRules.js';
 import { checkMemberOverlaps } from './aiMemberOverlaps.js';
+import { CONTAINER_TYPES, isContainerIfcType } from '../ifc/ifcSpatial.js';
 
 export { isError, formatProblem, pointerToken };
 
@@ -125,6 +126,15 @@ function storeyIds(node) {
   if (isObj(node)) {
     if (node.type === 'Storey' && 'id' in node) out.add(node.id);
     for (const child of node.children ?? []) for (const id of storeyIds(child)) out.add(id);
+  }
+  return out;
+}
+
+/** Ids of the hierarchy's spatial containers (#326): nodes of type Site, Building, Facility or FacilityPart. */
+function containerIds(node, out = new Set()) {
+  if (isObj(node)) {
+    if (CONTAINER_TYPES.includes(node.type) && 'id' in node) out.add(node.id);
+    for (const child of node.children ?? []) containerIds(child, out);
   }
   return out;
 }
@@ -424,9 +434,13 @@ export async function validateBundle(reader, { rules = true } = {}) {
     }
     if (o.opening_id && !has(entities.openings, o.opening_id)) add('opening-missing', rel, `opening "${o.opening_id}" does not exist`, '/opening_id');
   }
+  // a group's parent may be a storey or a spatial container: a site, building or facility (#326)
+  const containers = containerIds(model.hierarchy);
+  for (const [gid, g] of Object.entries(entities.groups)) if (isObj(g) && isContainerIfcType(g.ifc_type)) containers.add(gid);
   for (const [gid, g] of Object.entries(entities.groups)) {
-    if (g.parent_group_id !== undefined && g.parent_group_id !== null && !storeys.has(g.parent_group_id)) {
-      add('storey-missing', `groups/${gid}.json`, `parent group "${py(g.parent_group_id)}" is not a storey in model.json or a storey group`, '/parent_group_id');
+    const parent = g.parent_group_id;
+    if (parent !== undefined && parent !== null && !storeys.has(parent) && !containers.has(parent)) {
+      add('storey-missing', `groups/${gid}.json`, `parent group "${py(parent)}" is not a storey or a site, building or facility in model.json`, '/parent_group_id');
     }
     (g.children ?? []).forEach((child, ci) => {
       // a zone lists spaces, a system may list openings (#325)

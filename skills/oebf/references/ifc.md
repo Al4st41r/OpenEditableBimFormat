@@ -52,8 +52,12 @@ set, a constituent set without fractions or a material list, which give their ma
 material) gets a one-layer profile of its thickness. Anything the IFC does not hold falls
 back to a placeholder profile and material. Each `IfcBuildingStorey` becomes a storey `Group`
 (`storey-<name>`, with its name and elevation `z_m`, listed in order in `model.json` `storeys`), and
-each element takes the storey that contains it as `parent_group_id`; the CLI puts elements in no storey
-in `storey-imported`, the editor leaves their `parent_group_id` empty. With the CLI, a storey an OEBF export
+each element takes the storey that contains it as `parent_group_id`. Each `IfcSite`, `IfcBuilding`,
+`IfcFacility` and `IfcFacilityPart` (eg `IfcBridge`, `IfcRoadPart`) becomes a node of `model.json`
+`hierarchy` (`site-<name>`, `building-<name>`, `facility-<name>`, `facility-part-<name>`, with `name`,
+`ifc_type` and `global_id`), nested as in the file. An element contained directly in a site, building or
+facility takes that node's id as `parent_group_id`, and a container `Group` of the same id is written; an
+element under no spatial element goes to `storey-imported`. With the CLI, a storey an OEBF export
 recorded keeps its id,
 and a slab with a polyline outline becomes a `Slab` with a closed boundary path.
 An `IfcOpeningElement` that voids an imported wall becomes an `Opening` (position, width, height and

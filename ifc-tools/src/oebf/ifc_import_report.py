@@ -2,7 +2,8 @@
 reason. Every IfcProduct in the file gets exactly one outcome, so the summary per class accounts for all of them.
 
 Outcomes:
-- imported: written as an OEBF element, slab, object, opening or space (`as` names which).
+- imported: written as an OEBF element, slab, object, opening or space, or a site, building or facility kept as a
+  hierarchy node (`as: "spatial"`, #326) (`as` names which).
 - folded: not written itself, but held by what was: a storey, a stair whose flights were imported, a wall's parts.
 - skipped: not imported; `reason` says why, and a warning is printed.
 
@@ -29,13 +30,11 @@ SKIPPED_CLASSES = (
     ("IfcProjectionElement", "projections are not imported; only openings cut a host"),
 )
 
-# Spatial structure: folded into the bundle's hierarchy rather than imported as entities of their own.
+# Spatial structure folded into the bundle's hierarchy rather than imported as entities of their own. Sites, buildings,
+# facilities and facility parts are hierarchy nodes of their own (#326), reported as imported `as: "spatial"` by the
+# importer, so they never reach this list.
 FOLDED_CLASSES = (
     ("IfcBuildingStorey", "a storey group of its own (#299)"),
-    ("IfcBuilding", "the bundle's building"),
-    ("IfcSite", "the bundle's building"),
-    ("IfcFacility", "the bundle's building"),
-    ("IfcFacilityPart", "the bundle's building"),
     ("IfcSpatialStructureElement", "the bundle's building"),
 )
 
@@ -102,8 +101,8 @@ class ImportReport:
         return entity.id() in self._outcomes
 
     def imported(self, entity, kind: str, oebf_id: str, members=None) -> None:
-        """`kind` is element, slab, object, opening, space or group. `members` is (found, kept) for an IFC group or
-        system (#325), which is listed apart from the products."""
+        """`kind` is element, slab, object, opening, space, group or spatial (a hierarchy node, #326). `members` is
+        (found, kept) for an IFC group or system (#325), which is listed apart from the products."""
         if _is_a(entity, "IfcGroup"):
             found, kept = members or (0, 0)
             self._groups[entity.id()] = {

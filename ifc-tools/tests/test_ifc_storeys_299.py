@@ -39,17 +39,31 @@ def _json(path):
     return json.loads(path.read_text())
 
 
+def nodes_of(model):
+    """Every node of the model.json hierarchy below the project, in hierarchy order (#326)."""
+    out = []
+
+    def walk(node):
+        for child in node.get("children", []):
+            if isinstance(child, dict):
+                out.append(child)
+                walk(child)
+
+    walk(model["hierarchy"])
+    return out
+
+
 def storeys_of(out):
     """[(id, name, elevation, [entity ids])] in model.json order, from the storey group files and the hierarchy."""
     model = _json(out / "model.json")
-    building = model["hierarchy"]["children"][0]["children"][0]
-    children = {s["id"]: s["children"] for s in building["children"]}
+    nodes = {n["id"]: n for n in nodes_of(model) if n["type"] == "Storey"}
+    children = {sid: [c for c in n["children"] if isinstance(c, str)] for sid, n in nodes.items()}
     rows = []
     for sid in model["storeys"]:
         g = _json(out / "groups" / f"{sid}.json")
         assert g["ifc_type"] == "IfcBuildingStorey" and g["type"] == "Group" and g["id"] == sid
         rows.append((sid, g["name"], g["z_m"], children[sid]))
-    assert [s["id"] for s in building["children"]] == model["storeys"]
+    assert sorted(nodes) == sorted(model["storeys"])
     return rows
 
 
@@ -62,9 +76,11 @@ def parent_of(out, entity_id):
 
 
 def check_parents(out):
-    """Every element and slab is listed under the storey its parent_group_id names."""
+    """Every element and slab is listed under the node (storey, or site, building or facility, #326) its
+    parent_group_id names."""
     model = _json(out / "model.json")
-    held = {e: sid for sid, _, _, ids in storeys_of(out) for e in ids}
+    storeys_of(out)
+    held = {c: n["id"] for n in nodes_of(model) for c in n["children"] if isinstance(c, str)}
     for entity_id in model["elements"] + model["slabs"]:
         assert held.get(entity_id) == parent_of(out, entity_id), entity_id
 
@@ -76,17 +92,17 @@ def test_buildingsmart_storey_survives_with_name_and_elevation(ifc_path, tmp_pat
     out = tmp_path / "out.oebf"
     import_ifc(ifc_path, out)
     model = _json(out / "model.json")
-    # Project > Site > Building > Storey
+    # Project > Site (> Site) > Building > Storey; the nesting itself is checked in test_ifc_spatial_326.py
     chain, node = [], model["hierarchy"]
     while isinstance(node, dict):
         chain.append(node["type"])
         node = next((c for c in node.get("children", []) if isinstance(c, dict)), None)
-    assert chain == ["Project", "Site", "Building", "Storey"]
+    assert chain[0] == "Project" and chain[1] == "Site" and chain[-2:] == ["Building", "Storey"]
     rows = {sid: (name, z, ids) for sid, name, z, ids in storeys_of(out)}
     assert rows["storey-00-groundfloor"][:2] == ("00 groundfloor", 0.0)
-    # what the storey contains is in its group; what the file places in the IfcSite itself (the roof, the
-    # geo-reference proxies) is in no storey and goes to the default group
-    assert set(rows) <= {"storey-00-groundfloor", DEFAULT_GROUP}
+    # what the storey contains is in its group; what the file places in an IfcSite itself (the roof, the
+    # geo-reference proxies) is in that site's container group (#326), not the default storey
+    assert set(rows) == {"storey-00-groundfloor"}
     ifc = ifcopenshell.open(str(ifc_path))
     for entity_id in model["elements"] + model["slabs"]:
         doc = next(_json(out / f / f"{entity_id}.json") for f in ("elements", "slabs") if (out / f / f"{entity_id}.json").exists())

@@ -37,11 +37,12 @@ def _gid(doc):
 
 def _groups(out):
     """GlobalId -> {doc, children (GlobalIds), storey name} of the assembly groups of a bundle (not the storey groups,
-    nor the IFC groups and systems of #325)."""
+    nor the IFC groups and systems of #325, nor the container groups of sites and buildings of #326)."""
     docs = _docs(out)
     result = {}
     for folder, doc in docs.values():
-        if folder != "groups" or doc.get("ifc_type") == "IfcBuildingStorey" or is_group_class(doc.get("ifc_type")):
+        if folder != "groups" or doc.get("ifc_type") in ("IfcBuildingStorey", "IfcSite", "IfcBuilding") \
+                or is_group_class(doc.get("ifc_type")):
             continue
         result[_gid(doc)] = {
             "doc": doc,

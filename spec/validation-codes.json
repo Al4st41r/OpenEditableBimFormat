@@ -50,7 +50,7 @@
     "location-axis":           { "severity": "error",   "hint": "Use axis ids from the grid's axes." },
     "location-parallel":       { "severity": "error",   "hint": "Name one axis that runs north-south (direction y) and one that runs east-west (direction x)." },
     "location-level":          { "severity": "error",   "hint": "Use the id of a storey in model.json's hierarchy, or of a group with ifc_type IfcBuildingStorey." },
-    "storey-missing":          { "severity": "error",   "hint": "Set storey_id to the id of a storey in model.json's hierarchy, or of a group with ifc_type IfcBuildingStorey." },
+    "storey-missing":          { "severity": "error",   "hint": "Set storey_id to the id of a storey in model.json's hierarchy, or of a group with ifc_type IfcBuildingStorey. A group's parent_group_id may also be a site, building or facility of the hierarchy." },
     "space-not-enclosed":      { "severity": "warning", "hint": "Close the room with walls on the space's storey (a gap of more than 10 mm leaves it open), or move the seed into a room the walls enclose." },
     "space-seed-in-wall":      { "severity": "warning", "hint": "Move the seed off the wall into the room it names." },
     "opening-too-wide":        { "severity": "error",   "tier": "rules", "hint": "Make width_m no more than the length of the host element's path, or host the opening in a longer wall." },

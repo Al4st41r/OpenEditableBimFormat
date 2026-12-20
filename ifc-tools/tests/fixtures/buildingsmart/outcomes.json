@@ -3,9 +3,11 @@
   "files": {
     "ifc2x3-Building-Architecture.ifc": {
       "IfcBuilding": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -46,9 +48,11 @@
         "skipped": 0
       },
       "IfcSite": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -91,9 +95,11 @@
     },
     "ifc2x3-Building-Hvac.ifc": {
       "IfcBuilding": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -134,9 +140,11 @@
         "skipped": 0
       },
       "IfcSite": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -161,9 +169,11 @@
         "skipped": 0
       },
       "IfcBuilding": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -202,9 +212,11 @@
         "skipped": 0
       },
       "IfcSite": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -220,9 +232,11 @@
     },
     "ifc4-Building-Architecture.ifc": {
       "IfcBuilding": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -270,9 +284,11 @@
         "skipped": 0
       },
       "IfcSite": {
-        "folded": 2,
+        "folded": 0,
         "found": 2,
-        "imported": {},
+        "imported": {
+          "spatial": 2
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -333,9 +349,11 @@
         "skipped": 0
       },
       "IfcBuilding": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -383,9 +401,11 @@
         "skipped": 0
       },
       "IfcSite": {
-        "folded": 2,
+        "folded": 0,
         "found": 2,
-        "imported": {},
+        "imported": {
+          "spatial": 2
+        },
         "reasons": {},
         "skipped": 0
       }
@@ -401,9 +421,11 @@
         "skipped": 0
       },
       "IfcBuilding": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -460,9 +482,11 @@
         "skipped": 0
       },
       "IfcSite": {
-        "folded": 2,
+        "folded": 0,
         "found": 2,
-        "imported": {},
+        "imported": {
+          "spatial": 2
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -478,9 +502,11 @@
     },
     "ifc4x3-Building-Architecture.ifc": {
       "IfcBuilding": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -537,9 +563,11 @@
         "skipped": 0
       },
       "IfcSite": {
-        "folded": 2,
+        "folded": 0,
         "found": 2,
-        "imported": {},
+        "imported": {
+          "spatial": 2
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -600,9 +628,11 @@
         "skipped": 0
       },
       "IfcBuilding": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -650,9 +680,11 @@
         "skipped": 0
       },
       "IfcSite": {
-        "folded": 2,
+        "folded": 0,
         "found": 2,
-        "imported": {},
+        "imported": {
+          "spatial": 2
+        },
         "reasons": {},
         "skipped": 0
       }
@@ -668,9 +700,11 @@
         "skipped": 0
       },
       "IfcBuilding": {
-        "folded": 1,
+        "folded": 0,
         "found": 1,
-        "imported": {},
+        "imported": {
+          "spatial": 1
+        },
         "reasons": {},
         "skipped": 0
       },
@@ -727,9 +761,11 @@
         "skipped": 0
       },
       "IfcSite": {
-        "folded": 2,
+        "folded": 0,
         "found": 2,
-        "imported": {},
+        "imported": {
+          "spatial": 2
+        },
         "reasons": {},
         "skipped": 0
       },

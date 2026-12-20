@@ -22,6 +22,7 @@ from oebf.validate import validate_bundle
 
 from test_ifc_import_gaps import _extrusion, _product, _rect
 from test_ifc_import_shapes import _file
+from test_ifc_storeys_299 import nodes_of
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 BSMART = sorted((FIXTURES / "buildingsmart").glob("*.ifc"))
@@ -79,24 +80,33 @@ def check_complete(ifc_path, report, out):
         assert totals[key] == sum(1 for e in entries.values() if e["outcome"] == key)
 
     imported = [e for e in entries.values() if e["outcome"] == "imported"]
+    # sites, buildings and facilities are hierarchy nodes (#326); one that holds products has a container group
+    spatial = {e["global_id"] for e in imported if e["as"] == "spatial"}
     ids = [(e["as"], e["id"]) for e in imported]
     assert len(set(ids)) == len(ids), "two imported products share an OEBF id"
     for kind, folder in KIND_FOLDER.items():
         files = list((out / folder).glob("*.json")) if (out / folder).exists() else []
         gids = [json.loads(f.read_text()).get("provenance", {}).get("global_id") for f in files]
-        gids = [g for g in gids if g]
+        gids = [g for g in gids if g and g not in spatial]
         wanted = {e["global_id"] for e in imported + report["groups"] if e["as"] == kind}
         # one file per imported product: a product read twice (IfcWall also lists each IfcWallStandardCase) would
         # write a second file under `<id>-2`
         assert set(gids) == wanted, kind
         assert len(gids) == len(wanted), kind
 
+    nodes = {n["id"]: n for n in nodes_of(json.loads((out / "model.json").read_text()))}
     for entry in entries.values():
         if entry["outcome"] == "skipped":
             assert entry["reason"].strip(), f"{entry['ifc_class']} skipped with no reason"
             assert entry["reason"] != FALLBACK, f"{entry['ifc_class']} {entry['name']} dropped with no specific reason"
         elif entry["outcome"] == "folded":
             assert entry["into"]
+        elif entry["as"] == "spatial":
+            node = nodes[entry["id"]]
+            assert node["global_id"] == entry["global_id"] and node["ifc_type"] == entry["ifc_class"]
+            group = out / "groups" / f"{entry['id']}.json"
+            if group.exists():
+                assert json.loads(group.read_text())["provenance"]["global_id"] == entry["global_id"]
         else:
             doc_path = out / KIND_FOLDER[entry["as"]] / f"{entry['id']}.json"
             assert doc_path.exists(), doc_path
@@ -180,7 +190,7 @@ def test_cli_json_matches_the_report(tmp_path):
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["output"] == str(out)
-    assert data["totals"] == {"found": 20, "imported": 14, "folded": 4, "skipped": 2, "groups": 1}
+    assert data["totals"] == {"found": 20, "imported": 17, "folded": 1, "skipped": 2, "groups": 1}
     assert len(data["products"]) == 20
     assert "Warning: skipped IfcSpatialZone" in result.stderr   # warnings stay off stdout so the JSON parses
     expected, _ = run_import(src, tmp_path / "again")
@@ -192,7 +202,7 @@ def test_cli_table_and_warnings(tmp_path):
     result = CliRunner().invoke(cli, ["ifc-import", str(src), "-o", str(tmp_path / "t.oebf")])
     assert result.exit_code == 0, result.output
     assert "IFC class" in result.stdout
-    assert "20 products: 14 imported, 4 folded in, 2 skipped; 1 group imported" in result.stdout
+    assert "20 products: 17 imported, 1 folded in, 2 skipped; 1 group imported" in result.stdout
     assert not [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpace ")]
     zone_warnings = [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpatialZone ")]
     assert len(zone_warnings) == 1 and all("#300" in line for line in zone_warnings)
@@ -258,8 +268,10 @@ def test_local_sample_report_is_complete(ifc_path, tmp_path):
     classes = check_complete(ifc_path, report, out)
     check_valid(out)
     if ifc_path.stem.startswith("Ifc2x3_Duplex"):
-        # the 10 voids in kitchen cabinets and worktops are folded into their free-standing objects (#316)
-        assert report["totals"] == {"found": 295, "imported": 279, "folded": 16, "skipped": 0, "groups": 0}
+        # the 10 voids in kitchen cabinets and worktops are folded into their free-standing objects (#316); the site
+        # and the building are hierarchy nodes (#326), the four storeys folded into their storey groups
+        assert report["totals"] == {"found": 295, "imported": 281, "folded": 14, "skipped": 0, "groups": 0}
+        assert classes["IfcSite"]["imported"] == {"spatial": 1} and classes["IfcBuilding"]["imported"] == {"spatial": 1}
         assert classes["IfcStairFlight"]["imported"] == {"object": 2}   # free-standing (#316)
         assert classes["IfcStair"]["imported"] == {"group": 2}   # assemblies of flights (#324)
         assert classes["IfcMember"]["imported"] == {"element": 4}

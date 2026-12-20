@@ -29,72 +29,72 @@ The tests are in `ifc-tools/tests/test_ifc_import_report_298.py`.
 From the buildingSMART IFC import certification minimal test set:
 
 - "Object type, occurrence and their properties ... Check that each object retains its original unique identifier (GUID) from the IFC source file." Met for the GUID: every imported entity carries `provenance.global_id` and `provenance.ifc_class`. The tests check this for every imported product.
-- "Spatial breakdown": "Confirm the correct hierarchy for spatial containers (for example, in the Simple-Scene example data: Project > Site > Building > Storey)." Met: the storey survives with its name and elevation as a storey group under Project > Site > Building, and holds the elements it contains. Products these files place directly in the IfcSite (the roof, the geo-reference proxies) go in the default storey `storey-imported`. Tests: `test_ifc_storeys_299.py`.
+- "Spatial breakdown": "Confirm the correct hierarchy for spatial containers (for example, in the Simple-Scene example data: Project > Site > Building > Storey)." Met in full (#326): every IfcSite, IfcBuilding, IfcFacility and IfcFacilityPart is kept as a node of the `model.json` hierarchy with its name, IFC class and GlobalId, nested as in the file (here Project > Site "environment - site" > Site "house - site" > Building "Single-family house" > Storey "00 groundfloor"; the IFC2X3 files have no house site). The storey survives with its name and elevation as a storey group and holds the elements it contains. Products these files place directly in a site (the roof, the geo-reference proxies) go in that site's container group, not the default storey `storey-imported`. Both exporters write the nodes back with their names and GlobalIds. Tests: `test_ifc_storeys_299.py` and `test_ifc_spatial_326.py`.
 - "Spaces: Ensure spatial elements like IfcSpace are imported and correctly placed in the model structure." Met for IfcSpace (#302): each becomes a Space on the storey that aggregates it, with its name, number and a seed point inside its footprint; its boundary is derived from the walls, not stored. IfcSpatialZone is still reported as skipped (#300).
 - "Colours": Met from the surface styles. The files carry them on the products' body items, not on the materials. A material takes the colour of its own IfcMaterialDefinitionRepresentation if it has one, else the colour most of the products that use it are drawn in (a product with no material of its own uses its type's; a body coloured through a mapped item, a clipping's first operand or its type's representation map counts). A transparent style gives the material an `opacity`. A conflict is listed in the import report (`material_colours`, and a warning line); a material with no colour stays `#888888`. Each file gets at least five distinct colours. Rule: `ifc-tools/src/oebf/ifc_colours.py`; tests: `test_ifc_import_colours.py`.
 - "Models import" and "General visual geometry check": Partial. Products are now imported rather than dropped, but many become a box of their plan bounding box. Stairs, ramps, railings and furniture become free-standing Objects (#316): a box Symbol of their size, placed and turned as the product is.
 
 ## What each class became on import
 
-Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded" means the product has no body of its own and is held by what was imported (or by the bundle's spatial structure).
+Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded" means the product has no body of its own and is held by what was imported (or by the bundle's spatial structure): here only the storey, which becomes a storey group (#299). "Spatial node" means a site or building kept as a node of the `model.json` hierarchy (#326). "Group" for IfcRoof means an assembly kept as a group of its parts (#324). IFC groups and systems such as IfcZone are not products; they are counted apart (#325).
 
 ### ifc2x3-Building-Architecture.ifc
 
-19 products: 14 imported, 4 folded, 1 skipped.
+19 products: 17 imported, 1 folded, 1 skipped; 1 group (not products) imported.
 
 | IFC class | Found | Result |
 |---|---|---|
-| IfcBuilding | 1 | 1 folded: the bundle's building |
+| IfcBuilding | 1 | 1 spatial node |
 | IfcBuildingElementProxy | 5 | 4 element, 1 skipped (it has no body shape) |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcFurnishingElement | 1 | 1 object |
-| IfcRoof | 1 | 1 folded: its 2 parts |
-| IfcSite | 1 | 1 folded: the bundle's building |
+| IfcRoof | 1 | 1 group |
+| IfcSite | 1 | 1 spatial node |
 | IfcSlab | 3 | 3 element |
 | IfcSpace | 2 | 2 space |
 | IfcWall | 4 | 4 element |
 
 ### ifc2x3-Building-Hvac.ifc
 
-9 products: 5 imported, 3 folded, 1 skipped.
+9 products: 7 imported, 1 folded, 1 skipped; 1 group (not products) imported.
 
 | IFC class | Found | Result |
 |---|---|---|
-| IfcBuilding | 1 | 1 folded: the bundle's building |
+| IfcBuilding | 1 | 1 spatial node |
 | IfcBuildingElementProxy | 3 | 2 element, 1 skipped (it has no body shape) |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcFlowSegment | 1 | 1 element |
 | IfcFlowTerminal | 2 | 2 element |
-| IfcSite | 1 | 1 folded: the bundle's building |
+| IfcSite | 1 | 1 spatial node |
 
 ### ifc2x3-Building-Structural.ifc
 
-20 products: 16 imported, 4 folded, 0 skipped.
+20 products: 19 imported, 1 folded, 0 skipped.
 
 | IFC class | Found | Result |
 |---|---|---|
 | IfcBeam | 6 | 6 element |
-| IfcBuilding | 1 | 1 folded: the bundle's building |
+| IfcBuilding | 1 | 1 spatial node |
 | IfcBuildingElementProxy | 5 | 5 element |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcFooting | 1 | 1 element |
-| IfcRoof | 1 | 1 folded: its 8 parts |
-| IfcSite | 1 | 1 folded: the bundle's building |
+| IfcRoof | 1 | 1 group |
+| IfcSite | 1 | 1 spatial node |
 | IfcWall | 4 | 4 element |
 
 ### ifc4-Building-Architecture.ifc
 
-20 products: 13 imported, 5 folded, 2 skipped.
+20 products: 17 imported, 1 folded, 2 skipped; 1 group (not products) imported.
 
 | IFC class | Found | Result |
 |---|---|---|
-| IfcBuilding | 1 | 1 folded: the bundle's building |
+| IfcBuilding | 1 | 1 spatial node |
 | IfcBuildingElementProxy | 3 | 3 element |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
 | IfcFurniture | 1 | 1 object |
-| IfcRoof | 1 | 1 folded: its 2 parts |
-| IfcSite | 2 | 2 folded: the bundle's building |
+| IfcRoof | 1 | 1 group |
+| IfcSite | 2 | 2 spatial node |
 | IfcSlab | 3 | 3 element |
 | IfcSpace | 2 | 2 space |
 | IfcSpatialZone | 1 | 1 skipped (OEBF has no zone entity yet (#300); spaces are imported (#302)) |
@@ -102,49 +102,49 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 
 ### ifc4-Building-Hvac.ifc
 
-10 products: 5 imported, 4 folded, 1 skipped.
+10 products: 8 imported, 1 folded, 1 skipped; 1 group (not products) imported.
 
 | IFC class | Found | Result |
 |---|---|---|
 | IfcAirTerminal | 2 | 2 element |
-| IfcBuilding | 1 | 1 folded: the bundle's building |
+| IfcBuilding | 1 | 1 spatial node |
 | IfcBuildingElementProxy | 2 | 2 element |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
 | IfcDuctSegment | 1 | 1 element |
-| IfcSite | 2 | 2 folded: the bundle's building |
+| IfcSite | 2 | 2 spatial node |
 
 ### ifc4-Building-Structural.ifc
 
-21 products: 16 imported, 5 folded, 0 skipped.
+21 products: 20 imported, 1 folded, 0 skipped.
 
 | IFC class | Found | Result |
 |---|---|---|
 | IfcBeam | 6 | 6 element |
-| IfcBuilding | 1 | 1 folded: the bundle's building |
+| IfcBuilding | 1 | 1 spatial node |
 | IfcBuildingElementProxy | 2 | 2 element |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 element |
 | IfcDiscreteAccessory | 2 | 2 element |
 | IfcFooting | 1 | 1 element |
-| IfcRoof | 1 | 1 folded: its 8 parts |
-| IfcSite | 2 | 2 folded: the bundle's building |
+| IfcRoof | 1 | 1 group |
+| IfcSite | 2 | 2 spatial node |
 | IfcWall | 4 | 4 element |
 
 ### ifc4x3-Building-Architecture.ifc
 
-20 products: 13 imported, 5 folded, 2 skipped.
+20 products: 17 imported, 1 folded, 2 skipped; 1 group (not products) imported.
 
 | IFC class | Found | Result |
 |---|---|---|
-| IfcBuilding | 1 | 1 folded: the bundle's building |
+| IfcBuilding | 1 | 1 spatial node |
 | IfcBuildingElementProxy | 2 | 2 element |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
 | IfcEarthworksFill | 1 | 1 element |
 | IfcFurniture | 1 | 1 object |
-| IfcRoof | 1 | 1 folded: its 2 parts |
-| IfcSite | 2 | 2 folded: the bundle's building |
+| IfcRoof | 1 | 1 group |
+| IfcSite | 2 | 2 spatial node |
 | IfcSlab | 3 | 3 element |
 | IfcSpace | 2 | 2 space |
 | IfcSpatialZone | 1 | 1 skipped (OEBF has no zone entity yet (#300); spaces are imported (#302)) |
@@ -152,33 +152,33 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 
 ### ifc4x3-Building-Hvac.ifc
 
-10 products: 5 imported, 4 folded, 1 skipped.
+10 products: 8 imported, 1 folded, 1 skipped; 1 group (not products) imported.
 
 | IFC class | Found | Result |
 |---|---|---|
 | IfcAirTerminal | 2 | 2 element |
-| IfcBuilding | 1 | 1 folded: the bundle's building |
+| IfcBuilding | 1 | 1 spatial node |
 | IfcBuildingElementProxy | 2 | 2 element |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 skipped (it has no body shape) |
 | IfcDuctSegment | 1 | 1 element |
-| IfcSite | 2 | 2 folded: the bundle's building |
+| IfcSite | 2 | 2 spatial node |
 
 ### ifc4x3-Building-Structural.ifc
 
-21 products: 16 imported, 5 folded, 0 skipped.
+21 products: 20 imported, 1 folded, 0 skipped.
 
 | IFC class | Found | Result |
 |---|---|---|
 | IfcBeam | 6 | 6 element |
-| IfcBuilding | 1 | 1 folded: the bundle's building |
+| IfcBuilding | 1 | 1 spatial node |
 | IfcBuildingElementProxy | 2 | 2 element |
 | IfcBuildingStorey | 1 | 1 folded: a storey group of its own (#299) |
 | IfcChimney | 1 | 1 element |
 | IfcDiscreteAccessory | 2 | 2 element |
 | IfcFooting | 1 | 1 element |
-| IfcRoof | 1 | 1 folded: its 8 parts |
-| IfcSite | 2 | 2 folded: the bundle's building |
+| IfcRoof | 1 | 1 group |
+| IfcSite | 2 | 2 spatial node |
 | IfcWall | 4 | 4 element |
 
 ## Shared outcome fixture

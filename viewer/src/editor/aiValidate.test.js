@@ -415,7 +415,7 @@ describe('spaces (#302)', () => {
     expect(problems.find(x => x.code === 'missing-file' && x.path === 'model.json')).toMatchObject({
       pointer: '/groups/0', message: 'groups lists "group-ghost" but groups/group-ghost.json does not exist' });
     expect(problems.find(x => x.code === 'storey-missing' && x.path === G)).toMatchObject({
-      pointer: '/parent_group_id', severity: 'error', message: 'parent group "storey-ghost" is not a storey in model.json or a storey group' });
+      pointer: '/parent_group_id', severity: 'error', message: 'parent group "storey-ghost" is not a storey or a site, building or facility in model.json' });
     const ok = await validateBundle(editedBundle(map => setJson(map, G, { ...readMap(map, G), parent_group_id: 'storey-gf' })));
     expect(ok.filter(x => x.path === G && x.code === 'storey-missing')).toEqual([]);
   });

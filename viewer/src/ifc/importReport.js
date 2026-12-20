@@ -24,13 +24,13 @@ export const SKIPPED_CLASSES = [
   ['IfcProjectionElement', 'projections are not imported; only openings cut a host'],
 ];
 
-/** Spatial structure, folded into the bundle's hierarchy (FOLDED_CLASSES in ifc_import_report.py). */
+/**
+ * Spatial structure, folded into the bundle's hierarchy (FOLDED_CLASSES in ifc_import_report.py). Sites, buildings,
+ * facilities and facility parts are hierarchy nodes of their own (#326): the importer reports each as imported,
+ * `as: 'spatial'`, with its node id.
+ */
 export const FOLDED_CLASSES = [
   ['IfcBuildingStorey', 'a storey group of its own (#299)'],
-  ['IfcBuilding', "the bundle's building"],
-  ['IfcSite', "the bundle's building"],
-  ['IfcFacility', "the bundle's building"],
-  ['IfcFacilityPart', "the bundle's building"],
   ['IfcSpatialStructureElement', "the bundle's building"],
 ];
 
@@ -92,7 +92,7 @@ export class ImportReport {
 
   has(e) { return this._outcomes.has(e.id); }
 
-  /** `kind` is element, slab, object, opening, space or group (an assembly, #324). */
+  /** `kind` is element, slab, object, opening, space, group (an assembly, #324) or spatial (a hierarchy node, #326). */
   imported(e, kind, oebfId) { this._set(e, { outcome: 'imported', as: kind, id: oebfId }); }
 
   /**

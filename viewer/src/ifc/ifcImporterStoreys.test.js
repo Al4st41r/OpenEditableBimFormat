@@ -124,11 +124,32 @@ describe('storeys from an IFC (#299)', () => {
     expect(read(a, `slabs/${slabId(401)}.json`).parent_group_id).toBe('storey-roof');
   });
 
-  it('leaves an element in no storey with an empty parent_group_id', async () => {
+  it('puts an element contained in the building in a container group named after it (#326)', async () => {
     const text = ifc({ storeys: [{ name: 'Ground', z: 0 }], body: [wall(500, 'Loose wall'), contain(501, [500], 10)].join('\n') });
     const a = memoryAdapter();
-    await importIfcText(text, a);
-    expect(read(a, `elements/${elementId(500)}.json`).parent_group_id).toBe('');
+    const { containerIds, storeys } = await importIfcText(text, a);
+    expect(read(a, `elements/${elementId(500)}.json`).parent_group_id).toBe('building-building');
+    expect(containerIds).toEqual(['building-building']);
+    expect(storeys.map(s => s.id)).toEqual(['storey-ground']);
+    const g = read(a, 'groups/building-building.json');
+    expect(g).toMatchObject({ id: 'building-building', type: 'Group', ifc_type: 'IfcBuilding', name: 'Building', z_m: 0.5 });
+    expect(validateEntity('groups/building-building.json', g)).toEqual([]);
+  });
+
+  it('puts an element under no spatial element in the default storey storey-imported (#326)', async () => {
+    const text = ifc({ storeys: [{ name: 'Ground', z: 0 }], body: wall(500, 'Loose wall') });
+    const a = memoryAdapter();
+    const { storeys, hierarchy } = await importIfcText(text, a);
+    expect(read(a, `elements/${elementId(500)}.json`).parent_group_id).toBe('storey-imported');
+    expect(storeys.map(s => s.id)).toEqual(['storey-imported', 'storey-ground']);
+    expect(read(a, 'groups/storey-imported.json')).toMatchObject({ ifc_type: 'IfcBuildingStorey', name: 'Imported', z_m: 0 });
+    expect(hierarchy.children.at(-1)).toEqual({ type: 'Storey', id: 'storey-imported', name: 'Imported', description: 'Imported', elevation: 0, children: [elementId(500)] });
+  });
+
+  it('writes no default storey when everything is in a storey', async () => {
+    const a = memoryAdapter();
+    await importIfcText(TWO, a);
+    expect(a.store.has('groups/storey-imported.json')).toBe(false);
   });
 
   it('reuses the storeys of an earlier import of the same file', async () => {
@@ -158,9 +179,11 @@ describe('storeys of real files (#299)', () => {
       expect(storeys).toEqual([{ id: 'storey-00-groundfloor', name: '00 groundfloor', z_m: 0 }]);
       const parents = [...elementIds.map(id => read(a, `elements/${id}.json`)), ...slabIds.map(id => read(a, `slabs/${id}.json`))]
         .map(e => [e.description, e.parent_group_id]);
-      // the floor and the four walls are in the storey; the roof and its slabs are contained in the site
+      // the floor and the four walls are in the storey; the roof and its slabs are contained in the site, so in the
+      // site's container group (#326)
       expect(parents.filter(([, g]) => g === 'storey-00-groundfloor').length).toBe(5);
-      for (const [name, g] of parents) if (/roof/.test(name)) expect(g).toBe('');
+      const site = schema === 'ifc2x3' ? 'site-environment-site' : 'site-house-site';
+      for (const [name, g] of parents) if (/roof/.test(name)) expect(g).toBe(site);
     });
   }
 

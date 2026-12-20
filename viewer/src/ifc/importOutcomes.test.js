@@ -40,8 +40,15 @@ describe('browser import report matches the Python one per class (#317)', () => 
     const t = res.report.totals;
     expect(t.imported + t.folded + t.skipped).toBe(t.found);
     expect(res.report.products).toHaveLength(t.found);
-    // what the report says was imported was written
-    for (const p of res.report.products.filter((o) => o.outcome === 'imported')) {
+    // what the report says was imported was written; a site, building or facility (#326) is a hierarchy node
+    const model = JSON.parse(adapter.store.get('model.json') ?? 'null');
+    const nodeIds = new Set();
+    const walk = (n) => { if (n && typeof n === 'object') { nodeIds.add(n.id); (n.children ?? []).forEach(walk); } };
+    walk(res.hierarchy ?? model?.hierarchy);
+    for (const p of res.report.products.filter((o) => o.outcome === 'imported' && o.as === 'spatial')) {
+      expect(nodeIds.has(p.id), `${p.ifc_class} ${p.id}`).toBe(true);
+    }
+    for (const p of res.report.products.filter((o) => o.outcome === 'imported' && o.as !== 'spatial')) {
       const dir = { element: 'elements', slab: 'slabs', object: 'objects', opening: 'openings', space: 'spaces', group: 'groups' }[p.as];
       expect(adapter.store.has(`${dir}/${p.id}.json`), `${p.ifc_class} ${p.id}`).toBe(true);
     }

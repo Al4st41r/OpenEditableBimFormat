@@ -136,12 +136,29 @@
     "building": {"type": "object", "additionalProperties": false, "description": "The bundle's building as read from IFC (#322). Optional.", "properties": {"classifications": {"type": "array", "items": {"type": "object", "additionalProperties": false, "minProperties": 1, "description": "One classification reference: an IfcClassificationReference (or a direct IfcClassification) associated with the IFC object. At least one field.", "properties": {"system": {"type": "string", "minLength": 1, "description": "Name of the classification system (IfcClassification.Name), for example Uniclass 2015"}, "identification": {"type": "string", "minLength": 1, "description": "The item's code (IfcClassificationReference.Identification; IFC2X3 ItemReference), for example EF_25_10"}, "name": {"type": "string", "minLength": 1, "description": "The item's name (IfcClassificationReference.Name)"}, "uri": {"type": "string", "minLength": 1, "description": "Where the item is published (IfcClassificationReference.Location), for example a bSDD URI"}}}, "description": "Classification references of the building: every IfcBuilding, IfcFacility and IfcFacilityPart in the file, for example IfcRoad, folded into one list (#322), in the order read: its own, then those of its IFC type object. The IFC importers write them; both exporters write each as an IfcClassificationReference (Location = uri) with an IfcRelAssociatesClassification."}}},
     "hierarchy": {
       "type": "object",
-      "description": "Project hierarchy root node (IfcProject).",
+      "description": "Project hierarchy root node (IfcProject). Its children are spatial nodes nested as in the IFC file (#326): Site, Building, Facility (IfcFacility and its subtypes such as IfcBridge, IfcRoad, IfcRailway), FacilityPart (IfcFacilityPart and its subtypes such as IfcBridgePart, IfcRoadPart) and Storey. A node's children are nodes and the ids of the entities it contains directly. The IFC importers write one node per IfcSite, IfcBuilding, IfcFacility, IfcFacilityPart and IfcBuildingStorey, with its name, IFC class and GlobalId; both exporters write the nodes back. Products contained directly in a site, building or facility take the node's id as parent_group_id, and a container Group of that id (ifc_type the node's class) is written for it.",
       "properties": {
         "type":        { "type": "string" },
         "id":          { "type": "string" },
         "description": { "type": "string" },
-        "children":    { "type": "array" }
+        "children":    { "type": "array", "items": { "anyOf": [ { "type": "string" }, { "$ref": "#/definitions/spatialNode" } ] } }
+      }
+    }
+    },
+  "definitions": {
+    "spatialNode": {
+      "type": "object",
+      "description": "A spatial node of the hierarchy (#326).",
+      "required": ["type", "id"],
+      "properties": {
+        "type":        { "type": "string", "description": "Site, Building, Facility, FacilityPart or Storey (other values are allowed for older bundles)." },
+        "id":          { "type": "string", "description": "Node id: site-, building-, facility-, facility-part- or storey- followed by a slug of the name. A storey node's id is its storey Group's id; a site, building or facility that holds products directly has a container Group of the same id." },
+        "name":        { "type": "string", "description": "The IFC Name (else LongName, else the class without Ifc)." },
+        "description": { "type": "string" },
+        "ifc_type":    { "type": "string", "description": "The IFC class, eg IfcSite, IfcBuilding, IfcBridge, IfcRoadPart, IfcBuildingStorey." },
+        "global_id":   { "type": "string", "description": "The IFC GlobalId; both exporters write it back." },
+        "elevation":   { "type": "number", "description": "Storey nodes: elevation in metres." },
+        "children":    { "type": "array", "items": { "anyOf": [ { "type": "string" }, { "$ref": "#/definitions/spatialNode" } ] } }
       }
     }
   }

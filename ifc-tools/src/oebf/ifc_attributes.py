@@ -144,3 +144,22 @@ def write_types(ifc, pending: list) -> None:
         type_object = _new_type(ifc, cls, name)
         ifc.create_entity("IfcRelDefinesByType", GlobalId=ifcopenshell.guid.new(), RelatedObjects=products,
                           RelatingType=type_object)
+
+
+def facility_kind(ifc_class):
+    """'Facility' or 'FacilityPart' for the name of an IFC4X3 facility class other than IfcBuilding (IfcBridge,
+    IfcRoadPart...), else None. An OEBF IFC4 export writes a facility as an IfcBuilding with this name in ObjectType."""
+    if not isinstance(ifc_class, str) or not ifc_class.startswith("Ifc"):
+        return None
+    decl = _declaration("IFC4X3", ifc_class)
+    try:
+        decl = decl.as_entity() if decl is not None else None
+    except Exception:
+        decl = None
+    if decl is None or _is_subtype(decl, "IfcBuilding"):
+        return None
+    if _is_subtype(decl, "IfcFacilityPart"):
+        return "FacilityPart"
+    if _is_subtype(decl, "IfcFacility"):
+        return "Facility"
+    return None

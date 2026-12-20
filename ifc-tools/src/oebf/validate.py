@@ -87,6 +87,27 @@ def _storey_ids(node) -> set:
     return out
 
 
+# Hierarchy node types and group IFC classes of a spatial container a group may sit in (#326)
+_CONTAINER_NODES = ("Site", "Building", "Facility", "FacilityPart")
+
+
+def _container_ids(node) -> set:
+    out = set()
+    if isinstance(node, dict):
+        if node.get("type") in _CONTAINER_NODES and "id" in node:
+            out.add(node["id"])
+        for child in node.get("children", []) or ():
+            out |= _container_ids(child)
+    return out
+
+
+def _is_container_class(ifc_class) -> bool:
+    if ifc_class in ("IfcSite", "IfcBuilding"):
+        return True
+    from .ifc_attributes import facility_kind
+    return facility_kind(ifc_class) is not None
+
+
 def _out_of_range(value, spec) -> bool:
     return ("min" in spec and value < spec["min"]) or ("max" in spec and value > spec["max"])
 
@@ -329,10 +350,14 @@ def validate_bundle(bundle_dir) -> list:
     # a group may hold elements, slabs, objects and groups; a group or system also spaces and openings (#325)
     holdable = {*elements, *entities["slabs"], *entities["objects"], *entities["groups"], *entities["spaces"],
                 *entities["openings"]}
+    # a group's parent may be a storey or a spatial container: a site, building or facility (#326)
+    containers = _container_ids(model.get("hierarchy")) | {
+        gid for gid, g in entities["groups"].items() if _is_container_class(g.get("ifc_type"))}
     for gid, g in entities["groups"].items():
         parent = g.get("parent_group_id")
-        if parent is not None and parent not in storeys:
-            add("storey-missing", f"groups/{gid}.json", f'parent group "{parent}" is not a storey in model.json or a storey group',
+        if parent is not None and parent not in storeys and parent not in containers:
+            add("storey-missing", f"groups/{gid}.json",
+                f'parent group "{parent}" is not a storey or a site, building or facility in model.json',
                 "/parent_group_id")
         for ci, child in enumerate(g.get("children", [])):
             if child not in holdable:

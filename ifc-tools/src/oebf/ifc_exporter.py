@@ -63,24 +63,38 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
         parent=model_context,
     )
 
-    site = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSite", name="Site")
-    building = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcBuilding", name="Building")
+    used_ids = set()   # GlobalIds given out so far: a repeated provenance.global_id is used once (#295)
+    # the named sites, buildings and facilities of the hierarchy (#326), nested as there; a bundle with none (editor
+    # bundles, older imports with site-main / building-main) gets one IfcSite "Site" and one IfcBuilding "Building"
+    containers, storey_parent = _export_spatial_nodes(ifc, project, model_data, used_ids)
+    site = next((e for e in containers.values() if e.is_a("IfcSite")), None)
+    building = next((containers[nid] for nid, t in _container_nodes(model_data) if t == "Building"), None) \
+        or next((e for e in containers.values() if e.is_a("IfcBuilding")), None)
+    if building is None:
+        building = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcBuilding", name="Building")
+        if site is None:
+            site = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSite", name="Site")
+            ifcopenshell.api.aggregate.assign_object(ifc, relating_object=project, products=[site])
+        ifcopenshell.api.aggregate.assign_object(ifc, relating_object=site, products=[building])
+    # with no IfcSite (a hierarchy of buildings only) the map conversion is still written, without a reference point
     write_georeference(ifc, model_data.get("georeference"), body_context, site)
-    ifcopenshell.api.aggregate.assign_object(ifc, relating_object=project, products=[site])
-    ifcopenshell.api.aggregate.assign_object(ifc, relating_object=site, products=[building])
     # one IfcBuildingStorey per storey in the bundle, lowest first; everything is exported into the lowest and then
-    # moved to its own (_assign_storeys). A bundle with no storeys gets one "Ground Floor" as before.
+    # moved to its own (_assign_storeys). A bundle with no storeys gets one "Ground Floor" as before. A storey goes
+    # under its parent node in the hierarchy, else the first building.
     levels = sorted(_levels(oebf_dir, model_data), key=lambda lv: lv["elevation"])
     storeys = {}
     for lv in levels or [{"id": None, "elevation": None, "name": "Ground Floor"}]:
         st = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcBuildingStorey", name=lv["name"])
+        if lv.get("global_id"):
+            st.GlobalId = ifc_openings.product_guid({"provenance": {"global_id": lv["global_id"]}}, used_ids)
         if lv["elevation"] is not None:
             st.Elevation = float(lv["elevation"])
-        ifcopenshell.api.aggregate.assign_object(ifc, relating_object=building, products=[st])
+        parent = containers.get(storey_parent.get(lv["id"])) or building
+        _aggregate_in_order(ifc, parent, st)
         storeys[lv["id"]] = st
     storey = next(iter(storeys.values()))
+    places = {**storeys, **containers}   # where a product may be contained: a storey or a container node (#326)
 
-    used_ids = set()   # GlobalIds given out so far: a repeated provenance.global_id is used once (#295)
     exported = {}   # OEBF id -> IFC entity, for the property sets that refer back to elements
     for element_id in model_data.get("elements", []):
         entity = _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context,
@@ -95,9 +109,9 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
 
     ifc_openings.export_openings_and_objects(ifc, oebf_dir, model_data, storey, body_context, exported, mapping, mat_by_id,
                                            used_ids)
-    _assign_storeys(ifc, oebf_dir, model_data, storeys, storey)
+    _assign_storeys(ifc, oebf_dir, model_data, places, storey)
     # after _assign_storeys, which moves the parts to their storeys: the assemblies take them out again (#324)
-    assemblies = _export_assemblies(ifc, oebf_dir, model_data, storeys, storey, exported, used_ids, mapping)
+    assemblies = _export_assemblies(ifc, oebf_dir, model_data, places, storey, exported, used_ids, mapping)
     # after _assign_storeys: a space is aggregated by its storey, not contained in it
     spaces = _export_spaces(ifc, oebf_dir, model_data, storeys, storey, body_context, mapping, used_ids)
     # after every product, so any of them can be a member of a group or system (#325)
@@ -114,6 +128,68 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
         archicad.apply_export_profile(ifc, oebf_dir, model_data, exported)
 
     ifc.write(str(ifc_path))
+
+
+_CONTAINER_NODES = ("Site", "Building", "Facility", "FacilityPart")
+
+
+def _container_nodes(model_data) -> list:
+    """[(node id, node type)] of the named Site, Building, Facility and FacilityPart nodes of the hierarchy (#326), in
+    hierarchy order. A node with no name (site-main / building-main of an older import) is not one."""
+    out = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("type") in _CONTAINER_NODES and node.get("name") and isinstance(node.get("id"), str):
+                out.append((node["id"], node["type"]))
+            for child in node.get("children", []) or ():
+                walk(child)
+
+    walk(model_data.get("hierarchy"))
+    return out
+
+
+def _aggregate_in_order(ifc, parent, child) -> None:
+    """Aggregate `child` under `parent`, after the children it already has: assign_object keeps no order, and the
+    importer reads the order of the hierarchy from the order of RelatedObjects (#326)."""
+    rel = next((r for r in parent.IsDecomposedBy or () if r.is_a("IfcRelAggregates")), None)
+    before = [o for o in rel.RelatedObjects if o != child] if rel is not None else []
+    rel = ifcopenshell.api.aggregate.assign_object(ifc, relating_object=parent, products=[child])
+    if rel is not None:
+        rel.RelatedObjects = before + [child]
+
+
+def _export_spatial_nodes(ifc, project, model_data, used) -> tuple:
+    """One spatial element per named Site, Building, Facility and FacilityPart node of the hierarchy (#326), with its
+    name and GlobalId, aggregated under the nearest such node above it, else the project. IFC4 has no facility
+    classes: a Facility is an IfcBuilding with ObjectType its ifc_type, a FacilityPart one with CompositionType
+    PARTIAL as well. Returns ({node id: entity}, {storey id: id of the nearest node above it})."""
+    entities, storey_parent = {}, {}
+
+    def walk(node, parent_id):
+        if not isinstance(node, dict):
+            return
+        node_id = parent_id
+        kind = node.get("type")
+        if kind in _CONTAINER_NODES and node.get("name") and isinstance(node.get("id"), str) \
+                and node["id"] not in entities:
+            ifc_class = "IfcSite" if kind == "Site" else "IfcBuilding"
+            entity = ifcopenshell.api.root.create_entity(ifc, ifc_class=ifc_class, name=str(node["name"]))
+            entity.GlobalId = ifc_openings.product_guid({"provenance": {"global_id": node.get("global_id")}}, used)
+            if kind in ("Facility", "FacilityPart"):
+                entity.ObjectType = str(node.get("ifc_type") or ("IfcFacility" if kind == "Facility" else "IfcFacilityPart"))
+            entity.CompositionType = "PARTIAL" if kind == "FacilityPart" else "ELEMENT"
+            parent = entities.get(parent_id) or project
+            _aggregate_in_order(ifc, parent, entity)
+            entities[node["id"]] = entity
+            node_id = node["id"]
+        elif kind == "Storey" and isinstance(node.get("id"), str) and parent_id:
+            storey_parent.setdefault(node["id"], parent_id)
+        for child in node.get("children", []) or ():
+            walk(child, node_id)
+
+    walk(model_data.get("hierarchy"), None)
+    return entities, storey_parent
 
 
 def _export_classifications(ifc, oebf_dir, model_data, storeys, site, building) -> None:
@@ -139,7 +215,7 @@ def _export_classifications(ifc, oebf_dir, model_data, storeys, site, building) 
         oebf_id = ifcopenshell.util.element.get_pset(entity, "OEBF_Element", "OebfId")
         if oebf_id:
             carriers.append((entity, items_of(oebf_id)))
-    ifc_classifications.write_classifications(ifc, [c for c in carriers if c[1]])
+    ifc_classifications.write_classifications(ifc, [c for c in carriers if c[0] is not None and c[1]])
 
 
 def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context=None,
@@ -1243,10 +1319,11 @@ def _export_assemblies(ifc, oebf_dir, model_data, storeys, default, exported, us
     re-import finds its storey up the aggregation. Nested groups are aggregated by their parent. A group or system
     (#325) is left to _export_groups. Returns group id -> product."""
     groups = {}
+    containers = {nid for nid, _ in _container_nodes(model_data)}
     for group_id in model_data.get("groups", []) or []:
         doc = _read_json(oebf_dir / "groups" / f"{group_id}.json")
         if (isinstance(doc, dict) and doc.get("ifc_type") != "IfcBuildingStorey" and not is_group_class(doc.get("ifc_type"))
-                and group_id not in groups):
+                and not _is_container_group(group_id, doc, containers) and group_id not in groups):
             groups[group_id] = doc
     if not groups:
         return {}
@@ -1297,6 +1374,14 @@ def _export_assemblies(ifc, oebf_dir, model_data, storeys, default, exported, us
         if entity.id() not in nested:
             ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[entity])
     return products
+
+
+def _is_container_group(group_id, doc, containers) -> bool:
+    """A container group (#326): the group of a site, building or facility node, which is that spatial element in the
+    IFC, not a product or a group."""
+    ifc_class = doc.get("ifc_type")
+    return group_id in containers or ifc_class in ("IfcSite", "IfcBuilding") \
+        or ifc_attributes.facility_kind(ifc_class) is not None
 
 
 # ── groups and systems (#325) ────────────────────────────────────────────────
@@ -1600,13 +1685,14 @@ def _export_junctions(ifc, oebf_dir, model_data, exported):
             _set_pset(ifc, entity, f"OEBF_Junction_{junction_id}", props)
 
 
-def _storey_members(model_data) -> dict:
-    """{entity id: storey id} from the children of each Storey in the hierarchy."""
+def _storey_members(model_data, containers=()) -> dict:
+    """{entity id: storey id} from the children of each Storey in the hierarchy; with `containers` (node ids of
+    sites, buildings and facilities, #326), the children of those nodes map to the node id."""
     out = {}
 
     def walk(node, storey_id=None):
         if isinstance(node, dict):
-            sid = node["id"] if node.get("type") == "Storey" else storey_id
+            sid = node["id"] if node.get("type") == "Storey" or node.get("id") in containers else storey_id
             for child in node.get("children", []):
                 walk(child, sid)
         elif isinstance(node, str) and storey_id:
@@ -1617,11 +1703,12 @@ def _storey_members(model_data) -> dict:
 
 
 def _assign_storeys(ifc, oebf_dir, model_data, storeys, default):
-    """Move each exported product to its own storey: its parent_group_id when that is a storey, else the Storey whose
-    children list it in the hierarchy, else the lowest storey (where it was exported)."""
+    """Move each exported product to its own storey: its parent_group_id when that is a storey (or a site, building or
+    facility, #326: `storeys` holds those too), else the node whose children list it in the hierarchy, else the
+    lowest storey (where it was exported)."""
     if len(storeys) < 2:
         return
-    members = _storey_members(model_data)
+    members = _storey_members(model_data, set(storeys))
     folders = ("elements", "slabs", "objects")
     for product in ifc.by_type("IfcProduct"):
         oebf_id = ifcopenshell.util.element.get_pset(product, "OEBF_Element", "OebfId")
@@ -1641,7 +1728,10 @@ def _levels(oebf_dir, model_data) -> list:
         if isinstance(node, dict):
             if node.get("type") == "Storey" and isinstance(node.get("elevation"), (int, float)) and node["id"] not in seen:
                 seen.add(node["id"])
-                out.append({"id": node["id"], "elevation": node["elevation"], "name": node.get("description") or node["id"]})
+                lv = {"id": node["id"], "elevation": node["elevation"], "name": node.get("description") or node["id"]}
+                if isinstance(node.get("global_id"), str):
+                    lv["global_id"] = node["global_id"]   # #326
+                out.append(lv)
             for child in node.get("children", []):
                 walk(child)
 

@@ -21,6 +21,7 @@ import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITIO
 import { isSlabOpening } from '../loader/loadOpening.js';
 import { resolveTopAttach } from '../geometry/topAttach.js';
 import { readSpaceInputs, deriveSpaces } from '../spaces/bundleSpaces.js';
+import { CONTAINER_TYPES, isContainerIfcType } from './ifcSpatial.js';
 
 const WALL_HEIGHT = 2.7; // default wall height (metres)
 // A slab opening's solid reaches this far above the slab's top and below its bottom, so that it cuts cleanly through
@@ -119,27 +120,49 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   const ctxId     = gen.context();
   const projectId = gen.project(manifest.project_name || 'OEBF Project', unitsId, ctxId);
   if (model.georeference) georeferenceEntities(gen, ctxId, model.georeference, encodeStepString);
-  const siteId    = gen.site('Site', model.georeference);
-  const buildId   = gen.building('Building');
-  // One storey per bundle storey, lowest first, with its elevation; a bundle with none gets one "Ground Floor"
-  // (as the Python exporter, ifc_exporter._levels / _assign_storeys)
+  // The named sites, buildings and facilities of the hierarchy (#326), nested as there (ifc_exporter._export_spatial_nodes);
+  // a bundle with none (editor bundles, older imports with site-main / building-main) gets one IfcSite "Site" and one
+  // IfcBuilding "Building". The first IfcSite carries the georeference's reference point.
+  const aggregates = new Map();   // IFC parent id -> [IFC child ids], in order of creation
+  const aggregateUnder = (parent, child) => {
+    if (!aggregates.has(parent)) aggregates.set(parent, []);
+    aggregates.get(parent).push(child);
+  };
+  const { nodes: containers, storeyParent } = exportSpatialNodes(gen, model, projectId, aggregateUnder);
+  const all = [...containers.values()];
+  let siteId = all.find(c => c.ifcClass === 'IFCSITE')?.id ?? null;
+  let buildId = all.find(c => c.type === 'Building')?.id ?? all.find(c => c.ifcClass === 'IFCBUILDING')?.id ?? null;
+  if (buildId === null) {
+    if (siteId === null) {
+      siteId = gen.site('Site', model.georeference);
+      aggregateUnder(projectId, siteId);
+    }
+    buildId = gen.building('Building');
+    aggregateUnder(siteId, buildId);
+  }
+  // One storey per bundle storey, lowest first, with its elevation and GlobalId; a bundle with none gets one "Ground
+  // Floor" (as the Python exporter, ifc_exporter._levels / _assign_storeys). A storey goes under its parent node in
+  // the hierarchy, else the first building.
   const levels = (await bundleLevels(adapter, model)).sort((a, b) => a.elevation - b.elevation);
   const storeyIds = new Map();   // OEBF storey id -> IFC storey id
   for (const lv of levels.length ? levels : [{ id: null, elevation: 0.0, name: 'Ground Floor' }]) {
-    storeyIds.set(lv.id, gen.storey(lv.name, lv.elevation));
+    const st = gen.storey(lv.name, lv.elevation, lv.global_id ? { provenance: { global_id: lv.global_id } } : null);
+    aggregateUnder(containers.get(storeyParent.get(lv.id))?.id ?? buildId, st);
+    storeyIds.set(lv.id, st);
   }
   const defaultStorey = storeyIds.values().next().value;
-  const members = storeyMembers(model);
-  // Each product goes to its parent_group_id when that is a storey, else the Storey whose children list it in the
-  // hierarchy, else the lowest storey
+  // where a product may be contained: a storey or a site, building or facility node (#326)
+  const places = new Map(storeyIds);
+  for (const [nodeId, { id }] of containers) places.set(nodeId, id);
+  const members = storeyMembers(model, new Set(containers.keys()));
+  // Each product goes to its parent_group_id when that is a storey or a container node, else the node whose children
+  // list it in the hierarchy, else the lowest storey
   const storeyOf = (entity, id) =>
-    storeyIds.get(entity.parent_group_id) ?? storeyIds.get(members.get(id)) ?? defaultStorey;
+    places.get(entity.parent_group_id) ?? places.get(members.get(id)) ?? defaultStorey;
 
-  gen.aggregate(projectId, [siteId]);
-  gen.aggregate(siteId,    [buildId]);
-  gen.aggregate(buildId,   [...storeyIds.values()]);
+  for (const [parent, children] of aggregates) gen.aggregate(parent, children);
 
-  const contained = new Map([...storeyIds.values()].map(s => [s, []]));
+  const contained = new Map([...places.values()].map(s => [s, []]));
   const exported = new Map();   // OEBF id -> IFC product id, for the openings, fillings and junctions that refer back
   const bundled = { elements: {}, slabs: {}, openings: {}, paths: {}, profileIds: new Set() };   // for OEBF_Bundle
   const archicad = (id, ifcClass, props, doc = null) => {
@@ -333,7 +356,9 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // ── Assemblies (#324) ──────────────────────────────────────────────────────
   // One product with no shape for each group model.json lists that is not a storey, aggregating its children's
   // products; the parts leave the storey's containment (an element is aggregated or contained, not both)
-  await exportAssemblies(adapter, model, gen, { exported, contained, storeyIds, defaultStorey, mapping, archicad });
+  // (a container group, #326, is the spatial element itself and is not exported here)
+  await exportAssemblies(adapter, model, gen, { exported, contained, storeyIds: places, defaultStorey, mapping, archicad,
+    containerIds: new Set(containers.keys()) });
 
   for (const [storeyId, ids] of contained) gen.contain(storeyId, ids);
 
@@ -349,7 +374,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   for (const [oebfId, ifcId] of storeyIds) {
     if (oebfId) gen.classify(ifcId, (await readOptional(adapter, `groups/${oebfId}.json`))?.classifications);
   }
-  gen.classify(siteId, model.site?.classifications);
+  if (siteId !== null) gen.classify(siteId, model.site?.classifications);   // no IfcSite in a hierarchy of buildings only
   gen.classify(buildId, model.building?.classifications);
 
   // ── Junctions ──────────────────────────────────────────────────────────────
@@ -392,11 +417,13 @@ const IFC4_PREDEFINED = {
  * storey (parent_group_id, else the storey of its first child). One IfcRelAggregates takes the products of its
  * children, which leave the storeys' containment lists. A child belongs to the first group that lists it.
  */
-async function exportAssemblies(adapter, model, gen, { exported, contained, storeyIds, defaultStorey, mapping, archicad }) {
+async function exportAssemblies(adapter, model, gen, { exported, contained, storeyIds, defaultStorey, mapping, archicad,
+  containerIds = new Set() }) {
   const docs = new Map();
   for (const groupId of (model.groups ?? [])) {
     const doc = await readOptional(adapter, `groups/${groupId}.json`);
     if (!doc || doc.ifc_type === 'IfcBuildingStorey' || isGroupFamily(doc.ifc_type)) continue;   // a system or zone: exportGroups
+    if (isContainerGroup(groupId, doc, containerIds)) continue;   // a site, building or facility (#326)
     docs.set(groupId, doc);
   }
   if (!docs.size) return;
@@ -451,6 +478,71 @@ async function exportAssemblies(adapter, model, gen, { exported, contained, stor
 }
 
 const isElement = (cls) => isAInPsets(cls, 'IfcElement');
+
+/**
+ * A container group (#326, as ifc_exporter._is_container_group): the group of a site, building or facility node, which
+ * is that spatial element in the IFC, not a product or a group.
+ */
+function isContainerGroup(groupId, doc, containerIds) {
+  return containerIds.has(groupId) || isContainerIfcType(doc.ifc_type);
+}
+
+/**
+ * [[node id, node type]] of the named Site, Building, Facility and FacilityPart nodes of the hierarchy (#326), in
+ * hierarchy order (ifc_exporter._container_nodes). A node with no name (site-main / building-main of an older import)
+ * is not one.
+ */
+export function spatialContainerNodes(model) {
+  const out = [];
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (CONTAINER_TYPES.includes(node.type) && node.name && typeof node.id === 'string') out.push([node.id, node.type]);
+    for (const child of Array.isArray(node.children) ? node.children : []) walk(child);
+  };
+  walk(model.hierarchy);
+  return out;
+}
+
+/**
+ * One spatial element per named Site, Building, Facility and FacilityPart node of the hierarchy (#326, as
+ * ifc_exporter._export_spatial_nodes), with its name and GlobalId, aggregated (through `aggregateUnder`) under the
+ * nearest such node above it, else the project. IFC4 has no facility classes: a Facility is an IfcBuilding with
+ * ObjectType its ifc_type, a FacilityPart one with CompositionType PARTIAL as well. The first IfcSite carries the
+ * georeference's reference point. Returns { nodes: Map(node id -> { id, type, ifcClass }), storeyParent: Map(storey
+ * id -> id of the nearest node above it) }.
+ */
+function exportSpatialNodes(gen, model, projectId, aggregateUnder) {
+  const nodes = new Map(), storeyParent = new Map();
+  let georef = model.georeference ?? null;
+  const walk = (node, parentId) => {
+    if (!node || typeof node !== 'object') return;
+    let nodeId = parentId;
+    const kind = node.type;
+    if (CONTAINER_TYPES.includes(kind) && node.name && typeof node.id === 'string' && !nodes.has(node.id)) {
+      const doc = { provenance: { global_id: node.global_id } };
+      let id, ifcClass;
+      if (kind === 'Site') {
+        id = gen.site(String(node.name), georef, doc);
+        georef = null;
+        ifcClass = 'IFCSITE';
+      } else {
+        const facility = kind === 'Facility' || kind === 'FacilityPart';
+        const objectType = facility
+          ? String(node.ifc_type || (kind === 'Facility' ? 'IfcFacility' : 'IfcFacilityPart')) : null;
+        id = gen.building(String(node.name), { doc, objectType, partial: kind === 'FacilityPart' });
+        ifcClass = 'IFCBUILDING';
+      }
+      aggregateUnder(nodes.get(parentId)?.id ?? projectId, id);
+      nodes.set(node.id, { id, type: kind, ifcClass });
+      nodeId = node.id;
+    } else if (kind === 'Storey' && typeof node.id === 'string' && parentId && !storeyParent.has(node.id)) {
+      storeyParent.set(node.id, parentId);
+    }
+    for (const child of Array.isArray(node.children) ? node.children : []) walk(child, nodeId);
+  };
+  walk(model.hierarchy, null);
+  return { nodes, storeyParent };
+}
 
 /**
  * One IFC4 group entity per group of model.json `groups` whose ifc_type is in the group family (#325,
@@ -675,7 +767,9 @@ export async function bundleLevels(adapter, model) {
     if (!node || typeof node !== 'object') return;
     if (node.type === 'Storey' && isNum(node.elevation) && !seen.has(node.id)) {
       seen.add(node.id);
-      out.push({ id: node.id, elevation: node.elevation, name: node.description || node.id });
+      const lv = { id: node.id, elevation: node.elevation, name: node.description || node.id };
+      if (typeof node.global_id === 'string') lv.global_id = node.global_id;   // #326
+      out.push(lv);
     }
     for (const child of node.children ?? []) walk(child);
   };
@@ -692,12 +786,15 @@ export async function bundleLevels(adapter, model) {
   return out;
 }
 
-/** Map of entity id -> storey id, from the children of each Storey in the hierarchy (the first Storey wins). */
-export function storeyMembers(model) {
+/**
+ * Map of entity id -> storey id, from the children of each Storey in the hierarchy (the first Storey wins); with
+ * `containers` (node ids of sites, buildings and facilities, #326), the children of those nodes map to the node id.
+ */
+export function storeyMembers(model, containers = new Set()) {
   const out = new Map();
   const walk = (node, storeyId = null) => {
     if (node && typeof node === 'object') {
-      const sid = node.type === 'Storey' ? node.id : storeyId;
+      const sid = node.type === 'Storey' || containers.has(node.id) ? node.id : storeyId;
       for (const child of node.children ?? []) walk(child, sid);
     } else if (typeof node === 'string' && storeyId && !out.has(node)) {
       out.set(node, storeyId);
@@ -820,31 +917,42 @@ class IfcGen {
       `(${this._ref(ctxId)})`, this._ref(unitsId));
   }
 
-  site(name, georef = null) {
+  /** An IfcSite; GlobalId from `doc`'s provenance (a hierarchy node's global_id, #326), else a fresh one. */
+  site(name, georef = null, doc = null) {
     const [lat, lon, elev] = georef ? siteReference(georef) : ['$', '$', '$'];
     const loc   = this.pt3(0, 0, 0);
     const pl    = this.axis2place3d(loc);
     const lp    = this.localPlace(pl);
-    return this._emit(this._id(), 'IFCSITE',
-      `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
-      this._ref(lp), '$', '$', '.ELEMENT.', lat, lon, elev, '$');
+    const id = this._emit(this._id(), 'IFCSITE',
+      `'${this._productGuid(doc)}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
+      this._ref(lp), '$', '$', '.ELEMENT.', lat, lon, elev, '$', '$');
+    this._storeyPlacements.set(id, lp);   // an assembly may be placed in it (#326)
+    return id;
   }
 
-  building(name) {
+  /**
+   * An IfcBuilding; GlobalId from `doc`'s provenance, else a fresh one. A facility (#326) has ObjectType `objectType`
+   * (its ifc_type); a facility part is also PARTIAL.
+   */
+  building(name, { doc = null, objectType = null, partial = false } = {}) {
     const loc = this.pt3(0, 0, 0);
     const pl  = this.axis2place3d(loc);
     const lp  = this.localPlace(pl);
-    return this._emit(this._id(), 'IFCBUILDING',
-      `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
-      this._ref(lp), '$', '$', '.ELEMENT.', '$', '$', '$');
+    const id = this._emit(this._id(), 'IFCBUILDING',
+      `'${this._productGuid(doc)}'`, '$', `'${encodeStepString(name)}'`, '$',
+      objectType ? `'${encodeStepString(objectType)}'` : '$',
+      this._ref(lp), '$', '$', partial ? '.PARTIAL.' : '.ELEMENT.', '$', '$', '$');
+    this._storeyPlacements.set(id, lp);   // an assembly may be placed in it (#326)
+    return id;
   }
 
-  storey(name, elev) {
+  /** An IfcBuildingStorey; GlobalId from `doc`'s provenance (the storey node's global_id, #326), else a fresh one. */
+  storey(name, elev, doc = null) {
     const loc = this.pt3(0, 0, elev);
     const pl  = this.axis2place3d(loc);
     const lp  = this.localPlace(pl);
     const id = this._emit(this._id(), 'IFCBUILDINGSTOREY',
-      `'${this._newGuid()}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
+      `'${this._productGuid(doc)}'`, '$', `'${encodeStepString(name)}'`, '$', '$',
       this._ref(lp), '$', '$', '.ELEMENT.', `${_f(elev)}`);
     this._storeyPlacements.set(id, lp);
     return id;

@@ -86,7 +86,7 @@ describe('export', () => {
   test('without georeference there is no map conversion and no site reference', async () => {
     const text = await exportBundleToIfc(bundle({}));
     expect(text).not.toMatch(/IFCMAPCONVERSION|IFCPROJECTEDCRS/);
-    expect(text).toMatch(/IFCSITE\([^;]*\.ELEMENT\.,\$,\$,\$,\$\);/);
+    expect(text).toMatch(/IFCSITE\([^;]*\.ELEMENT\.,\$,\$,\$,\$,\$\);/);
   });
 
   test('georeference round trips with rotation, scale, millimetre map unit and site', async () => {
