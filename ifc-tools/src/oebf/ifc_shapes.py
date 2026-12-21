@@ -1150,20 +1150,41 @@ def mesh_axis(entity):
             "thickness": round(thickness, 6), "height": z1 - z0}
 
 
+def _split_at(ka, kb, corners, tol):
+    """The edge ka-kb (plan points) as the pieces between the `corners` that lie on it, in order from ka."""
+    a, b = np.array(ka), np.array(kb)
+    d = b - a
+    n2 = float(d @ d)
+    t = (corners - a) @ d / n2
+    off = np.abs((corners[:, 0] - a[0]) * d[1] - (corners[:, 1] - a[1]) * d[0]) / math.sqrt(n2)
+    inner = (t > 1e-9) & (t < 1 - 1e-9) & (off <= tol)
+    if not inner.any():
+        return [(ka, kb)]
+    stops = [ka] + [tuple(map(float, corners[i])) for i in np.flatnonzero(inner)[np.argsort(t[inner])]] + [kb]
+    return list(zip(stops, stops[1:]))
+
+
 def base_loop(verts, faces, tol=1e-6):
     """The outline of a mesh's downward faces at its lowest level, as one loop of plan points (x, y) rounded to 1e-6,
-    in order. None when the base is not one outline (none, several, or one that touches itself)."""
+    in order. None when the base is not one outline (none, several, or one that touches itself).
+
+    An edge with another base corner on it (a T-junction, which a file can stitch with zero-area triangles that the
+    geometry engine drops, #328) is split at that corner, so the halves pair with the edges of the faces beside it."""
     z0 = float(verts[:, 2].min())
     key = lambda i: (round(float(verts[i, 0]), 6), round(float(verts[i, 1]), 6))
-    count = {}
+    edges = []
     for tri in faces:
         if any(abs(verts[i, 2] - z0) > tol for i in tri):
             continue
         for a, b in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
             ka, kb = key(a), key(b)
-            if ka == kb:
-                continue
-            edge = (min(ka, kb), max(ka, kb))
+            if ka != kb:
+                edges.append((ka, kb))
+    corners = np.array(sorted({k for e in edges for k in e}), dtype=float).reshape(-1, 2)
+    count = {}
+    for ka, kb in edges:
+        for a, b in _split_at(ka, kb, corners, tol):
+            edge = (min(a, b), max(a, b))
             count[edge] = count.get(edge, 0) + 1
     boundary = [e for e, n in count.items() if n == 1]
     if len(boundary) < 3:

@@ -1029,7 +1029,9 @@ function bodyFaces(reader, items) {
           const loop = reader.get(bound.attrs[0]);
           if (loop?.type !== 'IFCPOLYLOOP') continue;
           const pts = (loop.attrs[0] ?? []).map(r => coords(reader, r)).filter(Boolean).map(p => apply(m, p.map(v => v * reader.scale)));
-          if (pts.length >= 3 && bound.type === 'IFCFACEOUTERBOUND') faces.push(pts);
+          // an inner bound (a hole in the face) goes in as a loop of its own: its edges at the base are outline,
+          // so a base with a hole reads as two loops (baseRing gives null), as ifc_shapes.base_loop reads it
+          if (pts.length >= 3) faces.push(pts);
         }
       }
     } else if (item.type === 'IFCADVANCEDBREP' || item.type === 'IFCADVANCEDBREPWITHVOIDS') {

@@ -149,15 +149,17 @@ def test_architecture_outcomes(schema, tmp_path):
     space = classes["IfcSpace"]
     assert space["found"] == 2 and space["imported"] == {"space": 2} and not space["skipped"]   # #302
     assert classes["IfcRoof"]["imported"] == {"group": 1} and not classes["IfcRoof"]["folded"]   # an assembly (#324)
-    assert classes["IfcSlab"]["imported"] == {"element": 3}
-    assert classes["IfcWall"]["imported"] == {"element": 4}
+    # faceted bodies (#328): the flat floor is a slab; the roof slabs and the walls under it no sweep reproduces exactly,
+    # so they are kept as mesh objects
+    assert classes["IfcSlab"]["imported"] == {"object": 2, "slab": 1}
+    assert classes["IfcWall"]["imported"] == {"object": 4}
     assert classes["IfcZone"]["imported"] == {"group": 1}   # a group, not a product (#325)
     (zone,) = report["groups"]
     assert zone["name"] == "house - living space" and zone["note"] == "2 of 2 members kept"
     if schema == "ifc2x3":
         assert classes["IfcFurnishingElement"]["imported"] == {"object": 1}   # free-standing (#316)
         proxy = classes["IfcBuildingElementProxy"]
-        assert proxy["found"] == 5 and proxy["imported"] == {"element": 4} and proxy["skipped"] == 1
+        assert proxy["found"] == 5 and proxy["imported"] == {"element": 1, "object": 3} and proxy["skipped"] == 1
         assert list(proxy["reasons"]) == ["it has no body shape"]
     else:
         assert classes["IfcFurniture"]["imported"] == {"object": 1}   # free-standing (#316)
@@ -166,21 +168,23 @@ def test_architecture_outcomes(schema, tmp_path):
         zone = classes["IfcSpatialZone"]
         assert zone["skipped"] == 1 and all("#300" in r for r in zone["reasons"])
     if schema == "ifc4x3":
-        assert classes["IfcEarthworksFill"]["imported"] == {"element": 1}
+        assert classes["IfcEarthworksFill"]["imported"] == {"object": 1}
 
 
 @pytest.mark.parametrize("schema", ["ifc2x3", "ifc4", "ifc4x3"])
 def test_structural_footing_is_imported_with_its_class(schema, tmp_path):
     report, out = run_import(FIXTURES / "buildingsmart" / f"{schema}-Building-Structural.ifc", tmp_path)
     classes = by_class(report)
-    assert classes["IfcFooting"]["imported"] == {"element": 1}
+    # the ring footing is faceted and no sweep reproduces it, so it is kept as a mesh object (#328)
+    assert classes["IfcFooting"]["imported"] == {"object": 1}
     entry = next(p for p in report["products"] if p["ifc_class"] == "IfcFooting")
-    element = json.loads((out / "elements" / f"{entry['id']}.json").read_text())
-    assert element["provenance"]["ifc_class"] == "IfcFooting"
-    assert element["ifc_type"] == "IfcFooting"
+    assert entry["mesh"] is True
+    obj = json.loads((out / "objects" / f"{entry['id']}.json").read_text())
+    assert obj["provenance"]["ifc_class"] == "IfcFooting"
+    assert obj["ifc_type"] == "IfcFooting"
     if schema != "ifc2x3":
-        assert classes["IfcDiscreteAccessory"]["imported"] == {"element": 2}
-        assert classes["IfcChimney"]["imported"] == {"element": 1}
+        assert classes["IfcDiscreteAccessory"]["imported"] == {"object": 2}
+        assert classes["IfcChimney"]["imported"] == {"object": 1}
 
 
 def test_cli_json_matches_the_report(tmp_path):
@@ -190,7 +194,7 @@ def test_cli_json_matches_the_report(tmp_path):
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["output"] == str(out)
-    assert data["totals"] == {"found": 20, "imported": 17, "folded": 1, "skipped": 2, "groups": 1}
+    assert data["totals"] == {"found": 20, "imported": 17, "folded": 1, "skipped": 2, "groups": 1, "meshes": 9}   # meshes: #328
     assert len(data["products"]) == 20
     assert "Warning: skipped IfcSpatialZone" in result.stderr   # warnings stay off stdout so the JSON parses
     expected, _ = run_import(src, tmp_path / "again")
@@ -270,13 +274,13 @@ def test_local_sample_report_is_complete(ifc_path, tmp_path):
     if ifc_path.stem.startswith("Ifc2x3_Duplex"):
         # the 10 voids in kitchen cabinets and worktops are folded into their free-standing objects (#316); the site
         # and the building are hierarchy nodes (#326), the four storeys folded into their storey groups
-        assert report["totals"] == {"found": 295, "imported": 281, "folded": 14, "skipped": 0, "groups": 0}
+        assert report["totals"] == {"found": 295, "imported": 281, "folded": 14, "skipped": 0, "groups": 0, "meshes": 67}
         assert classes["IfcSite"]["imported"] == {"spatial": 1} and classes["IfcBuilding"]["imported"] == {"spatial": 1}
         assert classes["IfcStairFlight"]["imported"] == {"object": 2}   # free-standing (#316)
         assert classes["IfcStair"]["imported"] == {"group": 2}   # assemblies of flights (#324)
         assert classes["IfcMember"]["imported"] == {"element": 4}
         assert classes["IfcRailing"]["imported"] == {"object": 4}
-        assert classes["IfcCovering"]["imported"] == {"element": 13}
+        assert classes["IfcCovering"]["imported"] == {"element": 2, "slab": 11}   # flat faceted coverings are slabs (#328)
         assert classes["IfcFooting"]["imported"] == {"element": 7}
         assert classes["IfcFurnishingElement"]["imported"] == {"object": 61}
         assert classes["IfcSpace"]["imported"] == {"space": 21} and classes["IfcSpace"]["skipped"] == 0   # #302

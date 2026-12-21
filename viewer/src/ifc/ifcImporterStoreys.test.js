@@ -175,12 +175,14 @@ describe('storeys of real files (#299)', () => {
     it(`keeps the buildingSMART ${schema} storey and the products in it`, async () => {
       const a = memoryAdapter();
       const text = readFileSync(`${FIXTURES}buildingsmart/${schema}-Building-Architecture.ifc`, 'utf8');
-      const { storeys, elementIds, slabIds } = await importIfcText(text, a);
+      const { storeys, elementIds, slabIds, objectIds } = await importIfcText(text, a);
       expect(storeys).toEqual([{ id: 'storey-00-groundfloor', name: '00 groundfloor', z_m: 0 }]);
-      const parents = [...elementIds.map(id => read(a, `elements/${id}.json`)), ...slabIds.map(id => read(a, `slabs/${id}.json`))]
+      const parents = [...elementIds.map(id => read(a, `elements/${id}.json`)), ...slabIds.map(id => read(a, `slabs/${id}.json`)),
+        ...objectIds.map(id => read(a, `objects/${id}.json`))]
+        .filter(e => !/kitchen/.test(e.description))
         .map(e => [e.description, e.parent_group_id]);
-      // the floor and the four walls are in the storey; the roof and its slabs are contained in the site, so in the
-      // site's container group (#326)
+      // the floor and the four walls (mesh objects since #328) are in the storey; the roof and its slabs are contained
+      // in the site, so in the site's container group (#326)
       expect(parents.filter(([, g]) => g === 'storey-00-groundfloor').length).toBe(5);
       const site = schema === 'ifc2x3' ? 'site-environment-site' : 'site-house-site';
       for (const [name, g] of parents) if (/roof/.test(name)) expect(g).toBe(site);

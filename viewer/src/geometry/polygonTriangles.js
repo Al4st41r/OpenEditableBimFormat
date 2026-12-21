@@ -26,13 +26,16 @@ function _signedArea2(pts) {
  * the face points to.
  *
  * @param {Array<{x:number,y:number}>} pts - Polygon vertices, not closed.
+ * @param {Array<Array<{x:number,y:number}>>} [holes] - Loops cut out of it; the indices then run on through them.
  * @returns {Array<[number,number,number]>}
  */
-export function polygonTriangles(pts) {
+export function polygonTriangles(pts, holes = []) {
   if (pts.length < 3) return [];
   const ccw = _signedArea2(pts) >= 0;
-  const tris = THREE.ShapeUtils.triangulateShape(pts.map(p => new THREE.Vector2(p.x, p.y)), []);
-  return tris.map(([a, b, c]) => ((_orient(pts[a], pts[b], pts[c]) >= 0) === ccw ? [a, b, c] : [a, c, b]));
+  const v2 = (loop) => loop.map(p => new THREE.Vector2(p.x, p.y));
+  const tris = THREE.ShapeUtils.triangulateShape(v2(pts), holes.map(v2));
+  const all = holes.length ? [...pts, ...holes.flat()] : pts;
+  return tris.map(([a, b, c]) => ((_orient(all[a], all[b], all[c]) >= 0) === ccw ? [a, b, c] : [a, c, b]));
 }
 
 /**
@@ -41,11 +44,13 @@ export function polygonTriangles(pts) {
  * normal is closest to; a triangle is returned as it is.
  *
  * @param {Array<number[]|{x:number,y:number,z:number}>} pts - Polygon vertices as [x, y, z] or {x, y, z}, not closed.
+ * @param {Array<Array<number[]|{x:number,y:number,z:number}>>} [holes] - Loops cut out of it (the inner bounds of an
+ *   IFC face); the indices then run on through them, after the outer loop.
  * @returns {Array<[number,number,number]>}
  */
-export function polygonTriangles3d(pts) {
+export function polygonTriangles3d(pts, holes = []) {
   if (pts.length < 3) return [];
-  if (pts.length === 3) return [[0, 1, 2]];
+  if (pts.length === 3 && !holes.length) return [[0, 1, 2]];
   const P = pts.map(p => (Array.isArray(p) ? p : [p.x, p.y, p.z]));
   // Newell's normal: robust for any simple planar polygon, whatever its first vertices
   let nx = 0, ny = 0, nz = 0;
@@ -57,5 +62,6 @@ export function polygonTriangles3d(pts) {
   }
   const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
   const [u, v] = az >= ax && az >= ay ? [0, 1] : ax >= ay ? [1, 2] : [2, 0];
-  return polygonTriangles(P.map(p => ({ x: p[u], y: p[v] })));
+  const flat = (loop) => loop.map(p => (Array.isArray(p) ? p : [p.x, p.y, p.z])).map(p => ({ x: p[u], y: p[v] }));
+  return polygonTriangles(flat(P), holes.map(flat));
 }

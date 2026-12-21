@@ -15,7 +15,8 @@
         "folded": 0,
         "found": 5,
         "imported": {
-          "element": 4
+          "element": 1,
+          "object": 3
         },
         "reasons": {
           "it has no body shape": 1
@@ -60,7 +61,8 @@
         "folded": 0,
         "found": 3,
         "imported": {
-          "element": 3
+          "object": 2,
+          "slab": 1
         },
         "reasons": {},
         "skipped": 0
@@ -78,7 +80,7 @@
         "folded": 0,
         "found": 4,
         "imported": {
-          "element": 4
+          "object": 4
         },
         "reasons": {},
         "skipped": 0
@@ -107,7 +109,8 @@
         "folded": 0,
         "found": 3,
         "imported": {
-          "element": 2
+          "element": 1,
+          "object": 1
         },
         "reasons": {
           "it has no body shape": 1
@@ -125,7 +128,7 @@
         "folded": 0,
         "found": 1,
         "imported": {
-          "element": 1
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -134,7 +137,7 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "object": 2
         },
         "reasons": {},
         "skipped": 0
@@ -163,7 +166,8 @@
         "folded": 0,
         "found": 6,
         "imported": {
-          "element": 6
+          "element": 1,
+          "object": 5
         },
         "reasons": {},
         "skipped": 0
@@ -181,7 +185,8 @@
         "folded": 0,
         "found": 5,
         "imported": {
-          "element": 5
+          "element": 1,
+          "object": 4
         },
         "reasons": {},
         "skipped": 0
@@ -197,7 +202,7 @@
         "folded": 0,
         "found": 1,
         "imported": {
-          "element": 1
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -224,7 +229,7 @@
         "folded": 0,
         "found": 4,
         "imported": {
-          "element": 4
+          "object": 4
         },
         "reasons": {},
         "skipped": 0
@@ -244,7 +249,8 @@
         "folded": 0,
         "found": 3,
         "imported": {
-          "element": 3
+          "element": 1,
+          "object": 2
         },
         "reasons": {},
         "skipped": 0
@@ -296,7 +302,8 @@
         "folded": 0,
         "found": 3,
         "imported": {
-          "element": 3
+          "object": 2,
+          "slab": 1
         },
         "reasons": {},
         "skipped": 0
@@ -323,7 +330,7 @@
         "folded": 0,
         "found": 4,
         "imported": {
-          "element": 4
+          "object": 4
         },
         "reasons": {},
         "skipped": 0
@@ -343,7 +350,7 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "object": 2
         },
         "reasons": {},
         "skipped": 0
@@ -361,7 +368,8 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "element": 1,
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -395,7 +403,7 @@
         "folded": 0,
         "found": 1,
         "imported": {
-          "element": 1
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -415,7 +423,8 @@
         "folded": 0,
         "found": 6,
         "imported": {
-          "element": 6
+          "element": 1,
+          "object": 5
         },
         "reasons": {},
         "skipped": 0
@@ -433,7 +442,8 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "element": 1,
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -449,7 +459,7 @@
         "folded": 0,
         "found": 1,
         "imported": {
-          "element": 1
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -458,7 +468,7 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "object": 2
         },
         "reasons": {},
         "skipped": 0
@@ -467,7 +477,7 @@
         "folded": 0,
         "found": 1,
         "imported": {
-          "element": 1
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -494,7 +504,7 @@
         "folded": 0,
         "found": 4,
         "imported": {
-          "element": 4
+          "object": 4
         },
         "reasons": {},
         "skipped": 0
@@ -514,7 +524,8 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "element": 1,
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -539,7 +550,7 @@
         "folded": 0,
         "found": 1,
         "imported": {
-          "element": 1
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -575,7 +586,8 @@
         "folded": 0,
         "found": 3,
         "imported": {
-          "element": 3
+          "object": 2,
+          "slab": 1
         },
         "reasons": {},
         "skipped": 0
@@ -602,7 +614,7 @@
         "folded": 0,
         "found": 4,
         "imported": {
-          "element": 4
+          "object": 4
         },
         "reasons": {},
         "skipped": 0
@@ -622,7 +634,7 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "object": 2
         },
         "reasons": {},
         "skipped": 0
@@ -640,7 +652,8 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "element": 1,
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -674,7 +687,7 @@
         "folded": 0,
         "found": 1,
         "imported": {
-          "element": 1
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -694,7 +707,8 @@
         "folded": 0,
         "found": 6,
         "imported": {
-          "element": 6
+          "element": 1,
+          "object": 5
         },
         "reasons": {},
         "skipped": 0
@@ -712,7 +726,8 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "element": 1,
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -728,7 +743,7 @@
         "folded": 0,
         "found": 1,
         "imported": {
-          "element": 1
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -737,7 +752,7 @@
         "folded": 0,
         "found": 2,
         "imported": {
-          "element": 2
+          "object": 2
         },
         "reasons": {},
         "skipped": 0
@@ -746,7 +761,7 @@
         "folded": 0,
         "found": 1,
         "imported": {
-          "element": 1
+          "object": 1
         },
         "reasons": {},
         "skipped": 0
@@ -773,7 +788,7 @@
         "folded": 0,
         "found": 4,
         "imported": {
-          "element": 4
+          "object": 4
         },
         "reasons": {},
         "skipped": 0

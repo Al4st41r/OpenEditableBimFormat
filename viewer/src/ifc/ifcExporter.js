@@ -298,6 +298,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       continue;
     }
     const parts = symbolParts(symbol, obj.parameter_overrides);
+    const mesh = symbolMesh(symbol);   // a mesh symbol (#328) is written as a tessellated body
     const grid = obj.array ?? {};
     const nAlong = Math.trunc(grid.count_along ?? 1), nUp = Math.trunc(grid.count_up ?? 1);
     const stepAlong = Number(grid.spacing_along_m ?? 0), stepUp = Number(grid.spacing_up_m ?? 0);
@@ -329,7 +330,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
     const ifcClass = mappedClass(mapping, obj.ifc_type || symbol.ifc_type || 'IfcBuildingElementProxy');
     const many = nAlong * nUp > 1;
     const name = obj.description ?? objectId;
-    const cset = gen.partMaterialSet(name, parts, matById);
+    const cset = gen.partMaterialSet(name, mesh ? [{ name: 'Mesh', material_id: mesh.material_id }] : parts, matById);
     const ids = [];
     let n = 0;
     for (let j = 0; j < nUp; j++) {
@@ -338,9 +339,11 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
         const at = instanceAt(i, j);
         if (!at) continue;
         const id = gen.placedProduct(ifcClass, name + (many ? ` (${n} of ${nAlong * nUp})` : ''), at[0],
-          at[1], across, parts, ctxId, symbol.ifc_predefined_type, n === 1 ? obj : null);
-        gen.propertySet(id, 'OEBF_Element', { OebfId: objectId, ...(many ? { Instance: n } : {}) });
-        gen.ifcAttributes(id, obj.properties);   // Description, ObjectType, Tag and type (#323), on every instance
+          at[1], across, parts, ctxId, symbol.ifc_predefined_type, n === 1 ? obj : null, mesh);
+        // its property and quantity sets on every instance, as ifc_openings writes an object's (a wall kept as a
+        // mesh, #328, keeps its quantities)
+        // Description, ObjectType, Tag and type (#323) as attributes, on every instance; the rest as property sets
+        gen.entityPsets(id, ifcClass, objectId, gen.ifcAttributes(id, obj.properties) ?? {}, mapping, many ? { Instance: n } : {});
         archicad(id, ifcClass, obj.properties, obj);
         contained.get(storeyOf(obj, objectId)).push(id);
         ids.push(id);
@@ -754,6 +757,34 @@ export function symbolParts(symbol, overrides = null) {
   const p = { ...(symbol.parameters ?? {}), ...(overrides ?? {}) };
   const width = p.width_m ?? 0.1, depth = p.depth_m ?? 0.1, height = p.height_m ?? 1.0;
   return [{ shape: 'box', size_m: { x: width, y: depth, z: height }, offset_m: { x: 0, y: 0, z: height / 2 } }];
+}
+
+/**
+ * A mesh symbol's mesh (#328: vertices [[x, y, z]] in the symbol's frame, 0-based anticlockwise triangles), or null
+ * when the symbol is not a mesh or its mesh has no usable triangle.
+ */
+export function symbolMesh(symbol) {
+  if (symbol?.geometry_definition !== 'mesh') return null;
+  const { vertices, triangles } = symbol.mesh ?? {};
+  if (!Array.isArray(vertices) || !Array.isArray(triangles) || !vertices.length) return null;
+  const ok = v => Array.isArray(v) && v.length === 3 && v.every(isNum);
+  if (!vertices.every(ok)) return null;
+  const tris = triangles.filter(t => Array.isArray(t) && t.length === 3
+    && t.every(i => Number.isInteger(i) && i >= 0 && i < vertices.length));
+  return tris.length ? { ...symbol.mesh, triangles: tris } : null;
+}
+
+/** True when every edge of `triangles` is used exactly once each way round (a closed, consistently turned shell). */
+function meshClosed(triangles) {
+  const edges = new Map();
+  for (const [a, b, c] of triangles) {
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) edges.set(`${p},${q}`, (edges.get(`${p},${q}`) ?? 0) + 1);
+  }
+  for (const [k, n] of edges) {
+    const [p, q] = k.split(',');
+    if (n !== 1 || edges.get(`${q},${p}`) !== 1) return false;
+  }
+  return true;
 }
 
 /**
@@ -1688,9 +1719,10 @@ class IfcGen {
    * ([x, y] in plan), shifted `across` to the left of it, with `parts` (ifc_openings.symbol_parts) as its SweptSolid
    * body, as ifc_openings._body. `predefined` goes in the class's PredefinedType when it has one. A class that is not
    * a concrete IFC4 product is written as an IfcBuildingElementProxy, with a warning. `doc` is the bundle entity the
-   * product comes from; its provenance GlobalId is reused (#295).
+   * product comes from; its provenance GlobalId is reused (#295). With `mesh` (symbolMesh, #328) the body is that mesh
+   * as an IFCTRIANGULATEDFACESET ('Tessellation') in the same placement instead of the parts.
    */
-  placedProduct(cls, name, base, tangent, across, parts, ctxId, predefined = null, doc = null) {
+  placedProduct(cls, name, base, tangent, across, parts, ctxId, predefined = null, doc = null, mesh = null) {
     let attrs = productAttributes(cls);
     if (!attrs) {
       console.warn(`IFC export: ${name}: ${cls} is not an IFC4 product class; written as an IfcBuildingElementProxy`);
@@ -1700,8 +1732,11 @@ class IfcGen {
     const place = this.axis2place3d(this.pt3(base[0] + nx * across, base[1] + ny * across, base[2]),
       this.dir3(0, 0, 1), this.dir3(tx, ty, 0));
     const lp = this.localPlace(place);
-    const rep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'",
-      this._refs(parts.map(p => this._partSolid(p))));
+    const rep = mesh
+      ? this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'Tessellation'",
+        `(${this._ref(this._meshSolid(mesh))})`)
+      : this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'",
+        this._refs(parts.map(p => this._partSolid(p))));
     const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(rep)})`);
     const values = [`'${this._productGuid(doc)}'`, '$', `'${encodeStepString(name)}'`, '$', '$', this._ref(lp), this._ref(shape)];
     while (values.length < attrs.count) values.push('$');
@@ -1711,6 +1746,19 @@ class IfcGen {
     const id = this._emit(this._id(), attrs.name.toUpperCase(), ...values);
     this._placements.set(id, lp);
     return id;
+  }
+
+  /**
+   * A mesh symbol's mesh (#328) as an IFCTRIANGULATEDFACESET in the symbol's frame: an IFCCARTESIANPOINTLIST3D of its
+   * vertices and its triangles as 1-based CoordIndex, Closed .T. when every edge is shared by two triangles, else $.
+   * (IFC4 IfcTriangulatedFaceSet: Coordinates, Normals, Closed, CoordIndex, PnIndex.)
+   */
+  _meshSolid(mesh) {
+    const coords = this._emit(this._id(), 'IFCCARTESIANPOINTLIST3D',
+      `(${mesh.vertices.map(v => `(${v.map(_f).join(',')})`).join(',')})`);
+    const index = `(${mesh.triangles.map(t => `(${t.map(i => i + 1).join(',')})`).join(',')})`;
+    return this._emit(this._id(), 'IFCTRIANGULATEDFACESET', this._ref(coords), '$',
+      meshClosed(mesh.triangles) ? '.T.' : '$', index, '$');
   }
 
   /** One symbol part as an IFCEXTRUDEDAREASOLID in the symbol's frame: a box or a cylinder (ifc_openings._solid). */
@@ -1890,9 +1938,12 @@ class IfcGen {
     }
   }
 
-  /** The OEBF_Element identity set, then the entity's properties as ifcPsets.propertySets places them (#248). */
-  entityPsets(productId, ifcClass, oebfId, properties, mapping) {
-    this.propertySet(productId, 'OEBF_Element', { OebfId: oebfId });
+  /**
+   * The OEBF_Element identity set, then the entity's properties as ifcPsets.propertySets places them (#248).
+   * `identity` adds to OEBF_Element (the Instance of an arrayed object).
+   */
+  entityPsets(productId, ifcClass, oebfId, properties, mapping, identity = {}) {
+    this.propertySet(productId, 'OEBF_Element', { OebfId: oebfId, ...identity });
     // property sets, then the source quantity sets (IfcElementQuantity), then OEBF_Properties
     const sets = propertySets(ifcClass, properties, mapping);
     const rest = sets.at(-1)?.[0] === 'OEBF_Properties' ? sets.pop() : null;

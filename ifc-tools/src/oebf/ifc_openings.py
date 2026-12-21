@@ -3,7 +3,9 @@
 An Opening cuts its host wall or slab (IfcOpeningElement + IfcRelVoidsElement): a box in a wall, or a slab's
 boundary path extruded through its depth (#258). An Object whose
 `opening_id` names an opening fills it (IfcRelFillsElement); one without sits where its
-`path_position` says; a free-standing one (#316) stands at its `position`, turned by `rotation_deg`. All are plain boxes: the Object's symbol gives the size.
+`path_position` says; a free-standing one (#316) stands at its `position`, turned by `rotation_deg`. The Object's
+symbol gives the body: boxes and cylinders, or a triangle mesh (#328) written as an IfcTriangulatedFaceSet (an
+IfcFacetedBrep in IFC2X3).
 """
 
 import json
@@ -91,9 +93,34 @@ def _solid(ifc, part):
                              ExtrudedDirection=ifc.create_entity("IfcDirection", DirectionRatios=[0.0, 0.0, 1.0]), Depth=sz)
 
 
-def _body(ifc, entity, context, base, tangent, parts, across_offset):
+def symbol_mesh(symbol: dict):
+    """A 'mesh' symbol's mesh (#328) when it has vertices and triangles, else None."""
+    mesh = symbol.get("mesh") if symbol.get("geometry_definition") == "mesh" else None
+    if isinstance(mesh, dict) and mesh.get("vertices") and mesh.get("triangles"):
+        return mesh
+    return None
+
+
+def _mesh_item(ifc, mesh):
+    """A mesh symbol's body (#328) in the symbol's frame: an IfcTriangulatedFaceSet (1-based CoordIndex), or in IFC2X3,
+    which has no face sets, an IfcFacetedBrep with one IfcFace per triangle. Returns (item, RepresentationType)."""
+    vertices = [[float(c) for c in v] for v in mesh["vertices"]]
+    triangles = [[int(i) for i in t] for t in mesh["triangles"]]
+    if ifc.schema == "IFC2X3":
+        points = [ifc.create_entity("IfcCartesianPoint", Coordinates=v) for v in vertices]
+        faces = [ifc.create_entity("IfcFace", Bounds=[ifc.create_entity(
+                     "IfcFaceOuterBound", Bound=ifc.create_entity("IfcPolyLoop", Polygon=[points[i] for i in t]), Orientation=True)])
+                 for t in triangles]
+        return ifc.create_entity("IfcFacetedBrep", Outer=ifc.create_entity("IfcClosedShell", CfsFaces=faces)), "Brep"
+    coords = ifc.create_entity("IfcCartesianPointList3D", CoordList=vertices)
+    return ifc.create_entity("IfcTriangulatedFaceSet", Coordinates=coords,
+                             CoordIndex=[[i + 1 for i in t] for t in triangles]), "Tessellation"
+
+
+def _body(ifc, entity, context, base, tangent, parts, across_offset, mesh=None):
     """Place `entity` at `base` (the centre of the bottom face, on the path) facing along `tangent`, and give it
-    `parts` as its body. `across_offset` shifts it across the wall (the profile origin is not always the centreline)."""
+    `parts` as its body, or `mesh` (#328) when given. `across_offset` shifts it across the wall (the profile origin is
+    not always the centreline)."""
     tx, ty = tangent
     nx, ny = -ty, tx
     ifcopenshell.api.geometry.edit_object_placement(ifc, product=entity, matrix=[
@@ -101,9 +128,13 @@ def _body(ifc, entity, context, base, tangent, parts, across_offset):
         [ty, ny, 0.0, base[1] + ny * across_offset],
         [0.0, 0.0, 1.0, base[2]],
     ])
+    if mesh is not None:
+        item, rep_type = _mesh_item(ifc, mesh)
+        items = [item]
+    else:
+        items, rep_type = [_solid(ifc, p) for p in parts], "SweptSolid"
     rep = ifc.create_entity("IfcShapeRepresentation", ContextOfItems=context,
-                            RepresentationIdentifier="Body", RepresentationType="SweptSolid",
-                            Items=[_solid(ifc, p) for p in parts])
+                            RepresentationIdentifier="Body", RepresentationType=rep_type, Items=items)
     entity.Representation = ifc.create_entity("IfcProductDefinitionShape", Representations=[rep])
 
 
@@ -241,7 +272,10 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
             if obj:
                 print(f"  Warning: skipping object {object_id}: its symbol or path is missing")
             continue
-        parts = symbol_parts(symbol, obj.get("parameter_overrides"))
+        mesh = symbol_mesh(symbol)
+        # a mesh's material is that of its one body, named as a part's is, so it takes the same material set (#328)
+        parts = ([{"shape": "mesh", "name": "mesh", "material_id": mesh.get("material_id")}] if mesh
+                 else symbol_parts(symbol, obj.get("parameter_overrides")))
         if free:
             pos = obj["position"]
             turn = math.radians(float(obj.get("rotation_deg", 0.0) or 0.0))
@@ -274,7 +308,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
                 predefined = symbol.get("ifc_predefined_type")
                 if predefined:
                     entity.PredefinedType = predefined
-                _body(ifc, entity, body_context, (centre[0], centre[1], centre[2] + base_z + j * step_up), (centre[3], centre[4]), parts, across)
+                _body(ifc, entity, body_context, (centre[0], centre[1], centre[2] + base_z + j * step_up), (centre[3], centre[4]), parts, across, mesh)
                 _set_pset(ifc, entity, "OEBF_Element", {"OebfId": object_id, **({"Instance": n} if many else {})})
                 _assign_property_set(ifc, entity, obj.get("properties", {}), mapping)
                 if cset is not None:

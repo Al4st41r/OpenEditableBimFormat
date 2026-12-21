@@ -129,21 +129,24 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             elif _as_slab(entity, oebf_type) and _faceted_slab(entity, element_id, storeys.of(entity), out_dir, rebuilt,
                                                                source_file):
                 kind, parent = "slab", storeys.of(entity)   # a flat faceted slab (#328)
-            elif isinstance(got := _process_element(entity, element_id, _element_type(entity, oebf_type),
-                                                    storeys.of(entity), out_dir, rebuilt, cut_boxes, source_file),
-                            _MeshBody):
-                # a body that is not a sweep and that no swept element reads exactly: a free-standing mesh object (#328)
-                if _write_mesh_object(entity, element_id, _element_type(entity, oebf_type), storeys.of(entity), out_dir,
-                                      rebuilt, free_symbols, source_file, got):
-                    keep_free(entity, element_id, True)
-                else:
-                    report.skipped(entity, "its shape could not be read")
-                continue
-            elif got:
-                kind, parent = "element", storeys.of(entity)
             else:
-                report.skipped(entity, "its shape could not be read")
-                continue
+                elem_type, parent = _element_type(entity, oebf_type), storeys.of(entity)
+                # any other faceted slab (sloping, irregular) is kept as a mesh; another body is swept as an element
+                got = (_as_slab(entity, oebf_type) and _faceted_mesh(entity)) or _process_element(
+                    entity, element_id, elem_type, parent, out_dir, rebuilt, cut_boxes, source_file)
+                if isinstance(got, _MeshBody):
+                    # a faceted body that no swept element reads exactly: a free-standing mesh object (#328)
+                    if _write_mesh_object(entity, element_id, elem_type, parent, out_dir, rebuilt, free_symbols,
+                                          source_file, got):
+                        keep_free(entity, element_id, True)
+                        continue
+                    # no mesh could be made of it: the old approximation
+                    got = _process_element(entity, element_id, elem_type, parent, out_dir, rebuilt, cut_boxes,
+                                           source_file, mesh_ok=False)
+                if not got:
+                    report.skipped(entity, "its shape could not be read")
+                    continue
+                kind = "element"
             (slabs if kind == "slab" else elements).append(element_id)
             groups.setdefault(parent, []).append(element_id)
             imported[element_id] = entity
@@ -366,6 +369,23 @@ def _faceted(entity) -> bool:
 def _mesh_body(entity):
     tri = shapes.mesh_triangles(entity)
     return _MeshBody(*tri) if tri is not None else None
+
+
+def _faceted_mesh(entity):
+    """The body as a mesh when it is faceted (as the browser importer's meshBody reads it) and of no more than
+    MESH_MAX_TRIANGLES; else None."""
+    if not _faceted(entity):
+        return None
+    body = _mesh_body(entity)
+    return body if body is not None and len(body.faces) <= shapes.MESH_MAX_TRIANGLES else None
+
+
+def _exact_box(verts, box) -> bool:
+    """Whether the vertices are exactly the box box_axis read round them: an upright prism whose plan points are the
+    four corners of that rectangle (as the browser importer's isExactBox)."""
+    if not shapes.upright_prism(verts):
+        return False
+    return shapes.is_box(verts, np.subtract(box["end"][:2], box["start"][:2]))
 
 
 def _local_mesh(verts, faces, turn_deg):
@@ -1087,6 +1107,7 @@ class Rebuilt:
     def __init__(self):
         self.placeholder_used = False
         self.placeholder_material_used = False
+        self.colour_materials = {}   # material id -> Material of the colour a mesh body is drawn in (#328)
         self.profiles = {}        # profile id -> (json, svg)
         self._by_signature = {}   # build-up signature -> profile id
         self.mapping = {}         # property key -> {pset, name}
@@ -1265,9 +1286,11 @@ def _line(a, b) -> dict:
     return {"type": "line", "start": a, "end": b}
 
 
-def _element_shape(entity):
+def _element_shape(entity, mesh_ok=True):
     """How the element is swept, read from its IFC shape: {segments (world tuples), thickness, height} or, for a
-    section, {segments, regions, sources, note}.
+    section, {segments, regions, sources, note}; {"mesh": _MeshBody} for a faceted body that no sweep reproduces
+    exactly (#328, imported as a mesh object, as the browser importer's _elementShape). `mesh_ok` False keeps the old
+    approximations for a faceted body.
 
     In order: a section that is not a rectangle (a beam or column) gives a path and regions; else the Axis
     representation (several legs or an arc), the rectangle the body is swept from, or a wall footprint (an L, several
@@ -1291,22 +1314,33 @@ def _element_shape(entity):
     items = rebuild.body_items(entity)
     solids = [i for i, _, _ in items if i.is_a("IfcExtrudedAreaSolid")]
     if items and (segments is None or (thickness is None and not solids)):
+        # a faceted body (#328): the approximation is kept, with no warning, only when it is exact; otherwise the body
+        # is kept as a mesh. Another body (or one of more than MESH_MAX_TRIANGLES) is approximated as before
+        body = _faceted_mesh(entity) if segments is None and mesh_ok else None
         outline = shapes.mesh_axis(entity) if segments is None else None
         if outline:
+            if body is not None and not shapes.upright_prism(body.verts):
+                return {"mesh": body}
             segments = outline["segments"]
             centred = True
             thickness, height = outline["thickness"], outline["height"]
-            print(f"  Warning: {_label(entity)}: its body ({items[0][0].is_a()}) was read from the outline of its base")
+            if body is None:
+                print(f"  Warning: {_label(entity)}: its body ({items[0][0].is_a()}) was read from the outline of its base")
         else:
             points = shapes.mesh_points(entity)
             box = shapes.box_axis(points) if points is not None else None
             if box:
                 if segments is None:
+                    if body is not None and not _exact_box(body.verts, box):
+                        return {"mesh": body}
                     segments = [_line(box["start"], box["end"])]
                     centred = True
-                    print(f"  Warning: {_label(entity)}: its body ({items[0][0].is_a()}) was read as its plan bounding box")
+                    if body is None:
+                        print(f"  Warning: {_label(entity)}: its body ({items[0][0].is_a()}) was read as its plan bounding box")
                 thickness = thickness or box["thickness"]
                 height = height or box["height"]
+            elif body is not None:
+                return {"mesh": body}
     if segments is None:
         if items:
             print(f"  Warning: {_label(entity)}: its shape could not be read; it was given a 1 m placeholder path")
@@ -1320,11 +1354,15 @@ def _format_segment(seg) -> dict:
     return {"type": seg["type"], **{k: _pt(seg[k]) for k in keys}}
 
 
-def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, cut_boxes=None, source_file=None):
-    """Write path + element JSON for one IFC entity. Returns element_id on success."""
+def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, cut_boxes=None, source_file=None,
+                     mesh_ok=True):
+    """Write path + element JSON for one IFC entity. Returns element_id on success; the body (a _MeshBody, nothing
+    written) when it is faceted and no sweep reproduces it exactly (#328)."""
     try:
         path_id = f"path-{element_id}"
-        shape = _element_shape(entity)
+        shape = _element_shape(entity, mesh_ok)
+        if "mesh" in shape:
+            return shape["mesh"]
         segments, angled, height, tops = shape["segments"], {}, shape.get("height"), []
         if not shape.get("stub") and not shape.get("regions"):
             segments, angled, boxes, notes, height, tops = shapes.clip_path(entity, segments, height, shape.get("thickness"))
@@ -1394,6 +1432,12 @@ def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None,
     points, thickness, elevation, cuts = outline
     if cuts and slab_cuts is not None:
         slab_cuts[slab_id] = cuts
+    _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points, thickness, elevation)
+    return True
+
+
+def _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points, thickness, elevation):
+    """Write a Slab and its closed boundary Path: `points` is the plan outline, `elevation` that of the top face."""
     path_id = f"path-{slab_id}"
     path_data = {
         "$schema": "oebf://schema/0.1/path",
@@ -1429,7 +1473,6 @@ def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None,
     (out_dir / "slabs").mkdir(exist_ok=True)
     (out_dir / "paths" / f"{path_id}.json").write_text(json.dumps(path_data, indent=2))
     (out_dir / "slabs" / f"{slab_id}.json").write_text(json.dumps(slab, indent=2))
-    return True
 
 
 def _slab_material(entity, rebuilt) -> str:
@@ -1656,8 +1699,9 @@ def _write_placeholder_profile(out_dir: Path) -> None:
     )
 
 
-def _write_materials(out_dir: Path, ifc_model, bundle=None, placeholder_used=True, report=None) -> None:
-    """The library an OEBF export recorded, else one built from the IFC's materials.
+def _write_materials(out_dir: Path, ifc_model, bundle=None, placeholder_used=True, report=None, extra=()) -> None:
+    """The library an OEBF export recorded, else one built from the IFC's materials, with the `extra` materials (the
+    colours mesh bodies are drawn in, #328) that it does not hold.
 
     The colour of an IFC material comes from its surface styles (ifc_colours.py) and is listed in the import report;
     a material with none stays grey. The placeholder material is added only when an imported element or slab refers to it."""
@@ -1690,6 +1734,8 @@ def _write_materials(out_dir: Path, ifc_model, bundle=None, placeholder_used=Tru
             })
         if report is not None:
             report.material_colours([{"material": n, **used[n]} for n in sorted(used)])
+    ids = {m["id"] for m in materials}
+    materials += [m for m in extra if m["id"] not in ids]
     if placeholder_used and not any(m["id"] == PLACEHOLDER_MATERIAL for m in materials):
         materials.append({
             "id": PLACEHOLDER_MATERIAL, "type": "Material", "name": "Imported (placeholder)", "category": "imported",
@@ -1942,7 +1988,7 @@ def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file):
 
 
 def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None, source_file=None,
-                     bundle=None, slab_cuts=None, used_ids=None, free_hosts=None):
+                     bundle=None, slab_cuts=None, used_ids=None, free_hosts=None, mesh_ids=None):
     """Openings cut in imported walls and slabs become Opening entities; the doors and windows that fill wall openings
     become Objects.
 
@@ -1950,7 +1996,8 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
     an upright outline through a slab (#258). A slab opening an OEBF export recorded in OEBF_Bundle is restored as
     written. A door or window that is in no opening is hung on the wall it stands in, without an opening; one that
     stands in no imported wall has no host and is skipped with a warning. An opening in a free-standing object
-    (`free_hosts`, IFC entity id -> object id, #316) is folded into it. Returns (opening ids, object ids)."""
+    (`free_hosts`, IFC entity id -> object id, #316) is folded into it; `mesh_ids` are those of the objects kept as a
+    mesh (#328). Returns (opening ids, object ids)."""
     host_id = {e.id(): eid for eid, e in imported.items()}
     openings, objects, symbols, placed_fillers = [], [], {}, set()
     used_ids = set(used_ids or ())   # ids taken already (free-standing objects, #316)
@@ -1958,7 +2005,8 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
         free_id = (free_hosts or {}).get(rel.RelatingBuildingElement.id())
         if free_id is not None:   # a recess or sink hole in furniture (#316): the object is a box, so it holds the void
             if getattr(source_file, "report", None) is not None:
-                source_file.report.folded(rel.RelatedOpeningElement, f"free-standing object {free_id} (a box; the void is not cut)")
+                shape = "a mesh" if free_id in (mesh_ids or ()) else "a box"
+                source_file.report.folded(rel.RelatedOpeningElement, f"free-standing object {free_id} ({shape}; the void is not cut)")
             continue
         wall_id = host_id.get(rel.RelatingBuildingElement.id())
         if wall_id is None:   # a host folded into its parts (a roof made of one slab, #298) lends the cut to its part

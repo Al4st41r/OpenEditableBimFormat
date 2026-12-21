@@ -102,9 +102,10 @@ class ImportReport:
     def has(self, entity) -> bool:
         return entity.id() in self._outcomes
 
-    def imported(self, entity, kind: str, oebf_id: str, members=None) -> None:
+    def imported(self, entity, kind: str, oebf_id: str, members=None, mesh: bool = False) -> None:
         """`kind` is element, slab, object, opening, space, group or spatial (a hierarchy node, #326). `members` is
-        (found, kept) for an IFC group or system (#325), which is listed apart from the products."""
+        (found, kept) for an IFC group or system (#325), which is listed apart from the products. `mesh` marks a
+        product whose body was kept as a mesh (#328), counted in totals.meshes."""
         if _is_a(entity, "IfcGroup"):
             found, kept = members or (0, 0)
             self._groups[entity.id()] = {
@@ -113,7 +114,7 @@ class ImportReport:
                 "members": [found, kept], "note": f"{kept} of {found} member{'s' if found != 1 else ''} kept",
             }
             return
-        self._set(entity, {"outcome": "imported", "as": kind, "id": oebf_id})
+        self._set(entity, {"outcome": "imported", "as": kind, "id": oebf_id, **({"mesh": True} if mesh else {})})
 
     def imported_id(self, entity):
         """The OEBF id a product or group was imported as, else None."""
@@ -182,7 +183,8 @@ class ImportReport:
             "schema": self.schema,
             "importer": importer_info(),
             "totals": {"found": len(products), "imported": totals["imported"], "folded": totals["folded"],
-                       "skipped": totals["skipped"], "groups": len(groups)},
+                       "skipped": totals["skipped"], "groups": len(groups),
+                       "meshes": sum(1 for o in products if o.get("mesh"))},
             "classes": self.classes(),
             "georeference": self.georeference,
             "material_colours": self.colours,

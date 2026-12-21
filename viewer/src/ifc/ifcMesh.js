@@ -30,19 +30,22 @@ function cartesian(reader, ref) {
 }
 
 /** Push the triangles of a planar polygon (world [[x, y, z]], convex or not) onto `out`, wound as the polygon. */
-function pushPolygon(poly, out) {
-  const pts = poly.filter((p, i) => {
-    const q = poly[(i + poly.length - 1) % poly.length];
+function pushPolygon(poly, out, holes = []) {
+  const clean = (loop) => loop.filter((p, i) => {
+    const q = loop[(i + loop.length - 1) % loop.length];
     return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) > 1e-9;
   });
+  const pts = clean(poly);
   if (pts.length < 3) return;
-  for (const [a, b, c] of polygonTriangles3d(pts)) out.push([pts[a], pts[b], pts[c]]);
+  const inner = holes.map(clean).filter(h => h.length >= 3);
+  const all = [...pts, ...inner.flat()];
+  for (const [a, b, c] of polygonTriangles3d(pts, inner)) out.push([all[a], all[b], all[c]]);
 }
 
 /**
  * {triangles: [[p, p, p]] (world metres), itemType} of a body made only of faceted items (MESH_ITEMS); null when it
  * has none, any other item, or a boolean cut (the mesh would leave the cut out). An IfcFacetedBrep(WithVoids) gives its
- * outer shell, each face's outer bound (a polyloop) ear-clipped; a triangulated face set its CoordIndex (1-based,
+ * outer shell, each face's outer bound (a polyloop) ear-clipped with its inner bounds as holes; a triangulated face set its CoordIndex (1-based,
  * through PnIndex when present); a polygonal face set each face's outer CoordIndex (its voids are left out).
  */
 export function meshTriangles(reader, items) {
@@ -59,7 +62,11 @@ export function meshTriangles(reader, items) {
         if (loop?.type !== 'IFCPOLYLOOP') continue;
         const pts = (loop.attrs[0] ?? []).map(r => cartesian(reader, r)).filter(Boolean).map(p => world(m, p));
         if (isFalse(outer.attrs[1])) pts.reverse();
-        pushPolygon(pts, tris);
+        // the inner bounds are holes in the face (a ring footing's base, say), as the geometry engine cuts them
+        const holes = bounds.filter(b => b !== outer && b.type === 'IFCFACEBOUND').map(b => reader.get(b.attrs[0]))
+          .filter(l => l?.type === 'IFCPOLYLOOP')
+          .map(l => (l.attrs[0] ?? []).map(r => cartesian(reader, r)).filter(Boolean).map(p => world(m, p)));
+        pushPolygon(pts, tris, holes);
       }
       continue;
     }

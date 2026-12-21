@@ -396,5 +396,6 @@ def test_a_brep_box_wall_is_read_from_the_outline_of_its_base(tmp_path, capsys):
     assert xs == pytest.approx([0, 6]) and seg["start"]["y"] == pytest.approx(0.125)
     assert _profile(out, element)["width"] == pytest.approx(0.25)
     assert _profile(out, element)["height_limit_m"] == pytest.approx(3.0)
-    assert "outline of its base" in capsys.readouterr().out
+    # the box is exactly its base outline swept up, so the reading is exact and gives no warning (#328)
+    assert "outline of its base" not in capsys.readouterr().out
     _valid(out)

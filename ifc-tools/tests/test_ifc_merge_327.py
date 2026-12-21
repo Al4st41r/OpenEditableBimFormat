@@ -265,11 +265,16 @@ def test_simple_scene_architecture_and_structure(tmp_path):
     for gid in ("2F44QMqSH3TOkM$SZoqCBe", "3Fit2Fad92zf2f6aWdJtF5", "2iPwJwpPDCSgMheXwk9cBT"):
         assert (gid, "ifc4-Building-Structural.ifc") in dups
     roof = _json(out / "groups" / "2ipwjwppdcsgmhexwk9cbt.json")
-    kinds = sorted(_json(out / "elements" / f"{c}.json")["ifc_type"] for c in roof["children"])
+    # the roof's parts are faceted bodies no sweep reproduces, so they are mesh objects (#328)
+    kinds = sorted(_json(next(out / d / f"{c}.json" for d in ("elements", "objects") if (out / d / f"{c}.json").exists()))["ifc_type"]
+                   for c in roof["children"])
     assert kinds.count("IfcSlab") == 2 and kinds.count("IfcBeam") == 6 and kinds.count("IfcDiscreteAccessory") == 2
     model = _json(out / "model.json")
     assert model["storeys"] == ["storey-00-groundfloor"]
-    assert len(model["elements"]) == len(set(model["elements"])) == 27
+    # 27 swept products before #328: now the floor is a slab and the faceted ones mesh objects (with the kitchen)
+    assert len(model["elements"]) == len(set(model["elements"])) == 2
+    assert len(model["slabs"]) == 1
+    assert len(model["objects"]) == len(set(model["objects"])) == 25
     assert _errors(out) == []
 
 

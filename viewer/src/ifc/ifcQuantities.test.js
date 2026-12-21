@@ -198,11 +198,12 @@ describe('ifc4-Building-Architecture.ifc', () => {
       expect(k.startsWith(t.pset.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_'))).toBe(true);
       if (t.quantity === 'count') expect(t.unit).toBeUndefined(); else expect(t.unit).toBe({ length: 'm', area: 'm2', volume: 'm3' }[t.quantity]);
     }
+    // the walls and roof slabs are mesh objects since #328, so their quantities are on objects
     const quantitiesOf = (a, ids) => Object.fromEntries(ids.map(id => {
-      const e = JSON.parse(a.store.get(`elements/${id}.json`));
+      const e = JSON.parse(a.store.get(`elements/${id}.json`) ?? a.store.get(`objects/${id}.json`));
       return [id, Object.fromEntries(Object.entries(e.properties).filter(([k]) => mapping.property_sets[k]?.quantity))];
     }));
-    const first = quantitiesOf(adapter, res.elementIds);
+    const first = quantitiesOf(adapter, [...res.elementIds, ...res.objectIds]);
     expect(Object.values(first).some(q => Object.keys(q).length)).toBe(true);
 
     adapter.store.set('manifest.json', JSON.stringify({ project_name: 'Q' }));
@@ -213,7 +214,7 @@ describe('ifc4-Building-Architecture.ifc', () => {
     // the re-import sees the bundle's mapping, as an OEBF file re-imported into the same bundle does
     adapter2.store.set('ifc/mapping.json', adapter.store.get('ifc/mapping.json'));
     const res2 = await importIfcText(exported, adapter2);
-    const second = quantitiesOf(adapter2, res2.elementIds);
+    const second = quantitiesOf(adapter2, [...res2.elementIds, ...res2.objectIds]);
     const flat = (o) => Object.values(o).flatMap(q => Object.entries(q)).sort(([a], [b]) => a.localeCompare(b));
     const a1 = flat(first), a2 = flat(second);
     expect(a2.length).toBe(a1.length);

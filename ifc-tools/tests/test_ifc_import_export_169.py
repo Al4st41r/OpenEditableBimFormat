@@ -293,16 +293,23 @@ def test_an_l_shaped_brep_wall_gets_a_two_leg_centreline(tmp_path, capsys):
     assert ends == pytest.approx(sorted([(4.0, 0.5), (0.5, 0.5), (0.5, 3.0)]))
     assert _profile(out, element)["width"] == pytest.approx(1.0)
     assert _profile(out, element)["height_limit_m"] == pytest.approx(2.5)
-    assert "outline of its base" in capsys.readouterr().out
+    # the prism is exactly its base outline swept up, so the reading is exact and gives no warning (#328)
+    assert "outline of its base" not in capsys.readouterr().out
     _valid(out)
 
 
-def test_a_brep_that_is_not_a_wall_outline_falls_back_to_its_bounding_box(tmp_path, capsys):
+def test_a_faceted_brep_that_is_not_a_wall_outline_is_kept_as_a_mesh(tmp_path, capsys):
+    """Before #328 the bounding box stood in for it; a faceted body that no sweep reproduces is now a mesh object."""
     ifc, context, _, storey = _file()
     _product(ifc, storey, context, "IfcWall", [_faceset(ifc, [(0, 0), (4, 0), (2, 3)], 2.5)], rep_type="Tessellation")
     out = _import(ifc, tmp_path)
-    assert _path(out, _element(out, "IfcWall"))["segments"][0]["type"] == "line"
-    assert "bounding box" in capsys.readouterr().out
+    assert not list((out / "elements").glob("*.json"))
+    (obj,) = [json.loads(f.read_text()) for f in (out / "objects").glob("*.json")]
+    assert obj["ifc_type"] == "IfcWall"
+    symbol = json.loads((out / "symbols" / f"{obj['symbol_id']}.json").read_text())
+    assert symbol["geometry_definition"] == "mesh" and len(symbol["mesh"]["triangles"]) == 8
+    assert "kept as a mesh" in capsys.readouterr().out
+    _valid(out)
 
 
 # ── export of sections: profile sets and every segment ───────────────────────
