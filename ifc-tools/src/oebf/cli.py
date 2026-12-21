@@ -3,6 +3,7 @@ from pathlib import Path
 
 
 @click.group()
+@click.version_option(package_name="oebf-ifc-tools", prog_name="oebf")
 def cli():
     """OEBF bundle tools: IFC import and export, and bundle validation."""
     pass

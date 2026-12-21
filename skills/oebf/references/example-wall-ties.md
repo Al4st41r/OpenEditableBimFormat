@@ -5,6 +5,15 @@ From the OEBF Format Guide v0.1.0.
 
 A Symbol can be one box (`geometry_definition: "box"`, sized by `parameters`) or several shapes
 (`geometry_definition: "parts"`). Each part is a `box` or a `cylinder` with its own material.
+
+**Mesh symbols.** A third kind, `geometry_definition: "mesh"`, holds triangles: `mesh.vertices`
+(points `[x, y, z]` in metres) and `mesh.triangles` (three 0-based indices into `vertices` each,
+anticlockwise seen from outside), with an optional `mesh.material_id`. The IFC importers write
+one for a body that is not an extrusion or a recognised sweep (a tree, terrain, a sloping roof
+slab), and the exporters write it back as an `IfcTriangulatedFaceSet` (an `IfcFacetedBrep` in
+IFC2X3). `parameters` then hold `width_m`, `depth_m` and `height_m` of the mesh's bounding box. A
+mesh is not editable as OEBF geometry: do not author one for a wall or a slab; draw a path and a
+profile instead.
 The symbol's frame has **x along the wall, y across it, z up**, with the origin at the centre of
 the bottom face; a part's `offset_m` is the centre of that part. The detail editor's **Objects**
 button builds a symbol from a form with a front and side preview.

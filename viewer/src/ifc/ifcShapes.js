@@ -1051,20 +1051,16 @@ export function meshPoints(reader, items) {
 }
 
 /**
- * {segments, thickness, height} of a faceted body that is a wall standing on a flat base: the outline of its faces
- * at the lowest level, read as two parallel runs joined by straight ends (as ifc_shapes.mesh_axis). null otherwise.
+ * The plan outline [[x, y]] (anticlockwise) of the faces of a faceted body that lie at level `z0`: the edges used by
+ * one such face only, joined into one loop. null when they do not make exactly one loop (no base, or a base with a
+ * hole or in two pieces). Shared with ifcMesh.js, which reads a faceted slab's boundary the same way (#328).
  */
-export function meshAxis(reader, items) {
-  const faces = bodyFaces(reader, items);
-  const pts = faces.flat();
-  if (pts.length < 4) return null;
-  const z0 = Math.min(...pts.map(p => p[2])), z1 = Math.max(...pts.map(p => p[2]));
-  if (z1 - z0 < 1e-6) return null;
+export function baseRing(faces, z0, tol = 1e-6) {
   const key = (p) => `${Math.round(p[0] * 1e6) / 1e6},${Math.round(p[1] * 1e6) / 1e6}`;
   const xy = new Map();
   const count = new Map();
   for (const f of faces) {
-    if (f.some(p => Math.abs(p[2] - z0) > 1e-6)) continue;
+    if (f.some(p => Math.abs(p[2] - z0) > tol)) continue;
     for (let i = 0; i < f.length; i++) {
       const [ka, kb] = [key(f[i]), key(f[(i + 1) % f.length])];
       if (ka === kb) continue;
@@ -1075,7 +1071,7 @@ export function meshAxis(reader, items) {
     }
   }
   const boundary = [...count].filter(([, c]) => c === 1).map(([e]) => e.split('|'));
-  if (boundary.length < 4) return null;
+  if (boundary.length < 3) return null;
   const nxt = new Map();
   for (const [a, b] of boundary) { nxt.set(a, [...(nxt.get(a) ?? []), b]); nxt.set(b, [...(nxt.get(b) ?? []), a]); }
   if ([...nxt.values()].some(v => v.length !== 2)) return null;
@@ -1090,8 +1086,22 @@ export function meshAxis(reader, items) {
     if (loop.length > nxt.size) return null;
   }
   if (loop.length !== nxt.size) return null;
-  let ring = loop.map(k => xy.get(k));
-  if (area(ring) < 0) ring = ring.reverse();
+  const ring = loop.map(k => xy.get(k));
+  return area(ring) < 0 ? ring.reverse() : ring;
+}
+
+/**
+ * {segments, thickness, height} of a faceted body that is a wall standing on a flat base: the outline of its faces
+ * at the lowest level, read as two parallel runs joined by straight ends (as ifc_shapes.mesh_axis). null otherwise.
+ */
+export function meshAxis(reader, items) {
+  const faces = bodyFaces(reader, items);
+  const pts = faces.flat();
+  if (pts.length < 4) return null;
+  const z0 = Math.min(...pts.map(p => p[2])), z1 = Math.max(...pts.map(p => p[2]));
+  if (z1 - z0 < 1e-6) return null;
+  const ring = baseRing(faces, z0);
+  if (!ring || ring.length < 4) return null;
   const got = centreline(ring.map((p, i) => line(p, ring[(i + 1) % ring.length])));
   if (!got) return null;
   return { segments: got.centre.map(s => line([...s.start, z0], [...s.end, z0])), thickness: Math.round(got.thickness * 1e6) / 1e6, height: z1 - z0 };

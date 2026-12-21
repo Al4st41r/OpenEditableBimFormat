@@ -24,7 +24,8 @@ function reasonsText(c) {
 export function totalsLine(report) {
   const t = report?.totals ?? {};
   const groups = t.groups ? `; ${t.groups} group${t.groups === 1 ? '' : 's'} imported` : '';
-  return `${t.found ?? 0} products: ${t.imported ?? 0} imported, ${t.folded ?? 0} folded in, ${t.skipped ?? 0} skipped${groups}${duplicatesText(report)}`;
+  const meshes = t.meshes ? `; ${t.meshes} kept as a mesh` : '';   // bodies that are not sweeps (#328)
+  return `${t.found ?? 0} products: ${t.imported ?? 0} imported, ${t.folded ?? 0} folded in, ${t.skipped ?? 0} skipped${meshes}${groups}${duplicatesText(report)}`;
 }
 
 /** "; 4 already in the bundle, first import kept", or '' (#327) */

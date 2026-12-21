@@ -14,6 +14,8 @@ the products (`totals.groups`), so the product counts do not change.
 
 from collections import Counter
 
+from . import importer_info
+
 # Warnings printed per (class, reason) before the rest are counted in one line: a structural model can hold
 # thousands of reinforcing bars, all skipped for the same reason. The JSON report lists every product.
 WARNINGS_PER_REASON = 10
@@ -178,6 +180,7 @@ class ImportReport:
         return {
             "source": self.source,
             "schema": self.schema,
+            "importer": importer_info(),
             "totals": {"found": len(products), "imported": totals["imported"], "folded": totals["folded"],
                        "skipped": totals["skipped"], "groups": len(groups)},
             "classes": self.classes(),

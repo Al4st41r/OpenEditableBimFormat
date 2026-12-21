@@ -80,6 +80,17 @@ def _product_colour(model, product, type_of):
     return None
 
 
+def product_colour(product):
+    """(colour_hex, opacity or None) the product's body (else its type's) is drawn in, or None (#328: the colour of a
+    body kept as a mesh when the product names no material)."""
+    try:
+        import ifcopenshell.util.element
+        typ = ifcopenshell.util.element.get_type(product)
+    except Exception:
+        typ = None
+    return _product_colour(product.file, product, {product.id(): typ} if typ is not None else {})
+
+
 def _names(material):
     """The names of the materials an IfcRelAssociatesMaterial's RelatingMaterial names, in order."""
     if material is None:

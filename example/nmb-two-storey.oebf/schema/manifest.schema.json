@@ -13,6 +13,12 @@
     "description":        { "type": "string" },
     "created":            { "type": "string", "format": "date" },
     "author":             { "type": "string" },
+    "importer": {
+      "type": "object",
+      "description": "The importer that made the bundle from another format: its name and version.",
+      "required": ["name", "version"],
+      "properties": { "name": { "type": "string" }, "version": { "type": "string" } }
+    },
     "units":              { "type": "string", "enum": ["metres"] },
     "coordinate_system":  { "type": "string", "enum": ["right_hand_z_up"] },
     "material_library": {

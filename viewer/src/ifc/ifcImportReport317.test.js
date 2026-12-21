@@ -212,3 +212,13 @@ describe('freeBox (#317)', () => {
     expect(box.position.z).toBe(0);
   });
 });
+
+describe('importer version', () => {
+  it('names the importer and the build version in the report', async () => {
+    const { IMPORTER } = await import('../appVersion.js');
+    const d = new ImportReport('a.ifc', 'IFC4').toDict();
+    expect(d.importer).toEqual(IMPORTER);
+    expect(IMPORTER.name).toBe('oebf-viewer');
+    expect(IMPORTER.version).toMatch(/^\d+\.\d+\.\d+/);
+  });
+});

@@ -34,7 +34,7 @@
     },
     "geometry_definition": {
       "type": "string",
-      "description": "'box' draws one box from parameters width_m, depth_m, height_m. 'parts' draws the parts list (a screw, a brick tie, a cavity tray: several shapes, each with its own material)."
+      "description": "'box' draws one box from parameters width_m, depth_m, height_m. 'parts' draws the parts list (a screw, a brick tie, a cavity tray: several shapes, each with its own material). 'mesh' draws the triangles of mesh (#328): a body kept from IFC that is not a sweep (a tree, terrain, a sloping roof slab). parameters width_m, depth_m and height_m then give the mesh's bounding box, which a tool that cannot draw a mesh uses instead."
     },
     "ifc_predefined_type": {
       "type": "string"
@@ -93,6 +93,48 @@
           }
         }
       }
+    },
+    "mesh": {
+      "type": "object",
+      "required": [
+        "vertices",
+        "triangles"
+      ],
+      "additionalProperties": false,
+      "description": "A triangle mesh in the symbol's frame (x along the wall, or along the turned width of a free-standing object; y across it; z up; origin at the centre of the bottom face), metres. Triangles wind anticlockwise seen from outside. The IFC importers keep a body as a mesh when it is not an extrusion or a recognised sweep (#328); the exporters write it back as an IfcTriangulatedFaceSet (an IfcFacetedBrep in IFC2X3). A mesh is not editable as OEBF geometry: it suits furniture, terrain and planting more than walls and slabs.",
+      "properties": {
+        "vertices": {
+          "type": "array",
+          "minItems": 3,
+          "description": "Points [x, y, z], metres.",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "triangles": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Each triangle as three 0-based indices into vertices.",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "material_id": {
+          "type": "string",
+          "description": "The material the mesh is drawn in (materials/library.json)."
+        }
+      }
     }
   },
   "definitions": {
@@ -116,5 +158,20 @@
         }
       }
     }
+  },
+  "if": {
+    "required": [
+      "geometry_definition"
+    ],
+    "properties": {
+      "geometry_definition": {
+        "const": "mesh"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "mesh"
+    ]
   }
 }

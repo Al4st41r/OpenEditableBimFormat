@@ -11,6 +11,7 @@ import ifcopenshell.util.element as ifc_element
 import ifcopenshell.util.placement
 import numpy as np
 
+from . import importer_info
 from . import archicad_import as archicad
 from . import ifc_reconstruct as rebuild
 from . import ifc_shapes as shapes
@@ -74,7 +75,17 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     for node_id, node in storeys.containers().items():   # sites, buildings and facilities are kept (#326)
         report.imported(node["entity"], "spatial", node_id)
     assemblies = []   # (whole, group id): aggregates with no body of their own, written as groups below (#324)
-    free_objects, free_symbols, free_hosts = [], {}, {}   # free-standing objects (#316), their box symbols, IFC id -> object id
+    free_objects, free_symbols, free_hosts = [], {}, {}   # free-standing objects (#316), their symbols, IFC id -> object id
+    mesh_objects = set()   # the ids of the free-standing objects whose body was kept as a mesh (#328)
+
+    def keep_free(entity, object_id, mesh):
+        free_objects.append(object_id)
+        free_hosts[entity.id()] = object_id
+        if mesh:
+            mesh_objects.add(object_id)
+        groups.setdefault(storeys.of(entity), []).append(object_id)
+        report.imported(entity, "object", object_id, mesh=mesh)
+
     for ifc_type, group_type, entities in groups_of_work:
         for entity in entities:
             if entity.id() in seen:   # by_type("IfcWall") also returns each IfcWallStandardCase
@@ -84,6 +95,9 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             element_id = _fresh(_oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4())), used_element_ids)
             restored = _restore_entity(bundle, element_id, out_dir, _provenance(entity, source_file),
                                        _cls(entity).get("classifications"), ifc_attributes.attributes(entity))
+            # a mesh object an OEBF export wrote (#328): a faceted body under an OEBF id comes back as a mesh object
+            oebf_mesh = not restored and _oebf_id(entity) is not None and _faceted(entity)
+            got = None
             if restored:
                 kind, parent = restored
                 _warn_if_moved(entity, element_id, out_dir, kind)
@@ -93,16 +107,17 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             elif ifc_type is not None and not _has_body(entity) and _parts(entity):
                 report.folded(entity, f"its {len(_parts(entity))} parts")
                 continue
-            elif ifc_type is None and _is_free_standing(entity) and _array_instance(entity) > 1:
+            elif ((ifc_type is None and _is_free_standing(entity)) or oebf_mesh) and _array_instance(entity) > 1:
                 report.skipped(entity, f"instance {_array_instance(entity)} of an arrayed object an OEBF export wrote; "
                                        "the first instance is re-imported")
                 continue
-            elif ifc_type is None and _is_free_standing(entity) and _import_free_object(
-                    entity, element_id, storeys.of(entity), out_dir, rebuilt, free_symbols, source_file):
-                free_objects.append(element_id)
-                free_hosts[entity.id()] = element_id
-                groups.setdefault(storeys.of(entity), []).append(element_id)
-                report.imported(entity, "object", element_id)
+            elif oebf_mesh and _write_mesh_object(entity, element_id, _element_type(entity, oebf_type), storeys.of(entity),
+                                                  out_dir, rebuilt, free_symbols, source_file, _mesh_body(entity)):
+                keep_free(entity, element_id, True)
+                continue
+            elif ifc_type is None and _is_free_standing(entity) and (got := _import_free_object(
+                    entity, element_id, storeys.of(entity), out_dir, rebuilt, free_symbols, source_file)):
+                keep_free(entity, element_id, got[1])
                 continue
             elif ifc_type is None and _oebf_id(entity):
                 report.skipped(entity, "an OEBF export wrote it as an object; only doors and windows in openings and "
@@ -111,8 +126,20 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             elif _as_slab(entity, oebf_type) and _process_slab(entity, element_id, storeys.of(entity), out_dir, rebuilt,
                                                                source_file, slab_cuts):
                 kind, parent = "slab", storeys.of(entity)
-            elif _process_element(entity, element_id, _element_type(entity, oebf_type), storeys.of(entity), out_dir,
-                                  rebuilt, cut_boxes, source_file):
+            elif _as_slab(entity, oebf_type) and _faceted_slab(entity, element_id, storeys.of(entity), out_dir, rebuilt,
+                                                               source_file):
+                kind, parent = "slab", storeys.of(entity)   # a flat faceted slab (#328)
+            elif isinstance(got := _process_element(entity, element_id, _element_type(entity, oebf_type),
+                                                    storeys.of(entity), out_dir, rebuilt, cut_boxes, source_file),
+                            _MeshBody):
+                # a body that is not a sweep and that no swept element reads exactly: a free-standing mesh object (#328)
+                if _write_mesh_object(entity, element_id, _element_type(entity, oebf_type), storeys.of(entity), out_dir,
+                                      rebuilt, free_symbols, source_file, got):
+                    keep_free(entity, element_id, True)
+                else:
+                    report.skipped(entity, "its shape could not be read")
+                continue
+            elif got:
                 kind, parent = "element", storeys.of(entity)
             else:
                 report.skipped(entity, "its shape could not be read")
@@ -128,7 +155,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
 
     junctions = _restore_junctions(imported, out_dir)
     openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file,
-                                         bundle, slab_cuts, used_ids=set(free_objects), free_hosts=free_hosts)
+                                         bundle, slab_cuts, used_ids=set(free_objects), free_hosts=free_hosts,
+                                         mesh_ids=mesh_objects)
     objects = free_objects + objects
 
     part_ids = {entity.id(): eid for eid, entity in imported.items()}
@@ -150,7 +178,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
                  ifc_groups=ifc_groups)
     _write_profiles(bundle, out_dir)
     placeholder_used = rebuilt.placeholder_used
-    _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used, report)
+    _write_materials(out_dir, model, bundle, placeholder_used or rebuilt.placeholder_material_used, report,
+                     extra=rebuilt.colour_materials.values())
     if placeholder_used:
         _write_placeholder_profile(out_dir)
     rebuilt.write(out_dir)
@@ -253,9 +282,10 @@ def _class_kind(ifc_class: str) -> str:
 
 
 def _import_free_object(entity, object_id, group_id, out_dir, rebuilt, symbols, source_file=None):
-    """A stair, ramp, railing or piece of furniture as a free-standing Object (#316) with a box Symbol of its own size,
-    the box read from its body in the product's own plan frame. Returns the object id, or None when its body gives
-    no box (it is then imported as an element)."""
+    """A stair, ramp, railing or piece of furniture as a free-standing Object (#316) with a Symbol of its own: a box of
+    its size, the box read from its body in the product's own plan frame, when the body is exactly that box; else its
+    body kept as a mesh (#328). Returns (object id, kept as a mesh), or None when its body gives no box (it is then
+    imported as an element)."""
     points = shapes.mesh_points(entity)   # the whole body: a stair flight or a table is often several solids
     if points is None:
         points = rebuild.solid_points(entity)
@@ -265,6 +295,13 @@ def _import_free_object(entity, object_id, group_id, out_dir, rebuilt, symbols, 
     position, width, depth, height = free_box(points, turn)
     if min(width, depth, height) < 1e-3:
         return None
+    tri = shapes.mesh_triangles(entity)
+    if tri is not None and len(tri[1]) <= shapes.MESH_MAX_TRIANGLES:
+        r = math.radians(turn)
+        if not shapes.is_box(tri[0], (math.cos(r), math.sin(r))):
+            if _write_mesh_object(entity, object_id, entity.is_a(), group_id, out_dir, rebuilt, symbols, source_file,
+                                  _MeshBody(*tri), entity.Name or entity.is_a()):
+                return object_id, True
     ifc_class = entity.is_a()
     predefined = getattr(entity, "PredefinedType", None)
     predefined = predefined if predefined and predefined not in ("NOTDEFINED", "USERDEFINED") else None
@@ -300,7 +337,203 @@ def _import_free_object(entity, object_id, group_id, out_dir, rebuilt, symbols, 
         **({"provenance": _provenance(entity, source_file)} if source_file else {}),
     }
     (out_dir / "objects" / f"{object_id}.json").write_text(json.dumps(doc, indent=2))
+    return object_id, False
+
+
+# ── bodies kept as meshes (#328) ─────────────────────────────────────────────
+
+class _MeshBody:
+    """A body to keep as a mesh (#328): its world vertices (n x 3) and triangles (m x 3), from the geometry engine."""
+
+    def __init__(self, verts, faces):
+        self.verts, self.faces = verts, faces
+
+
+def _is_sweep(item) -> bool:
+    return _is_a(item, "IfcSweptAreaSolid") or _is_a(item, "IfcSweptDiskSolid")
+
+
+def _body_solids(entity) -> list:
+    return [i for i, _, _ in rebuild.body_items(entity) if not i.is_a("IfcCurve")]
+
+
+def _faceted(entity) -> bool:
+    """Whether every body item is a face set or a faceted BREP, as the OEBF exporters write a mesh symbol (#328)."""
+    items = _body_solids(entity)
+    return bool(items) and all(_is_a(i, "IfcTessellatedFaceSet") or _is_a(i, "IfcFacetedBrep") for i in items)
+
+
+def _mesh_body(entity):
+    tri = shapes.mesh_triangles(entity)
+    return _MeshBody(*tri) if tri is not None else None
+
+
+def _local_mesh(verts, faces, turn_deg):
+    """The mesh in the frame of a free-standing object turned by `turn_deg` (#328): (position {x, y, z}, vertices,
+    triangles, (width, depth, height)). The position is the centre of the bottom face of the box round the mesh in the
+    turned frame; the vertices are relative to it, rounded to 0.1 mm, duplicates welded; triangles that lose a corner
+    to the welding or have no area are dropped. None when no triangle is left."""
+    r = math.radians(turn_deg)
+    c, s = math.cos(r), math.sin(r)
+    pts = np.asarray(verts, dtype=float)
+    u = pts[:, 0] * c + pts[:, 1] * s
+    v = -pts[:, 0] * s + pts[:, 1] * c
+    uc, vc, z0 = (u.min() + u.max()) / 2, (v.min() + v.max()) / 2, float(pts[:, 2].min())
+    # relative to the unrounded centre, so identical bodies placed apart give identical vertices
+    local = np.round(np.column_stack([u - uc, v - vc, pts[:, 2] - z0]), 4) + 0.0
+    index, vertices, remap = {}, [], []
+    for row in local.tolist():
+        key = tuple(row)
+        if key not in index:
+            index[key] = len(vertices)
+            vertices.append(list(key))
+        remap.append(index[key])
+    remap = np.asarray(remap)
+    tris = remap[np.asarray(faces, dtype=int)]
+    distinct = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])
+    tris = tris[distinct]
+    if len(tris):
+        vs = np.asarray(vertices)
+        area = np.linalg.norm(np.cross(vs[tris[:, 1]] - vs[tris[:, 0]], vs[tris[:, 2]] - vs[tris[:, 0]]), axis=1)
+        tris = tris[area > 1e-10]
+    if not len(tris):
+        return None
+    used = np.unique(tris)   # drop vertices only dropped triangles used
+    if len(used) < len(vertices):
+        renumber = {int(old): n for n, old in enumerate(used)}
+        vertices = [vertices[int(i)] for i in used]
+        tris = np.vectorize(renumber.get)(tris)
+    vs = np.asarray(vertices)
+    size = tuple(round(float(vs[:, k].max() - vs[:, k].min()), 4) for k in range(3))
+    position = {"x": round(float(uc * c - vc * s), 4) + 0.0, "y": round(float(uc * s + vc * c), 4) + 0.0,
+                "z": round(z0, 4) + 0.0}
+    return position, vertices, tris.tolist(), size
+
+
+def _mesh_material(entity, rebuilt) -> str:
+    """The material a mesh is drawn in (#328): the product's (as a slab's), else a material of the colour its body is
+    drawn in (mat-colour-rrggbb), else the placeholder."""
+    lp = rebuild.layer_profile(entity)
+    name = max(lp["layers"], key=lambda l: l["thickness"])["material_name"] if lp else rebuild.primary_material(entity)
+    if name and rebuild.slugify(name):
+        return rebuild.material_id(name)
+    from .ifc_colours import product_colour
+    colour = product_colour(entity)
+    if colour:
+        hex_, opacity = colour
+        mid = f"mat-colour-{hex_[1:]}" + (f"-{int(round(opacity * 100))}" if opacity is not None else "")
+        rebuilt.colour_materials.setdefault(mid, {
+            "id": mid, "type": "Material", "name": f"Colour {hex_}" + (f" at {opacity:g} opacity" if opacity is not None else ""),
+            "category": "imported", "colour_hex": hex_, **({"opacity": opacity} if opacity is not None else {}),
+            "ifc_material_name": f"Colour {hex_}", "properties": {}, "interactions": {},
+        })
+        return mid
+    rebuilt.placeholder_material_used = True
+    return PLACEHOLDER_MATERIAL
+
+
+def _symbol_text(doc) -> str:
+    """A symbol's JSON with the mesh written compactly: one vertex or triangle per line (#328)."""
+    mesh = doc.get("mesh")
+    if not mesh:
+        return json.dumps(doc, indent=2)
+    rows = lambda items: ",\n".join("      " + json.dumps(i) for i in items)
+    body = ('{\n    "vertices": [\n' + rows(mesh["vertices"]) + '\n    ],\n    "triangles": [\n' + rows(mesh["triangles"])
+            + "\n    ]" + (',\n    "material_id": ' + json.dumps(mesh["material_id"]) if mesh.get("material_id") else "")
+            + "\n  }")
+    return json.dumps({**doc, "mesh": "\u0000mesh"}, indent=2).replace('"\\u0000mesh"', body)
+
+
+def _mesh_symbol(symbols, out_dir, ifc_type, predefined, vertices, triangles, material, size) -> str:
+    """The id of a mesh symbol of these vertices, triangles and material (#328); identical meshes share one."""
+    key = ("mesh", ifc_type, predefined, material, tuple(map(tuple, vertices)), tuple(map(tuple, triangles)))
+    if key in symbols:
+        return symbols[key]
+    kind = _class_kind(ifc_type)
+    symbol_id = _fresh(f"symbol-mesh-{kind}", set(symbols.values()))
+    symbols[key] = symbol_id
+    w, d, h = size
+    sym = {
+        "$schema": "oebf://schema/0.1/symbol", "id": symbol_id, "type": "Symbol",
+        "description": f"Imported {kind.replace('-', ' ')} mesh, {len(triangles)} triangles, "
+                       f"{int(round(w * 1000))} x {int(round(d * 1000))} x {int(round(h * 1000))} mm",
+        "ifc_type": ifc_type,
+        "parameters": {"width_m": w, "depth_m": d, "height_m": h},
+        "geometry_definition": "mesh",
+        "mesh": {"vertices": vertices, "triangles": triangles, "material_id": material},
+    }
+    if predefined:
+        sym["ifc_predefined_type"] = predefined
+    (out_dir / "symbols").mkdir(exist_ok=True)
+    (out_dir / "symbols" / f"{symbol_id}.json").write_text(_symbol_text(sym) + "\n")
+    return symbol_id
+
+
+def _write_mesh_object(entity, object_id, ifc_type, group_id, out_dir, rebuilt, symbols, source_file, body,
+                       description=None):
+    """The product as a free-standing Object whose Symbol is its body kept as a mesh (#328), placed and turned as the
+    product is. Returns the object id, or None when the body gives no mesh (none, or more than MESH_MAX_TRIANGLES)."""
+    if body is None or len(body.faces) > shapes.MESH_MAX_TRIANGLES:
+        return None
+    turn = _plan_turn(entity)
+    got = _local_mesh(body.verts, body.faces, turn)
+    if got is None:
+        return None
+    position, vertices, triangles, size = got
+    material = _mesh_material(entity, rebuilt)
+    symbol_id = _mesh_symbol(symbols, out_dir, ifc_type, _predefined_type(entity), vertices, triangles, material, size)
+    doc = {
+        "$schema": "oebf://schema/0.1/object", "id": object_id, "type": "Object",
+        "description": description or archicad.description(entity), "ifc_type": ifc_type,
+        "symbol_id": symbol_id, "position": position, "rotation_deg": turn,
+        "parameter_overrides": {},
+        "parent_group_id": group_id,
+        "properties": {"imported_from_ifc": True, **(rebuilt.properties(entity) if rebuilt else {})},
+        **_cls(entity),
+        **({"provenance": _provenance(entity, source_file)} if source_file else {}),
+    }
+    (out_dir / "objects").mkdir(exist_ok=True)
+    (out_dir / "objects" / f"{object_id}.json").write_text(json.dumps(doc, indent=2))
+    items = _body_solids(entity)
+    print(f"  Warning: {_label(entity)}: its body ({items[0].is_a() if items else 'unknown'}) is not a sweep; "
+          "it was kept as a mesh")
     return object_id
+
+
+def _faceted_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None) -> bool:
+    """A slab or covering whose body is not a sweep but a flat upright prism with one outline at its base (#328): a
+    Slab with that outline, the elevation of its top face and its depth. False for any other body."""
+    items = _body_solids(entity)
+    if not items or any(_is_sweep(i) for i in items):
+        return False
+    tri = shapes.mesh_triangles(entity)
+    if tri is None or len(tri[1]) > shapes.MESH_MAX_TRIANGLES:
+        return False
+    levels = shapes.upright_prism(tri[0])
+    loop = shapes.base_loop(*tri, tol=shapes.MESH_TOL) if levels else None
+    ring = _drop_collinear(_clean_ring(loop)) if loop else None
+    if not ring:
+        return False
+    z0, z1 = levels
+    _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, ring, z1 - z0, z1)
+    return True
+
+
+def _drop_collinear(ring):
+    """The ring without corners that lie on the line between their neighbours; None when fewer than three are left."""
+    if not ring:
+        return None
+    out = list(ring)
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for i in range(len(out)):
+            a, b, c = out[i - 1], out[i], out[(i + 1) % len(out)]
+            if abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) < 1e-8:
+                out.pop(i)
+                changed = True
+                break
+    return out if len(out) >= 3 else None
 
 
 def _parts(entity) -> list:
@@ -1320,6 +1553,7 @@ def _write_manifest(out_dir: Path, project_name: str) -> None:
         "project_name": project_name,
         "description": "Imported from IFC",
         "created": str(date.today()),
+        "importer": importer_info(),
         "units": "metres",
         "coordinate_system": "right_hand_z_up",
         "files": {

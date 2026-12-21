@@ -53,6 +53,7 @@ import { materialColours } from './ifcColours.js';
 import { ImportReport, skipReason, productLabel } from './importReport.js';
 import { groupClass } from './ifcGroups.js';
 import { spatialKind, spatialName, NODE_PREFIX, CONTAINER_TYPES } from './ifcSpatial.js';
+import { freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry } from './ifcMesh.js';
 
 // The classes read first, each with its subtypes (as IFC_TO_OEBF in ifc_importer.py): STEP type -> OEBF ifc_type
 const IFC_TO_OEBF_TYPE = {
@@ -253,6 +254,34 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const freeHosts = new Map();     // IFC entity id -> free-standing object id (#316)
   const freeSymbols = new Map();   // (class, predefined, size) -> symbol id
 
+  const meshSymbols = new Map();   // JSON of (class, mesh) -> mesh symbol id (#328)
+  /**
+   * Product `e` as a free-standing Object with a mesh Symbol (#328): its faceted body `body` ({triangles, itemType})
+   * is not a sweep. True when it was written (or the bundle already holds it, #327); false when no mesh could be made.
+   */
+  const importMesh = async (e, body, label, name) => {
+    const k = await keptOf(e, 'objects', `object-${_slugify(_text(e.attrs[0]) ?? '')}`);
+    if (k) {
+      dropDuplicate(e, k);
+      freeHosts.set(e.id, k.id);
+      return true;
+    }
+    const objectId = await _importMeshObject(reader, adapter, e, body, {
+      idFor, properties, sourceFile, storeyIdOf, hold, schema, name, addMaterial, meshSymbols, freeSymbols, symbolIds,
+    });
+    if (!objectId) return false;
+    warnings.push(`${label}: its body (${body.itemType}) is not a sweep; it was kept as a mesh`);
+    objectIds.push(objectId);
+    freeHosts.set(e.id, objectId);
+    imported.push([e, objectId]);
+    report.imported(e, 'object', objectId, { mesh: true });
+    return true;
+  };
+  /** The faceted body of `e` as a mesh (meshBody), or null. */
+  const meshBodyOf = (e) => {
+    try { return meshBody(reader, bodyItems(reader, e)); } catch { return null; }
+  };
+
   /**
    * One element or slab. `kind` is the STEP class it is read as (IFC_TO_OEBF_TYPE), or null for an element of another
    * class (#298), which is swept with its own class (OEBF_TYPE) as ifc_type. A slab, roof or covering with a closed
@@ -270,19 +299,33 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     // IFC Representation is at attr index 6 for IfcElement subtypes
     const repRef = e.attrs[6] || e.attrs[5];
 
-    let outline = null, rings = [];
+    let outline = null, rings = [], slabMesh = null;
     if (SLAB_TYPES.has(kind)) {
       try {
         const items = bodyItems(reader, e);
         outline = slabOutline(reader, e, items);
         rings = outline ? slabCutRings(reader, items) : [];
+        // a faceted body (#328, #330): a horizontal upright prism with one outline loop is a Slab of that boundary;
+        // any other faceted slab (sloping, irregular) is kept as a mesh
+        const body = outline ? null : meshBody(reader, items);
+        if (body) {
+          outline = prismSlab(body.triangles);
+          if (!outline) slabMesh = { mesh: body };
+        }
       } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
     // not a flat outline: swept as an element (as the Python importer); a slab or roof whose shape cannot be read at
     // all keeps the old fallback, a slab on a placeholder boundary
-    let shape = null;
-    if (!outline) {
+    let shape = slabMesh;
+    if (!outline && !shape) {
       try { shape = _elementShape(reader, e, warnings, label); } catch (err) { warnings.push(`${label}: ${err.message}`); }
+    }
+    // a faceted body no sweep reproduces exactly (#328): a free-standing object with a mesh symbol; when no mesh can be
+    // made of it, the old approximation
+    if (shape?.mesh) {
+      if (await importMesh(e, shape.mesh, label, name)) return;
+      shape = null;
+      try { shape = _elementShape(reader, e, warnings, label, false); } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
     const stubSlab = !outline && !shape && SLAB_TYPES.has(kind) && !covering;
 
@@ -326,7 +369,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         ...(membrane ? { function: 'membrane' } : covering ? { function: 'finish' } : {}),
         boundary_path_id: pathId,
         thickness_m:      outline ? _r4(outline.thickness) : 0.2,
-        material_id:      outline ? _slabMaterial(reader, e, addMaterial) : '',
+        material_id:      _slabMaterial(reader, e, addMaterial),   // whatever its body (#330)
         ...(outline ? { elevation_m: _r4(outline.elevation) } : {}),
         parent_group_id:  parent,
         properties:       properties(e),
@@ -341,9 +384,6 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       return;
     }
 
-    if (!SLAB_TYPES.has(kind)) {
-      try { shape = _elementShape(reader, e, warnings, label); } catch (err) { warnings.push(`${label}: ${err.message}`); }
-    }
     let segments, profileId;
     const caps = { cap_start: 'flat', cap_end: 'flat' };
     if (shape?.regions) {
@@ -436,8 +476,9 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   for (const e of others) {
     const sets = psets.get(e.id);
     const free = FREE_STANDING.some(c => isA(e.type, c, schema));
+    const body = meshBodyOf(e);   // a faceted body (#328)
     const instance = sets?.OEBF_Element?.Instance;
-    if (free && Number.isInteger(instance) && instance > 1) {
+    if ((free || body) && Number.isInteger(instance) && instance > 1) {
       report.skipped(e, `instance ${instance} of an arrayed object an OEBF export wrote; the first instance is re-imported`);
       continue;
     }
@@ -448,6 +489,9 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         freeHosts.set(e.id, k.id);
         continue;
       }
+      // a box symbol only when the body is exactly its box; any other faceted body is kept as a mesh (#328)
+      const label = `${e.type} ${description(e, sets, e.type)}`;
+      if (body && !isExactTurnedBox(body.triangles, _planTurn(reader, e)) && await importMesh(e, body, label, description(e, sets, e.type))) continue;
       const objectId = await _importFreeObject(reader, adapter, e, freeSymbols, symbolIds,
         { idFor, properties, sourceFile, storeyIdOf, hold, schema, name: description(e, sets, e.type) });
       if (objectId) {
@@ -459,7 +503,8 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     }
     // an OEBF export's element of another class (a duct a system lists, #325) is in OEBF_Bundle.Elements: re-imported
     // from its shape, as a wall is; anything else with an OEBF id was an object
-    if (oebfIdOf(sets) && !Object.hasOwn(bundle.Elements ?? {}, oebfIdOf(sets))) {
+    // a mesh object an OEBF export wrote (#328) is re-imported from its faceted body
+    if (oebfIdOf(sets) && !Object.hasOwn(bundle.Elements ?? {}, oebfIdOf(sets)) && !body) {
       report.skipped(e, 'an OEBF export wrote it as an object; only doors and windows in openings and '
         + 'free-standing stairs, ramps, railings and furniture are re-imported');
       continue;
@@ -861,21 +906,8 @@ function _planTurn(reader, e) {
   }
 }
 
-/**
- * {position {x, y, z}, width, depth, height} of the box that holds world `points` in a plan frame turned by `turnDeg`
- * (as ifc_importer.free_box): width along the turned X, depth along the turned Y, position the centre of its bottom face.
- */
-export function freeBox(points, turnDeg) {
-  const r = turnDeg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
-  let [u0, u1, v0, v1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
-  for (const [x, y, z] of points) {
-    const u = x * c + y * s, v = -x * s + y * c;
-    u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
-    z0 = Math.min(z0, z); z1 = Math.max(z1, z);
-  }
-  const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
-  return { position: { x: _r4(uc * c - vc * s), y: _r4(uc * s + vc * c), z: _r4(z0) }, width: u1 - u0, depth: v1 - v0, height: z1 - z0 };
-}
+// freeBox (the box round a body in its turned plan frame) is in ifcMesh.js, re-exported here
+export { freeBox };
 
 /**
  * A stair, ramp, railing or piece of furniture as a free-standing Object (#316, as ifc_importer._import_free_object)
@@ -922,6 +954,55 @@ async function _importFreeObject(reader, adapter, e, symbols, symbolIds, ctx) {
     $schema: 'oebf://schema/0.1/object', id: objectId, type: 'Object',
     description: name, ifc_type: ifcClass,
     symbol_id: symbols.get(key), position, rotation_deg: turn,
+    parameter_overrides: {},
+    parent_group_id: parent,
+    properties: ctx.properties(e),
+    provenance: _provenance(ctx.sourceFile, e),
+    ...classificationsDoc(ctx.sourceFile.classes, e),
+  });
+  return objectId;
+}
+
+/**
+ * Product `e` as a free-standing Object with a mesh Symbol (#328, as ifc_importer's mesh objects): the object stands at
+ * the bottom centre of its body's box in the product's plan-turned frame, turned rotation_deg (the placement's plan
+ * turn); the symbol's vertices are relative to that point in that frame (ifcMesh.meshSymbolGeometry) and its material
+ * is the product's, as a slab gets it. Identical meshes of one class share a symbol `symbol-mesh-<kind>-<n>`. Returns
+ * the object id, or null when the body leaves no triangles.
+ */
+async function _importMeshObject(reader, adapter, e, body, ctx) {
+  const turn = _planTurn(reader, e);
+  const geom = meshSymbolGeometry(body.triangles, turn);
+  if (!geom || Math.max(geom.width, geom.depth, geom.height) < 1e-3) return null;
+  const ifcClass = ifcCase(e.type);
+  const mesh = { ...geom.mesh, material_id: _slabMaterial(reader, e, ctx.addMaterial) };
+  const predefined = String(ctx.schema ?? '').startsWith('IFC2X3') ? null : _predefinedType(e);
+  const key = JSON.stringify([ifcClass, predefined, mesh]);
+  if (!ctx.meshSymbols.has(key)) {
+    const kind = _classKind(ifcClass);
+    const taken = new Set([...ctx.meshSymbols.values(), ...ctx.freeSymbols.values()]);
+    let symbolId = `symbol-mesh-${kind}-1`;
+    for (let n = 2; taken.has(symbolId); n++) symbolId = `symbol-mesh-${kind}-${n}`;
+    const mm = (v) => Math.round(v * 1000);
+    symbolId = await _writeSymbol(adapter, symbolId, taken, {
+      $schema: 'oebf://schema/0.1/symbol', type: 'Symbol',
+      description: `Imported ${kind.replace(/-/g, ' ')} mesh, ${mm(geom.width)} x ${mm(geom.depth)} x ${mm(geom.height)} mm, ${mesh.triangles.length} triangles`,
+      ifc_type: ifcClass,
+      parameters: { width_m: _r4(geom.width), depth_m: _r4(geom.depth), height_m: _r4(geom.height) },
+      geometry_definition: 'mesh',
+      mesh,
+      ...(predefined ? { ifc_predefined_type: predefined } : {}),
+    }, ctx.symbolIds);
+    ctx.meshSymbols.set(key, symbolId);
+  }
+  const name = _text(e.attrs[2]) ?? ctx.name ?? ifcClass;
+  const objectId = await ctx.idFor(e, 'objects', `object-${_slugify(_text(e.attrs[0]) ?? _makeId())}`, `${e.type} ${name}`);
+  const parent = ctx.storeyIdOf(e);
+  ctx.hold?.(parent, objectId);
+  await adapter.writeJson(`objects/${objectId}.json`, {
+    $schema: 'oebf://schema/0.1/object', id: objectId, type: 'Object',
+    description: name, ifc_type: ifcClass,
+    symbol_id: ctx.meshSymbols.get(key), position: geom.position, rotation_deg: turn,
     parameter_overrides: {},
     parent_group_id: parent,
     properties: ctx.properties(e),
@@ -1426,9 +1507,11 @@ function _slabMaterial(reader, product, addMaterial) {
 
 /**
  * How the element is swept (as the Python importer's _element_shape): {segments, regions, sources, note} for a
- * section, else {segments, thickness, height, items, centred} for a wall; null when the shape cannot be read.
+ * section, else {segments, thickness, height, items, centred} for a wall; {mesh: {triangles, itemType}} for a faceted
+ * body that no sweep reproduces exactly (#328, imported as a mesh object); null when the shape cannot be read.
+ * `meshOk` false keeps the old approximations for a faceted body.
  */
-function _elementShape(reader, product, warnings, label) {
+function _elementShape(reader, product, warnings, label, meshOk = true) {
   const items = bodyItems(reader, product);
   const section = sectionProfile(reader, product, items);
   if (section?.regions.length) return section;
@@ -1442,22 +1525,29 @@ function _elementShape(reader, product, warnings, label) {
   let centred = !drawn && (!!axis?.upright || (!axis && segments != null));
   const solids = items.filter(i => i.item.type === 'IFCEXTRUDEDAREASOLID');
   if (items.length && (segments == null || (thickness == null && !solids.length))) {
+    // a faceted body (#328): the approximation is kept, with no warning, only when it is exact; otherwise the body is
+    // kept as a mesh ({mesh}). Another body (or one of more than MAX_MESH_TRIANGLES) is approximated as before
+    const body = segments == null && meshOk ? meshBody(reader, items) : null;
     const outline = segments == null ? meshAxis(reader, items) : null;
     if (outline) {
+      if (body && !uprightPrism(body.triangles)) return { mesh: body };
       ({ segments, thickness, height } = outline);
       centred = true;
-      warnings.push(`${label}: its body (${items[0].item.type}) was read from the outline of its base`);
+      if (!body) warnings.push(`${label}: its body (${items[0].item.type}) was read from the outline of its base`);
     } else {
       const points = meshPoints(reader, items);
       const box = points ? boxAxis(points) : null;
       if (box) {
         if (segments == null) {
+          if (body && !isExactBox(body.triangles)) return { mesh: body };
           segments = [{ type: 'line', start: box.start, end: box.end }];
           centred = true;
-          warnings.push(`${label}: its body (${items[0].item.type}) was read as its plan bounding box`);
+          if (!body) warnings.push(`${label}: its body (${items[0].item.type}) was read as its plan bounding box`);
         }
         thickness = thickness ?? box.thickness;
         height = height ?? box.height;
+      } else if (body) {
+        return { mesh: body };
       }
     }
   }

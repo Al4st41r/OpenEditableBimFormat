@@ -10,6 +10,7 @@
  *   ServerAdapter — the private live copy on the server (?live); every write is stored as it is made
  */
 
+import { IMPORTER } from '../appVersion.js';
 import { RENDER_MODES } from '../scene/renderMode.js';
 import { isMembrane } from '../membrane.js';
 import { buildMaterialTreeItem } from './materialTreeItem.js';
@@ -344,6 +345,12 @@ _ifcInput.addEventListener('change', async () => {
       }
       await adapter.writeJson('materials/library.json', lib);
     }
+
+    // Record the importer and its version in the manifest, so the bundle says which build made it
+    try {
+      const manifest = await adapter.readJson('manifest.json');
+      await adapter.writeJson('manifest.json', { ...manifest, importer: { ...IMPORTER } });
+    } catch { /* no readable manifest: leave it */ }
 
     // Update model.json
     await _updateModelJson((model) => {

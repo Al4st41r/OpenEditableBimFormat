@@ -36,7 +36,11 @@ sloping clip across the top becomes the element's `top` (one plane per clip; a c
 by a polygon whose prism runs straight up and down keeps that polygon as the plane's
 `boundary`), and a box cut
 out of the wall becomes an `Opening`. Any
-other body (a BREP or a face set) is stood in for by its plan bounding box, with a warning.
+other body (a BREP or a face set) is read from the outline of its base, or from its plan
+bounding box, only when that is exact (an upright prism, or a box); a horizontal slab of that kind
+becomes a `Slab` with its outline as the boundary. Otherwise the product is kept as a mesh: a
+free-standing `Object` with a `mesh` `Symbol` (see *Mesh symbols* below), with the warning
+"it was kept as a mesh".
 A beam or column swept from a section that is not a rectangle (I, T, L, U, C, circle,
 ellipse, hollow, polygon) gets a profile of `region` layers, cut into convex pieces; a
 column's path runs vertically from its base. The build-up comes from the
@@ -67,7 +71,8 @@ sill read from its box), and the `IfcDoor` or `IfcWindow` that fills it becomes 
 subtracted from a slab's body by a boolean becomes one too. A door or window in no opening hangs on the wall it stands in, as an
 `Object` with `base_height_m` and no `opening_id`; one that stands in no imported wall is
 skipped with a warning. Stairs, stair flights, ramps, railings and furniture become free-standing
-`Object`s with a box `Symbol` of their own size, turned to the product's placement. A clip bounded by a prism that is not upright, a sloping clip that
+`Object`s with a box `Symbol` of their own size, turned to the product's placement (a `mesh`
+`Symbol` when the body is not a box). A clip bounded by a prism that is not upright, a sloping clip that
 removes the bottom, and shapes the import cannot read, are left out with a warning. Geometry edited in another tool is not read back when the OEBF record is present; the
 import says when an element was moved there.
 

@@ -8,6 +8,9 @@
   mesh_points       the world vertices of any body, through the geometry engine (BREP and the rest)
   mesh_axis         a centreline, thickness and height from the outline of such a body's base (#169)
   box_axis          a wall's axis, thickness and height from the plan bounding box of those vertices
+  mesh_triangles    the world triangles of any body, openings not subtracted, to keep as a mesh (#328)
+  upright_prism     whether such a body is an upright prism (so its base outline or box reads it exactly)
+  fits_box          whether its plan vertices are all corners of a rectangle along a given direction
 
 Everything is in world metres. Each function returns None when it cannot read the shape, so the importer can fall
 back to what it did before.
@@ -1134,10 +1137,27 @@ def mesh_axis(entity):
     z0, z1 = float(verts[:, 2].min()), float(verts[:, 2].max())
     if z1 - z0 < 1e-6:
         return None
+    loop = base_loop(verts, faces)
+    if loop is None or len(loop) < 4:
+        return None
+    if _area(loop) < 0:
+        loop = loop[::-1]
+    got = centreline([{"type": "line", "start": a, "end": b} for a, b in zip(loop, loop[1:] + loop[:1])])
+    if got is None:
+        return None
+    centre, thickness = got
+    return {"segments": [{"type": "line", "start": (*s["start"], z0), "end": (*s["end"], z0)} for s in centre],
+            "thickness": round(thickness, 6), "height": z1 - z0}
+
+
+def base_loop(verts, faces, tol=1e-6):
+    """The outline of a mesh's downward faces at its lowest level, as one loop of plan points (x, y) rounded to 1e-6,
+    in order. None when the base is not one outline (none, several, or one that touches itself)."""
+    z0 = float(verts[:, 2].min())
     key = lambda i: (round(float(verts[i, 0]), 6), round(float(verts[i, 1]), 6))
     count = {}
     for tri in faces:
-        if any(abs(verts[i, 2] - z0) > 1e-6 for i in tri):
+        if any(abs(verts[i, 2] - z0) > tol for i in tri):
             continue
         for a, b in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
             ka, kb = key(a), key(b)
@@ -1146,7 +1166,7 @@ def mesh_axis(entity):
             edge = (min(ka, kb), max(ka, kb))
             count[edge] = count.get(edge, 0) + 1
     boundary = [e for e, n in count.items() if n == 1]
-    if len(boundary) < 4:
+    if len(boundary) < 3:
         return None
     nxt = {}
     for a, b in boundary:
@@ -1166,15 +1186,87 @@ def mesh_axis(entity):
         if len(loop) > len(nxt):
             return None
     if len(loop) != len(nxt):
+        return None   # several outlines
+    return loop
+
+
+# ── bodies kept as meshes (#328) ─────────────────────────────────────────────
+
+MESH_TOL = 1e-4               # metres: how near a vertex must be to a level or a corner to count as on it
+MESH_MAX_TRIANGLES = 100_000  # a body of more triangles keeps the old approximation
+
+
+def mesh_triangles(entity):
+    """(vertices n x 3, triangles m x 3) of the entity's body in world metres, as the geometry engine builds it with
+    no openings subtracted (the openings are read on their own), or None."""
+    try:
+        import ifcopenshell.geom
+        settings = ifcopenshell.geom.settings()
+        settings.set("use-world-coords", True)
+        settings.set("disable-opening-subtractions", True)
+        shape = ifcopenshell.geom.create_shape(settings, entity)
+        verts = np.array(shape.geometry.verts, dtype=float).reshape(-1, 3)
+        faces = np.array(shape.geometry.faces, dtype=int).reshape(-1, 3)
+    except Exception:
         return None
-    if _area(loop) < 0:
-        loop = loop[::-1]
-    got = centreline([{"type": "line", "start": a, "end": b} for a, b in zip(loop, loop[1:] + loop[:1])])
-    if got is None:
+    if len(verts) < 3 or len(faces) < 1:
         return None
-    centre, thickness = got
-    return {"segments": [{"type": "line", "start": (*s["start"], z0), "end": (*s["end"], z0)} for s in centre],
-            "thickness": round(thickness, 6), "height": z1 - z0}
+    return verts, faces
+
+
+def _same_points(a, b, tol):
+    """Whether two sets of plan points are the same, each point of one within `tol` of a point of the other."""
+    ka = {tuple(p) for p in np.round(a / tol).astype(np.int64)}
+    kb = {tuple(p) for p in np.round(b / tol).astype(np.int64)}
+    if ka == kb:
+        return True
+    # points that fall either side of a rounding step: compare the unmatched ones directly
+    left = np.array([p for p in a if tuple(np.round(p / tol).astype(np.int64)) not in kb])
+    right = np.array([p for p in b if tuple(np.round(p / tol).astype(np.int64)) not in ka])
+    for xs, ys in ((left, b), (right, a)):
+        for p in xs:
+            if np.min(np.hypot(ys[:, 0] - p[0], ys[:, 1] - p[1])) > tol:
+                return False
+    return True
+
+
+def upright_prism(verts, tol=MESH_TOL):
+    """(z0, z1) when the vertices make an upright prism: every one at the lowest or the highest level, and the plan
+    points at the top the same as those at the bottom (within `tol`). None otherwise."""
+    z = verts[:, 2]
+    z0, z1 = float(z.min()), float(z.max())
+    if z1 - z0 < tol:
+        return None
+    low, high = np.abs(z - z0) <= tol, np.abs(z - z1) <= tol
+    if not np.all(low | high):
+        return None
+    return (z0, z1) if _same_points(verts[low, :2], verts[high, :2], tol) else None
+
+
+def fits_box(verts, direction, tol=MESH_TOL):
+    """Whether the plan vertices are the four corners of the rectangle round them whose sides run along `direction` (a
+    plan vector) and across it: every vertex on a corner, and every corner taken."""
+    d = np.asarray(direction[:2], dtype=float)
+    n = np.linalg.norm(d)
+    if n < 1e-12:
+        return False
+    u = d / n
+    v = np.array([-u[1], u[0]])
+    sides = []
+    for axis in (u, v):
+        p = verts[:, :2] @ axis
+        lo, hi = np.abs(p - p.min()) <= tol, np.abs(p - p.max()) <= tol
+        if not np.all(lo | hi):
+            return False
+        sides.append(hi & ~lo)
+    # all four corners are there (three corners of it make a right triangle, not a rectangle)
+    return len(set(zip(sides[0].tolist(), sides[1].tolist()))) == 4
+
+
+def is_box(verts, direction, tol=MESH_TOL) -> bool:
+    """Whether the body is exactly the box round it along `direction`: an upright prism whose plan vertices are all
+    corners of that rectangle."""
+    return upright_prism(verts, tol) is not None and fits_box(verts, direction, tol)
 
 
 def box_axis(points):

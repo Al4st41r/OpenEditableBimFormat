@@ -8,6 +8,7 @@
  */
 
 import { isA, isProduct, ifcCase } from './ifcClassTree.js';
+import { IMPORTER } from '../appVersion.js';
 
 /** Warnings per (class, reason) before the rest are counted in one line, as WARNINGS_PER_REASON in Python. */
 export const WARNINGS_PER_REASON = 10;
@@ -96,8 +97,12 @@ export class ImportReport {
 
   has(e) { return this._outcomes.has(e.id); }
 
-  /** `kind` is element, slab, object, opening, space, group (an assembly, #324) or spatial (a hierarchy node, #326). */
-  imported(e, kind, oebfId) { this._set(e, { outcome: 'imported', as: kind, id: oebfId }); }
+  /**
+   * `kind` is element, slab, object, opening, space, group (an assembly, #324) or spatial (a hierarchy node, #326).
+   * `extra` adds to the outcome: `{ mesh: true }` for a product whose body was kept as a mesh (#328), counted in
+   * totals.meshes.
+   */
+  imported(e, kind, oebfId, extra = null) { this._set(e, { outcome: 'imported', as: kind, id: oebfId, ...(extra ?? {}) }); }
 
   /**
    * An IFC group (#325, IfcZone, IfcSystem...) imported as group `oebfId`, `ifcClass` in IFC casing (ifcClassTree.js
@@ -195,10 +200,13 @@ export class ImportReport {
     return {
       source: this.source,
       schema: this.schema,
+      importer: { ...IMPORTER },
       // the products only; the IFC groups (#325) are counted apart, so the product count does not change
       totals: {
         found: products.length, imported: count('imported'), folded: count('folded'), skipped: count('skipped'), groups: groups.length,
         duplicates: this._duplicates.length,
+        // products whose body is not a sweep and was kept as a mesh (#328)
+        meshes: products.filter((p) => p.mesh).length,
       },
       classes: this.classes(),
       products,
