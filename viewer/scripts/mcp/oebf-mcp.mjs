@@ -53,18 +53,31 @@ if (!isBundle) {
 
 const REPO_DIR = path.resolve(VIEWER_DIR, '..');
 
-/** Run `oebf query` on the bundle as committed on disk; resolves to its JSON document, or { error }. */
-function runQuery({ sql, limit, schema }) {
+/** Run `oebf query` on a bundle folder; resolves to its JSON document, or { error }. */
+function queryFolder(dir, { sql, limit, schema }) {
   const python = process.env.OEBF_PYTHON;
   const [cmd, ...head] = python
     ? [python, '-m', 'oebf.cli', 'query']
     : ['uv', 'run', '--quiet', '--project', path.join(REPO_DIR, 'ifc-tools'), 'oebf', 'query'];
-  const tail = ['--json', '--limit', String(limit), ...(schema ? ['--schema'] : []), '--', bundleDir, ...(schema ? [] : [sql])];
+  const tail = ['--json', '--limit', String(limit), ...(schema ? ['--schema'] : []), '--', dir, ...(schema ? [] : [sql])];
+  const env = { ...process.env, OEBF_NODE: process.execPath };   // the net figures are worked out by node (#340)
   return new Promise((resolve) => {
-    execFile(cmd, [...head, ...tail], { maxBuffer: 16 * 1024 * 1024, timeout: 60000, encoding: 'utf8' }, (err, stdout, stderr) => {
+    execFile(cmd, [...head, ...tail], { maxBuffer: 16 * 1024 * 1024, timeout: 120000, encoding: 'utf8', env }, (err, stdout, stderr) => {
       try { resolve(JSON.parse(stdout)); return; } catch { /* not JSON: report below */ }
       resolve({ error: String(stderr ?? '').trim() || err?.message || 'The query produced no output.' });
     });
+  });
+}
+
+/** Run a query on the bundle on disk, or, with staged changes, on a temporary copy that has them. */
+async function runQuery({ changes = [], ...q }) {
+  if (!changes.length) return queryFolder(bundleDir, q);
+  return withStagedCopy(bundleDir, changes, async (dir) => {
+    const doc = await queryFolder(dir, q);
+    const real = (text) => String(text).replaceAll(dir, bundleDir);   // messages name the bundle, not its copy
+    if (doc?.error) doc.error = real(doc.error);
+    if (Array.isArray(doc?.notes)) doc.notes = doc.notes.map(real);
+    return doc;
   });
 }
 
@@ -89,9 +102,11 @@ process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
 let server;
+let withStagedCopy;
 try {
   const { createBundleMcp } = await vite.ssrLoadModule('/src/mcp/bundleMcp.js');
   const { createNodeFolderAdapter } = await vite.ssrLoadModule('/src/mcp/nodeFolderAdapter.js');
+  ({ withStagedCopy } = await vite.ssrLoadModule('/src/mcp/stagedCopy.js'));
   const { createNodeHistoryStore } = await vite.ssrLoadModule('/src/mcp/nodeHistoryStore.js');
   const { parseErrorReply } = await vite.ssrLoadModule('/src/mcp/mcpProtocol.js');
   const adapter = createNodeFolderAdapter(bundleDir);

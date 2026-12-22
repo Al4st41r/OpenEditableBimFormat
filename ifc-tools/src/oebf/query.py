@@ -6,20 +6,27 @@ properties_fire_rating), lists as JSON text, booleans as 0 and 1, numbers kept n
 `json` (the raw entity, for json_extract). Derived columns (lengths, areas, volumes, mass, carbon) are added per table;
 a derived column wins over a flattened one of the same name.
 
-The figures are a GROSS take-off: each wall is measured on its own along its path, not trimmed at its junctions, so
-the volume at a corner is counted in both walls. The viewer's quantities panel gives net figures.
+volume_m3, mass_kg, carbon_kgco2e and the quantities table are a GROSS take-off: each wall is measured on its own along
+its path, not trimmed at its junctions, so the volume at a corner is counted in both walls. The net_* columns of
+elements, slabs, objects and arrays and the net_quantities table are NET figures (#340): the viewer's own
+computeQuantities, run through node (viewer/scripts/quantities.mjs), so they equal its Quantities panel. Node is started
+only for a statement that reads one of them; where it cannot run they are NULL, and a note says why.
 
-Pure Python and the standard library's sqlite3; nothing heavy is imported unless a bundle needs it (a slab
+The rest is pure Python and the standard library's sqlite3; nothing heavy is imported unless a bundle needs it (a slab
 laid up from a profile with regions reads slab_profile).
 
-    build_database(bundle_dir) -> (sqlite3.Connection, notes)
+    build_database(bundle_dir, net=False) -> (sqlite3.Connection, notes)
     run_query(bundle_dir, sql, limit=None) -> {"columns", "rows", "row_count", "notes"}
     describe(bundle_dir) -> {"tables": {name: {"description", "columns": [[name, type], ...]}}, "notes"}
 """
 
 import json
 import math
+import os
+import shutil
 import sqlite3
+import subprocess
+from contextlib import nullcontext
 from pathlib import Path
 
 from . import spaces as sp
@@ -31,7 +38,11 @@ EPS = 1e-9
 SAMPLE_STEP = 0.1   # metres between height samples along a wall with a sloping top
 
 GROSS_NOTE = ("Gross take-off: each wall is measured on its own along its path, not trimmed at junctions, so corner "
-              "volumes count in both walls; the viewer's quantities panel gives net figures.")
+              "volumes count in both walls; the net_* columns and the net_quantities table give net figures.")
+NET_NOTE = "Net figures (net_* columns, net_quantities) are trimmed at junctions, as the viewer's Quantities panel."
+
+VIEWER_DIR = Path(__file__).resolve().parents[3] / "viewer"
+NET_TIMEOUT = 90   # seconds
 
 LISTED = ("elements", "slabs", "objects", "openings", "junctions", "arrays", "grids", "spaces", "details")
 WHOLE_FOLDER = ("paths", "profiles", "symbols", "groups")
@@ -39,6 +50,9 @@ WHOLE_FOLDER = ("paths", "profiles", "symbols", "groups")
 R, I, T, A = "REAL", "INTEGER", "TEXT", "ANY"
 BBOX = [("min_x", R), ("min_y", R), ("min_z", R), ("max_x", R), ("max_y", R), ("max_z", R)]
 QTY = [("volume_m3", R), ("mass_kg", R), ("carbon_kgco2e", R), ("biogenic_kgco2e", R)]
+NET = [("net_volume_m3", R), ("net_mass_kg", R), ("net_carbon_kgco2e", R), ("net_biogenic_kgco2e", R)]
+LAYER_ROW = [("entity_id", T), ("entity_table", T), ("storey_id", T), ("ifc_type", T), ("layer", I),
+             ("layer_name", T), ("function", T), ("material_id", T), ("material_name", T), *QTY]
 
 # Derived columns of each table, with their types (a derived column wins over a flattened one of the same name).
 DERIVED = {
@@ -49,21 +63,22 @@ DERIVED = {
     "profiles": [("layer_count", I), ("band_count", I), ("region_count", I), ("total_thickness_m", R),
                  ("height_m", R), ("section_area_m2", R)],
     "elements": [("storey_id", T), ("profile_description", T), ("length_m", R), ("height_m", R), ("width_m", R),
-                 ("face_area_m2", R), ("opening_count", I), ("opening_area_m2", R), ("net_face_area_m2", R), *QTY, *BBOX],
+                 ("face_area_m2", R), ("opening_count", I), ("opening_area_m2", R), ("net_face_area_m2", R), *QTY, *NET, *BBOX],
     "slabs": [("storey_id", T), ("area_m2", R), ("gross_area_m2", R), ("opening_area_m2", R), ("perimeter_m", R),
-              ("opening_count", I), *QTY, *BBOX],
+              ("opening_count", I), ("net_area_m2", R), *QTY, *NET, *BBOX],
     "openings": [("host_id", T), ("host_type", T), ("storey_id", T), ("area_m2", R), ("x", R), ("y", R), ("z", R), *BBOX],
-    "objects": [("storey_id", T), ("x", R), ("y", R), ("z", R), ("count", I), *QTY],
-    "arrays": [("path_length_m", R), ("count", I), *QTY],
+    "objects": [("storey_id", T), ("x", R), ("y", R), ("z", R), ("count", I), *QTY, *NET],
+    "arrays": [("path_length_m", R), ("count", I), *QTY, *NET],
     "junctions": [("element_count", I), ("elements", T)],
     "spaces": [("status", T), ("net_area_m2", R), ("gross_area_m2", R), ("net_perimeter_m", R), ("height_m", R),
                ("volume_m3", R)],
     "materials": [("density_kg_m3", R), ("carbon_kgco2e_m3", R), ("biogenic_kgco2e_m3", R)],
     "symbols": [("volume_m3", R)],
     "grids": [], "details": [], "groups": [],
-    "quantities": [("entity_id", T), ("entity_table", T), ("storey_id", T), ("ifc_type", T), ("layer", I),
-                   ("layer_name", T), ("function", T), ("material_id", T), ("material_name", T), *QTY],
+    "quantities": LAYER_ROW,
+    "net_quantities": [*LAYER_ROW, ("joint", I)],
 }
+NET_TABLES = ("elements", "slabs", "objects", "arrays")
 
 DESCRIPTIONS = {
     "storeys": "One row per storey (model.json hierarchy Storeys and storey groups): elevation, height to the next "
@@ -77,9 +92,10 @@ DESCRIPTIONS = {
                 "height_m the mean top above the path (profile height_limit_m else 2.7 m, or the sloping top or "
                 "top_attach plane where it applies); face_area_m2 one face (length x height); opening_area_m2 its "
                 "hosted openings (width x height clipped to the wall); volume, mass and carbon are the sums of its "
-                "quantities rows. Gross: not trimmed at junctions.",
+                "quantities rows. Gross: not trimmed at junctions; the net_* columns are.",
     "slabs": "Slabs listed in model.json. area_m2 is the outline's plan area less hosted slab openings; volume is "
-             "area x thickness_m (or the bands and region pieces of a slab profile).",
+             "area x thickness_m (or the bands and region pieces of a slab profile). net_area_m2 clips the openings to "
+             "the outline; the net_* figures also take them out of the region pieces, and the walls that pass through.",
     "openings": "Openings listed in model.json. host_type is 'element' (a wall opening: area width x height, x/y/z "
                 "the point at path_position along its path, z at the sill) or 'slab' (area of the outline, x/y its "
                 "centroid). Doors and windows by ifc_type.",
@@ -100,6 +116,10 @@ DESCRIPTIONS = {
                   "(A1-A3) and biogenic carbon. Wall layers are thickness x length x height less hosted openings; "
                   "coursed layers are measured gross (units and joints together). GROSS take-off: walls are not "
                   "trimmed at junctions.",
+    "net_quantities": "NET take-off, one row per entity, layer and material: trimmed at junctions and with overlaps "
+                      "counted once, as the viewer's Quantities panel, whose figures these are (sum by material_id). "
+                      "A coursed layer is its units; the mortar between them is a row of its own with joint = 1. "
+                      "Needs node; empty, with a note, where it cannot run.",
 }
 
 
@@ -517,17 +537,43 @@ class _Builder:
     def factors(self, material_id):
         return material_factors(self.b.materials.get(material_id))
 
-    def add_quantity(self, entity_id, table, storey_id, ifc_type, layer_no, layer_name, function, material_id, volume):
+    def quantity(self, entity_id, table, storey_id, ifc_type, layer_no, layer_name, function, material_id, volume):
         density, carbon, bio = self.factors(material_id)
         times = lambda f: None if f is None else f * volume
-        row = {"entity_id": entity_id, "entity_table": table, "storey_id": storey_id, "ifc_type": ifc_type,
-               "layer": layer_no if isinstance(layer_no, int) and not isinstance(layer_no, bool) else None,
-               "layer_name": layer_name, "function": function, "material_id": material_id,
-               "material_name": (self.b.materials.get(material_id) or {}).get("name"),
-               "volume_m3": volume, "mass_kg": times(density), "carbon_kgco2e": times(carbon),
-               "biogenic_kgco2e": times(bio)}
+        return {"entity_id": entity_id, "entity_table": table, "storey_id": storey_id, "ifc_type": ifc_type,
+                "layer": layer_no if isinstance(layer_no, int) and not isinstance(layer_no, bool) else None,
+                "layer_name": layer_name, "function": function, "material_id": material_id,
+                "material_name": (self.b.materials.get(material_id) or {}).get("name"),
+                "volume_m3": volume, "mass_kg": times(density), "carbon_kgco2e": times(carbon),
+                "biogenic_kgco2e": times(bio)}
+
+    def add_quantity(self, *args):
+        row = self.quantity(*args)
         self.quantities.append(row)
         return row
+
+    def net_rows(self, parts):
+        """net_quantities' rows from the `parts` of viewer/scripts/quantities.mjs, layers named as in quantities."""
+        d, out = self.b.data, []
+        for p in parts:
+            eid, table = p["entityId"], p["table"]
+            ent = d[table].get(eid)
+            if ent is None:
+                continue
+            ifc_type, function, idx = ent.get("ifc_type"), None, p["layerIndex"]
+            if table in ("elements", "slabs"):
+                layers = (d["profiles"].get(ent.get("profile_id")) or {}).get("assembly") or []
+            else:
+                symbol = d["symbols"].get(ent.get("symbol_id" if table == "objects" else "source_id")) or {}
+                layers = symbol_parts(symbol, ent.get("parameter_overrides") if table == "objects" else None)
+                ifc_type = ifc_type or symbol.get("ifc_type")
+            layer = layers[idx] if idx is not None and idx < len(layers) else {}
+            if table in ("elements", "slabs"):
+                function = layer.get("function") if idx is not None else ent.get("function")
+            row = self.quantity(eid, table, self.storey_of(eid, ent), ifc_type, p["layer"], layer.get("name"), function,
+                                p["materialId"], p["volumeM3"])
+            out.append({**row, "joint": int(p["joint"])})
+        return out
 
     @staticmethod
     def totals(rows):
@@ -949,48 +995,139 @@ def _create_table(con, name, rows):
     cols.append(("json", T))
     decl = ", ".join(f"{_q(c)} {'' if t == A else t}".rstrip() for c, t in cols)
     con.execute(f"CREATE TABLE {_q(name)} ({decl})")
+    _insert(con, name, cols, flat_rows, order)
+    return cols
+
+
+def _insert(con, name, cols, flat_rows, order=()):
     sql = f"INSERT INTO {_q(name)} VALUES ({', '.join('?' * len(cols))})"
     data = []
     for eid, ent, flat, d in flat_rows:
         vals = [eid]
         vals += [flat.get(k) for k in order]
-        for c, _ in derived:
+        for c, _ in DERIVED[name]:
             v = d.get(c)
             vals.append(None if isinstance(v, float) and not math.isfinite(v) else v)
         vals.append(json.dumps(ent if ent is not None else d, ensure_ascii=False))
         data.append(vals)
     con.executemany(sql, data)
-    return cols
+
+
+def _open(path):
+    """The bundle as a folder: itself, or an archive unpacked for the length of a `with`."""
+    if path.is_dir():
+        return nullcontext(path)
+    from .archive import open_bundle
+    return open_bundle(path)
 
 
 def _build(bundle_dir):
+    from .archive import ArchiveError
     notes = [GROSS_NOTE]
     path = Path(bundle_dir)
     if not path.exists():
         raise QueryError(f"{bundle_dir} does not exist")
     con = sqlite3.connect(":memory:")
-    if path.is_dir():
-        builder = _Builder(path, notes)
-        builder.build()
-    else:
-        from .archive import open_bundle, ArchiveError
-        try:
-            with open_bundle(path) as folder:
-                builder = _Builder(Path(folder), notes)
-                builder.build()
-        except ArchiveError as exc:
-            raise QueryError(f"cannot read {bundle_dir}: {exc}")
+    try:
+        with _open(path) as folder:
+            builder = _Builder(Path(folder), notes)
+            builder.build()
+    except ArchiveError as exc:
+        raise QueryError(f"cannot read {bundle_dir}: {exc}")
     schema = {}
     for name in DERIVED:
         schema[name] = _create_table(con, name, builder.rows[name])
     con.commit()
-    return con, notes, schema
+    return con, builder, schema
 
 
-def build_database(bundle_dir):
-    """The bundle as an in-memory SQLite database (one table per entity type) and the notes made reading it."""
-    con, notes, _ = _build(bundle_dir)
-    return con, notes
+# ── net figures ─────────────────────────────────────────────────────────────
+
+class _NetUnavailable(Exception):
+    """Why the viewer's quantities could not be worked out."""
+
+
+def _viewer_quantities(bundle_dir):
+    """The document viewer/scripts/quantities.mjs prints for a bundle (OEBF_NODE names the node to use)."""
+    node = os.environ.get("OEBF_NODE") or shutil.which("node")
+    script = VIEWER_DIR / "scripts" / "quantities.mjs"
+    if not script.is_file():
+        raise _NetUnavailable(f"{script} not found (they need the OEBF repository, not only the Python package)")
+    if not node:
+        raise _NetUnavailable("node is not on PATH; install Node.js 20 or later")
+    try:
+        with _open(Path(bundle_dir)) as folder:
+            run = subprocess.run([node, str(script), str(Path(folder).resolve())], capture_output=True, text=True,
+                                 encoding="utf-8", timeout=NET_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise _NetUnavailable(f"node took longer than {NET_TIMEOUT} s")
+    except OSError as exc:
+        raise _NetUnavailable(f"node could not be run ({exc})")
+    if run.returncode:
+        lines = [l.strip() for l in run.stderr.splitlines() if l.strip()]
+        why = next((l for l in lines if "Error" in l), lines[-1] if lines else f"exit code {run.returncode}")
+        if "ERR_MODULE_NOT_FOUND" in run.stderr:
+            why += f"; run 'npm install' in {VIEWER_DIR}"
+        raise _NetUnavailable(why)
+    try:
+        return json.loads(run.stdout)
+    except json.JSONDecodeError:
+        raise _NetUnavailable("the viewer's quantities gave no readable result")
+
+
+def _fill_net(con, bundle_dir, builder, schema):
+    """Work out the net figures and write them into net_quantities and the net_* columns."""
+    notes = builder.notes
+    try:
+        doc = _viewer_quantities(bundle_dir)
+    except _NetUnavailable as exc:
+        notes.append(f"Net figures not available, so net_* columns are NULL and net_quantities is empty: {exc}")
+        return
+    notes.append(NET_NOTE)
+    notes.extend(f"net: {n}" for n in doc["notes"])
+    notes.extend(f"net: {k['id']}: {k['reason']}" for k in doc["skipped"])
+    rows, by_entity = builder.net_rows(doc["parts"]), {}
+    for row in rows:
+        by_entity.setdefault((row["entity_table"], row["entity_id"]), []).append(row)
+    _insert(con, "net_quantities", schema["net_quantities"],
+            [(f"{r['entity_id']}/{n}", None, {}, r) for n, r in enumerate(rows, 1)])
+    sets = ", ".join(f"{c} = ?" for c, _ in NET)
+    for (table, eid), qrows in by_entity.items():
+        t = builder.totals(qrows)
+        con.execute(f"UPDATE {_q(table)} SET {sets} WHERE id = ?", [*(t[c] for c, _ in QTY), eid])
+    for sid, a in doc["slabAreas"].items():
+        con.execute("UPDATE slabs SET net_area_m2 = ? WHERE id = ?", (a["netAreaM2"], sid))
+    con.commit()
+
+
+def _reads_net(con, sql):
+    """Whether a statement reads a net figure: SQLite names each table and column as it compiles the statement, so a
+    `SELECT *` counts and a mention in a string does not."""
+    found = []
+
+    def watch(action, arg1, arg2, dbname, source):
+        if action == sqlite3.SQLITE_READ and (arg1 == "net_quantities" or (arg1 in NET_TABLES and arg2.startswith("net_")
+                                                                         and arg2 != "net_face_area_m2")):
+            found.append(arg2)
+        return _authorise(action, arg1, arg2, dbname, source)
+
+    con.set_authorizer(watch)
+    try:
+        con.execute("EXPLAIN " + sql.lstrip("; \t\r\n")).close()
+    except sqlite3.Error:
+        pass   # running the statement itself reports it
+    finally:
+        con.set_authorizer(None)
+    return bool(found)
+
+
+def build_database(bundle_dir, net=False):
+    """The bundle as an in-memory SQLite database (one table per entity type) and the notes made reading it. The net
+    figures are worked out, through node, only with `net`; else they are NULL."""
+    con, builder, schema = _build(bundle_dir)
+    if net:
+        _fill_net(con, bundle_dir, builder, schema)
+    return con, builder.notes
 
 
 _ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
@@ -1020,8 +1157,11 @@ def run_query(bundle_dir, sql, limit=None):
     statement gave, rows at most `limit` of them (a note says so when they are cut). Raises QueryError."""
     if not isinstance(sql, str) or not sql.strip().rstrip(";").strip():
         raise QueryError("no SQL statement given")
-    con, notes, _ = _build(bundle_dir)
+    con, builder, schema = _build(bundle_dir)
+    notes = builder.notes
     try:
+        if _reads_net(con, sql):
+            _fill_net(con, bundle_dir, builder, schema)
         con.execute("PRAGMA query_only = ON")
         con.set_authorizer(_authorise)
         try:
@@ -1049,8 +1189,8 @@ def run_query(bundle_dir, sql, limit=None):
 def describe(bundle_dir):
     """The tables of the bundle's database: {"tables": {name: {"description", "columns": [[name, type], ...]}},
     "notes": [...]}."""
-    con, notes, schema = _build(bundle_dir)
+    con, builder, schema = _build(bundle_dir)
     con.close()
     tables = {name: {"description": DESCRIPTIONS[name], "columns": [[c, t] for c, t in cols]}
               for name, cols in schema.items()}
-    return {"tables": tables, "notes": notes}
+    return {"tables": tables, "notes": builder.notes}

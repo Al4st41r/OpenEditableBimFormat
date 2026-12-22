@@ -323,8 +323,9 @@ def query(bundle, sql, as_json, schema, limit):
     """Run one read-only SQL statement on a bundle (a folder or a .oebfz archive) loaded into SQLite.
 
     One table per entity type (elements, slabs, openings, objects, paths, profiles, materials, storeys, spaces,
-    quantities, ...), with derived lengths, areas, volumes, mass and carbon. The figures are a gross take-off: walls
-    are not trimmed at their junctions. See --schema for the tables and columns, eg
+    quantities, ...), with derived lengths, areas, volumes, mass and carbon. Volumes, mass and carbon are a gross
+    take-off: walls are not trimmed at their junctions. The net_* columns and the net_quantities table are net, equal
+    to the viewer's Quantities panel (they need Node and viewer/node_modules). See --schema for the tables and columns, eg
 
     oebf query my-model.oebf "SELECT round(sum(length_m), 2) FROM elements WHERE ifc_type = 'IfcWall'"
     """

@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { materialFactors, computeQuantities, readQuantityInputs, unitRunLength, polygonArea, partVolume, overlapArea } from './quantities.js';
 import { MemoryAdapter } from '../editor/storageAdapter.js';
+import { createNodeFolderAdapter } from '../mcp/nodeFolderAdapter.js';
 
 const line = (a, b) => ({ type: 'line', start: { z: 0, ...a }, end: { z: 0, ...b } });
 const straight = (id, L) => ({ id, type: 'Path', segments: [line({ x: 0, y: 0 }, { x: L, y: 0 })] });
@@ -566,5 +568,82 @@ describe('computeQuantities: a slab with edge slopes (#338)', () => {
     const r = run({ slab: { ...roof, edge_slopes_deg: [45] } });
     expect(timber(r)).toBeCloseTo(12, 9);
     expect(r.notes).toEqual([expect.stringMatching(/s: edge slopes give no roof .*counted as a flat slab/)]);
+  });
+});
+
+describe('computeQuantities: parts, by entity, layer and material (#340)', () => {
+  const rect = (id, x0, y0, x1, y1) => loop(id, [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]);
+  const seg = (id, a, b) => ({ id, type: 'Path', segments: [line(a, b)] });
+  const example = (name) => fileURLToPath(new URL(`../../../example/${name}.oebf`, import.meta.url));
+  /** The parts add up to the rows, volume and area. */
+  const expectSums = (r) => {
+    expect(new Set(r.parts.map((p) => p.materialId))).toEqual(new Set(r.rows.map((x) => x.materialId)));
+    for (const row of r.rows) {
+      const own = r.parts.filter((p) => p.materialId === row.materialId);
+      expect(Math.abs(own.reduce((s, p) => s + p.volumeM3, 0) - row.volumeM3)).toBeLessThan(1e-9);
+      expect(Math.abs(own.reduce((s, p) => s + (p.areaM2 ?? 0), 0) - (row.areaM2 ?? 0))).toBeLessThan(1e-9);
+    }
+  };
+
+  it.each(['terraced-house', 'nmb-two-storey'])('%s: the parts add up to the rows, and scripts/quantities.mjs prints them', async (name) => {
+    const r = computeQuantities(await readQuantityInputs(createNodeFolderAdapter(example(name))));
+    expect(r.parts.length).toBeGreaterThan(r.rows.length);
+    expectSums(r);
+    const script = fileURLToPath(new URL('../../scripts/quantities.mjs', import.meta.url));
+    const out = JSON.parse(execFileSync('node', [script, example(name)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
+    const { rooms, missing, ...rest } = r;
+    expect(out).toEqual(JSON.parse(JSON.stringify(rest)));
+  }, 120000);
+
+  it('scripts/quantities.mjs fails with a message, and nothing on stdout, for a folder that is not a bundle', () => {
+    const script = fileURLToPath(new URL('../../scripts/quantities.mjs', import.meta.url));
+    let err = null;
+    try { execFileSync('node', [script, fileURLToPath(new URL('.', import.meta.url))], { encoding: 'utf8', stdio: 'pipe' }); } catch (e) { err = e; }
+    expect(err).toMatchObject({ status: 1, stdout: '' });
+    expect(err.stderr).toContain('model.json');
+  }, 30000);
+
+  it('clips an opening that overhangs the slab outline, in the slab area and its part', () => {
+    const r = computeQuantities({ slabs: [{ id: 's', boundary_path_id: 'b', thickness_m: 0.2, material_id: 'mat-conc' }],
+      paths: [rect('b', 0, 0, 4, 3), rect('h', 3, 1, 5, 2)], openings: [{ id: 'o', host_element_id: 's', boundary_path_id: 'h' }] });
+    expect(r.slabAreas.s.netAreaM2).toBeCloseTo(11, 9);
+    expect(r.parts).toEqual([{ entityId: 's', table: 'slabs', layer: null, layerIndex: null, joint: false, materialId: 'mat-conc', volumeM3: expect.closeTo(2.2, 9), areaM2: expect.closeTo(11, 9) }]);
+  });
+
+  it('gives the mortar of a coursed layer its own part, and numbers layers past a region that is left out', () => {
+    const units = { type: 'region', layer: 7, material_id: 'mat-brick', joint_material_id: 'mat-mortar', depth_m: 0.215, repeat_x_m: 0.225, repeat_y_m: 0.075,
+      vertices: [{ x: 0, y: 0 }, { x: 0.1, y: 0 }, { x: 0.1, y: 0.065 }, { x: 0, y: 0.065 }] };
+    const r = computeQuantities({ elements: [{ id: 'e', path_id: 'p', profile_id: 'pr' }], paths: [straight('p', 2)],
+      profiles: [profile('pr', [{ type: 'region', material_id: 'mat-conc', vertices: [] }, units], { width: 0.1, height_limit_m: 1.5 })] });
+    expect(r.parts).toMatchObject([
+      { entityId: 'e', table: 'elements', layer: 7, layerIndex: 1, joint: false, materialId: 'mat-brick' },
+      { entityId: 'e', table: 'elements', layer: 7, layerIndex: 1, joint: true, materialId: 'mat-mortar', areaM2: null },
+    ]);
+    expect(r.parts[1].volumeM3).toBeGreaterThan(0);
+    expectSums(r);
+  });
+
+  it('takes an overlap out of the part that gives way: a wall at a cross or CSG junction, a slab band', () => {
+    const base = { elements: [{ id: 'a', path_id: 'pa', profile_id: 'pr' }, { id: 'b', path_id: 'pb', profile_id: 'pr' }],
+      paths: [seg('pa', { x: 0, y: 0 }, { x: 4, y: 0 }), seg('pb', { x: 2, y: -2 }, { x: 2, y: 2 }), rect('sb', 0, -2, 4, 2)],
+      profiles: [profile('pr', [band('mat-conc', 0.2)], { origin: { x: 0.1, y: 0 }, height_limit_m: 3 })] };
+    const vol = (r, id) => r.parts.filter((p) => p.entityId === id).reduce((s, p) => s + p.volumeM3, 0);
+    const cross = computeQuantities(base);
+    expect(vol(cross, 'a')).toBeCloseTo(2.4, 5);
+    expect(vol(cross, 'b')).toBeCloseTo(2.4 - 0.12, 5);
+    const csg = computeQuantities({ ...base, junctions: [{ id: 'j', elements: ['a', 'b'], trim_method: 'csg', priority: ['b'] }] });
+    expect(vol(csg, 'a')).toBeCloseTo(2.4 - 0.12, 5);
+    expect(vol(csg, 'b')).toBeCloseTo(2.4, 5);
+    const slab = computeQuantities({ ...base, elements: [base.elements[0]], slabs: [{ id: 's', boundary_path_id: 'sb', elevation_m: 1, thickness_m: 0.2, material_id: 'mat-timber' }] });
+    expect(vol(slab, 's')).toBeCloseTo(16 * 0.2 - 4 * 0.2 * 0.2, 5);
+    expect(vol(slab, 'a')).toBeCloseTo(2.4, 5);
+    for (const r of [cross, csg, slab]) expectSums(r);
+  });
+
+  it('numbers the parts of an object by its symbol', () => {
+    const r = computeQuantities({ symbols: [{ id: 'y', geometry_definition: 'parts', parts: [
+      { shape: 'box', material_id: 'mat-steel', size_m: { x: 1, y: 1, z: 1 } }, { shape: 'box', material_id: 'mat-timber', size_m: { x: 1, y: 1, z: 2 } }] }],
+    objects: [{ id: 'o', symbol_id: 'y', array: { count_along: 3 } }] });
+    expect(r.parts).toMatchObject([{ entityId: 'o', table: 'objects', layer: 1, layerIndex: 0, volumeM3: 3 }, { layer: 2, layerIndex: 1, volumeM3: 6 }]);
   });
 });

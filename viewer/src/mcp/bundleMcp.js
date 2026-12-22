@@ -100,11 +100,13 @@ const QUERY_TOOL = {
   name: 'query',
   description: 'Answer a quantity or schedule question with one read-only SQL SELECT (SQLite dialect, json_extract works) '
     + 'over the bundle held in memory tables: storeys, paths, profiles, elements, slabs, openings, objects, junctions, '
-    + 'spaces, materials, quantities, arrays, grids, details, groups, symbols. Every table has id and json columns. '
+    + 'spaces, materials, quantities, net_quantities, arrays, grids, details, groups, symbols. Every table has id and json columns. '
     + 'Derived columns include length_m, height_m, face_area_m2, net_face_area_m2, area_m2, volume_m3, mass_kg, '
     + 'carbon_kgco2e, storey_id and the bbox min_x..max_z. Call with schema: true (and no sql) for the exact tables '
-    + 'and columns. One statement only. Figures are gross take-off (walls are not trimmed at junctions). The query reads '
-    + 'the bundle as committed on disk: staged changes are not seen until commit.',
+    + 'and columns. One statement only. volume_m3, mass_kg and carbon_kgco2e (elements, slabs, quantities) are gross: '
+    + 'walls are not trimmed at junctions. For net figures, trimmed at junctions as in the viewer\'s Quantities panel, use '
+    + 'net_volume_m3, net_mass_kg, net_carbon_kgco2e and net_biogenic_kgco2e (elements, slabs, objects, arrays), '
+    + 'net_area_m2 (slabs) or the table net_quantities (one row per entity, layer and material). Staged changes are included.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -183,8 +185,9 @@ function formatQuery(doc) {
  * @param {string} [o.name] - shown in serverInfo
  * @param {{ load(): Promise<object|null>, save(state: object): Promise<void> }} [o.history] - keeps the undo history
  *   between server runs; without it the history ends with the process
- * @param {(q: { sql?: string, limit: number, schema: boolean }) => Promise<object>} [o.runQuery] - runs a read-only SQL
- *   query over the bundle on disk and returns the parsed JSON document; without it the query tool is not offered
+ * @param {(q: { sql?: string, limit: number, schema: boolean, changes: Array<{ path: string, after: string|null }> }) => Promise<object>} [o.runQuery] -
+ *   runs a read-only SQL query over the bundle on disk with the staged `changes` applied (`after` null for a deletion)
+ *   and returns the parsed JSON document; without it the query tool is not offered
  */
 export function createBundleMcp({ adapter, name, history, runQuery }) {
   const tools = runQuery ? [...BUNDLE_MCP_TOOLS, QUERY_TOOL] : BUNDLE_MCP_TOOLS;
@@ -371,12 +374,15 @@ export function createBundleMcp({ adapter, name, history, runQuery }) {
     if (typeof schema !== 'boolean') return fail('schema must be true or false');
     if (!Number.isInteger(limit) || limit < 1 || limit > QUERY_MAX_LIMIT) return fail(`limit must be an integer from 1 to ${QUERY_MAX_LIMIT}`);
     if (!sql?.trim() && !schema) return fail('Give sql, or set schema to true to list the tables.');
+    const changes = (await store.changes()).map(({ path, after }) => ({ path, after }));
     let doc;
-    try { doc = await runQuery(sql?.trim() ? { sql, limit, schema: false } : { limit, schema: true }); }
+    try { doc = await runQuery(sql?.trim() ? { sql, limit, schema: false, changes } : { limit, schema: true, changes }); }
     catch (err) { return fail(`The query could not be run: ${err?.message ?? err}`); }
     if (!doc || typeof doc !== 'object') return fail('The query returned nothing readable.');
     if (doc.error) return fail(String(doc.error));
-    return ok(formatQuery(doc));
+    if (!changes.length) return ok(formatQuery(doc));
+    const note = `includes ${changes.length} staged change${changes.length === 1 ? '' : 's'} not yet committed`;
+    return ok(formatQuery({ ...doc, notes: [note, ...(Array.isArray(doc.notes) ? doc.notes : [])] }));
   }
 
   const own = { validate, diff, commit, undo: () => step('undo'), redo: () => step('redo'), discard, ...(runQuery ? { query } : {}) };

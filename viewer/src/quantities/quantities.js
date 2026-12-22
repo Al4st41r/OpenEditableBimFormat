@@ -26,11 +26,14 @@
  *   A slab with edge slopes (#338) gives way face by face, between its two tilted planes.
  *   A slab gives no way to a wall where a slab opening has already taken the slab out.
  *
+ * `parts` splits the same figures by entity, layer and material (#340, for `oebf query`); their sums by material are
+ * the rows.
+ *
  * Carbon is A1-A3 (cradle to gate) in kgCO2e. Biogenic carbon is reported beside it, never netted off.
  */
 
 import { parsePath } from '../loader/loadPath.js';
-import { buildProfileShape } from '../loader/loadProfile.js';
+import { buildProfileShape, normaliseProfile } from '../loader/loadProfile.js';
 import { symbolParts } from '../loader/symbolParts.js';
 import { offsetPolyline, sweepProfile, sweepOptionsFromElement } from '../geometry/sweep.js';
 import { junctionBonds } from '../geometry/junctionBonds.js';
@@ -80,6 +83,13 @@ export function materialFactors(material) {
     : perM3(c.factor, c.unit, densityKgM3);
   const biogenicKgM3 = perM3(c.biogenic_factor, c.biogenic_unit ?? c.unit, densityKgM3);
   return { densityKgM3, carbonKgM3, biogenicKgM3 };
+}
+
+/**
+ * The `assembly` index of each shape buildProfileShape gives: it leaves out a region with fewer than three vertices.
+ */
+function shapeLayerIndices(profile) {
+  return normaliseProfile(profile).assembly.flatMap((l, i) => (l.type === 'region' && !(l.vertices?.length >= 3) ? [] : [i]));
 }
 
 /** Area of a polygon in its own plane (shoelace), always positive. */
@@ -351,18 +361,31 @@ function regionPieceInHoles(piece, holes) {
  *   carbonKg: number|null, biogenicKg: number|null }>, totals: { volumeM3: number, massKg: number, carbonKg: number,
  *   biogenicKg: number }, missing: { density: string[], carbon: string[], library: string[] },
  *   skipped: Array<{ id: string, reason: string }>, notes: string[], overlaps: Array<{ from: string, by: string,
- *   kind: 'crossing'|'csg'|'slab', volumeM3: number, junctionId?: string }>, rooms: ReturnType<typeof roomSchedule> }}
+ *   kind: 'crossing'|'csg'|'slab', volumeM3: number, junctionId?: string }>, rooms: ReturnType<typeof roomSchedule>,
+ *   parts: Array<{ entityId: string, table: 'elements'|'slabs'|'arrays'|'objects', layer: number|null,
+ *   layerIndex: number|null, joint: boolean, materialId: string, volumeM3: number, areaM2: number|null }>,
+ *   slabAreas: Record<string, { netAreaM2: number }> }} parts: layer is the layer's number, layerIndex its place in the
+ *   profile's assembly (or in the symbol's parts), both null for a plain slab; joint marks the mortar of a coursed layer.
+ *   slabAreas: each slab's plan area less its openings, clipped to its outline.
  */
 export function computeQuantities({ materials = [], elements = [], profiles = [], paths = [], slabs = [], arrays = [], objects = [], symbols = [], junctions = [], openings = [], details = [], spaces = [], model = null, groups = [], skipped: given = [] } = {}) {
   const acc = new Map();        // materialId -> { volumeM3, areaM2 }
   const skipped = [...given];
   const notes = [];
-  const add = (materialId, volume, area = null) => {
-    const id = materialId ?? 'mat-unset';
-    const a = acc.get(id) ?? { volumeM3: 0, areaM2: null };
+  const partsBy = new Map();    // the same, by entity, layer and material
+  const slabAreas = {};
+  const tallyInto = (map, key, blank, volume, area) => {
+    const a = map.get(key) ?? { ...blank, volumeM3: 0, areaM2: null };
     a.volumeM3 += volume;
     if (area !== null) a.areaM2 = (a.areaM2 ?? 0) + area;
-    acc.set(id, a);
+    map.set(key, a);
+  };
+  /** Count a volume of a material; `source` ({ entityId, table, layer, layerIndex, joint }) says what it is part of. */
+  const add = (source, materialId, volume, area = null) => {
+    const id = materialId ?? 'mat-unset';
+    const { entityId, table, layer = null, layerIndex = null, joint = false } = source;
+    tallyInto(acc, id, {}, volume, area);
+    tallyInto(partsBy, JSON.stringify([table, entityId, layerIndex, joint, id]), { entityId, table, layer, layerIndex, joint, materialId: id }, volume, area);
   };
   const skip = (id, reason) => skipped.push({ id: id ?? '(no id)', reason });
   const pathPoints = (pathId) => {
@@ -509,6 +532,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
     try {
       const own = boxes.get(id) ?? [];
       const cuts = cutters.get(id) ?? [];
+      const layerIndices = shapeLayerIndices(item.profile);
       const measure = (mesh, tally) => {
         const planes = trimsFor(id, mesh);
         let volume = meshVolume(mesh, planes);
@@ -528,9 +552,10 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       meshes.forEach((mesh, i) => {
         const shape = shapes[i];
         const volume = measure(mesh, true);
-        add(shape.materialId, volume, shape.width > 0 ? volume / shape.width : null);
+        const source = { entityId: id, table: 'elements', layer: shape.layer, layerIndex: layerIndices[i] };
+        add(source, shape.materialId, volume, shape.width > 0 ? volume / shape.width : null);
         if (!shape.repeat) return;
-        if (cells && shape.jointMaterialId) add(shape.jointMaterialId, Math.max(0, measure(cells[i], false) - volume));
+        if (cells && shape.jointMaterialId) add({ ...source, joint: true }, shape.jointMaterialId, Math.max(0, measure(cells[i], false) - volume));
         else if (shape.repeat.alongRun || shape.repeat.up) notes.push(`${item.profile.id ?? item.element.profile_id} layer ${shape.layer}: the joints between the units are not counted (no joint_material_id)`);
       });
       if ((item.options.sweepMode ?? 'perpendicular') !== 'perpendicular' && shapes.some((s) => s.repeat)) {
@@ -614,8 +639,9 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       const holes = slabHoles.get(id) ?? [];
       const holeArea = Math.min(area, holes.reduce((sum, h) => sum + overlapArea(pts, h.poly), 0));
       const solidArea = area - holeArea;
+      slabAreas[id] = { netAreaM2: solidArea };
       const holePrisms = holes.flatMap((h) => h.prisms);
-      const takeOut = (materialId, z0, z1, upTo) => {
+      const takeOut = (source, materialId, z0, z1, upTo) => {
         if (!(z1 - z0 > EPS)) return;
         const by = new Map();
         const tally = (box, bounds, sign, face) => {
@@ -632,7 +658,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
           const t = Math.min(v, left);
           if (!(t > OVERLAP_EPS)) continue;
           left -= t;
-          add(materialId, -t);
+          add(source, materialId, -t);
           overlaps.push({ from: id, by: wallId, kind: 'slab', volumeM3: t });
         }
         return upTo - left;
@@ -642,11 +668,12 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       if (usesStackedProfile(slab, slabProfile)) {
         // laid up from the profile: each band over the whole outline, each region piece as section area times length
         const layers = stackedSlabLayers(slab, slabProfile);
+        const sourceOf = (i) => ({ entityId: id, table: 'slabs', layer: slabProfile.assembly[i].layer ?? i + 1, layerIndex: i });
         let passed = 0;
         for (const b of layers.bands) {
-          add(b.materialId ?? slab.material_id, solidArea * (b.d1 - b.d0), solidArea);
+          add(sourceOf(b.layer), b.materialId ?? slab.material_id, solidArea * (b.d1 - b.d0), solidArea);
           const za = depthToZ(layers, b.d0), zb = depthToZ(layers, b.d1);
-          passed += takeOut(b.materialId ?? slab.material_id, Math.min(za, zb), Math.max(za, zb), solidArea * (b.d1 - b.d0)) ?? 0;
+          passed += takeOut(sourceOf(b.layer), b.materialId ?? slab.material_id, Math.min(za, zb), Math.max(za, zb), solidArea * (b.d1 - b.d0)) ?? 0;
         }
         const { pieces, warnings } = slabRegionPieces(slab, pts, slabProfile);
         if (passed > 0 && pieces.length) notes.push(`${id}: walls pass through it; its bands give way to them, its region pieces (eg joists) are counted whole`);
@@ -654,25 +681,26 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
         for (const piece of pieces) {
           const len = Math.hypot(piece.end.x - piece.start.x, piece.end.y - piece.start.y);
           const whole = polygonArea(piece.section) * len;
-          add(piece.materialId ?? slab.material_id, Math.max(0, whole - regionPieceInHoles(piece, holes)));
+          add(sourceOf(piece.layer), piece.materialId ?? slab.material_id, Math.max(0, whole - regionPieceInHoles(piece, holes)));
         }
         continue;
       }
-      add(slab.material_id, solidArea * slab.thickness_m, solidArea);
+      const source = { entityId: id, table: 'slabs' };
+      add(source, slab.material_id, solidArea * slab.thickness_m, solidArea);
       const top = isNum(slab.elevation_m) ? slab.elevation_m : 0;
-      takeOut(slab.material_id, top - slab.thickness_m, top, solidArea * slab.thickness_m);
+      takeOut(source, slab.material_id, top - slab.thickness_m, top, solidArea * slab.thickness_m);
     } catch (err) {
       skip(id, err.message);
     }
   }
 
-  const addParts = (id, symbol, overrides, count) => {
-    for (const part of symbolParts(symbol, overrides ?? {})) {
+  const addParts = (id, table, symbol, overrides, count) => {
+    for (const [i, part] of symbolParts(symbol, overrides ?? {}).entries()) {
       const v = partVolume(part);
       const name = part.name ? `part "${part.name}"` : 'a part';
       if (v === null) { skip(id, `${name} is a ${part.shape}, which is not counted`); continue; }
       if (!part.material_id) { skip(id, `${name} has no material`); continue; }
-      add(part.material_id, v * count);
+      add({ entityId: id, table, layer: i + 1, layerIndex: i }, part.material_id, v * count);
     }
   };
 
@@ -686,7 +714,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       const length = parsed.points.length ? computePathLength(parsed.points) : 0;
       const count = computeInstanceCount(arrayDef, length);
       if (!(count > 0)) continue;
-      addParts(id, symbol, {}, count);
+      addParts(id, 'arrays', symbol, {}, count);
     } catch (err) {
       skip(id, err.message);
     }
@@ -698,7 +726,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       const symbol = lookup(symbols, object.symbol_id);
       if (!symbol) { skip(id, `symbol ${object.symbol_id} not found`); continue; }
       const n = (v) => (Number.isInteger(v) && v > 0 ? v : 1);
-      addParts(id, symbol, object.parameter_overrides, n(object.array?.count_along) * n(object.array?.count_up));
+      addParts(id, 'objects', symbol, object.parameter_overrides, n(object.array?.count_along) * n(object.array?.count_up));
     } catch (err) {
       skip(id, err.message);
     }
@@ -731,7 +759,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
   }
   rows.sort((a, b) => (b.carbonKg ?? -Infinity) - (a.carbonKg ?? -Infinity) || b.volumeM3 - a.volumeM3);
   const rooms = roomSchedule(spaces?.length ? deriveSpaces({ model: model ?? {}, spaces, elements, paths, profiles, groups }) : []);
-  return { rows, totals, missing, skipped, notes: [...new Set(notes)], overlaps, rooms };
+  return { rows, totals, missing, skipped, notes: [...new Set(notes)], overlaps, rooms, parts: [...partsBy.values()], slabAreas };
 }
 
 /** What the room schedule shows for a space whose boundary could not be derived. */

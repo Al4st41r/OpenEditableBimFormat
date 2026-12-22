@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from oebf import query
 from oebf.cli import cli
 from oebf.query import GROSS_NOTE, QueryError, build_database, describe, run_query
 
@@ -207,3 +208,91 @@ def test_python_m_oebf_cli_query():
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)["rows"] == [[4]]
+
+
+# ── net figures (#340) ──────────────────────────────────────────────────────
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None or not (ROOT / "viewer" / "node_modules").is_dir(),
+                                reason="node or viewer/node_modules is not installed")
+
+
+@needs_node
+@pytest.mark.parametrize("bundle", [TH, NMB], ids=["terraced-house", "nmb"])
+def test_net_quantities_equal_the_panel(bundle):
+    panel = query._viewer_quantities(bundle)
+    con, _ = build_database(bundle, net=True)
+    got = {r[0]: r[1:] for r in con.execute("SELECT material_id, sum(volume_m3), sum(mass_kg), sum(carbon_kgco2e), "
+                                            "sum(biogenic_kgco2e) FROM net_quantities GROUP BY 1")}
+    assert got.keys() == {r["materialId"] for r in panel["rows"]}
+    for r in panel["rows"]:
+        want = (r["volumeM3"], r["massKg"], r["carbonKg"], r["biogenicKg"])
+        assert got[r["materialId"]] == pytest.approx(want, abs=1e-9), r["materialId"]
+    # each entity's net columns are the sums of its rows
+    total = sum(con.execute(f"SELECT total(net_volume_m3) FROM {t}").fetchone()[0] for t in query.NET_TABLES)
+    assert total == pytest.approx(panel["totals"]["volumeM3"])
+    con.close()
+
+
+@needs_node
+def test_net_wall_is_less_than_gross_at_its_corners():
+    r = run_query(TH, "SELECT sum(volume_m3), sum(net_volume_m3) FROM elements WHERE ifc_type LIKE 'IfcWall%'")
+    gross, net = r["rows"][0]
+    assert 0 < net < gross
+    assert query.NET_NOTE in r["notes"]
+    layers = run_query(TH, "SELECT layer, layer_name, function, storey_id FROM net_quantities "
+                           "WHERE entity_id='element-wall-south-gf' AND joint = 0 ORDER BY layer")["rows"]
+    assert layers == run_query(TH, "SELECT layer, layer_name, function, storey_id FROM quantities "
+                                   "WHERE entity_id='element-wall-south-gf' ORDER BY layer")["rows"]
+
+
+@needs_node
+def test_net_slab_opening_is_clipped_to_the_outline(tmp_path):
+    b = tmp_path / "b.oebf"
+    shutil.copytree(TH, b)
+    oid, pid = run_query(b, "SELECT id, boundary_path_id FROM openings WHERE host_type='slab'")["rows"][0]
+    f = b / "paths" / f"{pid}.json"
+    path = json.loads(f.read_text())
+    corners = [(5.0, 1.0), (7.0, 1.0), (7.0, 2.0), (5.0, 2.0)]   # the slab ends at x = 5.4
+    path["segments"] = [{"type": "line", "start": {"x": p[0], "y": p[1], "z": 0}, "end": {"x": q[0], "y": q[1], "z": 0}}
+                        for p, q in zip(corners, corners[1:] + corners[:1])]
+    f.write_text(json.dumps(path))
+    gross, area, net = one(b, "SELECT gross_area_m2, area_m2, net_area_m2 FROM slabs WHERE id='slab-gf'")
+    assert area == pytest.approx(gross - 2.0)
+    assert net == pytest.approx(gross - 0.4)
+
+
+@needs_node
+def test_net_figures_from_an_archive(tmp_path):
+    out = tmp_path / "th.oebfz"
+    assert CliRunner().invoke(cli, ["pack", str(TH), str(out)]).exit_code == 0
+    sql = "SELECT sum(volume_m3) FROM net_quantities"
+    assert one(out, sql) == pytest.approx(one(TH, sql))
+
+
+def test_node_runs_only_for_a_statement_that_reads_a_net_figure(monkeypatch):
+    calls = []
+
+    def fake(bundle):
+        calls.append(bundle)
+        return {"parts": [], "slabAreas": {}, "skipped": [], "notes": []}
+
+    monkeypatch.setattr(query, "_viewer_quantities", fake)
+    for sql in ("SELECT volume_m3, net_face_area_m2 FROM elements", "SELECT net_area_m2 FROM spaces",
+                "SELECT 'net_volume_m3' FROM elements", "SELECT * FROM quantities"):
+        run_query(TH, sql)
+    assert calls == []
+    for n, sql in enumerate(("SELECT * FROM elements", "SELECT sum(Net_Volume_M3) FROM slabs", "SELECT count(*) FROM net_quantities",
+                             "WITH n AS (SELECT * FROM net_quantities) SELECT 1 FROM n;",
+                             "-- a comment\nSELECT id FROM elements WHERE net_mass_kg > 1"), 1):
+        run_query(TH, sql)
+        assert len(calls) == n, sql
+    with pytest.raises(QueryError, match="read-only"):
+        run_query(TH, "DELETE FROM net_quantities")
+
+
+@pytest.mark.parametrize("node", ["/nonexistent/node", "false"])
+def test_net_figures_are_null_with_a_note_without_node(monkeypatch, node):
+    monkeypatch.setenv("OEBF_NODE", shutil.which(node) or node)
+    r = run_query(TH, "SELECT volume_m3, net_volume_m3 FROM elements")
+    assert all(g > 0 and n is None for g, n in r["rows"])
+    assert any(n.startswith("Net figures not available") for n in r["notes"])

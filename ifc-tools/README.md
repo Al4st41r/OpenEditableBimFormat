@@ -109,13 +109,16 @@ uv run oebf query my-model.oebf --schema [--json]
 
 `query` loads a bundle (a folder or a `.oebfz` archive) into an in-memory SQLite database and runs one read-only SQL statement on it (#303). There is one table per entity type (`elements`, `slabs`, `openings`, `objects`, `arrays`, `paths`, `profiles`, `symbols`, `materials`, `junctions`, `spaces`, `grids`, `details`, `groups`), plus `storeys` and `quantities` (one row per entity and material layer). Each entity's JSON is flattened into columns (`properties.fire_rating` becomes `properties_fire_rating`; lists are JSON text) and kept whole in a `json` column for `json_extract`. Derived columns give lengths, face and opening areas, volumes, mass and kg CO2e, and each entity's `storey_id`. `--schema` lists every table and column.
 
-The figures are a gross take-off: each wall is measured on its own along its path and not trimmed at its junctions, so the volume at a corner counts in both walls. The viewer's quantities panel gives net figures.
+The figures are a gross take-off: each wall is measured on its own along its path and not trimmed at its junctions, so the volume at a corner counts in both walls.
+
+Net figures equal the viewer's Quantities panel (#340): trimmed at junctions, overlaps counted once, slab openings clipped to the slab outline and taken out of its region pieces. They are in the `net_quantities` table (one row per entity, layer and material; the mortar of a coursed layer is its own row, with `joint` = 1) and in `net_volume_m3`, `net_mass_kg`, `net_carbon_kgco2e` and `net_biogenic_kgco2e` on `elements`, `slabs`, `objects` and `arrays`, with `net_area_m2` on `slabs`. The viewer's own code works them out, run through Node by `viewer/scripts/quantities.mjs`, so they need Node 20 or later and `viewer/node_modules`. Node starts only when the statement reads one of these columns. Without it they are NULL and a note says why. `OEBF_NODE` names the Node to use, if not the one on the path.
 
 ```bash
 uv run oebf query m.oebf "SELECT round(sum(length_m), 2) FROM elements WHERE ifc_type LIKE 'IfcWall%'"
 uv run oebf query m.oebf "SELECT profile_id, round(sum(net_face_area_m2), 2) AS m2 FROM elements GROUP BY 1"
 uv run oebf query m.oebf "SELECT storey_id, count(*) FROM openings WHERE ifc_type = 'IfcDoor' GROUP BY 1"
 uv run oebf query m.oebf "SELECT material_name, round(sum(carbon_kgco2e)) AS kg FROM quantities GROUP BY 1 ORDER BY 2 DESC"
+uv run oebf query m.oebf "SELECT material_name, round(sum(volume_m3), 3) AS net_m3 FROM net_quantities GROUP BY 1"
 uv run oebf query m.oebf "SELECT name, round(net_area_m2, 2) FROM spaces ORDER BY 2 DESC"
 ```
 

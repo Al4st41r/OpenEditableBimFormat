@@ -309,7 +309,29 @@ describe('bundleMcp query tool (#303)', () => {
     expect(r.content).toContain('id\tlen\na\t1.5\nb\t');
     expect(r.content).toContain('2 rows');
     expect(r.content).toContain('- gross');
-    expect(runQuery).toHaveBeenCalledWith({ sql: 'SELECT id, len FROM paths', limit: 200, schema: false });
+    expect(runQuery).toHaveBeenCalledWith({ sql: 'SELECT id, len FROM paths', limit: 200, schema: false, changes: [] });
+    expect(r.content).not.toContain('staged');
+  });
+
+  it('passes the staged changes to the query and says they are included (#340)', async () => {
+    const runQuery = vi.fn(async () => ({ columns: ['n'], rows: [[1]], row_count: 1, notes: ['gross'] }));
+    const m = make(runQuery);
+    expect((await m.call('write_entity', { path: 'paths/path-wall-garden.json', content: newPath() })).isError).toBe(false);
+    let r = await m.call('query', { sql: 'SELECT 1' });
+    expect(r.content).toContain('- includes 1 staged change not yet committed\n- gross');
+    const [change] = runQuery.mock.lastCall[0].changes;
+    expect(change.path).toBe('paths/path-wall-garden.json');
+    expect(JSON.parse(change.after).id).toBe('path-wall-garden');
+
+    await m.call('discard', {});
+    await m.store.deleteFile('OEBF-GUIDE.md');
+    r = await m.call('query', { sql: 'SELECT 1' });
+    expect(runQuery.mock.lastCall[0].changes).toEqual([{ path: 'OEBF-GUIDE.md', after: null }]);
+
+    await m.call('discard', {});
+    r = await m.call('query', { sql: 'SELECT 1' });
+    expect(runQuery.mock.lastCall[0].changes).toEqual([]);
+    expect(r.content).not.toContain('staged');
   });
 
   it('turns an error document into a tool error', async () => {

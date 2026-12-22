@@ -36,14 +36,15 @@ Stdout carries only protocol messages. Warnings, eg ajv's note about the `date` 
 | `commit` | Writes every staged change to disk as one undo step and replies with the files written and the problems found on disk afterwards. |
 | `undo`, `redo` | Undo or redo the last commit made through the server, in this run or an earlier one. |
 | `discard` | Drops every staged change. |
-| `query` | Runs one read-only SQL `SELECT` (SQLite) over tables built from the bundle on disk, eg `elements`, `slabs`, `spaces`, `materials`, with derived columns such as `length_m`, `net_face_area_m2`, `volume_m3` and `carbon_kgco2e`. `schema: true` lists the tables and columns. Optional `limit` (default 200, most 5000). |
+| `query` | Runs one read-only SQL `SELECT` (SQLite) over tables built from the bundle, staged changes included, eg `elements`, `slabs`, `spaces`, `materials`, with derived columns such as `length_m`, `net_face_area_m2`, `volume_m3`, `net_volume_m3` and `carbon_kgco2e`. `schema: true` lists the tables and columns. Optional `limit` (default 200, most 5000). |
 
 ### The query tool
 
-`query` answers quantity and schedule questions without reading every file, eg "What is the net wall area on each storey?" (`SELECT storey_id, SUM(net_face_area_m2) FROM elements GROUP BY storey_id`) or "Which materials carry the most embodied carbon?" (`SELECT material_id, SUM(carbon_kgco2e) AS c FROM quantities GROUP BY material_id ORDER BY c DESC`). Call it with `schema: true` first to see the exact tables and columns.
+`query` answers quantity and schedule questions without reading every file, eg "What is the net wall area on each storey?" (`SELECT storey_id, SUM(net_face_area_m2) FROM elements GROUP BY storey_id`) or "Which materials carry the most embodied carbon?" (`SELECT material_id, SUM(carbon_kgco2e) AS c FROM net_quantities GROUP BY material_id ORDER BY c DESC`). Call it with `schema: true` first to see the exact tables and columns.
 
-- It reads the bundle as committed on disk. Staged changes are not seen until `commit`.
-- Figures are gross take-off: walls are not trimmed at junctions.
+- It includes staged changes, and a note in the reply says how many. The query then runs on a temporary copy of the bundle with the changes applied; the bundle itself is not written until `commit`.
+- `volume_m3`, `mass_kg` and `carbon_kgco2e` (on `elements`, `slabs` and `quantities`) are gross: walls are not trimmed at junctions, so the volume at a corner counts in both walls.
+- Net figures are trimmed at junctions and equal the viewer's Quantities panel. They are the columns `net_volume_m3`, `net_mass_kg`, `net_carbon_kgco2e` and `net_biogenic_kgco2e` on `elements`, `slabs`, `objects` and `arrays`, `net_area_m2` on `slabs`, and the table `net_quantities` (one row per entity, layer and material). They need Node and `viewer/node_modules`; without them the columns are NULL and a note says so.
 - It runs the Python tool `oebf query`, so it is offered only with the Python tools: start the server through `oebf mcp`, or have `uv` on the path (the server then runs `uv run oebf query` in `ifc-tools/`). Set `OEBF_PYTHON` to use a given Python that has `oebf` installed instead.
 
 The first five are the palette's tools (`viewer/src/editor/aiTools.js`). The descriptions differ only where the palette says the user confirms a diff.
@@ -69,6 +70,7 @@ The first five are the palette's tools (`viewer/src/editor/aiTools.js`). The des
 | Tools, staging, commit and journal | `viewer/src/mcp/bundleMcp.js` |
 | JSON-RPC handling | `viewer/src/mcp/mcpProtocol.js`, shared with the AI evaluation server `viewer/scripts/ai-eval/mcpServer.js` |
 | Folder adapter | `viewer/src/mcp/nodeFolderAdapter.js` |
+| Copy with staged changes, for `query` | `viewer/src/mcp/stagedCopy.js` |
 | Undo history file | `viewer/src/mcp/nodeHistoryStore.js` |
 | Python launcher | `oebf mcp` in `ifc-tools/src/oebf/cli.py` |
 | Tests | `viewer/src/mcp/*.test.js`, `ifc-tools/tests/test_cli.py` |
