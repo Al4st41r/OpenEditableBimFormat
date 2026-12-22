@@ -1,6 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/space.schema.json",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
   "title": "OEBF Space",
   "description": "A room or other space, stored as a seed point on a storey (#302). Its boundary, net and gross floor areas and perimeter are not stored: readers derive them each time from the walls on that storey (the face of the wall plan that contains the seed). Net is bounded by the wall faces, gross by the wall paths.",
   "type": "object",

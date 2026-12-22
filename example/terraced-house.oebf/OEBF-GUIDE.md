@@ -1,4 +1,6 @@
 <!-- OEBF Format Guide v0.1.0 — 2026-10-08 -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- Attribution: "Open Editable BIM Format (OEBF), https://github.com/Al4st41r/OpenEditableBimFormat, CC BY 4.0" -->
 # OEBF Format Guide — v0.1.0
 
 Read this before editing any file in this bundle. Every 3D element sweeps a

@@ -68,3 +68,12 @@ def test_schema_id_maps_only_the_legacy_form():
     assert schema_id("oebf://schema/0.1/ifc-mapping") == https
     for other in (https, "oebf://schema/0.1", "http://example.com/x", None, 3):
         assert schema_id(other) == other
+
+
+def test_schemas_carry_the_licence_identifier():
+    root = EXAMPLE.parent.parent
+    files = sorted((root / "spec" / "schema").glob("*.schema.json"))
+    files += sorted((root / "example").glob("*.oebf/schema/oebf-schema.json"))
+    missing = [str(f.relative_to(root)) for f in files
+               if "SPDX-License-Identifier: Apache-2.0" not in json.loads(f.read_text()).get("$comment", "")]
+    assert files and missing == []

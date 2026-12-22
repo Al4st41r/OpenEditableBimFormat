@@ -1,6 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
   "title": "OEBF Opening",
   "description": "An opening cut through its host. Hosted by a wall (an Element): a box placed along the host's path by path_position, width_m, height_m and sill_height_m. Hosted by a Slab: boundary_path_id names a closed plan path (z ignored), and the opening is that outline taken straight down through the slab's whole depth, every band and region piece (a stair well, rooflight or service opening, #258).",
   "type": "object",

@@ -124,3 +124,12 @@ def test_the_template_examples_validate_too():
         sid = d.get("$schema", "")
         if sid.startswith("https://al4st41r.github.io/OpenEditableBimFormat/schema/"):
             jsonschema.validate(d, SCHEMAS[sid])
+
+
+@pytest.mark.parametrize("guide", [TEMPLATE, *SHIPPED_GUIDES], ids=lambda g: g.parent.name)
+def test_the_guide_states_its_licence(guide):
+    """Every bundle carries a copy of the guide, so the copy itself must say it is CC BY 4.0 (#334)."""
+    head = guide.read_text().split("\n# ", 1)[0]
+    assert "SPDX-License-Identifier: CC-BY-4.0" in head
+    attribution = re.search(r'Attribution for the specification text: (".*?")', (REPO / "spec" / "LICENSE.md").read_text())
+    assert attribution.group(1) in head

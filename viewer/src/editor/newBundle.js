@@ -64,6 +64,7 @@ export function createNewBundle(projectName) {
   map.set('schema/oebf-schema.json', JSON.stringify({
     '$schema': 'http://json-schema.org/draft-07/schema#',
     '$id': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1',
+    '$comment': 'SPDX-License-Identifier: Apache-2.0',
     title: 'OEBF Schema Bundle v0.1',
     description: 'Combined OEBF schema bundle. Entity files reference individual sub-schemas by $id (e.g. https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json). Validators should load the individual schema files from this bundle\'s schema/ directory.',
     definitions: {
