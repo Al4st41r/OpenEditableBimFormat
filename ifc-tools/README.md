@@ -36,7 +36,7 @@ Converts an IFC file (IFC2X3, IFC4 or IFC4X3) to an OEBF bundle directory, then 
 - Every other element with a body of its own (footings, stair flights, railings, members, plates, furniture, proxies, terminals) becomes an element swept from its shape, often its plan bounding box, with its IFC class as `ifc_type`.
 - Doors and windows become objects in the openings they fill; openings become openings.
 - An aggregate with no body of its own (`IfcStair`, `IfcCurtainWall`, `IfcElementAssembly`, a roof made of slabs) is folded into its parts, which are imported. Site and building are folded into the bundle's hierarchy. Each storey becomes a storey group (`groups/storey-<name>.json`, with its name and elevation, listed in order in `model.json` `storeys`), and each element goes in the storey that contains it; elements in no storey (for example, ones placed in the IfcSite) go in `storey-imported` (#299).
-- Spaces and zones (#300), reinforcement, ports, annotation and products with no shape are skipped, with a reason.
+- Spatial zones, reinforcement, ports, annotation and products with no shape are skipped, with a reason.
 
 Each imported entity records its source in `provenance` (file, GlobalId, IFC class, authoring application).
 

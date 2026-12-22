@@ -22,7 +22,7 @@ WARNINGS_PER_REASON = 10
 
 # Classes that are never imported, with the reason. Checked with is_a(), so a subclass takes its parent's reason.
 SKIPPED_CLASSES = (
-    ("IfcSpatialZone", "OEBF has no zone entity yet (#300); spaces are imported (#302)"),
+    ("IfcSpatialZone", "OEBF has no zone entity yet; spaces are imported (#302)"),
     ("IfcReinforcingElement", "reinforcement (bars, mesh, tendons) is not imported"),
     ("IfcVirtualElement", "a virtual element is a boundary with no material"),
     ("IfcPort", "a port is a connection point with no shape"),

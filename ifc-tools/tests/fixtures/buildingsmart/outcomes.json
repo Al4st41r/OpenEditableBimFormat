@@ -322,7 +322,7 @@
         "found": 1,
         "imported": {},
         "reasons": {
-          "OEBF has no zone entity yet (#300); spaces are imported (#302)": 1
+          "OEBF has no zone entity yet; spaces are imported (#302)": 1
         },
         "skipped": 1
       },
@@ -606,7 +606,7 @@
         "found": 1,
         "imported": {},
         "reasons": {
-          "OEBF has no zone entity yet (#300); spaces are imported (#302)": 1
+          "OEBF has no zone entity yet; spaces are imported (#302)": 1
         },
         "skipped": 1
       },

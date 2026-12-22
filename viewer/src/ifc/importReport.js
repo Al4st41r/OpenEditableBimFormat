@@ -18,7 +18,7 @@ export const DUPLICATE_REASON = 'its GlobalId is already in the bundle; the firs
 
 /** Classes that are never imported, with the reason (SKIPPED_CLASSES in ifc_import_report.py; keep them identical). */
 export const SKIPPED_CLASSES = [
-  ['IfcSpatialZone', 'OEBF has no zone entity yet (#300); spaces are imported (#302)'],
+  ['IfcSpatialZone', 'OEBF has no zone entity yet; spaces are imported (#302)'],
   ['IfcReinforcingElement', 'reinforcement (bars, mesh, tendons) is not imported'],
   ['IfcVirtualElement', 'a virtual element is a boundary with no material'],
   ['IfcPort', 'a port is a connection point with no shape'],

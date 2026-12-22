@@ -166,7 +166,7 @@ def test_architecture_outcomes(schema, tmp_path):
         chimney = classes["IfcChimney"]
         assert chimney["skipped"] == 1 and not chimney["imported"] and list(chimney["reasons"]) == ["it has no body shape"]
         zone = classes["IfcSpatialZone"]
-        assert zone["skipped"] == 1 and all("#300" in r for r in zone["reasons"])
+        assert zone["skipped"] == 1 and all("#302" in r for r in zone["reasons"])
     if schema == "ifc4x3":
         assert classes["IfcEarthworksFill"]["imported"] == {"object": 1}
 
@@ -209,7 +209,7 @@ def test_cli_table_and_warnings(tmp_path):
     assert "20 products: 17 imported, 1 folded in, 2 skipped; 1 group imported" in result.stdout
     assert not [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpace ")]
     zone_warnings = [line for line in result.stdout.splitlines() if line.startswith("  Warning: skipped IfcSpatialZone ")]
-    assert len(zone_warnings) == 1 and all("#300" in line for line in zone_warnings)
+    assert len(zone_warnings) == 1 and all("#302" in line for line in zone_warnings)
 
 
 # Synthetic models

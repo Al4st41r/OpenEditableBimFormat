@@ -97,7 +97,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcSite | 2 | 2 spatial node |
 | IfcSlab | 3 | 3 element |
 | IfcSpace | 2 | 2 space |
-| IfcSpatialZone | 1 | 1 skipped (OEBF has no zone entity yet (#300); spaces are imported (#302)) |
+| IfcSpatialZone | 1 | 1 skipped (OEBF has no zone entity yet; spaces are imported (#302)) |
 | IfcWall | 4 | 4 element |
 
 ### ifc4-Building-Hvac.ifc
@@ -147,7 +147,7 @@ Generated from the import report (`oebf ifc-import FILE -o OUT --json`). "Folded
 | IfcSite | 2 | 2 spatial node |
 | IfcSlab | 3 | 3 element |
 | IfcSpace | 2 | 2 space |
-| IfcSpatialZone | 1 | 1 skipped (OEBF has no zone entity yet (#300); spaces are imported (#302)) |
+| IfcSpatialZone | 1 | 1 skipped (OEBF has no zone entity yet; spaces are imported (#302)) |
 | IfcWall | 4 | 4 element |
 
 ### ifc4x3-Building-Hvac.ifc
