@@ -199,7 +199,7 @@ export function buildCanvasModel(doc, ctx = {}) {
   });
 
   // A reference member's dashed outline stops where it passes inside another drawn member (#279), eg a floor drawn
-  // on both sides of a wall. In a section the 2D drawing starts a wall at the datum, but the 3D view runs it through
+  // on both sides of a wall. A reference floor also stops at a reference column, which the regions draw (#332). In a section the 2D drawing starts a wall at the datum, but the 3D view runs it through
   // the regions' height (0.15 m beyond them, as buildAxoModel does), so the cutters do too.
   const refs = primitives.filter((p) => p.reference);
   if (refs.length) {
@@ -207,7 +207,7 @@ export function buildCanvasModel(doc, ctx = {}) {
     const lo = ys.length ? Math.min(...ys) - 0.15 : -1, hi = ys.length ? Math.max(...ys) + 0.15 : 1;
     const cutters = new Map();   // role -> polygons
     for (const m0 of doc.members ?? []) {
-      if (m0.draw === false) continue;
+      if (m0.draw === false && m0.kind !== 'column') continue;
       const m = resolveMember(doc, m0);
       const profile = profiles[m.profile_id];
       let opts = optsFor(m);
@@ -216,10 +216,11 @@ export function buildCanvasModel(doc, ctx = {}) {
         const flipped = Math.cos(((m.placement?.rotation_deg ?? 0) * Math.PI) / 180) < 0;
         opts = { ...opts, heightM: hi - lo, runFromM: flipped ? baseY - hi : lo - baseY };
       }
-      cutters.set(m.role, buildMemberShapes(m, profile, opts).shapes.map((sh) => sh.points));
+      cutters.set(m.role, { reference: m.draw === false, polys: buildMemberShapes(m, profile, opts).shapes.map((sh) => sh.points) });
     }
     for (const p of refs) {
-      const own = [...cutters].filter(([role]) => role !== p.ref.role).flatMap(([, polys]) => polys);
+      const floor = (doc.members ?? []).find((m) => m.role === p.ref.role)?.kind === 'slab';
+      const own = [...cutters].filter(([role, c]) => role !== p.ref.role && (floor || !c.reference)).flatMap(([, c]) => c.polys);
       if (!own.length) continue;
       const outline = clipOutline(p.points, own);
       if (!isWholeRing(outline)) p.outline = outline;

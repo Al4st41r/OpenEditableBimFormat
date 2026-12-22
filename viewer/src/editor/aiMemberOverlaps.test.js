@@ -195,7 +195,6 @@ describe('the example bundles (#294)', () => {
       'gs-external-wall-section r0 upstand-masonry x through-wall 13680.0',
       'gs-external-wall-section r1 closed-cell-insulation x through-wall 44496.0',
       'gs-external-wall-section r10 concrete x through-wall 25344.0',
-      'gs-glulam-column-section r2 upstand-masonry x wall 6400.0',
       'penetration-facade-cavity-closed-section r0 pipe x penetration 87300.0',
       'penetration-facade-cavity-closed-section r2 cavity-barrier-window x penetration 4620.0',
       'penetration-facade-fire-collar-section r0 pipe x penetration 72750.0',

@@ -98,7 +98,8 @@ describe('NMB sections: a reference floor stops at the wall faces (#279)', () =>
   const twoSided = ['detail-nmb-core-floor-section', 'detail-nmb-penetration-party-wall-section', 'detail-nmb-gs-clt-wall-section', 'detail-nmb-gs-glulam-column-section'];
   test.each(twoSided)('%s', (id) => {
     const d = sections.find((x) => x.id === id);
-    const wall = d.members.find((m) => m.draw !== false);
+    // the glulam column is a reference too (#332): the regions draw it, and the member still gives the faces
+    const wall = d.members.find((m) => m.kind === 'column' || m.draw !== false);
     const wx = buildMemberShapes(wall, profiles[wall.profile_id], { plane: 'section' }).bounds;
     // the floor's reference outline; a reference upstand under the wall (#293) is not a floor
     const floors = new Set(d.members.filter((m) => m.kind === 'slab' && m.draw === false).map((m) => m.role));
@@ -118,12 +119,9 @@ describe('NMB sections: a reference floor stops at the wall faces (#279)', () =>
 });
 
 describe('NMB sections: a column is drawn once (#289)', () => {
-  // Known gap: the regions and the member both draw the column (#332)
-  const KNOWN = new Set(['detail-nmb-gs-glulam-column-section']);
-
   test('no region overlaps a drawn column member', () => {
     const found = [];
-    for (const d of sections.filter((x) => !KNOWN.has(x.id))) {
+    for (const d of sections) {
       for (const m of d.members.filter((x) => x.kind === 'column' && x.draw !== false)) {
         for (const sh of shapesOf(m)) {
           (d.geometry?.regions ?? []).forEach((r) => {
@@ -149,10 +147,10 @@ describe('NMB sections: a column is drawn once (#289)', () => {
     expect(Math.max(...ry)).toBeCloseTo(0);
   });
 
-  test.fails('known gap: gs-glulam-column-section draws its column twice (#332)', () => {
+  test('the gs-glulam column is drawn by the regions only, seated on the DPC (#332)', () => {
     const d = sections.find((x) => x.id === 'detail-nmb-gs-glulam-column-section');
-    const m = d.members.find((x) => x.kind === 'column' && x.draw !== false);
-    const hit = m && shapesOf(m).some((sh) => d.geometry.regions.some((r) => overlapArea(r.vertices, sh.points) > 1e-6 && !ACCEPTED.has(r.material_id)));
-    expect(hit).toBe(false);
+    expect(d.members.find((x) => x.kind === 'column').draw).toBe(false);
+    const glulam = d.geometry.regions.find((r) => r.material_id === 'mat-nmb-glulam');
+    expect(Math.min(...glulam.vertices.map((p) => p.y))).toBeCloseTo(0.03);
   });
 });

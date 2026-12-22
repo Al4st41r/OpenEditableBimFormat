@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-22
 **Branch:** main
-**Tests:** 4176 JS (Vitest, 282 test files, 1 an expected failure for a known gap) + 1395 Python (1371 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 116 Playwright e2e (run in CI)
+**Tests:** 4176 JS (Vitest, 282 test files) + 1395 Python (1371 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 116 Playwright e2e (run in CI)
+
+**NMB ground floor column section: the column drawn once (2026-12-22, #332).** `detail-nmb-gs-glulam-column-section` drew the column by regions and again by the column member, with 30 mm linings against the regions' 66 mm and a base that crossed the DPC and upstand. The member is now `draw: false` (#250), so the regions, which follow the source drawing, draw the build-up. In the detail canvas a reference floor's dashed outline now also stops at a reference column, so it still ends at the column faces with no drawn member. `oebf check` gives 10 warnings before and after; the browser region-overlap list for the example has one entry fewer. `scripts/nmb-example/` was not run: it no longer reproduces the committed bundle.
 
 **IFC import: slabs whose shape cannot be read (2026-12-22, #330).** From the import certification gap analysis. Most of the fault went with #328: a faceted slab that is a flat prism is a Slab with its own outline, thickness, top level and material, and any other faceted slab is a mesh object. The browser importer still wrote a 0.2 m Slab with an open boundary for a slab or roof with no body, or one it cannot read. It now writes an element on a placeholder path, as the Python importer does. Both importers keep the material of such a slab, roof or covering (on a 0.2 m layer when there is no layer set) and warn when it has no body. `ifc-tools/tests/fixtures/buildingsmart/slabs.json` gives the slabs of the three Building-Architecture files, and both importers are tested against it (`test_ifc_slab_bodies_330.py`, `ifcSlabBodies330.test.js`). Found on the way: #361, the top level of a slab extruded upwards in the browser importer.
 
