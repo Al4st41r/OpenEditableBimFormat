@@ -18,6 +18,7 @@ import { georeferenceEntities, siteReference } from './ifcGeoreference.js';
 import { parseStep } from './stepParser.js';
 import { arcPoints as shapeArcPoints, sectionFrame } from './ifcShapes.js';
 import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITION, CLASSIFICATION_SOURCE } from './archicadProfile.js';
+import { hasEdgeSlopes, roofFaces, faceGradient } from '../geometry/roofSlopes.js';
 import { isSlabOpening } from '../loader/loadOpening.js';
 import { resolveTopAttach } from '../geometry/topAttach.js';
 import { readSpaceInputs, deriveSpaces } from '../spaces/bundleSpaces.js';
@@ -198,7 +199,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   }
 
   // ── Slabs ──────────────────────────────────────────────────────────────────
-  const exportedSlabs = new Map();   // OEBF slab id -> { id: IFC product id, slab }
+  const exportedSlabs = new Map();   // OEBF slab id -> { id: IFC product id, slab, path: its boundary path }
   for (const slabId of (model.slabs ?? [])) {
     try {
       const slab = await adapter.readJson(`slabs/${slabId}.json`);
@@ -215,7 +216,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       const kind = { ifcClass, predefined: membrane ? '.MEMBRANE.' : '$.FLOOR.$' };
       const id = gen.slab(slab, path, matById, ctxId, profile, kind);
       if (id) {
-        exportedSlabs.set(slabId, { id, slab });
+        exportedSlabs.set(slabId, { id, slab, path });
         gen.entityPsets(id, ifcClass, slabId, gen.ifcAttributes(id, slab.properties), mapping);
         archicad(id, ifcClass, slab.properties, slab);
         contained.get(storeyOf(slab, slabId)).push(id);
@@ -1537,6 +1538,29 @@ class IfcGen {
     return { lp, bodies, axisRep, clipped: true };
   }
 
+  /**
+   * The solids of a roof slab with edge slopes (#338), one IFCEXTRUDEDAREASOLID per face of roofFaces: the face's true
+   * shape in its own tilted plane (Position: Axis the plane's upward normal, RefDirection level along the eaves),
+   * extruded straight down by `thickness`. ExtrudedDirection is in the solid's own axes, so down is (0, -y, -z) there.
+   * `z` is the eaves' height in the slab's placement.
+   */
+  _roofSolids(faces, z, thickness) {
+    return faces.map(({ poly }) => {
+      const g = faceGradient(poly), steep = Math.hypot(g.x, g.y), l = Math.hypot(steep, 1);
+      const o = poly[0], ux = g.x / steep, uy = g.y / steep;   // up the slope, in plan
+      const ring = poly.map(p => {
+        const dx = p.x - o.x, dy = p.y - o.y;
+        return this.pt2(dx * uy - dy * ux, (dx * ux + dy * uy) * l);
+      });
+      const area = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', '$',
+        this._ref(this._emit(this._id(), 'IFCPOLYLINE', this._refs([...ring, ring[0]]))));
+      const place = this.axis2place3d(this.pt3(o.x, o.y, z + o.rise), this.dir3(-g.x / l, -g.y / l, 1 / l), this.dir3(uy, -ux, 0));
+      return this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(area), this._ref(place),
+        this._ref(this.dir3(0, -steep / l, -1 / l)), _f(thickness));
+    });
+  }
+
+  /** A slab: its outline extruded down by its thickness, or with edge slopes (#338) one tilted solid per roof face. */
   slab(slabData, pathData, matById, ctxId, profile = null, kind = {}) {
     const elevation = slabData.elevation_m ?? 0;
     const thickness = slabData.thickness_m ?? 0.2;
@@ -1551,28 +1575,37 @@ class IfcGen {
     const place3d  = this.axis2place3d(originPt);
     const lp       = this.localPlace(place3d);
 
+    const roof = hasEdgeSlopes(slabData) ? roofFaces(slabData, pathData) : null;
+    if (roof?.error) console.warn(`IFC export: slab ${slabData.id}: edge slopes give no roof (${roof.error}); exported flat`);
+    const faces = roof?.faces ?? null;
+
     if (usesStackedProfile(slabData, profile)) {
-      const id = this._stackedSlab(slabData, pathData, profile, matById, ctxId, lp, kind);
+      const id = this._stackedSlab(slabData, pathData, profile, matById, ctxId, lp, kind, faces);
       if (id) { this._placements.set(id, lp); return id; }
     }
 
-    // Boundary polyline (closed)
-    const ptIds = pts.map(p => this.pt2(p.x, p.y));
-    ptIds.push(ptIds[0]); // close the loop
-    const polyline = this._emit(this._id(), 'IFCPOLYLINE', this._refs(ptIds));
-    const slabProf = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF',
-      '.AREA.', '$', this._ref(polyline));
+    let solids;
+    if (faces) {
+      solids = this._roofSolids(faces, 0, thickness);
+    } else {
+      // Boundary polyline (closed)
+      const ptIds = pts.map(p => this.pt2(p.x, p.y));
+      ptIds.push(ptIds[0]); // close the loop
+      const polyline = this._emit(this._id(), 'IFCPOLYLINE', this._refs(ptIds));
+      const slabProf = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF',
+        '.AREA.', '$', this._ref(polyline));
 
-    // Extrude downward
-    const solidOrigin = this.pt3(0, 0, 0);
-    const solidPlace  = this.axis2place3d(solidOrigin);
-    const extrudeDir  = this.dir3(0, 0, -1);
-    const solid = this._emit(this._id(), 'IFCEXTRUDEDAREASOLID',
-      this._ref(slabProf), this._ref(solidPlace), this._ref(extrudeDir), `${_f(thickness)}`);
+      // Extrude downward
+      const solidOrigin = this.pt3(0, 0, 0);
+      const solidPlace  = this.axis2place3d(solidOrigin);
+      const extrudeDir  = this.dir3(0, 0, -1);
+      solids = [this._emit(this._id(), 'IFCEXTRUDEDAREASOLID',
+        this._ref(slabProf), this._ref(solidPlace), this._ref(extrudeDir), `${_f(thickness)}`)];
+    }
 
     // Shape representation
     const shapeRep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION',
-      this._ref(ctxId), "'Body'", "'SweptSolid'", `(${this._ref(solid)})`);
+      this._ref(ctxId), "'Body'", "'SweptSolid'", this._refs(solids));
     const prodShape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE',
       '$', '$', `(${this._ref(shapeRep)})`);
 
@@ -1602,9 +1635,10 @@ class IfcGen {
    * profile axis and y up, extruded along the span from the piece's start to its end). Materials: a profile of bands
    * only takes an IFCMATERIALLAYERSETUSAGE across the slab (AXIS3, stacking from the origin face); one with regions an
    * IFCMATERIALCONSTITUENTSET, one constituent per layer, each tied to its solids by an IFCSHAPEASPECT of the same name.
+   * With `faces` (roofFaces, #338) each band is one tilted solid per roof face instead, its depth measured vertically.
    * Returns the slab's id, or null (writing nothing) when the profile gives no solid.
    */
-  _stackedSlab(slabData, pathData, profile, matById, ctxId, lp, kind = {}) {
+  _stackedSlab(slabData, pathData, profile, matById, ctxId, lp, kind = {}, faces = null) {
     const elevation = slabData.elevation_m ?? 0;
     const polygon = slabPolygon(pathData);
     const layers = stackedSlabLayers(slabData, profile);
@@ -1614,12 +1648,19 @@ class IfcGen {
 
     const byLayer = new Map();   // assembly index -> [solid ids]
     const add = (layer, id) => { if (!byLayer.has(layer)) byLayer.set(layer, []); byLayer.get(layer).push(id); };
-    const ring = polygon.map(p => this.pt2(p.x, p.y));
-    const outline = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', '$',
-      this._ref(this._emit(this._id(), 'IFCPOLYLINE', this._refs([...ring, ring[0]]))));
+    let outline = null;
+    if (!faces) {
+      const ring = polygon.map(p => this.pt2(p.x, p.y));
+      outline = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', '$',
+        this._ref(this._emit(this._id(), 'IFCPOLYLINE', this._refs([...ring, ring[0]]))));
+    }
     const down = this.dir3(0, 0, -1);
     for (const b of layers.bands) {
       const za = depthToZ(layers, b.d0), zb = depthToZ(layers, b.d1);
+      if (faces) {
+        for (const solid of this._roofSolids(faces, Math.max(za, zb) - elevation, Math.abs(zb - za))) add(b.layer, solid);
+        continue;
+      }
       add(b.layer, this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(outline),
         this._ref(this.axis2place3d(this.pt3(0, 0, Math.max(za, zb) - elevation))), this._ref(down), `${_f(Math.abs(zb - za))}`));
     }
@@ -1689,21 +1730,23 @@ class IfcGen {
   /**
    * A slab opening (#258), as ifc_openings._export_slab_opening: an IFCOPENINGELEMENT (.OPENING.) whose body is the
    * boundary path in plan (an IFCARBITRARYCLOSEDPROFILEDEF of a polyline, or an indexed poly curve with arcs) extruded
-   * straight down from SLAB_CUT_MARGIN above the slab's top by its thickness plus twice the margin, and an
+   * straight down from SLAB_CUT_MARGIN above the slab's top (the highest ridge of a slab with edge slopes, #338) to
+   * the margin below its bottom, and an
    * IFCRELVOIDSELEMENT from the host's product. Its world placement is (0, 0, top + margin), written relative to the
-   * host's placement (the slab sits at (0, 0, elevation_m)). `host` is { id, slab }. Returns the opening's id, or null
+   * host's placement (the slab sits at (0, 0, elevation_m)). `host` is { id, slab, path }. Returns the opening's id, or null
    * (writing nothing) when the path is not a closed outline.
    */
   slabOpening(op, pathData, host, ctxId) {
     const pieces = planPieces(pathData);
     if (pieces.length < 2 || dist2(pieces[0].start, pieces.at(-1).end) > 1e-6) return null;
     const elevation = host.slab.elevation_m ?? 0;
+    const rise = hasEdgeSlopes(host.slab) ? roofFaces(host.slab, host.path).rise ?? 0 : 0;
     const hostPlace = this._placements.get(host.id);
     const lp = this._emit(this._id(), 'IFCLOCALPLACEMENT', hostPlace ? this._ref(hostPlace) : '$',
-      this._ref(this.axis2place3d(this.pt3(0, 0, (hostPlace ? 0 : elevation) + SLAB_CUT_MARGIN))));
+      this._ref(this.axis2place3d(this.pt3(0, 0, (hostPlace ? 0 : elevation) + rise + SLAB_CUT_MARGIN))));
     const profile = this._emit(this._id(), 'IFCARBITRARYCLOSEDPROFILEDEF', '.AREA.', '$', this._ref(this.planCurve(pieces, true)));
     const solid = this._emit(this._id(), 'IFCEXTRUDEDAREASOLID', this._ref(profile), this._ref(this.axis2place3d(this.pt3(0, 0, 0))),
-      this._ref(this.dir3(0, 0, -1)), _f(host.slab.thickness_m + 2 * SLAB_CUT_MARGIN));
+      this._ref(this.dir3(0, 0, -1)), _f(host.slab.thickness_m + rise + 2 * SLAB_CUT_MARGIN));
     const rep = this._emit(this._id(), 'IFCSHAPEREPRESENTATION', this._ref(ctxId), "'Body'", "'SweptSolid'", `(${this._ref(solid)})`);
     const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(rep)})`);
     const id = this._emit(this._id(), 'IFCOPENINGELEMENT', `'${this._productGuid(op)}'`, '$', `'${encodeStepString(op.description || op.id)}'`,

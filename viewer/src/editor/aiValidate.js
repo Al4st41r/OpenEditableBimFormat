@@ -17,6 +17,7 @@ import { isBoundingWall, wallFaceOffsets } from '../spaces/bundleSpaces.js';
 import { checkRules } from './aiRules.js';
 import { checkMemberOverlaps } from './aiMemberOverlaps.js';
 import { CONTAINER_TYPES, isContainerIfcType } from '../ifc/ifcSpatial.js';
+import { hasEdgeSlopes, roofFaces } from '../geometry/roofSlopes.js';
 import { schemaId, canonicalSchemaId, isOebfSchemaId } from '../schemaId.js';
 
 export { isError, formatProblem, pointerToken };
@@ -389,6 +390,11 @@ export async function validateBundle(reader, { rules = true } = {}) {
   }
   for (const [sid, s] of Object.entries(entities.slabs)) {
     if (!has(paths, s.boundary_path_id)) add('path-missing', `slabs/${sid}.json`, `boundary path "${py(s.boundary_path_id)}" does not exist`, '/boundary_path_id');
+    if (hasEdgeSlopes(s) && has(paths, s.boundary_path_id)) {
+      let error;
+      try { ({ error } = roofFaces(s, paths[s.boundary_path_id])); } catch { /* a malformed path has its own schema problem */ }
+      if (error) add('edge-slopes-invalid', `slabs/${sid}.json`, `edge slopes give no roof: ${error}`, '/edge_slopes_deg');
+    }
     if (matMissing(s.material_id)) add('material-missing', `slabs/${sid}.json`, `material "${py(s.material_id)}" is not in the materials library`, '/material_id');
     if (s.profile_id !== undefined) {
       const sp = profiles[s.profile_id];

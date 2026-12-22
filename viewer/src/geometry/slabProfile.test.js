@@ -1,8 +1,10 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import {
   stackedSlabLayers, slabRegionPieces, slabPolygon, slabProfileAxis, lineIntervals, usesStackedProfile,
   buildStackedSlabMeshes, MAX_SLAB_REGION_PIECES,
 } from './slabProfile.js';
+
+import { meshVolume } from '../quantities/meshVolume.js';
 
 const rect = (w, h) => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
 const pathOf = (poly) => ({
@@ -142,5 +144,30 @@ describe('helpers', () => {
     expect(usesStackedProfile(slab({ profile_id: 'p' }), profile())).toBe(true);
     expect(usesStackedProfile(slab({ profile_id: 'p' }), profile('centre'))).toBe(false);
     expect(usesStackedProfile(slab({ profile_id: 'p' }), null)).toBe(false);
+  });
+});
+
+describe('a slab with edge slopes (#338)', () => {
+  const roof = slab({ profile_id: 'p', edge_slopes_deg: [45, null, 45, null] });
+  test('gives no region pieces, with a warning; a profile of bands only gives none', () => {
+    const r = slabRegionPieces(roof, rect(10, 6), profile());
+    expect(r.pieces).toEqual([]);
+    expect(r.warnings).toEqual([expect.stringContaining('cannot be laid on a slab with edge slopes')]);
+    const bands = { ...profile(), assembly: profile().assembly.slice(0, 2) };
+    expect(slabRegionPieces(roof, rect(10, 6), bands).warnings).toEqual([]);
+  });
+  test.each(['top-face', 'bottom-face'])('%s: every band slopes with the roof, its depth vertical', (alignment) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const meshes = buildStackedSlabMeshes(roof, pathOf(rect(10, 6)), profile(alignment));
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    expect(meshes.map((m) => m.materialId)).toEqual(['mat-deck', 'mat-fill']);
+    const tops = alignment === 'top-face' ? [3, 2.95] : [2.9, 3];
+    meshes.forEach((m, i) => {
+      const t = [0.05, 0.1][i], zs = Array.from(m.vertices).filter((_, k) => k % 3 === 2);
+      expect(meshVolume(m)).toBeCloseTo(60 * t, 4);
+      expect(Math.max(...zs)).toBeCloseTo(tops[i] + 3, 5);
+      expect(Math.min(...zs)).toBeCloseTo(tops[i] - t, 5);
+    });
   });
 });

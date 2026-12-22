@@ -23,6 +23,7 @@
     "element-missing":         { "severity": "error",   "hint": "Use the id of a file in elements/, or create that element." },
     "slab-missing":            { "severity": "error",   "hint": "Host an opening with a boundary_path_id in a slab: use the id of a file in slabs/, or give a wall opening path_id, path_position, width_m and height_m instead." },
     "top-attach-missing":      { "severity": "error",   "hint": "Set top_attach to the id of another slab or element of the bundle (a file in slabs/ or elements/), not the element itself, or remove it." },
+    "edge-slopes-invalid":     { "severity": "error",   "hint": "Give edge_slopes_deg one value per segment of the slab's boundary path, in path order: a slope between 0 and 90 degrees, or null for a gable, with at least one slope. Give parallel edges that face the same way the same slope where they are neighbours, or become neighbours higher up as the edge between them closes, and do not put a gable next to a sloping edge at a re-entrant corner." },
     "path-not-closed":         { "severity": "error",   "hint": "Set \"closed\": true on the path and make its last segment end where its first segment starts." },
     "opening-missing":         { "severity": "error",   "hint": "Use the id of a file in openings/, or remove opening_id." },
     "child-missing":           { "severity": "error",   "hint": "Remove the child from the group, or create the element, slab, object or group it names." },

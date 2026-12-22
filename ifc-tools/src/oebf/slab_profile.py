@@ -18,6 +18,7 @@ A region's repeat fields are not applied on a slab. Bands fill the whole outline
 import math
 
 import ifcopenshell.guid
+import numpy as np
 
 # No more than this many region pieces are laid on one slab; the rest are left out with a warning.
 MAX_SLAB_REGION_PIECES = 4000
@@ -157,7 +158,33 @@ def _unique(name, used):
     return out
 
 
-def assign_stacked_slab_body(ifc, entity, context, slab, path_data, profile, mat_by_id, material_name, category_of):
+def sloped_solids(ifc, faces, z, depth):
+    """One IfcExtrudedAreaSolid per face of a roof slab with edge slopes (#338; roof_slopes.roof_faces): the face drawn
+    in its own tilted plane, `z` above the entity's origin at the eaves, and extruded straight down by `depth`."""
+    real = lambda kind, attribute, c: ifc.create_entity(kind, **{attribute: [float(v) + 0.0 for v in c]})
+    point = lambda c: real("IfcCartesianPoint", "Coordinates", c)
+    direction = lambda c: real("IfcDirection", "DirectionRatios", c)
+    solids = []
+    for face in faces:
+        pts = [np.array([p["x"], p["y"], p["rise"] + z]) for p in face["poly"]]
+        # Newell's normal: it points up, as the face runs counter-clockwise in plan
+        normal = sum(np.cross(a - pts[0], b - pts[0]) for a, b in zip(pts, pts[1:]))
+        normal = normal / np.linalg.norm(normal)
+        x_axis = np.cross([0.0, 0.0, 1.0], normal)   # level, along the eaves
+        x_axis = x_axis / np.linalg.norm(x_axis)
+        y_axis = np.cross(normal, x_axis)
+        ring = [point(((p - pts[0]) @ x_axis, (p - pts[0]) @ y_axis)) for p in pts]
+        outline = ifc.create_entity("IfcArbitraryClosedProfileDef", ProfileType="AREA",
+                                    OuterCurve=ifc.create_entity("IfcPolyline", Points=ring + [ring[0]]))
+        position = ifc.create_entity("IfcAxis2Placement3D", Location=point(pts[0]), Axis=direction(normal),
+                                     RefDirection=direction(x_axis))
+        solids.append(ifc.create_entity("IfcExtrudedAreaSolid", SweptArea=outline, Position=position,
+                                        ExtrudedDirection=direction((0.0, -y_axis[2], -normal[2])), Depth=float(depth)))
+    return solids
+
+
+def assign_stacked_slab_body(ifc, entity, context, slab, path_data, profile, mat_by_id, material_name, category_of,
+                             faces=None):
     """The Body of a slab laid up from a stacked slab profile, on an entity already placed at (0, 0, elevation_m):
     one IfcExtrudedAreaSolid per band (the outline extruded down from the band's upper face by its thickness) and one
     per region piece (the region's section as an IfcArbitraryClosedProfileDef, its x along the profile axis and y up,
@@ -168,12 +195,17 @@ def assign_stacked_slab_body(ifc, entity, context, slab, path_data, profile, mat
     bottom-face one). A profile with regions takes an IfcMaterialConstituentSet, one constituent per layer, each tied
     to its solids by an IfcShapeAspect of the same name (the IFC4 way to say which part of the body is which material).
 
+    On a roof slab with edge slopes (#338), `faces` are its roof faces: each band is a solid per face at its vertical
+    depth, and the region layers, which cannot be laid on a slope, are left out with a warning.
+
     `material_name(material_id)` gives an IfcMaterial's name; `category_of(layer)` a layer's Category (or None).
     Returns False, writing nothing, when the profile gives no solid (the caller then exports the plain slab)."""
     elevation = slab.get("elevation_m") or 0.0
     polygon = slab_polygon(path_data)
     layers = stacked_slab_layers(slab, profile)
-    result = slab_region_pieces(slab, polygon, profile)
+    if faces and layers["regions"]:
+        print(f'  Warning: slab {slab.get("id")}: the region layers of its profile cannot be laid on a slope; left out')
+    result = {"pieces": [], "warnings": []} if faces else slab_region_pieces(slab, polygon, profile)
     for warning in result["warnings"]:
         print(f"  Warning: {warning}")
     if len(polygon) < 3 or not (layers["bands"] or result["pieces"]):
@@ -189,15 +221,19 @@ def assign_stacked_slab_body(ifc, entity, context, slab, path_data, profile, mat
                                 OuterCurve=ifc.create_entity("IfcPolyline", Points=ring + [ring[0]]))
     for band in layers["bands"]:
         za, zb = depth_to_z(layers, band["d0"]), depth_to_z(layers, band["d1"])
+        if faces:
+            by_layer[band["layer"]] = sloped_solids(ifc, faces, max(za, zb) - elevation, abs(zb - za))
+            continue
         position = ifc.create_entity("IfcAxis2Placement3D", Location=point((0.0, 0.0, max(za, zb) - elevation)))
         by_layer.setdefault(band["layer"], []).append(ifc.create_entity(
             "IfcExtrudedAreaSolid", SweptArea=outline, Position=position, ExtrudedDirection=down, Depth=abs(zb - za)))
 
     # the piece's frame: local X along the axis, local Z against the span, so local Y (Z x X) is up and the section
     # stands as drawn; extruding along local -Z runs it along the span
-    axis, span = result["axis"], result["span"]
-    against_span = direction((-span["x"], -span["y"], 0.0))
-    along_axis = direction((axis["x"], axis["y"], 0.0))
+    if result["pieces"]:
+        axis, span = result["axis"], result["span"]
+        against_span = direction((-span["x"], -span["y"], 0.0))
+        along_axis = direction((axis["x"], axis["y"], 0.0))
     sections = {}
     for piece in result["pieces"]:
         if piece["layer"] not in sections:

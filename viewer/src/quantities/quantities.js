@@ -11,7 +11,8 @@
  *     (#258) is taken out through the slab's whole depth: from each band (and a plain slab) the area of the opening's
  *     outline that lies inside the slab's outline times the band's depth, from each region piece (eg a joist) the part
  *     of its solid inside the opening's prism. An opening partly outside its slab takes out only what it overlaps; two
- *     openings that overlap each other are each taken out (the slab is never counted below zero).
+ *     openings that overlap each other are each taken out (the slab is never counted below zero). A slab with edge
+ *     slopes (#338) has the same volume, as its thickness is measured vertically; its area is still the plan area.
  *   - an array: the instance count (arrayDistributor.js) times the volume of each part of its symbol.
  *   - an object: its symbol's parts times count_along x count_up.
  * Where two solids overlap, the overlap is counted once (#254); `overlaps` lists what was taken out of which:
@@ -22,6 +23,7 @@
  *     pieces, eg joists, are counted whole).
  *   A wall that gives way is cut by the other wall's whole section, prism by prism along its path (wallPieces), up to
  *   the highest point of its layers over each piece. A slab gives way to the wall's layers as they are counted.
+ *   A slab with edge slopes (#338) gives way face by face, between its two tilted planes.
  *   A slab gives no way to a wall where a slab opening has already taken the slab out.
  *
  * Carbon is A1-A3 (cradle to gate) in kgCO2e. Biogenic carbon is reported beside it, never netted off.
@@ -35,6 +37,7 @@ import { junctionBonds } from '../geometry/junctionBonds.js';
 import { oebfTrimPlanesToPlanes } from '../junction-trimmer.js';
 import { meshVolume, openingBoxPlanes, openingVolume } from './meshVolume.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, depthToZ } from '../geometry/slabProfile.js';
+import { hasEdgeSlopes, roofFaces, faceGradient } from '../geometry/roofSlopes.js';
 import { polygonTriangles } from '../geometry/polygonTriangles.js';
 import { computePathLength } from '../path/pathSampler.js';
 import { computeInstanceCount } from '../array/arrayDistributor.js';
@@ -269,6 +272,23 @@ export function wallPieces(points, shapes, meshes) {
     pieces.push({ planes: prismPlanes(quad), z0, z1, quad });
   }
   return pieces;
+}
+
+/**
+ * A solid slid straight up or down so that a roof face (#338) lies level at z = 0: each point drops by the height of
+ * the face's plane there, `at(x, y)`. Volumes and upright planes keep, and the layer between the face and a plane
+ * parallel to it becomes the space between two levels, as openingVolume measures it.
+ */
+function levelMesh(mesh, at) {
+  const vertices = Float64Array.from(mesh.vertices);
+  for (let i = 0; i < vertices.length; i += 3) vertices[i + 2] -= at(vertices[i], vertices[i + 1]);
+  return { vertices, indices: mesh.indices };
+}
+
+/** A plane slid as levelMesh slides a solid; an upright one stays as it is. */
+function levelPlane({ normal: [a, b, c], origin: [x, y, z] }, { at, grad }) {
+  const n = [a + c * grad.x, b + c * grad.y, c], l = Math.hypot(...n);
+  return { normal: n.map((v) => v / l), origin: [x, y, z - at(x, y)] };
 }
 
 /** Whether a plan point is inside a convex quad (either winding), its edges included. */
@@ -528,19 +548,29 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
 
   /**
    * The volume of the walls' layers (joints included) inside a convex prism, by wall: as counted, so less the part of
-   * the prism that the wall's openings and the walls it gives way to take out of it.
+   * the prism that the wall's openings and the walls it gives way to take out of it. With `face` ({ at, grad }, #338)
+   * the prism's z0 and z1 are measured from that roof face's plane.
    */
-  const wallVolumeIn = (box, bounds) => {
+  const wallVolumeIn = (box, bounds, face = null) => {
     const by = new Map();
     for (const item of swept) {
       if (!boundsOverlap(item.bounds, bounds)) continue;
       const holes = [...(boxes.get(item.id) ?? []), ...(cutters.get(item.id) ?? []).flatMap((c) => c.boxes)];
       item.meshes.forEach((mesh, i) => {
-        const solid = item.cells && item.shapes[i].jointMaterialId ? item.cells[i] : mesh;
-        const planes = trimsFor(item.id, mesh);
+        let solid = item.cells && item.shapes[i].jointMaterialId ? item.cells[i] : mesh;
+        let planes = trimsFor(item.id, mesh);
+        if (face) {
+          solid = levelMesh(solid, face.at);
+          planes = planes.map((p) => levelPlane(p, face));
+        }
         let v = openingVolume(solid, planes, box);
         if (!(v > 0)) return;
         for (const h of holes) {
+          if (face) {   // the hole's bottom and top are tilted against the face
+            const levels = [{ normal: [0, 0, 1], origin: [0, 0, h.z0] }, { normal: [0, 0, -1], origin: [0, 0, h.z1] }];
+            v -= openingVolume(solid, [...planes, ...h.planes, ...levels.map((p) => levelPlane(p, face))], box);
+            continue;
+          }
           const z0 = Math.max(box.z0, h.z0), z1 = Math.min(box.z1, h.z1);
           if (z1 > z0) v -= openingVolume(solid, [...planes, ...h.planes], { planes: box.planes, z0, z1 });
         }
@@ -565,7 +595,20 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       const area = polygonArea(pts);
       if (!(area > EPS)) { skip(id, 'boundary encloses no area'); continue; }
       // the walls that pass through the slab keep their layers; the slab gives way, layer by layer through its depth
-      const tris = polygonTriangles(pts).map((t) => prismPlanes(t.map((k) => pts[k])));
+      let tris = polygonTriangles(pts).map((t) => ({ planes: prismPlanes(t.map((k) => pts[k])), face: null }));
+      let rise = 0;
+      if (hasEdgeSlopes(slab)) {
+        const roof = roofFaces(slab, lookup(paths, slab.boundary_path_id));
+        if (roof.error) notes.push(`${id}: edge slopes give no roof (${roof.error}); counted as a flat slab`);
+        else {
+          rise = roof.rise;
+          tris = roof.faces.flatMap(({ poly }) => {
+            const grad = faceGradient(poly), o = poly[0];
+            const face = { grad, at: (x, y) => o.rise + grad.x * (x - o.x) + grad.y * (y - o.y) };
+            return polygonTriangles(poly).map((t) => ({ planes: prismPlanes(t.map((k) => poly[k])), face }));
+          });
+        }
+      }
       const plan = boundsOf(pts.map((p) => [p.x, p.y, 0]));
       // the slab's openings (#258): the plan area each takes out of the outline, and their triangles' prisms
       const holes = slabHoles.get(id) ?? [];
@@ -575,14 +618,14 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       const takeOut = (materialId, z0, z1, upTo) => {
         if (!(z1 - z0 > EPS)) return;
         const by = new Map();
-        const tally = (box, bounds, sign) => {
-          for (const [wallId, v] of wallVolumeIn(box, bounds)) by.set(wallId, (by.get(wallId) ?? 0) + sign * v);
+        const tally = (box, bounds, sign, face) => {
+          for (const [wallId, v] of wallVolumeIn(box, bounds, face)) by.set(wallId, (by.get(wallId) ?? 0) + sign * v);
         };
-        for (const planes of tris) {
-          const bounds = { min: [plan.min[0], plan.min[1], z0], max: [plan.max[0], plan.max[1], z1] };
-          tally({ planes, z0, z1 }, bounds, 1);
+        for (const { planes, face } of tris) {
+          const bounds = { min: [plan.min[0], plan.min[1], z0], max: [plan.max[0], plan.max[1], z1 + rise] };
+          tally({ planes, z0, z1 }, bounds, 1, face);
           // where an opening has taken the slab out, the wall has no slab to displace
-          for (const hp of holePrisms) tally({ planes: [...planes, ...hp], z0, z1 }, bounds, -1);
+          for (const hp of holePrisms) tally({ planes: [...planes, ...hp], z0, z1 }, bounds, -1, face);
         }
         let left = upTo;
         for (const [wallId, v] of by) {

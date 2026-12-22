@@ -74,7 +74,7 @@
     },
     "top_attach": {
       "type": "string",
-      "description": "The id of a Slab or an Element above the wall whose underside bounds the wall's top (#305). At load time the underside is added to the wall's top planes as one unbounded plane (the lowest plane still wins): a slab's underside is level at elevation_m - thickness_m; an element's is its profile's lowest point swept along its path, which must be level or one straight sloping line in plan. Absent: the top is as top gives it."
+      "description": "The id of a Slab or an Element above the wall whose underside bounds the wall's top (#305). At load time the underside is added to the wall's top planes (the lowest plane still wins). A flat slab's underside is one unbounded plane, level at elevation_m - thickness_m; a slab with edge_slopes_deg gives one plane per sloping edge (#338). An element's underside is its profile's lowest point swept along its path: one unbounded plane when the path is level or one straight sloping line, else one plane per leg, bounded where the legs meet. Absent: the top is as top gives it."
     },
     "parent_group_id": { "type": "string" },
     "properties":      { "type": "object" },

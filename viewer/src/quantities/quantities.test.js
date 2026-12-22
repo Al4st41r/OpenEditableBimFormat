@@ -503,3 +503,68 @@ describe('computeQuantities: slab openings (#258)', () => {
     expect(conc(computeQuantities({ ...input, materials: MATERIALS })).volumeM3).toBeCloseTo(7 * 0.15, 9);
   });
 });
+
+describe('computeQuantities: a slab with edge slopes (#338)', () => {
+  const rect = (id, x0, y0, x1, y1) => loop(id, [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]);
+  // a gable roof: eaves at z 3 along y = 0 and y = 6, its ridge at z 6 along y = 3, 0.2 m deep measured vertically
+  const roof = { id: 's', boundary_path_id: 'b', elevation_m: 3, thickness_m: 0.2, material_id: 'mat-timber', edge_slopes_deg: [45, null, 45, null] };
+  const wallProfile = profile('pr', [band('mat-conc', 0.2)], { height_limit_m: 10, origin: { x: 0.1, y: 0 } });
+  const seg = (id, a, b) => ({ id, type: 'Path', segments: [line(a, b)] });
+  const wall = (extra = {}) => ({ id: 'w', path_id: 'pw', profile_id: 'pr', ...extra });
+  const along = seg('pw', { x: 2, y: 2 }, { x: 4, y: 2 });   // 2 m long at y = 2, 1.9 to 2.1
+  const run = ({ slab = roof, elements = [], paths = [along], ...extra } = {}) =>
+    computeQuantities({ materials: MATERIALS, slabs: [slab], elements, paths: [rect('b', 0, 0, 10, 6), ...paths], profiles: [wallProfile], ...extra });
+  const timber = (r) => r.rows.find((x) => x.materialId === 'mat-timber')?.volumeM3;
+
+  it('is its plan area x thickness, less its openings', () => {
+    expect(timber(run())).toBeCloseTo(12, 9);
+    const r = run({ paths: [rect('h', 4, 2.5, 5, 3.5)], openings: [{ id: 'o', host_element_id: 's', boundary_path_id: 'h' }] });
+    expect(timber(r)).toBeCloseTo(59 * 0.2, 9);
+  });
+
+  it('gives way to a wall that passes through it, by the vertical thickness over the wall', () => {
+    const r = run({ elements: [wall()] });
+    expect(timber(r)).toBeCloseTo(12 - 2 * 0.2 * 0.2, 5);
+    expect(r.overlaps).toEqual([expect.objectContaining({ from: 's', by: 'w', kind: 'slab' })]);
+  });
+
+  it('gives way to the part of a wall that reaches into it', () => {
+    // up the slope from y = 1 to 3, level at z 4.5: full depth to y = 1.5, then none left at y = 1.7
+    const r = run({ elements: [wall({ top: { type: 'plane', height_at_start_m: 4.5, height_at_end_m: 4.5 } })], paths: [seg('pw', { x: 5, y: 1 }, { x: 5, y: 3 })] });
+    expect(timber(r)).toBeCloseTo(12 - 0.2 * (0.5 * 0.2 + 0.2 * 0.2 / 2), 5);
+  });
+
+  it('a wall whose top is attached to its underside takes nothing out', () => {
+    const l = Math.SQRT1_2;   // the planes that top_attach gives (roofUnderside)
+    const top = [{ type: 'plane', point: { x: 0, y: 0, z: 2.8 }, normal: { x: 0, y: -l, z: l } }, { type: 'plane', point: { x: 0, y: 6, z: 2.8 }, normal: { x: 0, y: l, z: l } }];
+    for (const paths of [[along], [seg('pw', { x: 5, y: 0 }, { x: 5, y: 6 })]]) {
+      const r = run({ elements: [wall({ top })], paths });
+      expect(r.overlaps).toEqual([]);
+      expect(timber(r)).toBeCloseTo(12, 9);
+    }
+  });
+
+  it('keeps the slab where the wall has an opening or the slab has one', () => {
+    // over y 1.9 to 2.1 the roof lies between 2.8 + y and 3 + y; the window is z 4.7 to 4.9, so it takes 0.1 on average
+    const window = { id: 'o', host_element_id: 'w', path_id: 'pw', path_position: 0.5, width_m: 1, sill_height_m: 4.7, height_m: 0.2 };
+    expect(timber(run({ elements: [wall()], openings: [window] }))).toBeCloseTo(12 - (0.08 - 1 * 0.2 * 0.1), 5);
+    const hole = { id: 'h', host_element_id: 's', boundary_path_id: 'h' };   // 1 m2, over half the wall
+    expect(timber(run({ elements: [wall()], openings: [hole], paths: [along, rect('h', 3, 1.5, 4, 2.5)] }))).toBeCloseTo(12 - 0.2 - 0.04, 5);
+  });
+
+  it('gives way band by band through a stacked profile, and notes region layers that are left out', () => {
+    const slabProfile = { id: 'sp', profile_type: 'slab', alignment: 'top-face', width: 1, assembly: [band('mat-steel', 0.05), band('mat-timber', 0.15),
+      { type: 'region', material_id: 'mat-brick', vertices: [{ x: 0, y: 0.2 }, { x: 0.1, y: 0.2 }, { x: 0.1, y: 0.3 }] }] };
+    const r = computeQuantities({ materials: MATERIALS, slabs: [{ ...roof, profile_id: 'sp' }], elements: [wall()], paths: [rect('b', 0, 0, 10, 6), along], profiles: [wallProfile, slabProfile] });
+    expect(timber(r)).toBeCloseTo((60 - 0.4) * 0.15, 5);
+    expect(r.rows.find((x) => x.materialId === 'mat-steel').volumeM3).toBeCloseTo((60 - 0.4) * 0.05, 5);
+    expect(r.rows.find((x) => x.materialId === 'mat-brick')).toBeUndefined();
+    expect(r.notes.join()).toContain('cannot be laid on a slab with edge slopes');
+  });
+
+  it('counts a slab whose slopes give no roof as flat, with a note', () => {
+    const r = run({ slab: { ...roof, edge_slopes_deg: [45] } });
+    expect(timber(r)).toBeCloseTo(12, 9);
+    expect(r.notes).toEqual([expect.stringMatching(/s: edge slopes give no roof .*counted as a flat slab/)]);
+  });
+});

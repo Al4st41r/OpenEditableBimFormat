@@ -9,8 +9,8 @@ a derived column wins over a flattened one of the same name.
 The figures are a GROSS take-off: each wall is measured on its own along its path, not trimmed at its junctions, so
 the volume at a corner is counted in both walls. The viewer's quantities panel gives net figures.
 
-Pure Python and the standard library's sqlite3; nothing heavy is imported unless a bundle needs it (a `top_attach`
-reads the exporter's path sampler; a slab laid up from a profile with regions reads slab_profile).
+Pure Python and the standard library's sqlite3; nothing heavy is imported unless a bundle needs it (a slab
+laid up from a profile with regions reads slab_profile).
 
     build_database(bundle_dir) -> (sqlite3.Connection, notes)
     run_query(bundle_dir, sql, limit=None) -> {"columns", "rows", "row_count", "notes"}
@@ -24,6 +24,7 @@ from pathlib import Path
 
 from . import spaces as sp
 from . import wall_top
+from .roof_slopes import has_edge_slopes, roof_faces, roof_underside
 
 DEFAULT_HEIGHT = 2.7
 EPS = 1e-9
@@ -612,7 +613,7 @@ class _Builder:
         height, top_max = info.height, info.height
         if info.wall_like and (e.get("top") or e.get("top_attach")):
             if e.get("top_attach"):
-                from .top_attach import resolve   # late: it reads the exporter's path sampler
+                from .top_attach import resolve   # late: it reads path_points from this module
                 e = resolve(e, self.root, warn=lambda m: self.notes.append(m))
             planes = wall_top.planes(e.get("top"), raw[0], raw[-1])
             if planes:
@@ -706,8 +707,17 @@ class _Builder:
         top = s.get("elevation_m") if _num(s.get("elevation_m")) else 0.0
         bb = _bbox([(x, y, top) for x, y in poly])
         bb["min_z"] = top - (thickness or 0.0)
+        sloped, planes = False, []   # a roof slab with edge slopes (#338): thickness_m is vertical, so area x thickness holds
+        if has_edge_slopes(s):
+            roof = roof_faces(s, path)
+            sloped = "faces" in roof
+            if sloped:
+                bb["max_z"] = top + roof["rise"]
+                planes = wall_top.planes(roof_underside({**s, "thickness_m": 0.0}, path)["planes"], None, None)
+            else:
+                self.notes.append(f"{sid}: edge slopes give no roof ({roof['error']}); measured flat")
         row.update(bb)
-        self.slab_info[sid] = (poly, top, thickness or 0.0)
+        self.slab_info[sid] = (poly, top, thickness or 0.0, planes)
         qrows = []
         profile = self.b.data["profiles"].get(s.get("profile_id")) if s.get("profile_id") else None
         stacked = bool(profile) and profile.get("profile_type") == "slab" and \
@@ -727,7 +737,10 @@ class _Builder:
                 qrows.append(self.add_quantity(sid, "slabs", row["storey_id"], s.get("ifc_type"), l.get("layer"),
                                                l.get("name"), l.get("function"), l.get("material_id")
                                                or s.get("material_id"), area * t))
-            if any(isinstance(l, dict) and l.get("type") == "region" for l in profile.get("assembly") or ()):
+            regions = any(isinstance(l, dict) and l.get("type") == "region" for l in profile.get("assembly") or ())
+            if regions and sloped:
+                self.notes.append(f"{sid}: the region layers of its profile cannot be laid on a slope; not counted")
+            elif regions:
                 try:
                     from .slab_profile import slab_region_pieces   # late: it imports IfcOpenShell
                     laid = slab_region_pieces(s, [{"x": x, "y": y} for x, y in poly], profile)
@@ -772,10 +785,12 @@ class _Builder:
                 row["area_m2"] = _area(poly)
                 row["x"] = sum(p[0] for p in poly) / len(poly)
                 row["y"] = sum(p[1] for p in poly) / len(poly)
-                _, top, thickness = self.slab_info.get(host, (None, 0.0, 0.0))
-                row["z"] = top - thickness
-                bb = _bbox([(x, y, top) for x, y in poly])
-                bb["min_z"] = top - thickness
+                _, top, thickness, planes = self.slab_info.get(host, (None, 0.0, 0.0, []))
+                # the slab's top at the outline's corners: a roof slab's (#338) varies, a flat one's does not
+                tops = [z if z < math.inf else top for z in (wall_top.top_z(planes, x, y) for x, y in poly)]
+                bb = _bbox([(x, y, z) for (x, y), z in zip(poly, tops)])
+                bb["min_z"] -= thickness
+                row["z"] = bb["min_z"]
                 row.update(bb)
             return row
         w, h = o.get("width_m"), o.get("height_m")

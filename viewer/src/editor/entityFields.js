@@ -9,6 +9,7 @@
 
 import { parseDimension } from '../snap/dimension.js';
 import { parsePath } from '../loader/loadPath.js';
+import { hasEdgeSlopes } from '../geometry/roofSlopes.js';
 import { materialOptions } from '../ui/materialNames.js';
 
 export const IFC_ELEMENT_TYPES = [
@@ -118,14 +119,23 @@ export function fieldValue(entity, key) {
 }
 
 /** Fields of a slab. material_id is chosen from the project's materials by the panel; thickness and top face set its vertical extent. */
-export function slabFieldSpecs() {
-  return [
+export function slabFieldSpecs(slab) {
+  const sloped = hasEdgeSlopes(slab);
+  const specs = [
     { key: 'ifc_type',    label: 'IFC type',    kind: 'ifc' },
     { key: 'description', label: 'Description', kind: 'text' },
     { key: 'material_id', label: 'Material',    kind: 'enum', options: null },
     { key: 'thickness_m', label: 'Thickness',   kind: 'length', positive: true, hint: 'Metres, measured down from the top face' },
-    { key: 'elevation_m', label: 'Top face Z',  kind: 'length', hint: 'Height of the slab top face; defaults to the storey level' },
+    sloped
+      ? { key: 'elevation_m', label: 'Eaves Z', kind: 'length', hint: 'Height of the top face at the outline (the eaves line)' }
+      : { key: 'elevation_m', label: 'Top face Z', kind: 'length', hint: 'Height of the slab top face; defaults to the storey level' },
   ];
+  // the slopes of a pitched roof (#338) are set in the JSON; the panel says what they are
+  if (sloped) {
+    const slopes = slab.edge_slopes_deg.map((v) => (v === null ? 'gable' : `${v}°`)).join(', ');
+    specs.push({ key: 'edge_slopes_note', kind: 'note', text: `Pitched roof, with these slopes by boundary edge in path order: ${slopes}. The thickness is measured vertically. Change or remove edge_slopes_deg in the JSON; it needs one value per boundary edge, also after a boundary node is added or removed.` });
+  }
+  return specs;
 }
 
 /**

@@ -29,6 +29,13 @@ describe('field specs', () => {
   test('slab fields are ifc type, description, material, thickness and top face', () => {
     expect(slabFieldSpecs().map((s) => s.key)).toEqual(['ifc_type', 'description', 'material_id', 'thickness_m', 'elevation_m']);
   });
+  test('a pitched roof shows its slopes as a note, and its elevation is the eaves (#338)', () => {
+    const specs = slabFieldSpecs({ id: 's', edge_slopes_deg: [40, null, 40, null] });
+    expect(specs.map((s) => s.key)).toEqual(['ifc_type', 'description', 'material_id', 'thickness_m', 'elevation_m', 'edge_slopes_note']);
+    expect(spec(specs, 'elevation_m').label).toBe('Eaves Z');
+    expect(spec(specs, 'edge_slopes_note')).toMatchObject({ kind: 'note', text: expect.stringContaining('40°, gable, 40°, gable') });
+    expect(slabFieldSpecs({ id: 's' })).toEqual(slabFieldSpecs());
+  });
   test('slab thickness must be positive; the top face can be below zero', () => {
     const slab = slabFieldSpecs();
     expect(parseFieldValue(spec(slab, 'thickness_m'), '0.25m')).toEqual({ ok: true, value: 0.25 });

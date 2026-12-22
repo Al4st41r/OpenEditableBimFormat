@@ -19,10 +19,14 @@
  *
  * A region's repeat fields (repeat_x_m and so on) are not applied on a slab: each region is one continuous piece per
  * strip. Bands fill the whole outline; regions are laid in addition to the bands, as on a wall profile.
+ *
+ * On a slab with edge slopes (#338) each band slopes with the roof, its depth measured vertically; regions cannot be
+ * laid on a slope and are left out with a warning.
  */
 
 import { isStackedSlab } from '../detail-editor/memberShapes.js';
 import { buildSlabMeshData } from '../loader/loadSlab.js';
+import { hasEdgeSlopes } from './roofSlopes.js';
 import { sweepProfile } from './sweep.js';
 
 /** No more than this many region pieces are laid on one slab; the rest are left out with a warning. */
@@ -122,6 +126,10 @@ export function slabRegionPieces(slab, polygon, profile) {
   const warnings = [];
   const pieces = [];
   if (!layers.regions.length || polygon.length < 3) return { axis, span, xMin: 0, pieces, warnings };
+  if (hasEdgeSlopes(slab)) {
+    warnings.push(`Slab "${slab.id}": the region layers of profile "${profile.id}" cannot be laid on a slab with edge slopes; they are left out`);
+    return { axis, span, xMin: 0, pieces, warnings };
+  }
   const proj = polygon.map((p) => p.x * axis.x + p.y * axis.y);
   const xMin = Math.min(...proj), xMax = Math.max(...proj);
   const width = profile.width > 0 ? profile.width : 1;
@@ -171,7 +179,8 @@ export function buildStackedSlabMeshes(slab, pathData, profile) {
     out.push({ ...buildSlabMeshData(band, pathData), layer: b.layer });
   }
   const polygon = slabPolygon(pathData);
-  const { pieces } = slabRegionPieces(slab, polygon, profile);
+  const { pieces, warnings } = slabRegionPieces(slab, polygon, profile);
+  for (const w of warnings) console.warn(`[OEBF] ${w}`);
   for (const p of pieces) {
     // sweepProfile lays profile x along the binormal, which is the path direction turned 90 degrees clockwise: the
     // span turned clockwise is the axis, so the section's x runs along the axis as wanted.

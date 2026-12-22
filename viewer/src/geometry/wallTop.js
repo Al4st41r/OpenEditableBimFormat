@@ -41,8 +41,22 @@ export function insidePolygon(poly, x, y) {
   return hit;
 }
 
-/** Whether a plane applies at (x, y): everywhere, or inside its boundary. */
-const applies = (p, x, y) => !p.boundary || insidePolygon(p.boundary, x, y);
+/** Metres within which a point on the edge of a boundary counts as inside it (mesh vertices are 32-bit floats). */
+const ON_EDGE_M = 1e-5;
+
+/** Whether (x, y) lies on an edge of a plan polygon, so that planes that share an edge leave no gap between them (#338). */
+function onPolygonEdge(poly, x, y) {
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j], dx = poly[i][0] - ax, dy = poly[i][1] - ay;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+    if (Math.hypot(ax + dx * t - x, ay + dy * t - y) < ON_EDGE_M) return true;
+  }
+  return false;
+}
+
+/** Whether a plane applies at (x, y): everywhere, or inside its boundary or on the edge of it. */
+const applies = (p, x, y) => !p.boundary || insidePolygon(p.boundary, x, y) || onPolygonEdge(p.boundary, x, y);
 
 /**
  * The element's top as world planes { point: [x,y,z], n: [a,b,c], boundary? } with c > 0 (the normal points up) and
@@ -172,7 +186,42 @@ function legEdgeCrossings(a, b, poly) {
 }
 
 /**
- * The highest the top rises above the path, in metres, over the path's points and `reach` either side of it in plan:
+ * The plan points of a leg's strip (`reach` either side of a-b) where the lowest of several planes can peak away from
+ * the path's points (#338): where the lines along which two planes meet cross each other or the strip's sides, for a
+ * ridge beside the path or the top of a hip. As ifc-tools wall_top._peaks. Returns [{ s, x, y }], s metres along the leg.
+ */
+function stripPeaks(planes, a, b, reach) {
+  const L = Math.hypot(b.x - a.x, b.y - a.y);
+  if (planes.length < 2 || !(L > 1e-12)) return [];
+  const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
+  const sides = [[0, 1, -reach], [0, 1, reach], [1, 0, 0], [1, 0, L]];   // c0 s + c1 o = c2, o metres to the left
+  const heights = planes.map((p) => {
+    const gx = -p.n[0] / p.n[2], gy = -p.n[1] / p.n[2];
+    return [gx * ux + gy * uy, -gx * uy + gy * ux, planeZ(p, a.x, a.y)];
+  });
+  const meets = [];
+  heights.forEach((p, i) => {
+    for (const q of heights.slice(i + 1)) {
+      const line = [p[0] - q[0], p[1] - q[1], q[2] - p[2]];
+      const at = [0, L].flatMap(s => [-reach, reach].map(o => line[0] * s + line[1] * o - line[2]));
+      if (Math.min(...at) <= 0 && Math.max(...at) >= 0 && Math.hypot(line[0], line[1]) > 1e-9) meets.push(line);
+    }
+  });
+  const out = [];
+  meets.forEach((m, i) => {
+    for (const k of [...sides, ...meets.slice(0, i)]) {
+      const det = m[0] * k[1] - m[1] * k[0];
+      if (Math.abs(det) < 1e-12) continue;
+      const s = (m[2] * k[1] - m[1] * k[2]) / det, o = (m[0] * k[2] - m[2] * k[0]) / det;
+      if (s >= -1e-9 && s <= L + 1e-9 && Math.abs(o) <= reach + 1e-9) out.push({ s, x: a.x + ux * s - uy * o, y: a.y + uy * s + ux * o });
+    }
+  });
+  return out;
+}
+
+/**
+ * The highest the top rises above the path, in metres, over the path's points and `reach` either side of it in plan,
+ * and where planes meet between them (stripPeaks):
  * how tall the bands must be swept so that the top, not the band, sets the height. Overshooting is harmless, as the
  * mesh is cut down to the top afterwards. Bounded planes count where they apply (#253): a point that no plane covers is
  * passed over. Returns -Infinity when no sample point is covered: the wall is then swept at its profile height.
@@ -188,6 +237,11 @@ export function maxTopAbovePath(planes, points, reach) {
     for (const s of [-reach, 0, reach]) {
       const z = topZ(planes, p.x + bx * s, p.y + by * s);
       if (Number.isFinite(z)) h = Math.max(h, z - (p.z ?? 0));
+    }
+    if (i === points.length - 1) break;
+    for (const { s, x, y } of stripPeaks(planes, p, q, reach)) {
+      const z = topZ(planes, x, y);
+      if (Number.isFinite(z)) h = Math.max(h, z - (p.z ?? 0) - ((q.z ?? 0) - (p.z ?? 0)) * s / Math.hypot(q.x - p.x, q.y - p.y));
     }
   }
   return h;

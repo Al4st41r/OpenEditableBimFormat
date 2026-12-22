@@ -245,14 +245,56 @@ How the optional sweep fields behave:
   vertically.
 - `top_attach` (optional): the id of a Slab or an Element above the wall, whose underside
   bounds the wall's top: `"top_attach": "slab-roof-clt"`. At load time the underside is added
-  to the wall's `top` planes as one plane that applies along the whole wall, also past the
-  slab's edge in plan. The lowest plane still wins, so any `top` planes you give also apply.
-  A slab's underside is level at `elevation_m` minus `thickness_m`. An element's underside is
-  its profile's lowest point swept along its path; the path must be level (every point at one
-  height, any plan shape) or one straight sloping line in plan with its height changing
-  evenly. Anything else gives no plane and a warning, and the wall keeps its own top or
-  profile height. The IFC exporters clip the wall by the derived plane, as for a `top`
-  plane. Slopes that differ by edge (ridges, hips, valleys) are not supported.
+  to the wall's `top` planes. The lowest plane still wins, so any `top` planes you give also
+  apply.
+  A flat slab's underside is level at `elevation_m` minus `thickness_m` and applies along the
+  whole wall, also past the slab's edge in plan. A roof slab with `edge_slopes_deg` (see
+  *Optional: a pitched roof slab* below) gives one plane per sloping edge, so a wall under it
+  gets its gable, hip or valley shape with no planes written by hand.
+  An element's underside is its profile's lowest point swept along its path. A level path, or
+  one straight sloping line, gives one plane. A path of several legs that changes height gives
+  one plane per leg, which meet on the mitre line in plan; where the path also bends in plan,
+  the planes can differ from the swept underside close to the bend. A path with a vertical
+  part, or that turns straight back on itself, gives no plane and a warning, and the wall
+  keeps its own top or profile height. The IFC exporters clip the wall by the derived planes,
+  as for `top` planes.
+
+**Optional: a pitched roof slab.** A Slab may carry `edge_slopes_deg`: one value per segment of
+its boundary path, in the same order. A number is the slope in degrees of the roof plane that
+rises inwards from that edge; `null` is a gable, a vertical end with no plane. Ridges, hips and
+valleys follow from the slopes. For a 10 x 6 m rectangle whose first segment is a 10 m side:
+
+- gable roof: `"edge_slopes_deg": [35, null, 35, null]`
+- hipped roof: `"edge_slopes_deg": [35, 35, 35, 35]`
+- mono-pitch: `"edge_slopes_deg": [10, null, null, null]`
+
+```json
+{
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json",
+  "id": "slab-roof-pitched",
+  "type": "Slab",
+  "description": "Gable roof, 35 degrees, ridge along the long side",
+  "ifc_type": "IfcRoof",
+  "boundary_path_id": "path-roof-pitched",
+  "thickness_m": 0.3,
+  "material_id": "mat-clt",
+  "elevation_m": 5.4,
+  "edge_slopes_deg": [35, null, 35, null],
+  "parent_group_id": "storey-ff"
+}
+```
+
+`elevation_m` is the top face at the outline (the eaves line), and the roof rises above it.
+`thickness_m` is measured vertically: for a build-up of thickness t square to the slope, give
+t / cos(slope). The underside at the outline is at `elevation_m` minus `thickness_m`. If you add
+or remove a boundary segment, add or remove its slope too. The boundary has `line` segments
+only. Two neighbouring edges in one straight line need the same slope, as do two parallel edges
+that meet higher up when the edge between them closes. A gable cannot meet a
+sloping edge at a re-entrant (inner) corner; `oebf validate` reports these as
+`edge-slopes-invalid`, and the slab is drawn flat. On an outline with a re-entrant corner the
+planes that `top_attach` gives run up to 1 m past the outline (further from shallow edges
+where the slopes differ, less in a narrow recess). Region layers of a slab profile (joists)
+are not laid on a sloping slab; its bands are.
 
 
 **Step 3.** Register in `model.json`:

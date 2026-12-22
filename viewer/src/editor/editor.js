@@ -22,6 +22,7 @@ import { applyOpacity } from '../scene/materialOpacity.js';
 import { applyJunctionClipping, buildCustomJunctionMesh, buildJunctionDetailMeshes } from '../junction-renderer.js';
 import { sweepOptionsFromElement } from '../geometry/sweep.js';
 import { usesStackedProfile, buildStackedSlabMeshes } from '../geometry/slabProfile.js';
+import { hasEdgeSlopes, roofFaces } from '../geometry/roofSlopes.js';
 import { faceAlignedSlabProfileIds, isFaceAlignedSlabProfile, slabProfilePickerOptions, slabAxisOptions, withSlabProfile, withSlabAxis, axisFromAngle, angleOfAxis } from './slabProfileFields.js';
 import {
   elementFieldSpecs, slabFieldSpecs, withMaterialOptions, withProfileMaterial, storeyFieldSpecs, parseFieldValue, applyFieldValue,
@@ -1883,6 +1884,9 @@ async function _reRenderElement(elementId, updatedPathData, { neighbours = true 
         const profile  = await _stackedSlabProfile(slabJson, (rel) => readEntity(adapter, rel));
         if (gen !== _renderGen) return;
         reg.profileId = slabJson.profile_id;
+        // a boundary node added or removed leaves edge_slopes_deg a value short or over (#338)
+        const slopeError = hasEdgeSlopes(slabJson) ? roofFaces(slabJson, updatedPathData).error : null;
+        if (slopeError) statusBar.textContent = `Slab "${elementId}" is drawn flat: its edge slopes give no roof (${slopeError})`;
         const entries = profile ? buildStackedSlabMeshes(slabJson, updatedPathData, profile) : [bsm(slabJson, updatedPathData)];
         for (const meshData of entries) {
           const m = profile ? activeProfileMap[meshData.materialId] : matData;
@@ -2033,7 +2037,7 @@ async function _showElementProps(id) {
   if (entity) {
     const specs = reg.kind === 'slab'
       // names in name order, the id stored (#178); read-only when the profile's layers decide what is drawn
-      ? withProfileMaterial(withMaterialOptions(slabFieldSpecs(), activeProfileMap), profile ? profileId : null)
+      ? withProfileMaterial(withMaterialOptions(slabFieldSpecs(entity), activeProfileMap), profile ? profileId : null)
       : elementFieldSpecs(entity, reg.pathData);
     const commit = (key, value) => _commitEntityField(id, reg, entityPath, key, value);
     const { main, ends } = splitEndFields(specs);

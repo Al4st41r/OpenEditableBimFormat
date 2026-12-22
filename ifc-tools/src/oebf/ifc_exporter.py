@@ -24,6 +24,7 @@ import ifcopenshell.util.placement
 from . import top_attach
 from . import wall_top
 from . import slab_profile
+from . import roof_slopes
 from . import ifc_classifications
 from . import ifc_attributes
 from .georeference import write_georeference
@@ -1195,7 +1196,8 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
     """Export one OEBF Slab as IfcSlab with IfcArbitraryClosedProfileDef geometry.
 
     A membrane slab (function "membrane", or a material of category "membrane": a DPM laid as its own sheet) is
-    exported as an IfcCovering of type MEMBRANE instead (#127)."""
+    exported as an IfcCovering of type MEMBRANE instead (#127). A slab with edge slopes (#338) is a solid per roof face,
+    each extruded straight down by the thickness."""
     try:
         slab = json.loads((oebf_dir / "slabs" / f"{slab_id}.json").read_text())
         path_data = json.loads(
@@ -1232,43 +1234,53 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
     ]
     ifcopenshell.api.geometry.edit_object_placement(ifc, product=entity, matrix=matrix)
 
+    faces = None
+    if roof_slopes.has_edge_slopes(slab):
+        roof = roof_slopes.roof_faces(slab, path_data)
+        faces = roof.get("faces")
+        if faces is None:
+            print(f"  Warning: slab {slab_id}: edge slopes give no roof ({roof['error']}); exported flat")
+
     # a slab laid up from a face-aligned slab profile (#221): a solid per band and per region piece
     slab_prof = _read_json(oebf_dir / "profiles" / f"{slab['profile_id']}.json") if slab.get("profile_id") else None
     if slab_profile.uses_stacked_profile(slab, slab_prof) and slab_profile.assign_stacked_slab_body(
             ifc, entity, body_context, slab, path_data, slab_prof, mat_by_id,
             lambda mid: ifc_mapping.material_name(mapping, mid, mat_by_id.get(mid)),
             lambda layer: "Membrane" if _is_membrane(layer.get("function"), mat_by_id.get(layer.get("material_id")))
-            else LAYER_CATEGORY.get(layer.get("function"))):
+            else LAYER_CATEGORY.get(layer.get("function")), faces):
         _assign_property_set(ifc, entity, slab.get("properties", {}), mapping)
         ifcopenshell.api.spatial.assign_container(ifc, relating_structure=storey, products=[entity])
         return entity
 
-    ifc_pts = [ifc.create_entity("IfcCartesianPoint", Coordinates=(float(p[0]), float(p[1]))) for p in pts_2d]
-    ifc_pts.append(ifc_pts[0])  # close the polyline
-    polyline = ifc.create_entity("IfcPolyline", Points=ifc_pts)
-    profile = ifc.create_entity(
-        "IfcArbitraryClosedProfileDef",
-        ProfileType="AREA",
-        OuterCurve=polyline,
-    )
+    if faces:
+        solids = slab_profile.sloped_solids(ifc, faces, 0.0, thickness)
+    else:
+        ifc_pts = [ifc.create_entity("IfcCartesianPoint", Coordinates=(float(p[0]), float(p[1]))) for p in pts_2d]
+        ifc_pts.append(ifc_pts[0])  # close the polyline
+        polyline = ifc.create_entity("IfcPolyline", Points=ifc_pts)
+        profile = ifc.create_entity(
+            "IfcArbitraryClosedProfileDef",
+            ProfileType="AREA",
+            OuterCurve=polyline,
+        )
 
-    solid = ifc.create_entity(
-        "IfcExtrudedAreaSolid",
-        SweptArea=profile,
-        Position=ifc.create_entity(
-            "IfcAxis2Placement3D",
-            Location=ifc.create_entity("IfcCartesianPoint", Coordinates=[0.0, 0.0, 0.0]),
-        ),
-        ExtrudedDirection=ifc.create_entity("IfcDirection", DirectionRatios=[0.0, 0.0, -1.0]),
-        Depth=thickness,
-    )
+        solids = [ifc.create_entity(
+            "IfcExtrudedAreaSolid",
+            SweptArea=profile,
+            Position=ifc.create_entity(
+                "IfcAxis2Placement3D",
+                Location=ifc.create_entity("IfcCartesianPoint", Coordinates=[0.0, 0.0, 0.0]),
+            ),
+            ExtrudedDirection=ifc.create_entity("IfcDirection", DirectionRatios=[0.0, 0.0, -1.0]),
+            Depth=thickness,
+        )]
 
     shape_rep = ifc.create_entity(
         "IfcShapeRepresentation",
         ContextOfItems=body_context,
         RepresentationIdentifier="Body",
         RepresentationType="SweptSolid",
-        Items=[solid],
+        Items=solids,
     )
     entity.Representation = ifc.create_entity(
         "IfcProductDefinitionShape", Representations=[shape_rep]

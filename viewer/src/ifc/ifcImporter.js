@@ -327,6 +327,9 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       shape = null;
       try { shape = _elementShape(reader, e, warnings, label, false); } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
+    // a pitched roof written as one solid per face (#338) is not read back whole
+    const solids = SLAB_TYPES.has(kind) && !outline ? (items ?? []).filter(({ item }) => item.type === 'IFCEXTRUDEDAREASOLID').length : 0;
+    if (shape && solids > 1) warnings.push(`${label}: its body is ${solids} solids that are not level; only the first is imported`);
     // _elementShape warns of a body it cannot read; a slab with none at all is warned of here
     if (!outline && !shape && items?.length === 0) warnings.push(`${label}: it has no body shape; it was given a placeholder path`);
 

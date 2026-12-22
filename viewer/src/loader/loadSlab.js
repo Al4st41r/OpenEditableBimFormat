@@ -20,8 +20,12 @@
  * Top face is at elevation_m; bottom face at elevation_m - thickness_m.
  * The top and bottom faces are ear-clipped, so collinear vertices may give
  * fewer than N - 2 triangles each; the index array is trimmed to fit.
+ *
+ * A slab with edge slopes (#338) has one top and one bottom face per sloping edge (roofSlopes.js) and an upright side
+ * wherever a face meets the outline; elevation_m is then the top face at the outline.
  */
 import { polygonTriangles } from '../geometry/polygonTriangles.js';
+import { hasEdgeSlopes, roofFaces } from '../geometry/roofSlopes.js';
 
 /**
  * Extract unique polygon vertices from a closed path's line segments.
@@ -39,6 +43,46 @@ function _polygonFromPath(pathData) {
   return pts;
 }
 
+/** Whether the middle of the plan segment p-q lies on the outline. */
+function _onOutline(outline, p, q) {
+  const x = (p.x + q.x) / 2, y = (p.y + q.y) / 2;
+  return outline.some((a, i) => {
+    const b = outline[(i + 1) % outline.length], dx = b.x - a.x, dy = b.y - a.y;
+    const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(a.x + dx * t - x, a.y + dy * t - y) < 1e-6;
+  });
+}
+
+/** The typed arrays of a slab with edge slopes (#338): flat-shaded, each face with its own vertices. */
+function _roofArrays(faces, outline, topZ, thickness) {
+  const positions = [], normals = [], indices = [];
+  const add = (pts, n, tris) => {
+    const base = positions.length / 3;
+    for (const p of pts) { positions.push(...p); normals.push(...n); }
+    for (const t of tris) indices.push(...t.map(i => base + i));
+  };
+  for (const { poly } of faces) {
+    const tris = polygonTriangles(poly);
+    const top = poly.map(p => [p.x, p.y, topZ + p.rise]);
+    const low = ([x, y, z]) => [x, y, z - thickness];
+    // Newell's normal: it points up, as the face runs counter-clockwise in plan
+    const n = [0, 0, 0];
+    top.forEach((a, i) => {
+      const b = top[(i + 1) % top.length];
+      n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    });
+    const l = Math.hypot(...n) || 1;
+    add(top, n.map(v => v / l), tris);
+    add(top.map(low), n.map(v => -v / l), tris.map(([a, b, c]) => [a, c, b]));
+    poly.forEach((p, i) => {
+      const j = (i + 1) % poly.length, q = poly[j], len = Math.hypot(q.x - p.x, q.y - p.y);
+      if (!_onOutline(outline, p, q)) return;   // a ridge, hip or valley
+      add([low(top[i]), low(top[j]), top[j], top[i]], [(q.y - p.y) / len, -(q.x - p.x) / len, 0], [[0, 1, 2], [0, 2, 3]]);
+    });
+  }
+  return { vertices: new Float32Array(positions), normals: new Float32Array(normals), indices: new Uint32Array(indices) };
+}
+
 /**
  * Build slab mesh data (typed arrays, no Three.js dependency).
  *
@@ -53,6 +97,19 @@ export function buildSlabMeshData(slabData, pathData) {
   const N       = poly.length;
   const topZ    = slabData.elevation_m ?? 0.0;
   const botZ    = topZ - slabData.thickness_m;
+
+  const meta = {
+    materialId:  slabData.material_id,
+    elementId:   slabData.id,
+    description: slabData.description ?? '',
+    ...(slabData.function ? { function: slabData.function } : {}),
+  };
+
+  if (hasEdgeSlopes(slabData)) {
+    const roof = roofFaces(slabData, pathData);
+    if (!roof.error) return { ..._roofArrays(roof.faces, poly, topZ, slabData.thickness_m), ...meta };
+    console.warn(`[OEBF] Slab ${slabData.id}: edge slopes give no roof (${roof.error}); drawn flat`);
+  }
 
   // --- Allocate buffers ---
   const totalVerts   = 6 * N;
@@ -120,9 +177,6 @@ export function buildSlabMeshData(slabData, pathData) {
     normals,
     // ear clipping drops collinear vertices, so there may be fewer than N - 2 face triangles
     indices:     ii === indices.length ? indices : indices.slice(0, ii),
-    materialId:  slabData.material_id,
-    elementId:   slabData.id,
-    description: slabData.description ?? '',
-    ...(slabData.function ? { function: slabData.function } : {}),
+    ...meta,
   };
 }

@@ -143,6 +143,14 @@ describe('bounded planes (#222)', () => {
     expect(pts.map(q => q.x)).toEqual([0, expect.closeTo(3.999, 9), expect.closeTo(4.001, 9), 10]);
   });
 
+  test('maxTopAbovePath reaches a ridge that runs beside the path, between the points it reads (#338)', () => {
+    const k = Math.SQRT1_2;
+    const gable = [{ type: 'plane', point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: -k, z: k } },
+      { type: 'plane', point: { x: 0, y: 6, z: 0 }, normal: { x: 0, y: k, z: k } }];
+    const path = [{ x: 0, y: 2.9, z: 0 }, { x: 10, y: 2.9, z: 0 }];
+    expect(maxTopAbovePath(topPlanes(gable, path), path, 0.2)).toBeCloseTo(3);
+  });
+
   test('maxTopAbovePath counts bounded planes where they apply (#253), passing over points no plane covers', () => {
     expect(maxTopAbovePath(topPlanes(bounded, wall), wall, 0.2)).toBeCloseTo(2);
     const outside = { ...bounded, boundary: [{ x: 20, y: -1 }, { x: 30, y: -1 }, { x: 30, y: 1 }] };

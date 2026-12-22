@@ -12,6 +12,7 @@
  */
 
 import { parsePath } from './loadPath.js';
+import { hasEdgeSlopes, roofFaces } from '../geometry/roofSlopes.js';
 
 /**
  * Build line-segment positions forming the rectangular outline of an opening.
@@ -111,11 +112,16 @@ export function buildSlabOpeningOutline(opening, pathData, faces = null) {
   return { positions: new Float32Array(out), openingId: opening.id };
 }
 
-/** A slab's top and bottom faces, as loadSlab places them: top at elevation_m (default 0), bottom thickness_m below. */
-export function slabFaces(slab) {
+/**
+ * A slab's top and bottom faces, as loadSlab places them: top at elevation_m (default 0), bottom thickness_m below.
+ * With `pathData` (its boundary path) the top of a slab with edge slopes (#338) is its highest ridge, so an opening's
+ * outline spans the whole depth of the roof, as its cutter does.
+ */
+export function slabFaces(slab, pathData = null) {
   if (!slab || !(typeof slab.thickness_m === 'number' && slab.thickness_m > 0)) return null;
   const top = typeof slab.elevation_m === 'number' ? slab.elevation_m : 0;
-  return { top, bottom: top - slab.thickness_m };
+  const rise = pathData && hasEdgeSlopes(slab) ? roofFaces(slab, pathData).rise ?? 0 : 0;
+  return { top: top + rise, bottom: top - slab.thickness_m };
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

@@ -247,7 +247,7 @@ Adopted, with an issue each:
 5. **Spaces from a seed point, with derived boundary and areas (#302).**
 6. **`oebf query`: SQL over a bundle with derived quantities, also as an MCP tool (#303).**
 7. **`oebf diff`: an entity- and field-level diff that includes geometry (#304).**
-8. **Wall tops attached to the underside of a slab or roof (#305).** This gives a cheaper answer for gable walls than hand-written top planes (#257). **Update 2026-12-15:** attachment to a flat or single-slope underside is implemented (`top_attach`); per-edge slopes (BimDown's `edge_slopes`, ridges, hips, valleys) are still later.
+8. **Wall tops attached to the underside of a slab or roof (#305).** This gives a cheaper answer for gable walls than hand-written top planes (#257). **Update 2026-12-15:** attachment to a flat or single-slope underside is implemented (`top_attach`); per-edge slopes were left for later. **Update 2026-12-22 (#338):** a Slab may carry `edge_slopes_deg`, one slope per boundary edge as BimDown's `edge_slopes`, and `top_attach` follows its ridges, hips and valleys.
 9. **`oebf apply`: add an opening by a point on the wall (#306).**
 
 Not adopted now:

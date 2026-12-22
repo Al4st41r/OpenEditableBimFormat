@@ -1492,6 +1492,7 @@ export function slabOutline(reader, product, items) {
     const pts = segs ? polygonOf(segs) : [];
     if (pts.length < 3) continue;
     const { solid, depth } = solidFrame(reader, item, m);
+    if (Math.abs(solid[2][2]) < 1 - 1e-6) continue;   // drawn in a tilted plane (a roof pitch, #338): not a level slab
     const at = matMul(solid, axis2Matrix(reader, positionOf(profile)));
     return { points: pts.map(([x, y]) => apply(at, [x, y, 0]).slice(0, 2)), thickness: depth, elevation: world[2][3] };
   }

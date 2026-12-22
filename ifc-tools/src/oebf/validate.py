@@ -18,6 +18,7 @@ from pathlib import Path
 
 import jsonschema
 
+from .roof_slopes import has_edge_slopes, roof_faces
 from .spaces import SpacePlan, space_walls
 
 # Folder -> key in model.json that lists its entities (None: not listed in the model).
@@ -322,6 +323,13 @@ def validate_bundle(bundle_dir) -> list:
     for sid, s in entities["slabs"].items():
         if s.get("boundary_path_id") not in paths:
             add("path-missing", f"slabs/{sid}.json", f'boundary path "{s.get("boundary_path_id")}" does not exist', "/boundary_path_id")
+        elif has_edge_slopes(s):
+            try:
+                error = roof_faces(s, paths[s["boundary_path_id"]]).get("error")
+            except (AttributeError, KeyError, TypeError, ValueError):
+                error = None   # a malformed path: the schema check reports it
+            if error:
+                add("edge-slopes-invalid", f"slabs/{sid}.json", f"edge slopes give no roof: {error}", "/edge_slopes_deg")
         if materials and s.get("material_id") not in materials:
             add("material-missing", f"slabs/{sid}.json", f'material "{s.get("material_id")}" is not in the materials library', "/material_id")
         if s.get("profile_id") is not None:

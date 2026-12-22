@@ -22,6 +22,7 @@ import ifcopenshell.api.pset
 import ifcopenshell.api.material
 
 from . import ifc_mapping
+from .roof_slopes import has_edge_slopes, roof_faces
 
 
 def _read(path: Path):
@@ -194,8 +195,9 @@ SLAB_CUT_MARGIN = 0.01   # m
 
 def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, body_context, used: set):
     """A slab opening (#258): an IfcOpeningElement (OPENING) voiding the host slab's product (IfcSlab, IfcRoof or an
-    IfcCovering MEMBRANE), its body the boundary path extruded straight down through the slab's depth, plus
-    SLAB_CUT_MARGIN above and below. Returns the entity, or None (with a warning) when it cannot be written."""
+    IfcCovering MEMBRANE), its body the boundary path extruded straight down through the slab's depth (from
+    the highest ridge of a roof slab), plus SLAB_CUT_MARGIN above and below. Returns the entity, or None (with a
+    warning) when it cannot be written."""
     from .ifc_exporter import _curve, _plan_pieces   # ifc_exporter imports this module
     slab = _read(oebf_dir / "slabs" / f"{op.get('host_element_id')}.json")
     path = _read(oebf_dir / "paths" / f"{op['boundary_path_id']}.json")
@@ -206,8 +208,11 @@ def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, b
     if len(pieces) < 2 or math.dist(pieces[0]["start"][:2], pieces[-1]["end"][:2]) > 1e-6:
         print(f"  Warning: skipping opening {opening_id}: its boundary path is missing or not closed")
         return None
-    top = float(slab.get("elevation_m", 0.0)) + SLAB_CUT_MARGIN
-    depth = float(slab["thickness_m"]) + 2 * SLAB_CUT_MARGIN
+    rise = 0.0   # a roof slab with edge slopes (#338) is cut from above its highest ridge
+    if has_edge_slopes(slab):
+        rise = roof_faces(slab, _read(oebf_dir / "paths" / f"{slab.get('boundary_path_id')}.json")).get("rise", 0.0)
+    top = float(slab.get("elevation_m", 0.0)) + rise + SLAB_CUT_MARGIN
+    depth = float(slab["thickness_m"]) + rise + 2 * SLAB_CUT_MARGIN
     entity = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcOpeningElement", predefined_type="OPENING",
                                                  name=op.get("description", opening_id))
     entity.GlobalId = product_guid(op, used)

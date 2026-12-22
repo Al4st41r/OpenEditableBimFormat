@@ -35,7 +35,7 @@ def test_sloping_element_underside_is_a_tilted_plane():
     assert plane["point"] == {"x": 0, "y": 0, "z": 3}
 
 
-def test_a_bendy_sloping_or_vertical_path_gives_no_plane():
+def test_a_bendy_sloping_or_vertical_path_gives_no_single_plane():
     assert top_attach.element_underside([(0, 0, 3), (5, 0, 4), (5, 5, 5)], 0) is None
     assert top_attach.element_underside([(0, 0, 0), (0, 0, 3)], 0) is None
 
@@ -72,16 +72,25 @@ def test_self_reference_and_unreadable_targets_warn_and_keep_the_top():
     assert len(warned) == 2 and "itself" in warned[0]
 
 
-def test_a_bendy_sloping_target_warns():
-    warned = []
-    files = _files({
+def _target(*points):
+    return _files({
         "elements/r.json": {"path_id": "p", "profile_id": "q"},
-        "paths/p.json": {"segments": [{"type": "polyline", "points": [_p(0, 0, 3), _p(5, 0, 4), _p(5, 5, 5)]}]},
+        "paths/p.json": {"segments": [{"type": "line", "start": _p(*a), "end": _p(*b)} for a, b in zip(points, points[1:])]},
         "profiles/q.json": {"assembly": [{"thickness": 0.1}]},
     })
+
+
+def test_a_bendy_sloping_target_gives_a_plane_per_leg():
+    own = {"type": "plane", "height_at_start_m": 2, "height_at_end_m": 2}
+    out = top_attach.resolve({"id": "w", "top": own, "top_attach": "r"}, _target((0, 0, 3), (5, 0, 4), (5, 5, 5)), pytest.fail)
+    assert out["top"][0] == own and [len(t["boundary"]) for t in out["top"][1:]] == [4, 4]
+
+
+def test_a_target_with_a_vertical_part_warns():
+    warned = []
     elem = {"id": "w", "top_attach": "r"}
-    assert top_attach.resolve(elem, files, warned.append) is elem
-    assert "neither level nor one straight" in warned[0]
+    assert top_attach.resolve(elem, _target((0, 0, 0), (0, 0, 3), (5, 0, 4)), warned.append) is elem
+    assert "vertical part or that turns back on itself" in warned[0]
 
 
 def test_a_roof_element_is_found_by_directory(tmp_path):

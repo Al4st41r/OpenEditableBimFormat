@@ -3,8 +3,9 @@
  * slab_profile.assign_stacked_slab_body): a solid per band and per region piece, each keeping its material.
  */
 
-import { describe, it, expect } from 'vitest';
-import { exportBundleToIfc } from './ifcExporter.js';
+import { describe, it, expect, vi } from 'vitest';
+import { exportBundleToIfc, SLAB_CUT_MARGIN } from './ifcExporter.js';
+import { importIfcText } from './ifcImporter.js';
 import { parseStep } from './stepParser.js';
 
 function memoryAdapter(files = {}) {
@@ -37,16 +38,17 @@ const profile = (alignment = 'top-face', regions = [JOIST]) => ({
   ],
 });
 
-function bundle({ prof = profile(), slab = {}, poly = rect(2, 1) } = {}) {
+function bundle({ prof = profile(), slab = {}, poly = rect(2, 1), hole = null } = {}) {
   return memoryAdapter({
     'manifest.json': { project_name: 'Slab' },
-    'model.json': { elements: [], slabs: ['s1'] },
+    'model.json': { elements: [], slabs: ['s1'], ...(hole ? { openings: ['o1'] } : {}) },
     'materials/library.json': { materials: [
       { id: 'mat-deck', name: 'Deck board' }, { id: 'mat-fill', name: 'Fill' }, { id: 'mat-timber', name: 'Timber' },
       { id: 'mat-concrete', name: 'Concrete' }] },
     'slabs/s1.json': { id: 's1', type: 'Slab', description: 'Floor', ifc_type: 'IfcSlab', boundary_path_id: 'p1',
       thickness_m: 0.15, elevation_m: 3, material_id: 'mat-concrete', ...slab },
     'paths/p1.json': pathOf(poly),
+    ...(hole ? { 'openings/o1.json': { id: 'o1', type: 'Opening', host_element_id: 's1', boundary_path_id: 'p2' }, 'paths/p2.json': { ...pathOf(hole), id: 'p2' } } : {}),
     ...(prof ? { 'profiles/pr1.json': prof } : {}),
   });
 }
@@ -154,5 +156,92 @@ describe('exporting a slab laid up from a slab profile (#221)', () => {
     const j = box(items[2]);
     near(j.lo, [0, 0.2, 2.85]);
     near(j.hi, [2, 0.3, 2.95]);
+  });
+});
+
+describe('exporting a slab with edge slopes (#338)', () => {
+  const SLOPES = [45, null, 30, 60];
+  const roof = { edge_slopes_deg: SLOPES, thickness_m: 0.2 };
+
+  /** An IFCEXTRUDEDAREASOLID in the slab's frame: its first and last faces' corners, and its volume. */
+  function solid(ents, item) {
+    const [profRef, posRef, dirRef, depth] = item.attrs;
+    const pts = at(ents, at(ents, profRef).attrs[2]).attrs[0].slice(0, -1).map(r => coords(ents, r));
+    const pos = at(ents, posRef), o = coords(ents, pos.attrs[0]);
+    const Z = pos.attrs[1] ? coords(ents, pos.attrs[1]) : [0, 0, 1], X = pos.attrs[2] ? coords(ents, pos.attrs[2]) : [1, 0, 0], Y = cross(Z, X);
+    const d = coords(ents, dirRef);
+    const world = (x, y, z) => [0, 1, 2].map(k => X[k] * x + Y[k] * y + Z[k] * z);
+    const first = pts.map(([x, y]) => world(x, y, 0).map((v, k) => v + o[k]));
+    const down = world(...d).map(v => v * depth);
+    const area = pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+    return { first, down, Z, X, area, volume: area * depth * Math.abs(d[2]) };
+  }
+
+  it('writes one solid per face, drawn in its own plane and extruded straight down by the thickness', async () => {
+    const { ents, slab, items } = slabBody(await exportBundleToIfc(bundle({ poly: rect(10, 6), slab: roof })));
+    expect(items).toHaveLength(3);
+    const body = at(ents, at(ents, slab.attrs[6]).attrs[2][0]);
+    expect(body.attrs[2]).toBe('SweptSolid');
+    expect(coords(ents, at(ents, at(ents, slab.attrs[5]).attrs[1]).attrs[0])).toEqual([0, 0, 3]);   // the eaves
+    const tan = (deg) => Math.tan(deg * Math.PI / 180);
+    const top = (x, y) => Math.min(y * tan(45), (6 - y) * tan(30), x * tan(60));
+    let volume = 0;
+    for (const item of items) {
+      const s = solid(ents, item);
+      near(s.down, [0, 0, -0.2]);
+      expect(Math.hypot(...s.Z)).toBeCloseTo(1, 9);
+      expect(s.Z[2]).toBeGreaterThan(0);
+      expect(s.X[2]).toBe(0);
+      expect(s.area).toBeGreaterThan(0);   // anticlockwise from above
+      for (const [x, y, z] of s.first) expect(z).toBeCloseTo(top(x, y), 6);
+      volume += s.volume;
+    }
+    expect(volume).toBeCloseTo(60 * 0.2, 6);
+  });
+
+  it('writes each band of a stacked profile as one solid per face at its depth, with its layer set', async () => {
+    const { ents, items } = slabBody(await exportBundleToIfc(bundle({ poly: rect(10, 6), prof: profile('top-face', []), slab: { ...roof, thickness_m: 0.15, profile_id: 'pr1' } })));
+    expect(items).toHaveLength(6);
+    const solids = items.map(i => solid(ents, i));
+    expect(solids.map(s => Math.min(...s.first.map(p => p[2])))).toEqual([0, 0, 0, -0.05, -0.05, -0.05].map(z => expect.closeTo(z, 6)));
+    expect(solids.map(s => s.down[2])).toEqual([-0.05, -0.05, -0.05, -0.1, -0.1, -0.1].map(z => expect.closeTo(z, 6)));
+    expect(solids.reduce((v, s) => v + s.volume, 0)).toBeCloseTo(60 * 0.15, 6);
+    expect(of(ents, 'IFCMATERIALLAYERSETUSAGE')).toHaveLength(1);
+  });
+
+  it('leaves the regions of a stacked profile out, with a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { items } = slabBody(await exportBundleToIfc(bundle({ poly: rect(10, 6), slab: { ...roof, thickness_m: 0.15, profile_id: 'pr1' } })));
+    expect(items).toHaveLength(6);
+    expect(warn.mock.calls.flat().join()).toContain('cannot be laid on a slab with edge slopes');
+    warn.mockRestore();
+  });
+
+  it('is not read back as a level slab of one face, and the import says what it leaves out', async () => {
+    const step = await exportBundleToIfc(bundle({ poly: rect(10, 6), slab: roof }));
+    const files = {};
+    const got = await importIfcText(typeof step === 'string' ? step : step.ifc, {
+      readJson: async (p) => { if (!(p in files)) throw new Error(p); return files[p]; },
+      writeJson: async (p, d) => { files[p] = d; }, writeText: async () => {}, listDir: async () => [],
+    });
+    expect(Object.keys(files).filter(f => f.startsWith('slabs/'))).toEqual([]);
+    expect(got.warnings.join()).toContain('only the first is imported');
+  });
+
+  it('exports the slab flat, with a warning, when its slopes give no roof', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { items } = slabBody(await exportBundleToIfc(bundle({ poly: rect(10, 6), slab: { edge_slopes_deg: [45, 45] } })));
+    expect(items).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/slab s1: edge slopes give no roof .*exported flat/));
+    warn.mockRestore();
+  });
+
+  it('cuts an opening from above the ridge to below the eaves', async () => {
+    const poly = rect(10, 6), hole = [[4, 1], [5, 1], [5, 2], [4, 2]];
+    const { ents } = slabBody(await exportBundleToIfc(bundle({ poly, hole, slab: { edge_slopes_deg: [45, null, 45, null], thickness_m: 0.2 } })));
+    const opening = of(ents, 'IFCOPENINGELEMENT')[0];
+    near(coords(ents, at(ents, at(ents, opening.attrs[5]).attrs[1]).attrs[0]), [0, 0, 3 + SLAB_CUT_MARGIN]);   // relative to the eaves
+    const item = at(ents, at(ents, at(ents, opening.attrs[6]).attrs[2][0]).attrs[3][0]);
+    expect(item.attrs[3]).toBeCloseTo(3.2 + 2 * SLAB_CUT_MARGIN, 9);
   });
 });

@@ -250,6 +250,17 @@ describe('problem shape and pointers', () => {
     expect(find(await validateBundle(edit(W, (d) => { d.top_attach = 'element-wall-south-gf'; })), 'top-attach-missing', W).message).toContain('itself');
   });
 
+  test('edge slopes that give no roof (#338); a missing boundary path has its own problem only', async () => {
+    const S = 'slabs/slab-gf.json';
+    const n = JSON.parse(readFileSync0('paths/' + JSON.parse(readFileSync0(S)).boundary_path_id + '.json')).segments.length;
+    expect(find(await validateBundle(edit(S, (d) => { d.edge_slopes_deg = Array(n).fill(35); })), 'edge-slopes-invalid')).toBeUndefined();
+    const short = find(await validateBundle(edit(S, (d) => { d.edge_slopes_deg = Array(n + 1).fill(35); })), 'edge-slopes-invalid', S);
+    expect(short).toMatchObject({ pointer: '/edge_slopes_deg', severity: 'error', message: `edge slopes give no roof: edge_slopes_deg has ${n + 1} values for ${n} boundary edges` });
+    const lost = await validateBundle(edit(S, (d) => { d.edge_slopes_deg = [35, 35, 35]; d.boundary_path_id = 'path-nope'; }));
+    expect(find(lost, 'path-missing', S)).toBeTruthy();
+    expect(find(lost, 'edge-slopes-invalid')).toBeUndefined();
+  });
+
   test('junction pointers: element, axis and level', async () => {
     const problems = await validateBundle(edit('junctions/junction-ne-corner.json', (d) => {
       d.elements[1] = 'element-ghost';

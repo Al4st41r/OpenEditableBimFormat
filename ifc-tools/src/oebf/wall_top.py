@@ -39,9 +39,25 @@ def boundary_of(plane):
     return plane[2] if len(plane) > 2 else None
 
 
+ON_EDGE_M = 1e-5   # metres within which a point on the edge of a boundary counts as inside it, as wallTop.js
+
+
+def on_polygon_edge(poly, x, y):
+    """Whether (x, y) lies on an edge of a plan polygon, so that planes that share an edge leave no gap between them
+    (#338)."""
+    for (ax, ay), (bx, by) in zip(poly[-1:] + poly[:-1], poly):
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        t = min(1.0, max(0.0, ((x - ax) * dx + (y - ay) * dy) / l2)) if l2 > 0 else 0.0
+        if math.hypot(ax + dx * t - x, ay + dy * t - y) < ON_EDGE_M:
+            return True
+    return False
+
+
 def applies(plane, x, y):
+    """Whether a plane applies at (x, y): everywhere, or inside its boundary or on the edge of it."""
     bound = boundary_of(plane)
-    return bound is None or inside_polygon(bound, x, y)
+    return bound is None or inside_polygon(bound, x, y) or on_polygon_edge(bound, x, y)
 
 
 def planes(top, first, last):
@@ -92,10 +108,40 @@ def top_z(plane_list, x, y):
     return min((plane_z(p, x, y) for p in plane_list if applies(p, x, y)), default=math.inf)
 
 
+def _peaks(plane_list, a, u, length, reach):
+    """The plan points of a leg's strip (from `a` along the unit direction `u`, `reach` either side) where the lowest
+    of several planes can peak between samples: where the lines along which two planes meet cross each other or the
+    strip's sides (#338: a ridge or the top of a hip)."""
+    (ux, uy), (nx, ny) = u, (-u[1], u[0])
+    lines = [(0.0, 1.0, -reach), (0.0, 1.0, reach), (1.0, 0.0, 0.0), (1.0, 0.0, length)]   # c0 s + c1 o = c2
+    sides = len(lines)
+    heights = []   # each plane as z = g0 s + g1 o + z0, s along the leg and o across it
+    for p in plane_list:
+        gx, gy = -p[1][0] / p[1][2], -p[1][1] / p[1][2]
+        heights.append((gx * ux + gy * uy, gx * nx + gy * ny, plane_z(p, a[0], a[1])))
+    corners = [(s, o) for s in (0.0, length) for o in (-reach, reach)]
+    for i, p in enumerate(heights):
+        for q in heights[i + 1:]:
+            line = (p[0] - q[0], p[1] - q[1], q[2] - p[2])
+            at = [line[0] * s + line[1] * o - line[2] for s, o in corners]
+            if min(at) <= 0 <= max(at) and math.hypot(*line[:2]) > 1e-9 and line not in lines:
+                lines.append(line)
+    out = []
+    for i, (a0, a1, a2) in enumerate(lines):
+        for b0, b1, b2 in lines[max(i + 1, sides):]:
+            det = a0 * b1 - a1 * b0
+            if abs(det) < 1e-12:
+                continue
+            s, o = (a2 * b1 - a1 * b2) / det, (a0 * b2 - a2 * b0) / det
+            if -1e-9 <= s <= length + 1e-9 and -reach - 1e-9 <= o <= reach + 1e-9:
+                out.append((s, a[0] + ux * s + nx * o, a[1] + uy * s + ny * o))
+    return out
+
+
 def max_above(plane_list, points, reach, step=0.05):
     """The highest the top rises above a polyline of (x, y, z) points, sampled every `step` metres along it and `reach`
-    either side in plan: a height that the wall's body must reach before it is clipped to the top (too tall is
-    harmless). Bounded planes count where they apply (#253); a point that no plane covers is passed over: -inf when
+    either side in plan, and where planes meet between the samples: a height that the wall's body must reach before it
+    is clipped to the top (too tall is harmless). Bounded planes count where they apply (#253); a point that no plane covers is passed over: -inf when
     none is covered, and the wall then keeps its profile height."""
     if not plane_list:
         return -math.inf
@@ -112,6 +158,11 @@ def max_above(plane_list, points, reach, step=0.05):
                 top = top_z(plane_list, x + bx * s, y + by * s)
                 if top < math.inf:
                     best = max(best, top - z)
+        if len(plane_list) > 1 and length > 1e-12:
+            for s, x, y in _peaks(plane_list, a, (dx / length, dy / length), length, reach):
+                top = top_z(plane_list, x, y)
+                if top < math.inf:
+                    best = max(best, top - a[2] - (b[2] - a[2]) * s / length)
     return best
 
 

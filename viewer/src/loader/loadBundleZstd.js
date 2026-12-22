@@ -212,12 +212,12 @@ export async function loadBundleZstd(file, { courses = coursingOn() } = {}) {
     }
   }
 
-  const slabsById = new Map();   // for the faces of a slab opening's outline (#258)
+  const slabFacesById = new Map();   // for the faces of a slab opening's outline (#258)
   for (const slabId of (model.slabs ?? [])) {
     try {
       const slab     = readJson(`slabs/${slabId}.json`);
-      slabsById.set(slab.id ?? slabId, slab);
       const pathData = readJson(`paths/${slab.boundary_path_id}.json`);
+      slabFacesById.set(slab.id ?? slabId, slabFaces(slab, pathData));
       const mat      = matMap[slab.material_id];
       let profile = null;
       if (slab.profile_id) {
@@ -279,7 +279,7 @@ export async function loadBundleZstd(file, { courses = coursingOn() } = {}) {
       const opening  = readJson(`openings/${openingId}.json`);
       // a slab opening reads its plan outline, a wall opening its host's path (#258)
       const pathData = readJson(`paths/${openingPathId(opening)}.json`);
-      const faces = isSlabOpening(opening) ? slabFaces(slabsById.get(opening.host_element_id)) : null;
+      const faces = isSlabOpening(opening) ? slabFacesById.get(opening.host_element_id) ?? null : null;
       openings.push({ ...buildOpeningOutline(opening, pathData, faces), opening, pathData });
     } catch (err) {
       console.warn(`[OEBF] Skipping opening ${openingId}: ${err.message}`);

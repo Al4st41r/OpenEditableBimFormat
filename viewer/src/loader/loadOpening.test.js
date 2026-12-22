@@ -143,6 +143,13 @@ describe('slab openings (#258)', () => {
   test('slabFaces: top at elevation_m (default 0), bottom thickness_m below', () => {
     expect(slabFaces({ elevation_m: 3, thickness_m: 0.25 })).toEqual({ top: 3, bottom: 2.75 });
     expect(slabFaces({ thickness_m: 0.15 })).toEqual({ top: 0, bottom: -0.15 });
+    // a roof with edge slopes (#338) spans from its ridge to its lowest underside
+    const at = (x, y) => ({ x, y, z: 0 }), ring = [at(0, 0), at(10, 0), at(10, 6), at(0, 6)];
+    const path = { type: 'Path', closed: true, segments: ring.map((p, i) => ({ type: 'line', start: p, end: ring[(i + 1) % 4] })) };
+    const roof = slabFaces({ elevation_m: 3, thickness_m: 0.25, edge_slopes_deg: [45, null, 45, null] }, path);
+    expect(roof.top).toBeCloseTo(6, 9);
+    expect(roof.bottom).toBeCloseTo(2.75, 9);
+    expect(slabFaces({ elevation_m: 3, thickness_m: 0.25, edge_slopes_deg: [45] }, path)).toEqual({ top: 3, bottom: 2.75 });   // drawn flat
     expect(slabFaces({})).toBeNull();
     expect(slabFaces(undefined)).toBeNull();
   });
