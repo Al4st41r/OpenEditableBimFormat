@@ -25,7 +25,7 @@ EXAMPLE_DIR = REPO_ROOT / "example" / "terraced-house.oebf"
 # ── Schema registry ───────────────────────────────────────────────────────────
 
 def _load_schemas():
-    """Return a dict mapping oebf:// $id → parsed schema dict."""
+    """Return a dict mapping schema $id → parsed schema dict."""
     registry = {}
     for f in SCHEMA_DIR.glob("*.schema.json"):
         schema = json.loads(f.read_text())
@@ -47,7 +47,7 @@ def validate(doc: dict):
 
 def validate_materials_library(doc: dict):
     """Validate a materials library object (no $schema field in the file)."""
-    schema_id = "oebf://schema/0.1/materials"
+    schema_id = "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json"
     schema = SCHEMAS[schema_id]
     jsonschema.validate(instance=doc, schema=schema)
 
@@ -56,7 +56,7 @@ def validate_materials_library(doc: dict):
 # These represent plausible JSON produced by an LLM asked to edit a bundle.
 
 STUB_NEW_PATH = {
-    "$schema": "oebf://schema/0.1/path",
+    "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
     "id": "path-wall-interior-1",
     "type": "Path",
     "description": "Interior partition wall running north",
@@ -71,7 +71,7 @@ STUB_NEW_PATH = {
 }
 
 STUB_NEW_ELEMENT = {
-    "$schema": "oebf://schema/0.1/element",
+    "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json",
     "id": "element-wall-interior-1",
     "type": "Element",
     "description": "Interior partition wall",
@@ -88,7 +88,7 @@ STUB_NEW_ELEMENT = {
 }
 
 STUB_MOVED_PATH = {
-    "$schema": "oebf://schema/0.1/path",
+    "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
     "id": "path-wall-south-gf",
     "type": "Path",
     "description": "South external wall — ground floor (endpoint moved)",
@@ -103,7 +103,7 @@ STUB_MOVED_PATH = {
 }
 
 STUB_NEW_SLAB = {
-    "$schema": "oebf://schema/0.1/slab",
+    "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json",
     "id": "slab-first-floor",
     "type": "Slab",
     "description": "First floor concrete slab — 150 mm",
@@ -123,7 +123,7 @@ def _iter_bundle_json_files(bundle_dir: pathlib.Path):
     """Yield every *.json file in the bundle that carries a $schema field."""
     for f in bundle_dir.rglob("*.json"):
         doc = json.loads(f.read_text())
-        if "$schema" in doc and doc["$schema"].startswith("oebf://"):
+        if "$schema" in doc and doc["$schema"].startswith("https://al4st41r.github.io/OpenEditableBimFormat/schema/"):
             yield f, doc
 
 

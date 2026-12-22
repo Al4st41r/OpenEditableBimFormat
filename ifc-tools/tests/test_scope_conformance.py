@@ -66,7 +66,7 @@ def test_schema_is_valid_json_schema(f):
 def test_schema_ids_are_unique_and_namespaced():
     files = list(SCHEMA_DIR.glob("*.schema.json"))
     assert len(SCHEMAS) == len(files)
-    assert all(i.startswith("oebf://schema/") for i in SCHEMAS)
+    assert all(i.startswith("https://al4st41r.github.io/OpenEditableBimFormat/schema/") for i in SCHEMAS)
 
 
 def test_every_scope_entity_type_has_a_schema():
@@ -74,13 +74,13 @@ def test_every_scope_entity_type_has_a_schema():
     # Array, Opening + manifest + materials.
     for name in ["path", "profile", "element", "object", "group", "symbol",
                  "junction", "array", "opening", "manifest", "materials"]:
-        assert f"oebf://schema/0.1/{name}" in SCHEMAS, name
+        assert f"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/{name}.schema.json" in SCHEMAS, name
 
 
 def test_schemas_reject_unknown_fields_on_core_entities():
     # additionalProperties:false keeps LLM edits honest.
     for name in ["element", "path", "manifest"]:
-        assert SCHEMAS[f"oebf://schema/0.1/{name}"].get("additionalProperties") is False
+        assert SCHEMAS[f"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/{name}.schema.json"].get("additionalProperties") is False
 
 
 @pytest.mark.parametrize("name", [p.name.replace(".schema.json", "") for p in sorted(SCHEMA_DIR.glob("*.schema.json"))])
@@ -112,7 +112,7 @@ def test_model_lists_match_files_on_disk(dirname, key):
 
 
 def test_manifest_valid_and_semver():
-    jsonschema.validate(MANIFEST, SCHEMAS["oebf://schema/0.1/manifest"])
+    jsonschema.validate(MANIFEST, SCHEMAS["https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/manifest.schema.json"])
     assert SEMVER.match(MANIFEST["format_version"])
     assert MANIFEST["coordinate_system"] == "right_hand_z_up"
     assert MANIFEST["units"] == "metres"

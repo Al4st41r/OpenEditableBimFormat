@@ -31,7 +31,7 @@ export async function blankDetailBundle(name, source = librarySource) {
   const hasCavity = profiles.some((p) => (p.layers ?? []).some((l) => !l.material_id));
   const used = [...new Set([...profiles.flatMap(extractProfileMaterialIds), ...(hasCavity ? [AIR] : [])])].filter((id) => byId.has(id));
   await adapter.writeJson('materials/library.json', {
-    $schema: 'oebf://schema/0.1/materials',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json',
     materials: used.map((id) => libraryMaterialToBundle(byId.get(id))),
   });
   const known = new Set(used);

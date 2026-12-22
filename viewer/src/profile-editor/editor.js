@@ -110,7 +110,7 @@ export function startProfileEditor({ ids = {}, hooks = null } = {}) {
     matMap[mat.id] = mat;
     if (!matIds.includes(mat.id)) matIds.push(mat.id);
     if (!adapter || memoryMode) return;
-    const lib = await readJsonOr(adapter, 'materials/library.json', { '$schema': 'oebf://schema/0.1/materials', materials: [] });
+    const lib = await readJsonOr(adapter, 'materials/library.json', { '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json', materials: [] });
     if (!Array.isArray(lib.materials)) lib.materials = [];
     if (!lib.materials.some(m => m.id === mat.id)) lib.materials.push(mat);
     await adapter.writeJson('materials/library.json', lib);

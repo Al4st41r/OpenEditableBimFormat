@@ -239,7 +239,7 @@ export function detailToGeometry(detail, junction, ctx) {
 
   return {
     geometry: {
-      $schema: 'oebf://schema/0.1/junction-geometry',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction-geometry.schema.json',
       id: `${junction.id}-geometry`,
       type: 'JunctionGeometry',
       description: `${detail.description} (detail ${detail.id} at ${junction.id})`,

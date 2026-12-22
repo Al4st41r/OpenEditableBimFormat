@@ -87,7 +87,7 @@ def test_id_must_match_the_filename(bundle):
 
 
 def test_unknown_schema_id_is_reported(bundle):
-    edit(bundle / "details" / "detail-corner-cavity-butt.json", lambda d: d.update({"$schema": "oebf://schema/0.1/nonsense"}))
+    edit(bundle / "details" / "detail-corner-cavity-butt.json", lambda d: d.update({"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/nonsense.schema.json"}))
     assert "schema-unknown" in codes(bundle)
 
 
@@ -241,7 +241,7 @@ def test_cli_help_lists_validate():
 def _editor_style(bundle):
     edit(bundle / "model.json", lambda m: (m.pop("hierarchy"), m.update(storeys=["storey-gf"])))
     save(bundle / "groups" / "storey-gf.json", {
-        "$schema": "oebf://schema/0.1/group", "id": "storey-gf", "type": "Group", "ifc_type": "IfcBuildingStorey",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json", "id": "storey-gf", "type": "Group", "ifc_type": "IfcBuildingStorey",
         "description": "Ground floor", "name": "Ground", "z_m": 0,
     }) if (bundle / "groups").mkdir(exist_ok=True) is None else None
 
@@ -266,7 +266,7 @@ def test_a_group_that_is_not_a_storey_does_not_provide_a_level(bundle):
 # ── LLM scenario: add a new detail and use it ────────────────────────────────
 
 NEW_DETAIL = {
-    "$schema": "oebf://schema/0.1/detail",
+    "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
     "id": "detail-wall-slab-dpc",
     "type": "Detail",
     "description": "Cavity wall meeting the ground slab at DPC level",
@@ -511,7 +511,7 @@ def test_a_region_priority_is_checked_by_the_schema(bundle):
 def _slab_with_profile(bundle, **profile_edit):
     """Add a face-aligned slab profile (bands total 0.15 m) and point slab-gf at it."""
     prof = {
-        "$schema": "oebf://schema/0.1/profile", "id": "profile-slab-stack", "type": "Profile",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json", "id": "profile-slab-stack", "type": "Profile",
         "width": 0.6, "height": 0.15, "origin": {"x": 0.0, "y": 0.0}, "alignment": "top-face", "profile_type": "slab",
         "assembly": [
             {"layer": 1, "name": "Deck", "material_id": "mat-dense-aggregate", "thickness": 0.05, "function": "finish"},

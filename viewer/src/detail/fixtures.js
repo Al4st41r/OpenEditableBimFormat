@@ -32,7 +32,7 @@ export const rect = (x0, y0, x1, y1) => [
 
 export function makeDetail(overrides = {}) {
   return {
-    $schema: 'oebf://schema/0.1/detail',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json',
     id: 'detail-box', type: 'Detail', description: 'Test box',
     members: [
       { role: 'a', kind: 'wall', profile_id: 'p1', placement: { offset_x_m: 0, offset_y_m: 0, rotation_deg: 0 } },
@@ -51,7 +51,7 @@ export function makeDetail(overrides = {}) {
 
 export function makeJunction(id = 'junction-1', extra = {}) {
   return {
-    $schema: 'oebf://schema/0.1/junction', id, type: 'Junction',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json', id, type: 'Junction',
     elements: ['element-a', 'element-b'], rule: 'butt', priority: ['element-a'],
     detail_id: 'detail-box',
     location: { grid_id: 'grid-t', axes: ['1', 'A'], level_id: 'storey-ff' },

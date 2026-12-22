@@ -115,7 +115,7 @@ def test_levels_also_come_from_storey_groups(bundle, tmp_path):
     m = load(bundle / "model.json"); m.pop("hierarchy"); m["storeys"] = ["storey-gf"]
     (bundle / "model.json").write_text(json.dumps(m))
     (bundle / "groups").mkdir(exist_ok=True)
-    (bundle / "groups" / "storey-gf.json").write_text(json.dumps({"$schema": "oebf://schema/0.1/group", "id": "storey-gf", "type": "Group", "ifc_type": "IfcBuildingStorey", "description": "Ground", "name": "Ground", "z_m": 0}))
+    (bundle / "groups" / "storey-gf.json").write_text(json.dumps({"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json", "id": "storey-gf", "type": "Group", "ifc_type": "IfcBuildingStorey", "description": "Ground", "name": "Ground", "z_m": 0}))
     p = psets(export(bundle, tmp_path).by_type("IfcProject")[0])["OEBF_Bundle"]
     assert json.loads(p["Levels"]) == [{"id": "storey-gf", "elevation": 0, "name": "Ground"}]
 
@@ -161,7 +161,7 @@ def test_junctions_come_back_with_their_detail_reference(round_trip):
     assert ne["priority"] == ["element-wall-east-gf"]
     assert set(ne["elements"]) == {"element-wall-north-gf", "element-wall-east-gf"}
     assert ne["location"] == {"grid_id": "grid-structural", "axes": ["2", "B"], "level_id": "storey-gf", "level_offset_m": 0.0}
-    assert ne["$schema"] == "oebf://schema/0.1/junction" and ne["type"] == "Junction"
+    assert ne["$schema"] == "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json" and ne["type"] == "Junction"
 
 
 def test_overrides_and_mirroring_survive(bundle, tmp_path):

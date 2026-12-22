@@ -68,11 +68,11 @@ def test_a_membrane_slab_round_trips_as_an_ifc_covering(tmp_path):
                                               "elements": [], "slabs": ["slab-dpm"]}))
     pts = [(0, 0), (2, 0), (2, 1), (0, 1)]
     (b / "paths" / "path-dpm.json").write_text(json.dumps({
-        "$schema": "oebf://schema/0.1/path", "id": "path-dpm", "type": "Path", "closed": True,
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json", "id": "path-dpm", "type": "Path", "closed": True,
         "segments": [{"type": "line", "start": {"x": a[0], "y": a[1], "z": 0}, "end": {"x": c[0], "y": c[1], "z": 0}}
                      for a, c in zip(pts, pts[1:] + pts[:1])]}))
     (b / "slabs" / "slab-dpm.json").write_text(json.dumps({
-        "$schema": "oebf://schema/0.1/slab", "id": "slab-dpm", "type": "Slab", "description": "DPM",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json", "id": "slab-dpm", "type": "Slab", "description": "DPM",
         "ifc_type": "IfcSlab", "function": "membrane", "boundary_path_id": "path-dpm", "thickness_m": 0.002,
         "elevation_m": 0.1, "material_id": "mat-dpm", "properties": {"nmb_note": "lap 150"}}))
     (b / "materials" / "library.json").write_text(json.dumps({"materials": [

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-ew-column-section",
   "type": "Detail",
   "description": "External wall NMB-EW-01 at a glulam column and party floor, section. NMB Details v1.0 (2023), pp. 32-33. The column sits inside the light steel frame, encapsulated outside with fire board (346) and inside with two layers of wall lining board (311). End-grain sealer to all column and slab edges (not drawn).",

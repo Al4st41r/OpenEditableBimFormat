@@ -126,7 +126,7 @@ it. It keeps the product's name, `ifc_predefined_type`, attributes and property 
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/group",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json",
   "id": "1aroof0000000000000000",
   "type": "Group",
   "description": "Main roof",
@@ -159,7 +159,7 @@ LongName) and property sets in `properties`, `classifications` and `provenance`:
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/group",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json",
   "id": "1afluesystem0000000000",
   "type": "Group",
   "description": "Flue system",
@@ -242,7 +242,7 @@ and the `IfcSite` reference point:
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/ifc-mapping",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/ifc-mapping.schema.json",
   "type": "IfcMapping",
   "description": "Wall properties go to Pset_WallCommon",
   "classes": { "IfcWall": "IfcWallStandardCase" },

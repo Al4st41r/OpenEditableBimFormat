@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-balcony-door-section",
   "type": "Detail",
   "description": "External balcony door threshold in NMB-EW-01, section. NMB Details v1.0 (2023), pp. 92-93. Balcony bracketry must not obstruct waterproofing to the door threshold. Cavity fire barriers to doors coordinated with those to primary brackets.",

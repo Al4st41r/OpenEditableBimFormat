@@ -12,7 +12,7 @@ function memBundle(files = {}) {
   return new MemoryAdapter(map, 'test');
 }
 
-const PROFILE = { $schema: 'oebf://schema/0.1/profile', id: 'p1', type: 'Profile', width: 0.2, layers: [{ t: 0.1 }], description: 'a' };
+const PROFILE = { $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json', id: 'p1', type: 'Profile', width: 0.2, layers: [{ t: 0.1 }], description: 'a' };
 
 /** Two windows on one bundle, each with its own copy of the files (as for an archive), joined by a fake channel. */
 function twoWindows(files = { 'profiles/p1.json': PROFILE, 'model.json': { elements: [] } }) {

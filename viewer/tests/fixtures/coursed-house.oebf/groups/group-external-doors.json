@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/group",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json",
   "id": "group-external-doors",
   "type": "Group",
   "description": "External doors, for the door schedule",

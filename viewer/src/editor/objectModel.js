@@ -58,7 +58,7 @@ export function placementProblems({ position, array, pathLength }) {
  */
 export function newObject({ id, symbolId, symbol, hostId, pathId, parentGroupId, position, baseHeight = 0, array }) {
   const entity = {
-    $schema: 'oebf://schema/0.1/object', id, type: 'Object',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id, type: 'Object',
     description: (symbol?.description ?? symbolId).split(/[:.]/)[0].trim().slice(0, 80) || symbolId,
     ifc_type: symbol?.ifc_type ?? 'IfcBuildingElementProxy',
     symbol_id: symbolId, host_element_id: hostId, path_id: pathId,
@@ -86,7 +86,7 @@ export function nextFreeObjectId(existingIds, symbolId) {
  */
 export function newFreeObject({ id, symbolId, symbol, parentGroupId, position, rotationDeg = 0, array }) {
   const entity = {
-    $schema: 'oebf://schema/0.1/object', id, type: 'Object',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id, type: 'Object',
     description: (symbol?.description ?? symbolId).split(/[:.]/)[0].trim().slice(0, 80) || symbolId,
     ifc_type: symbol?.ifc_type ?? 'IfcBuildingElementProxy',
     symbol_id: symbolId,

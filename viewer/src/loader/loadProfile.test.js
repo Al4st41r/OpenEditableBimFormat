@@ -106,7 +106,7 @@ describe('buildProfileShape — multi-layer', () => {
 describe('buildProfileShape — real cavity wall profile', () => {
   test('cavity-250: 4 layers, widths match spec', () => {
     const profileData = {
-      '$schema': 'oebf://schema/0.1/profile',
+      '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json',
       id: 'profile-cavity-250',
       type: 'Profile',
       svg_file: 'profiles/profile-cavity-250.svg',

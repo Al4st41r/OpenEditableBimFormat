@@ -25,7 +25,7 @@
     note(/^mat-[a-z0-9-]+$/.test(added.id) && added.type === 'Material', 'it has a prefixed id and a type', added.id);
     note(added.properties && typeof added.properties === 'object' && !('carbon_kgCO2e_per_kg' in added), 'library-only fields sit under properties', Object.keys(added));
     const lib0 = JSON.parse(E.adapter()._map.get('materials/library.json'));
-    note(lib0['$schema'] === 'oebf://schema/0.1/materials' && !('version' in lib0), 'the library file has the schema id and no stray version');
+    note(lib0['$schema'] === 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json' && !('version' in lib0), 'the library file has the schema id and no stray version');
     note(window.__errors === undefined || window.__errors.length === 0, 'no page errors', window.__errors);
     log.push('DONE'); show();
   })().catch((e) => { log.push('ERROR ' + e.message); log.push('DONE'); show(); });

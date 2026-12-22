@@ -32,7 +32,7 @@ function extraElements(n) {
   for (let i = 0; i < n; i++) {
     const id = `element-extra-${String(i).padStart(2, '0')}`;
     out[`elements/${id}.json`] = JSON.stringify({
-      $schema: 'oebf://schema/0.1/element', id, type: 'Element', description: `Extra partition wall number ${i} on the ground floor`,
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json', id, type: 'Element', description: `Extra partition wall number ${i} on the ground floor`,
       ifc_type: 'IfcWall', path_id: 'path-wall-south-gf', profile_id: 'profile-cavity-250', sweep_mode: 'perpendicular',
       cap_start: 'junction', cap_end: 'junction', parent_group_id: 'storey-gf', properties: { fire_rating: 'REI 60', load_bearing: false },
     }, null, 2);

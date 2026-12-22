@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-window-plan-south-2-gf",
   "type": "Junction",
   "description": "South facade: windows 506 mm either side of the grid line 2 CLT wall, plan",

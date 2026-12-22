@@ -212,11 +212,11 @@ const schemas = schemaFiles.map((file) => {
   const text = readFileSync(join(schemaDir, file));
   const json = JSON.parse(text.toString('utf8'));
   const name = file.replace(/\.schema\.json$/, '');
-  const m = /^oebf:\/\/schema\/([^/]+)\/(.+)$/.exec(json.$id || '');
-  if (!m || m[2] !== name) throw new Error(`${file}: $id "${json.$id}" does not match oebf://schema/<version>/${name}`);
-  return { file, name, json, version: m[1] };
+  const version = /\/schema\/([^/]+)\/[^/]+$/.exec(json.$id || '')?.[1];
+  if (json.$id !== `${SITE}schema/${version}/${file}`) throw new Error(`${file}: $id "${json.$id}" does not match ${SITE}schema/<version>/${file}`);
+  return { file, name, json, version };
 });
-const schemaUrl = (s) => `${SITE}schema/${s.version}/${s.file}`;
+const schemaUrl = (s) => s.json.$id;
 
 function emitSchemas() {
   for (const s of schemas) {
@@ -308,8 +308,7 @@ function emitEntityPages() {
     rowsFor(j, '', rows);
     let body = `<p><a href="../entities.html">Entity reference</a></p>\n<h1>${esc(j.title || s.name)}</h1>\n`;
     if (j.description) body += `<p class="lead">${inlineMd(j.description)}</p>\n`;
-    body += `<p><code>$id</code>: <code>${esc(j.$id)}</code><br>\n`
-      + `Published schema: <a href="../schema/${s.version}/${s.file}">${esc(schemaUrl(s))}</a></p>\n`;
+    body += `<p><code>$id</code>: <a href="../schema/${s.version}/${s.file}"><code>${esc(j.$id)}</code></a></p>\n`;
     if (FILE_MATCH[s.name]) body += `<p>Bundle files: ${FILE_MATCH[s.name].filter((g) => !g.startsWith('!')).map((g) => `<code>${esc(g.replace(BUNDLE, ''))}</code>`).join(', ')}</p>\n`;
     body += `<h2 id="properties">Properties</h2>\n${table(rows)}`;
     const alts = j.oneOf || j.anyOf;
@@ -395,7 +394,7 @@ ${docList}
 <h3>Design decisions</h3>
 ${decisionList}
 <h2 id="schemas">Schemas</h2>
-<p>Each schema's <code>$id</code> maps to a URL under this site: <code>oebf://schema/0.1/element</code> is <code>${SITE}schema/0.1/element</code>. The catalogue for editors is <a href="schema/catalog.json"><code>schema/catalog.json</code></a>. The command vocabulary and problem codes are <a href="spec/commands.json"><code>spec/commands.json</code></a> and <a href="spec/validation-codes.json"><code>spec/validation-codes.json</code></a>.</p>
+<p>Each schema's <code>$id</code> is its URL on this site, for example <code>${SITE}schema/0.1/element.schema.json</code>. The same file is also served without the <code>.schema.json</code> suffix. Bundles that use the older <code>oebf://schema/0.1/&lt;name&gt;</code> form remain valid. The catalogue for editors is <a href="schema/catalog.json"><code>schema/catalog.json</code></a>. The command vocabulary and problem codes are <a href="spec/commands.json"><code>spec/commands.json</code></a> and <a href="spec/validation-codes.json"><code>spec/validation-codes.json</code></a>.</p>
 ${schemaList}`,
 });
 

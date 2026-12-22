@@ -74,7 +74,7 @@ export function buildSymbol({ id, name, description, ifcClass, parts }, existing
   const { parameters: _p, ...rest } = existing;
   return {
     ...rest,
-    $schema: 'oebf://schema/0.1/symbol', id, type: 'Symbol',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json', id, type: 'Symbol',
     description: description?.trim() || name.trim(),
     ifc_type: ifcClass, geometry_definition: 'parts', parameters: existing.parameters ?? {},
     parts: parts.map(fromFormPart),

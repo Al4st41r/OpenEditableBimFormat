@@ -16,7 +16,7 @@ non-standard geometry, bespoke curtain-wall nodes.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-ne-padstone",
   "type": "Junction",
   "description": "Concrete padstone at NE corner",
@@ -38,7 +38,7 @@ Geometry rules:
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/junction-geometry",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction-geometry.schema.json",
   "id": "junction-ne-padstone-geometry",
   "type": "JunctionGeometry",
   "description": "400×400×100mm concrete padstone centred on NE corner (x=5.4, y=8.5)",

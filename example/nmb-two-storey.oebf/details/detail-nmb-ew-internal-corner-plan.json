@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-ew-internal-corner-plan",
   "type": "Detail",
   "description": "NMB-EW-01 internal corner with a glulam column, plan. NMB Details v1.0 (2023), pp. 36-37. Fire resistant gap sealer (312) at the plasterboard junctions; encapsulation to the column fitted before the internal lining.",

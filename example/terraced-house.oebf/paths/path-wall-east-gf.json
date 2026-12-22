@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/path",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
   "id": "path-wall-east-gf",
   "type": "Path",
   "description": "Ground floor east wall centreline — runs north to south (CCW perimeter, exterior faces east)",

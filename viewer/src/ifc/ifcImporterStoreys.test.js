@@ -85,7 +85,7 @@ describe('storeys from an IFC (#299)', () => {
       { id: 'storey-level-2', name: 'Level 2', z_m: 3.5 },
     ]);
     const g = read(a, 'groups/storey-level-2.json');
-    expect(g).toEqual({ $schema: 'oebf://schema/0.1/group', id: 'storey-level-2', type: 'Group', description: 'Level 2', ifc_type: 'IfcBuildingStorey', name: 'Level 2', z_m: 3.5 });
+    expect(g).toEqual({ $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: 'storey-level-2', type: 'Group', description: 'Level 2', ifc_type: 'IfcBuildingStorey', name: 'Level 2', z_m: 3.5 });
     expect(validateEntity('groups/storey-level-2.json', g)).toEqual([]);
     expect(read(a, `elements/${elementId(200)}.json`).parent_group_id).toBe('storey-level-2');
     expect(read(a, `elements/${elementId(201)}.json`).parent_group_id).toBe('storey-level-1');
@@ -168,7 +168,7 @@ describe('storeys from an IFC (#299)', () => {
   });
 
   it('does not overwrite a different group of the same id, and keeps ids unique within the file', async () => {
-    const a = memoryAdapter({ 'groups/storey-level-1.json': { $schema: 'oebf://schema/0.1/group', id: 'storey-level-1', type: 'Group', description: 'Level 1', ifc_type: 'IfcBuildingStorey', name: 'Level 1', z_m: 9 } });
+    const a = memoryAdapter({ 'groups/storey-level-1.json': { $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: 'storey-level-1', type: 'Group', description: 'Level 1', ifc_type: 'IfcBuildingStorey', name: 'Level 1', z_m: 9 } });
     const text = ifc({ storeys: [{ name: 'Level 1', z: 0 }, { name: 'Level 1', z: 1 }] });
     const { storeys } = await importIfcText(text, a);
     expect(storeys.map(s => s.id)).toEqual(['storey-level-1-2', 'storey-level-1-3']);

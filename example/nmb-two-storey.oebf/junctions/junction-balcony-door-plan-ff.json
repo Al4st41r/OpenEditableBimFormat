@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-balcony-door-plan-ff",
   "type": "Junction",
   "description": "South facade, bay 3-4: balcony door threshold, plan",

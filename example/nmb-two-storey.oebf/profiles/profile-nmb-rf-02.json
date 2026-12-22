@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-rf-02",
   "type": "Profile",
   "description": "NMB-RF-02 pitched roof, fall 1:5.5 to 10 degrees: CLT roof panel, BROOF(t4)",

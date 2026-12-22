@@ -7,7 +7,7 @@ From the OEBF Format Guide v0.1.0.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/path",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
   "id": "path-wall-internal-01",
   "type": "Path",
   "description": "Internal partition — east side of hallway",
@@ -26,7 +26,7 @@ From the OEBF Format Guide v0.1.0.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/element",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json",
   "id": "element-wall-internal-01",
   "type": "Element",
   "description": "Internal partition — east side of hallway",

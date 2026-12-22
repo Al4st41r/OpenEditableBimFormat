@@ -12,7 +12,7 @@ system.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/grid",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/grid.schema.json",
   "id": "grid-structural",
   "type": "Grid",
   "description": "Structural column grid",

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-brick-leaf-coursed",
   "type": "Profile",
   "description": "102 mm facing brick leaf drawn as bricks: 215 x 65 mm units on a 225 mm pitch in 75 mm courses, half-bond (stretcher bond), 10 mm joints. For details",

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-flat-roof",
   "type": "Profile",
   "description": "Warm flat roof: 3 mm bituminous roofing membrane (a thick membrane, drawn as a band or a line? design question 1), PIR, VCL 0.2 mm, OSB deck",

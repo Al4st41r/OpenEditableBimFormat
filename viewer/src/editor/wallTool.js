@@ -94,7 +94,7 @@ export class WallTool {
     }
 
     const pathData = {
-      '$schema':   'oebf://schema/0.1/path',
+      '$schema':   'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json',
       id:          pathId,
       type:        'Path',
       description: 'Wall path',
@@ -104,7 +104,7 @@ export class WallTool {
 
     // Build element entity
     const elementData = {
-      '$schema':        'oebf://schema/0.1/element',
+      '$schema':        'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json',
       id:               elementId,
       type:             'Element',
       ifc_type:         'IfcWall',

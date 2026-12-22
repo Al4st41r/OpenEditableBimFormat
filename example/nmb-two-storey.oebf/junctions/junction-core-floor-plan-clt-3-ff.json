@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-core-floor-plan-clt-3-ff",
   "type": "Junction",
   "description": "CLT wall on grid line 3 at the first floor, mid-depth, plan. Accepted check warning (#293): the NMB detail is drawn for a core wall NMB-IW-02-A, which this model does not have; it is shown on the nearest CLT wall (NMB-IW-01-A) to demonstrate it, so the wall build-up differs.",

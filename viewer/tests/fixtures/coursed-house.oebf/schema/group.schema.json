@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "oebf://schema/0.1/group",
+  "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json",
   "title": "OEBF Group",
   "type": "object",
   "required": ["$schema", "id", "type", "description", "ifc_type"],

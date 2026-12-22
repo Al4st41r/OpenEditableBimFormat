@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-upstand-ext",
   "type": "Profile",
   "description": "Masonry and concrete upstand under a ground floor external wall: 150 mm above floor level, closed cell insulation (327) inside the masonry",

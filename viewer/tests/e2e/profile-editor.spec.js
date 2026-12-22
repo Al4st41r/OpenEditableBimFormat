@@ -18,7 +18,7 @@ test.describe('Profile serialiser', () => {
       });
     });
 
-    expect(result.$schema).toBe('oebf://schema/0.1/profile');
+    expect(result.$schema).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json');
     expect(result.id).toBe('profile-test');
     expect(result.assembly).toHaveLength(2);
     expect(result.width).toBeCloseTo(0.202, 4);
@@ -57,7 +57,7 @@ test('a stacked slab profile opens in the workspace, draws as bands and saves un
   await page.goto('launch.html');
   const popupPromise = page.waitForEvent('popup');
   const profile = {
-    $schema: 'oebf://schema/0.1/profile', id: 'profile-test-slab', type: 'Profile', svg_file: 'profiles/profile-test-slab.svg',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json', id: 'profile-test-slab', type: 'Profile', svg_file: 'profiles/profile-test-slab.svg',
     width: 1, height: 0.2, origin: { x: 0.5, y: 0 }, alignment: 'top-face', profile_type: 'slab',
     assembly: [
       { layer: 1, name: 'Finish', material_id: 'mat-a', thickness: 0.02, function: 'finish' },

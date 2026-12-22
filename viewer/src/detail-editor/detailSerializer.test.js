@@ -32,7 +32,7 @@ describe('createDetail', () => {
   test('builds a valid, minimal detail with a prefixed slug id', () => {
     const d = createDetail({ name: 'Wall to slab', description: 'DPC level', plane: 'section', members });
     expect(d.id).toBe('detail-wall-to-slab');
-    expect(d.$schema).toBe('oebf://schema/0.1/detail');
+    expect(d.$schema).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json');
     expect(d.type).toBe('Detail');
     expect(d.members.map((m) => m.role)).toEqual(['wall', 'slab']);
     expect(validateDetail(d, { profileIds: ['p1', 'p2'], materialIds: [] })).toEqual([]);
@@ -88,7 +88,7 @@ describe('serializeDetail', () => {
   test('always writes $schema and type', () => {
     const d = makeDetail(); delete d.$schema; delete d.type;
     const s = serializeDetail(d);
-    expect(s.$schema).toBe('oebf://schema/0.1/detail');
+    expect(s.$schema).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json');
     expect(s.type).toBe('Detail');
   });
 

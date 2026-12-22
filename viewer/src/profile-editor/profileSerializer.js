@@ -88,7 +88,7 @@ export function buildJson({ layers, originX, id, description, profileType, align
   const stacked = isStackedProfile(profileType, alignment);
   const width = stacked ? (planWidth > 0 ? planWidth : 1) : wallWidth(layers);
   return {
-    $schema:     'oebf://schema/0.1/profile',
+    $schema:     'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json',
     id,
     type:        'Profile',
     description,

@@ -18,8 +18,8 @@
     const base = JSON.parse(A._map.get('profiles/profile-cavity-250.json'));
     const mat = base.assembly[0].material_id;
     // as the library browser used to write it (library format), and a broken profile
-    await A.writeJson('profiles/solid-wall.json', { '$schema': 'oebf://schema/0.1/profile', id: 'solid-wall', type: 'Profile', description: 'lib', profile_type: 'wall', origin_x: 0, layers: [{ id: 'brick', name: 'Solid Brick', thickness_m: 0.215, material_id: mat, function: 'structure' }, { id: 'air', name: 'Cavity', thickness_m: 0.05, material_id: null, function: 'insulation' }] });
-    await A.writeJson('profiles/profile-broken.json', { '$schema': 'oebf://schema/0.1/profile', id: 'profile-broken', type: 'Profile', description: 'broken' });
+    await A.writeJson('profiles/solid-wall.json', { '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json', id: 'solid-wall', type: 'Profile', description: 'lib', profile_type: 'wall', origin_x: 0, layers: [{ id: 'brick', name: 'Solid Brick', thickness_m: 0.215, material_id: mat, function: 'structure' }, { id: 'air', name: 'Cavity', thickness_m: 0.05, material_id: null, function: 'insulation' }] });
+    await A.writeJson('profiles/profile-broken.json', { '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json', id: 'profile-broken', type: 'Profile', description: 'broken' });
     document.querySelector('#elements-list .tree-item[data-element-id="element-wall-south-gf"]').click();
     const select = () => document.querySelector('#props-content select');
     // wait for the state a check expects instead of a fixed pause (#186); on a timeout the check after it reports FAIL

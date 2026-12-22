@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-roof-core-section",
   "type": "Detail",
   "description": "Roof junction with a core wall rising through the roof, section. NMB Details v1.0 (2023), pp. 74-75. Datum is the roof structure top face. Core walls continue above the roof as a parapet clad in the external wall system. Waterproofing is turned up 150 mm minimum behind the cladding; green roof and gravel upstand guard at the edge.",

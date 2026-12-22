@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/symbol",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json",
   "id": "symbol-wall-tie",
   "type": "Symbol",
   "description": "Stainless steel cavity wall tie: a 4 mm bar across the wall with a drip bend and a retaining disc",

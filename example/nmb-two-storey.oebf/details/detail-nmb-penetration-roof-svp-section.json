@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-roof-svp-section",
   "type": "Detail",
   "description": "Soil vent pipe through the roof, section. NMB Details v1.0 (2023), pp. 110-111. Service sealed and taped to the structural deck during construction; waterproofing lapped at least 150 mm above the roof finish with an apron flashing bonded to the pipe; full fill mineral wool and intumescent collar at the soffit; maximum internal diameter 160 mm.",

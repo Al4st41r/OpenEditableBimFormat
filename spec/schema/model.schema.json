@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "oebf://schema/0.1/model",
+  "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/model.schema.json",
   "title": "OEBF Model Index",
   "description": "model.json — top-level index of all entities in an OEBF bundle, plus project-level settings.",
   "type": "object",

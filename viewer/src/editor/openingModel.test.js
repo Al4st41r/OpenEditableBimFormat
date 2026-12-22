@@ -35,7 +35,7 @@ describe('newOpening', () => {
   const args = { id: 'opening-door-w', hostId: 'element-w', pathId: 'path-w', pathLength: 6 };
   test('a door is centred on the wall with the default size', () => {
     expect(newOpening(args)).toEqual({
-      $schema: 'oebf://schema/0.1/opening', id: 'opening-door-w', type: 'Opening', description: 'Door',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id: 'opening-door-w', type: 'Opening', description: 'Door',
       host_element_id: 'element-w', path_id: 'path-w', path_position: 2.55, width_m: 0.9, height_m: 2.1, sill_height_m: 0, ifc_type: 'IfcDoor',
     });
   });
@@ -112,7 +112,7 @@ describe('slab openings (#313)', () => {
   test('newSlabOpening has no wall fields and passes the schema', () => {
     const o = newSlabOpening({ id: 'opening-slab-a', slabId: 'slab-a', pathId: 'path-o' });
     expect(o).toEqual({
-      $schema: 'oebf://schema/0.1/opening', id: 'opening-slab-a', type: 'Opening', description: 'Slab opening',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id: 'opening-slab-a', type: 'Opening', description: 'Slab opening',
       host_element_id: 'slab-a', boundary_path_id: 'path-o', ifc_type: 'IfcOpeningElement',
     });
     expect(isSlabOpening(o)).toBe(true);

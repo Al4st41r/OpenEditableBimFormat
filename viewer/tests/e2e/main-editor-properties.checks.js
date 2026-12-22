@@ -72,7 +72,7 @@
 
       // slab profile and profile x axis (#249): the demo has no slab profile aligned to a face, so add one
       await E.adapter().writeJson('profiles/test-slab-top.json', {
-        $schema: 'oebf://schema/0.1/profile', id: 'test-slab-top', type: 'Profile', svg_file: 'profiles/test-slab-top.svg',
+        $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json', id: 'test-slab-top', type: 'Profile', svg_file: 'profiles/test-slab-top.svg',
         width: 1, height: 0.2, origin: { x: 0, y: 0 }, alignment: 'top-face', profile_type: 'slab',
         assembly: [{ layer: 1, name: 'Screed', material_id: other, thickness: 0.05, function: 'finish' },
           { layer: 2, name: 'Slab', material_id: other, thickness: 0.15, function: 'structure' }],

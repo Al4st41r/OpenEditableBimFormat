@@ -94,10 +94,11 @@ project.oebf/
 Every entity file must include `"$schema"` as the first field:
 
 ```
-"$schema": "oebf://schema/0.1/{type-lowercase}"
+"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/{type-lowercase}.schema.json"
 ```
 
-Examples: `"oebf://schema/0.1/path"` · `"oebf://schema/0.1/element"` · `"oebf://schema/0.1/opening"`
+For example, `{type-lowercase}` is `path`, `element` or `opening`. The older
+`oebf://schema/0.1/{type-lowercase}` form is still valid, also mixed in one bundle.
 
 ---
 
@@ -172,7 +173,7 @@ An Object's `opening_id` names its Opening. An Opening hosted by a Slab (a stair
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/path",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
   "id": "path-wall-internal-01",
   "type": "Path",
   "description": "Internal partition — east side of hallway",
@@ -191,7 +192,7 @@ An Object's `opening_id` names its Opening. An Opening hosted by a Slab (a stair
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/element",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json",
   "id": "element-wall-internal-01",
   "type": "Element",
   "description": "Internal partition — east side of hallway",
@@ -269,7 +270,7 @@ it; one with no `opening_id` has its centre at its own `path_position`.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/opening",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
   "id": "opening-d02",
   "type": "Opening",
   "description": "Hallway door opening in internal partition",
@@ -287,7 +288,7 @@ it; one with no `opening_id` has its centre at its own `path_position`.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/object",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
   "id": "object-door-d02",
   "type": "Object",
   "description": "Hallway door",
@@ -321,7 +322,7 @@ stack through the ground floor slab:
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/opening",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
   "id": "opening-slab-gf-soil-stack",
   "type": "Opening",
   "description": "Service opening for the soil stack through the ground floor slab",
@@ -351,7 +352,7 @@ never write them into the file.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/space",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/space.schema.json",
   "id": "space-living-gf",
   "type": "Space",
   "name": "Living Room",
@@ -403,7 +404,7 @@ button builds a symbol from a form with a front and side preview.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/symbol",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json",
   "id": "symbol-wall-tie",
   "type": "Symbol",
   "description": "Stainless steel cavity wall tie",
@@ -426,7 +427,7 @@ they are not listed in `model.json`.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/object",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
   "id": "object-wall-ties-south-gf",
   "type": "Object",
   "description": "Cavity wall ties, south wall",
@@ -457,7 +458,7 @@ its turned width. Register it in `objects[]` and its storey's `children[]` as an
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/object",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
   "id": "object-kitchen-table",
   "type": "Object",
   "description": "Kitchen table, 1200 x 800 mm",
@@ -485,7 +486,7 @@ instances it produces.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/path",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
   "id": "path-front-boundary",
   "type": "Path",
   "description": "Front boundary line — runs west to east, 1.2 m south of south wall",
@@ -504,7 +505,7 @@ instances it produces.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/symbol",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json",
   "id": "symbol-fence-post",
   "type": "Symbol",
   "description": "Timber fence post — 75 × 75 mm section, 1.2 m high",
@@ -525,7 +526,7 @@ instances it produces.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/array",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/array.schema.json",
   "id": "array-front-fence-posts",
   "type": "Array",
   "description": "Timber fence posts at 1.8 m centres along the front boundary",
@@ -566,7 +567,7 @@ system.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/grid",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/grid.schema.json",
   "id": "grid-structural",
   "type": "Grid",
   "description": "Structural column grid",
@@ -615,7 +616,7 @@ non-standard geometry, bespoke curtain-wall nodes.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-ne-padstone",
   "type": "Junction",
   "description": "Concrete padstone at NE corner",
@@ -637,7 +638,7 @@ Geometry rules:
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/junction-geometry",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction-geometry.schema.json",
   "id": "junction-ne-padstone-geometry",
   "type": "JunctionGeometry",
   "description": "400×400×100mm concrete padstone centred on NE corner (x=5.4, y=8.5)",
@@ -691,7 +692,7 @@ axes and a level). The detail says *what* (members, drawn regions, parameters).
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-corner-cavity-butt",
   "type": "Detail",
   "description": "Plan detail: two cavity walls meeting at a butt corner, with a parameterised trim block on the exterior face",
@@ -1000,7 +1001,7 @@ to `details[]`.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-se-corner",
   "type": "Junction",
   "description": "SE corner: south wall butts into east wall (east wall runs through)",
@@ -1179,7 +1180,7 @@ it. It keeps the product's name, `ifc_predefined_type`, attributes and property 
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/group",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json",
   "id": "1aroof0000000000000000",
   "type": "Group",
   "description": "Main roof",
@@ -1212,7 +1213,7 @@ LongName) and property sets in `properties`, `classifications` and `provenance`:
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/group",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json",
   "id": "1afluesystem0000000000",
   "type": "Group",
   "description": "Flue system",
@@ -1295,7 +1296,7 @@ and the `IfcSite` reference point:
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/ifc-mapping",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/ifc-mapping.schema.json",
   "type": "IfcMapping",
   "description": "Wall properties go to Pset_WallCommon",
   "classes": { "IfcWall": "IfcWallStandardCase" },

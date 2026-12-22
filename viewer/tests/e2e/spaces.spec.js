@@ -43,7 +43,7 @@ test('Space tool: place, derive, edit, undo, redo, remove; room schedule (#302)'
   expect(placed.gross_area_m2).toBeCloseTo(45.9, 3);
   const file = await page.evaluate((sid) => window.__editor.adapter().readJson(`spaces/${sid}.json`), id);
   expect(Object.keys(file).sort()).toEqual(['$schema', 'id', 'name', 'seed', 'storey_id', 'type']);   // nothing derived is stored
-  expect(file.$schema).toBe('oebf://schema/0.1/space');
+  expect(file.$schema).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/space.schema.json');
   expect(await page.evaluate(() => window.__editor.selectedSpaceId())).toBe(id);
   await expect(page.locator('#prop-space-net-area')).toHaveValue('41.95');
   await expect(page.locator('#prop-space-status')).toHaveValue('enclosed');

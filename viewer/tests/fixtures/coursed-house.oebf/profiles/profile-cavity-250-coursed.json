@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-cavity-250-coursed",
   "type": "Profile",
   "description": "Test fixture (#182): the 250 mm cavity wall with its brick and block leaves drawn as coursed units",

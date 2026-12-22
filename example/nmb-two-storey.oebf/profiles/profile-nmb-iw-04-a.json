@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-iw-04-a",
   "type": "Profile",
   "description": "NMB-IW-04-A internal CLT wall with 200 mm SVP servicing void on one side",

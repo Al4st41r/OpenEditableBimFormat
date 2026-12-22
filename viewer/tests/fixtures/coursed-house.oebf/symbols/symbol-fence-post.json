@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/symbol",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json",
   "id": "symbol-fence-post",
   "type": "Symbol",
   "description": "Timber fence post — 75 × 75 mm section, 1.2 m high",

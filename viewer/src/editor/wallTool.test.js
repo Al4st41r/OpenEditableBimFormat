@@ -92,7 +92,7 @@ describe('WallTool._onCommit', () => {
     await tool._onCommit(TWO_POINTS);
     const pathKey = [...adapter._map.keys()].find(k => k.startsWith('paths/'));
     const path = JSON.parse(adapter._map.get(pathKey));
-    expect(path['$schema']).toBe('oebf://schema/0.1/path');
+    expect(path['$schema']).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json');
     expect(typeof path.description).toBe('string');
     expect(path.id).toBe(pathKey.replace('paths/', '').replace('.json', ''));
   });
@@ -131,7 +131,7 @@ describe('WallTool._onCommit', () => {
     const elKey = [...adapter._map.keys()].find(k => k.startsWith('elements/'));
     const el = JSON.parse(adapter._map.get(elKey));
 
-    expect(el['$schema']).toBe('oebf://schema/0.1/element');
+    expect(el['$schema']).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json');
     expect(el.type).toBe('Element');
     expect(el.ifc_type).toBe('IfcWall');
     expect(el.sweep_mode).toBe('perpendicular');

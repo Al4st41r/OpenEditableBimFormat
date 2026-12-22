@@ -36,7 +36,7 @@ const brick = () => ({ layer: 1, depth_m: 0.215, repeat_m: 0.225, height_m: 0.06
  * leaf at x -0.145..-0.043, so it meets the through wall's brick leaf on its +y face.
  */
 const teeDetail = () => ({
-  $schema: 'oebf://schema/0.1/detail', id: 'detail-tee-test', type: 'Detail', plane: 'plan', cut_height_m: 1.0,
+  $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json', id: 'detail-tee-test', type: 'Detail', plane: 'plan', cut_height_m: 1.0,
   datum: { kind: 'storey', reference: 'elevation' }, view_direction: 'along_path',
   geometry: { extrusion_m: 2.7, regions: [] },
   members: [

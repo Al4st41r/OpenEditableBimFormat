@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "oebf://schema/0.1/symbol",
+  "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json",
   "title": "OEBF Symbol (Type Definition)",
   "type": "object",
   "required": [

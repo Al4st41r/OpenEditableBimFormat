@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/array",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/array.schema.json",
   "id": "array-front-fence-posts",
   "type": "Array",
   "description": "Timber fence posts at 1.8 m centres along the front boundary",

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction-geometry",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction-geometry.schema.json",
   "id": "junction-ne-padstone-geometry",
   "type": "JunctionGeometry",
   "description": "400×400×100mm concrete padstone centred on NE corner (x=5.4, y=8.5, z=0). Vertices v0–v3: bottom face SW→SE→NE→NW. Vertices v4–v7: top face same order.",

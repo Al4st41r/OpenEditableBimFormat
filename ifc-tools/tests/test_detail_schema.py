@@ -16,9 +16,9 @@ REPO = pathlib.Path(__file__).parent.parent.parent
 SCHEMA_DIR = REPO / "spec" / "schema"
 BUNDLE = REPO / "example" / "terraced-house.oebf"
 
-DETAIL_ID = "oebf://schema/0.1/detail"
-JUNCTION_ID = "oebf://schema/0.1/junction"
-MODEL_ID = "oebf://schema/0.1/model"
+DETAIL_ID = "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json"
+JUNCTION_ID = "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json"
+MODEL_ID = "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/model.schema.json"
 
 
 def load(p):
@@ -198,7 +198,7 @@ def test_s12_every_bundle_json_with_oebf_schema_validates():
         if "schema" in f.relative_to(BUNDLE).parts:
             continue
         doc = load(f)
-        if isinstance(doc, dict) and str(doc.get("$schema", "")).startswith("oebf://"):
+        if isinstance(doc, dict) and str(doc.get("$schema", "")).startswith("https://al4st41r.github.io/OpenEditableBimFormat/schema/"):
             jsonschema.validate(doc, s[doc["$schema"]])
             n += 1
     assert n > 20

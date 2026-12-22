@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/path",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
   "id": "path-slab-perimeter",
   "type": "Path",
   "description": "Slab boundary on the grid perimeter, clockwise",

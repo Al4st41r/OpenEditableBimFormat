@@ -61,7 +61,7 @@ export class GuideManager {
     this._addZGuideInternal(id, name, z_m, true);
     if (this._adapter) {
       await writeEntity(this._adapter, `paths/${id}.json`, {
-        '$schema': 'oebf://schema/0.1/path',
+        '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json',
         id, type: 'Path', guide: true, guide_axis: 'z', z_m,
         description: name,
         closed: false, segments: [],
@@ -81,7 +81,7 @@ export class GuideManager {
     this._addGuide(id, name ?? id, segments, true);
     if (this._adapter) {
       await writeEntity(this._adapter, `paths/${id}.json`, {
-        '$schema': 'oebf://schema/0.1/path',
+        '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json',
         id, type: 'Path', guide: true,
         description: name ?? id,
         closed: false, segments,

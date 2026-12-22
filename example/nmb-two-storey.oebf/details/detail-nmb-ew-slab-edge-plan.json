@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-ew-slab-edge-plan",
   "type": "Detail",
   "description": "External wall NMB-EW-01 at an internal CLT wall, plan at the floor edge. NMB Details v1.0 (2023), pp. 30-31. Vertical cavity barrier aligned with the internal compartmentation, full fill insulation between studs over the party wall.",

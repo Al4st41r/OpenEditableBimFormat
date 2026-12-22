@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/element",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json",
   "id": "element-wall-clt-2-ff",
   "type": "Element",
   "description": "Internal CLT wall on grid line 2, first floor (NMB-IW-01-A)",

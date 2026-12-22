@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-ew-01-parapet",
   "type": "Profile",
   "description": "NMB-EW-01 parapet above the roof build-up: no timber, cavity barrier at the head, coping over",

@@ -57,7 +57,7 @@ export function addGrid(set, { id, name, description } = {}) {
   const base = gid;
   for (let n = 2; find(set, gid); n++) gid = `${base}-${n}`;
   const entity = {
-    $schema: 'oebf://schema/0.1/grid', id: gid, type: 'Grid',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/grid.schema.json', id: gid, type: 'Grid',
     description: description ?? name ?? 'Reference grid', ifc_type: 'IfcGrid', axes: [], elevations: [],
   };
   const g = { id: gid, entity, axes: [] };

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-glulam-column-gf",
   "type": "Profile",
   "description": "NMB glulam column (303), ground floor: seated on a masonry upstand and DPC",

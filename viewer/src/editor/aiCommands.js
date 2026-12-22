@@ -73,7 +73,7 @@ async function addPath(store, c) {
   const pairs = pts.slice(0, -1).map((a, i) => [a, pts[i + 1]]);
   if (c.closed) pairs.push([pts.at(-1), pts[0]]);
   await store.writeJson(target, {
-    $schema: 'oebf://schema/0.1/path', id: c.id, type: 'Path',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json', id: c.id, type: 'Path',
     ...('description' in c ? { description: c.description } : {}),
     closed: Boolean(c.closed ?? false),
     segments: pairs.map(([start, end]) => ({ type: 'line', start, end })),
@@ -124,7 +124,7 @@ async function addElement(store, c) {
   if (!parent) throw new CommandError('the model has no storey; give parent_group_id');
   const { children, save } = await parentChildren(store, model, parent);
   await store.writeJson(`elements/${c.id}.json`, {
-    $schema: 'oebf://schema/0.1/element', id: c.id, type: 'Element', description: c.description,
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json', id: c.id, type: 'Element', description: c.description,
     ifc_type: c.ifc_type ?? 'IfcWall', path_id: c.path_id, profile_id: c.profile_id,
     sweep_mode: 'perpendicular', cap_start: 'junction', cap_end: 'junction',
     start_offset: 0.0, end_offset: 0.0, parent_group_id: parent,
@@ -361,7 +361,7 @@ async function addOpening(store, c) {
   }
   pos = round(pos, 6);
   await store.writeJson(`openings/${c.id}.json`, {
-    $schema: 'oebf://schema/0.1/opening', id: c.id, type: 'Opening',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id: c.id, type: 'Opening',
     ...('description' in c ? { description: c.description } : {}),
     host_element_id: host.id, path_id: path.id, path_position: pos,
     width_m: w, height_m: c.height_m, sill_height_m: c.sill_height_m ?? 0.0,
@@ -414,7 +414,7 @@ async function addObject(store, c) {
   if (!parent) throw new CommandError('the model has no storey; give parent_group_id');
   const { children, save } = await parentChildren(store, model, parent);
   await store.writeJson(`objects/${c.id}.json`, {
-    $schema: 'oebf://schema/0.1/object', id: c.id, type: 'Object',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: c.id, type: 'Object',
     ...('description' in c ? { description: c.description } : {}),
     ifc_type: c.ifc_type || symbol.ifc_type || 'IfcBuildingElementProxy',
     symbol_id: c.symbol_id, host_element_id: host.id, path_id: path.id, path_position: centre,

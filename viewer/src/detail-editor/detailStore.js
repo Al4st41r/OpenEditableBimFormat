@@ -170,7 +170,7 @@ export async function saveMaterialEdit(adapter, id, change) {
  */
 export async function saveNewMaterials(adapter, newMaterials) {
   if (!newMaterials.length) return [];
-  const lib = await readJsonOr(adapter, 'materials/library.json', { $schema: 'oebf://schema/0.1/materials', materials: [] });
+  const lib = await readJsonOr(adapter, 'materials/library.json', { $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json', materials: [] });
   const have = new Set((lib.materials ?? []).map((m) => m.id));
   const added = newMaterials.filter((m) => !have.has(m.id));
   lib.materials = [...(lib.materials ?? []), ...added];

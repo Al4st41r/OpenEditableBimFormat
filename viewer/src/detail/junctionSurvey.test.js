@@ -32,7 +32,7 @@ describe('shared fixture (fixtures/junction-survey)', () => {
 
   test('detected entities follow README "Results"', () => {
     expect(detected.find((d) => d.id === 'junction-l-1').entity).toEqual({
-      $schema: 'oebf://schema/0.1/junction',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json',
       id: 'junction-l-1',
       type: 'Junction',
       description: 'Detected L corner between w-e and w-s',

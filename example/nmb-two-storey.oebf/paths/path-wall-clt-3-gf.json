@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/path",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
   "id": "path-wall-clt-3-gf",
   "type": "Path",
   "description": "Internal CLT wall on grid line 3, ground floor",

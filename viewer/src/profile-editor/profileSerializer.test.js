@@ -10,7 +10,7 @@ describe('buildJson', () => {
 
   it('returns a valid profile object', () => {
     const result = buildJson({ layers, originX: 0.101, id: 'profile-test', description: 'Test' });
-    expect(result.$schema).toBe('oebf://schema/0.1/profile');
+    expect(result.$schema).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json');
     expect(result.id).toBe('profile-test');
     expect(result.type).toBe('Profile');
     expect(result.description).toBe('Test');

@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-22
 **Branch:** main
-**Tests:** 4176 JS (Vitest, 282 test files) + 1395 Python (1371 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 116 Playwright e2e (run in CI)
+**Tests:** 4183 JS (Vitest, 282 test files) + 1400 Python (1376 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 116 Playwright e2e (run in CI)
+
+**Schema ids are now https URLs (2026-12-22, #333).** `$schema` and each schema's `$id` are `https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/<name>.schema.json`, written by the editor, the CLI and both importers. VS Code gives a file's own `$schema` priority over `json.schemas` and catalogue matches, so a SchemaStore submission could not have worked while files said `oebf://`. `oebf validate` and the web validator accept both forms, also mixed in one bundle; older copies of the tools reject the new form. The format version stays 0.1. VS Code users must add `https://al4st41r.github.io/` to `json.schemaDownload.trustedDomains` (docs/getting-started.md). Recorded benchmark fixtures and results keep the old form.
 
 **NMB ground floor column section: the column drawn once (2026-12-22, #332).** `detail-nmb-gs-glulam-column-section` drew the column by regions and again by the column member, with 30 mm linings against the regions' 66 mm and a base that crossed the DPC and upstand. The member is now `draw: false` (#250), so the regions, which follow the source drawing, draw the build-up. In the detail canvas a reference floor's dashed outline now also stops at a reference column, so it still ends at the column faces with no drawn member. `oebf check` gives 10 warnings before and after; the browser region-overlap list for the example has one entry fewer. `scripts/nmb-example/` was not run: it no longer reproduces the committed bundle.
 

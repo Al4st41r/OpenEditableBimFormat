@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/element",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json",
   "id": "element-upstand-north",
   "type": "Element",
   "description": "Masonry upstand under the north external wall, to 150 mm above floor level",

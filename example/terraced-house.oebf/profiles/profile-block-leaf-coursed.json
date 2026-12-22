@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-block-leaf-coursed",
   "type": "Profile",
   "description": "100 mm dense aggregate block leaf drawn as blocks: 440 x 215 mm units on a 450 mm pitch in 225 mm courses, half-bond, 10 mm joints. For details",

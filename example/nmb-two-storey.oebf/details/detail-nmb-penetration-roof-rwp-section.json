@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-roof-rwp-section",
   "type": "Detail",
   "description": "Rainwater outlet through the roof, section. NMB Details v1.0 (2023), pp. 112-113. Roof outlet spigot with gravel guard; vapour control layer turned back over insulation; voids within the roof construction around the service filled with mineral wool; maximum internal diameter 160 mm.",

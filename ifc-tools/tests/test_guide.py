@@ -2,7 +2,7 @@
 test_guide.py — OEBF-GUIDE.md is what an LLM reads before editing a bundle, so it
 must not drift from the format (issue #81, phase 5).
 
-Every JSON example that declares an oebf:// schema must validate, the worked
+Every JSON example that declares an OEBF schema must validate, the worked
 examples must match the real files in the example bundle, and the guide shipped
 in bundles must match the spec template.
 """
@@ -49,7 +49,7 @@ def test_every_schema_declaring_example_validates(text):
     checked = 0
     for d in blocks(text):
         sid = d.get("$schema", "")
-        if sid.startswith("oebf://schema/"):
+        if sid.startswith("https://al4st41r.github.io/OpenEditableBimFormat/schema/"):
             assert sid in SCHEMAS, f"guide example uses unknown schema {sid}"
             try:
                 jsonschema.validate(d, SCHEMAS[sid])
@@ -122,5 +122,5 @@ def test_every_shipped_guide_is_the_template(guide):
 def test_the_template_examples_validate_too():
     for d in blocks(TEMPLATE.read_text()):
         sid = d.get("$schema", "")
-        if sid.startswith("oebf://schema/"):
+        if sid.startswith("https://al4st41r.github.io/OpenEditableBimFormat/schema/"):
             jsonschema.validate(d, SCHEMAS[sid])

@@ -214,7 +214,7 @@ export class JunctionEditor {
         await writeEntity(this._adapter, `junctions/${id}.json`, existing
           ? { ...existing, rule }
           : {
-            $schema:  'oebf://schema/0.1/junction',
+            $schema:  'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json',
             id,
             type:     'Junction',
             rule,

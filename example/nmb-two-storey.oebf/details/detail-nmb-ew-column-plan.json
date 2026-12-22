@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-ew-column-plan",
   "type": "Detail",
   "description": "External corner of NMB-EW-01 with a glulam column in the inside corner, plan. NMB Details v1.0 (2023), pp. 34-35. Exterior wall lining and external encapsulation define the line of the external wall; vapour barrier lapped and taped to the internal face of the column.",

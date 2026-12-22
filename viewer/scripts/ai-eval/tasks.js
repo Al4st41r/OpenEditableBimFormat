@@ -510,7 +510,7 @@ export const TASKS = [
         check: (s) => checkNewOpening(s, { host: 'element-wall-north-gf', axis: 'x', centre: 2.7, sillAbs: 0.9 }),
         async reference(st) {
           await st.writeJson('openings/opening-window-north-gf.json', {
-            $schema: 'oebf://schema/0.1/opening', id: 'opening-window-north-gf', type: 'Opening', description: 'Window, north wall',
+            $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id: 'opening-window-north-gf', type: 'Opening', description: 'Window, north wall',
             host_element_id: 'element-wall-north-gf', path_id: 'path-wall-north-gf', path_position: 2.1, width_m: 1.2, height_m: 1.2, sill_height_m: 0.9, ifc_type: 'IfcWindow',
           });
           await setModel(st, (m) => { m.openings.push('opening-window-north-gf'); });
@@ -521,7 +521,7 @@ export const TASKS = [
         check: (s) => checkNewOpening(s, { host: 'element-wall-west-ff', axis: 'y', centre: 3.0, sillAbs: 3.9 }),
         async reference(st) {
           await st.writeJson('openings/opening-window-west-ff.json', {
-            $schema: 'oebf://schema/0.1/opening', id: 'opening-window-west-ff', type: 'Opening', description: 'Window, west wall, first floor',
+            $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id: 'opening-window-west-ff', type: 'Opening', description: 'Window, west wall, first floor',
             host_element_id: 'element-wall-west-ff', path_id: 'path-wall-west-ff', path_position: 2.4, width_m: 1.2, height_m: 1.2, sill_height_m: 0.9, ifc_type: 'IfcWindow',
           });
           await setModel(st, (m) => { m.openings.push('opening-window-west-ff'); });

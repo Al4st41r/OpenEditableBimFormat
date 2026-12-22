@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "oebf://schema/0.1/grid",
+  "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/grid.schema.json",
   "title": "OEBF Grid",
   "type": "object",
   "required": ["$schema", "id", "type", "description", "axes", "ifc_type"],

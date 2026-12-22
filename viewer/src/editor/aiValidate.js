@@ -17,13 +17,13 @@ import { isBoundingWall, wallFaceOffsets } from '../spaces/bundleSpaces.js';
 import { checkRules } from './aiRules.js';
 import { checkMemberOverlaps } from './aiMemberOverlaps.js';
 import { CONTAINER_TYPES, isContainerIfcType } from '../ifc/ifcSpatial.js';
+import { schemaId, canonicalSchemaId, isOebfSchemaId } from '../schemaId.js';
 
 export { isError, formatProblem, pointerToken };
 
 const SCHEMA_FILES = import.meta.glob('../../../spec/schema/*.schema.json', { eager: true, import: 'default' });
 
-const ID_PREFIX = 'oebf://schema/0.1/';
-const MATERIALS_ID = `${ID_PREFIX}materials`;
+const MATERIALS_ID = schemaId('materials');
 const MAX_SCHEMA_ERRORS = 5;     // per file, as in validate.py
 
 /** Folder -> key in model.json that lists its entities (null: not listed in the model). */
@@ -55,17 +55,17 @@ function getAjv() {
   return _ajv;
 }
 
-function getValidator(schemaId) {
-  if (_validators.has(schemaId)) return _validators.get(schemaId);
-  const ajv = getAjv();
-  const fn = ajv.getSchema(schemaId) ?? null;
-  _validators.set(schemaId, fn);
+function getValidator(id) {
+  const key = canonicalSchemaId(id);
+  if (_validators.has(key)) return _validators.get(key);
+  const fn = getAjv().getSchema(key) ?? null;
+  _validators.set(key, fn);
   return fn;
 }
 
 /** The schema problems of `doc` against a schema id, as { pointer, text } (at most five); null if no such schema. */
-function schemaProblemList(schemaId, doc) {
-  const validate = getValidator(schemaId);
+function schemaProblemList(id, doc) {
+  const validate = getValidator(id);
   if (!validate) return null;
   if (validate(doc)) return [];
   return (validate.errors ?? []).slice(0, MAX_SCHEMA_ERRORS)
@@ -73,18 +73,18 @@ function schemaProblemList(schemaId, doc) {
 }
 
 /** The schema problems of `doc` against a schema id, as "where: message" strings (at most five). */
-function schemaProblems(schemaId, doc) {
-  return schemaProblemList(schemaId, doc)?.map(p => p.text) ?? null;
+function schemaProblems(id, doc) {
+  return schemaProblemList(id, doc)?.map(p => p.text) ?? null;
 }
 
 /** The schema `$id` for a bundle path, or null when no schema applies. */
 export function schemaFor(path) {
-  if (path === 'model.json') return `${ID_PREFIX}model`;
-  if (path === 'manifest.json') return `${ID_PREFIX}manifest`;
+  if (path === 'model.json') return schemaId('model');
+  if (path === 'manifest.json') return schemaId('manifest');
   if (path === 'materials/library.json') return MATERIALS_ID;
-  if (path === 'ifc/mapping.json') return `${ID_PREFIX}ifc-mapping`;
+  if (path === 'ifc/mapping.json') return schemaId('ifc-mapping');
   const m = /^([^/]+)\/[^/]+\.json$/.exec(path);
-  if (m && SCHEMA_BY_FOLDER[m[1]]) return `${ID_PREFIX}${SCHEMA_BY_FOLDER[m[1]]}`;
+  if (m && SCHEMA_BY_FOLDER[m[1]]) return schemaId(SCHEMA_BY_FOLDER[m[1]]);
   return null;
 }
 
@@ -105,11 +105,11 @@ export function validateEntity(path, data) {
   const folder = path.split('/')[0];
   const isEntity = path.includes('/') && folder in ENTITY_FOLDERS;
   let id = schemaFor(path);
-  if (id && isEntity && isObj(data) && data.type === 'JunctionGeometry') id = `${ID_PREFIX}junction-geometry`;
+  if (id && isEntity && isObj(data) && data.type === 'JunctionGeometry') id = schemaId('junction-geometry');
   if (isEntity) {
     const sid = isObj(data) ? data.$schema : null;
-    if (!(typeof sid === 'string' && sid.startsWith('oebf://'))) {
-      out.push('$schema: missing "$schema" (expected an oebf:// schema id)');
+    if (!isOebfSchemaId(sid)) {
+      out.push('$schema: missing "$schema" (expected an OEBF schema id)');
     }
   }
   if (id) out.push(...(schemaProblems(id, data) ?? []));
@@ -272,14 +272,14 @@ export async function validateBundle(reader, { rules = true } = {}) {
   if (!('model.json' in docs)) return problems;
   const model = docs['model.json'] ?? {};
 
-  const checkSchema = (rel, doc, schemaId) => {
-    const found = schemaProblemList(schemaId, doc);
-    if (found === null) { add('schema-unknown', rel, `no schema "${schemaId}" in this build`, '/$schema'); return; }
+  const checkSchema = (rel, doc, sid) => {
+    const found = schemaProblemList(sid, doc);
+    if (found === null) { add('schema-unknown', rel, `no schema "${sid}" in this build`, '/$schema'); return; }
     for (const m of found) add('schema', rel, m.text, m.pointer);
   };
 
   if (Object.keys(SCHEMA_FILES).length === 0) add('schemas-missing', 'schema/', 'no schemas are embedded in this build, so files cannot be checked against them');
-  if ('manifest.json' in docs) checkSchema('manifest.json', docs['manifest.json'], `${ID_PREFIX}manifest`);
+  if ('manifest.json' in docs) checkSchema('manifest.json', docs['manifest.json'], schemaId('manifest'));
 
   // ── entities ──
   const entities = {};
@@ -297,8 +297,8 @@ export async function validateBundle(reader, { rules = true } = {}) {
       if (r.error) { add('json-invalid', rel, r.error); continue; }
       const doc = r.doc;
       const sid = isObj(doc) ? doc.$schema : null;
-      if (!(typeof sid === 'string' && sid.startsWith('oebf://'))) {
-        add('schema-field', rel, 'missing "$schema" (expected an oebf:// schema id)', '/$schema');
+      if (!isOebfSchemaId(sid)) {
+        add('schema-field', rel, 'missing "$schema" (expected an OEBF schema id)', '/$schema');
       } else {
         checkSchema(rel, doc, sid);
       }
@@ -327,7 +327,7 @@ export async function validateBundle(reader, { rules = true } = {}) {
     const r = await load(reader, 'ifc/mapping.json');
     if (r.error) add('json-invalid', 'ifc/mapping.json', r.error);
     else if (isObj(r.doc)) {
-      checkSchema('ifc/mapping.json', r.doc, `${ID_PREFIX}ifc-mapping`);
+      checkSchema('ifc/mapping.json', r.doc, schemaId('ifc-mapping'));
       for (const mid of Object.keys(r.doc.materials ?? {}).sort()) {
         if (hasMaterials && !(mid in materials)) {
           add('material-missing', 'ifc/mapping.json', `mapped material "${mid}" is not in the materials library`, `/materials/${pointerToken(mid)}`);

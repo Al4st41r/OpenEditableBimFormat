@@ -133,7 +133,7 @@ export function withUnsetMaterial(lib) {
   const materials = Array.isArray(lib?.materials) ? lib.materials : [];
   if (materials.some((m) => m.id === UNSET_MATERIAL_ID)) return { ...lib, materials };
   return {
-    ...(lib ?? {}), $schema: lib?.$schema ?? 'oebf://schema/0.1/materials',
+    ...(lib ?? {}), $schema: lib?.$schema ?? 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json',
     materials: [...materials, { id: UNSET_MATERIAL_ID, type: 'Material', name: 'Unassigned', category: 'placeholder', colour_hex: '#888888', interactions: {} }],
   };
 }

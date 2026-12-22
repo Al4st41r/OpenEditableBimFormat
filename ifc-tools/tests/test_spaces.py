@@ -133,7 +133,7 @@ def test_validate_space_storey_missing(bundle):
 def test_validate_space_storey_group_accepted(bundle):
     (bundle / "groups").mkdir(exist_ok=True)
     (bundle / "groups" / "group-storey-ff.json").write_text(json.dumps({
-        "$schema": "oebf://schema/0.1/group", "id": "group-storey-ff", "type": "Group", "name": "First Floor",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json", "id": "group-storey-ff", "type": "Group", "name": "First Floor",
         "ifc_type": "IfcBuildingStorey", "z_m": 2.7, "children": []}))
     _edit_space(bundle, lambda s: s.update(storey_id="group-storey-ff"))
     # the storey exists but has no walls, so the space is open

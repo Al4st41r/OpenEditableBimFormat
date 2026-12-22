@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/path",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
   "id": "path-opening-slab-gf-soil-stack",
   "type": "Path",
   "description": "Plan outline of the soil stack opening in the ground floor slab, 300 x 300 mm",

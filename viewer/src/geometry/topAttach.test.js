@@ -10,7 +10,7 @@ const line = (a, b) => ({ type: 'line', start: a, end: b });
 const P = (x, y, z = 0) => ({ x, y, z });
 
 const WALL_PROFILE = {
-  $schema: 'oebf://schema/0.1/profile', id: 'profile-wall', type: 'Profile', width: 0.2, height_limit_m: 2.7,
+  $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json', id: 'profile-wall', type: 'Profile', width: 0.2, height_limit_m: 2.7,
   origin: { x: 0.1, y: 0 }, alignment: 'center',
   assembly: [{ layer: 1, name: 'Block', material_id: 'mat-block', thickness: 0.2, function: 'structure' }],
 };
@@ -18,12 +18,12 @@ const ROOF_PROFILE = { ...WALL_PROFILE, id: 'profile-roof', width: 4, origin: { 
   assembly: [{ layer: 1, name: 'Joist zone', material_id: 'mat-block', thickness: 4, function: 'structure' }] };
 
 const wallElement = (extra = {}) => ({
-  $schema: 'oebf://schema/0.1/element', id: 'element-wall', type: 'Element', ifc_type: 'IfcWall',
+  $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json', id: 'element-wall', type: 'Element', ifc_type: 'IfcWall',
   path_id: 'path-wall', profile_id: 'profile-wall', sweep_mode: 'perpendicular', cap_start: 'flat', cap_end: 'flat',
   parent_group_id: 'storey-gf', ...extra,
 });
 
-const SLAB = { $schema: 'oebf://schema/0.1/slab', id: 'slab-roof', type: 'Slab', ifc_type: 'IfcRoof',
+const SLAB = { $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json', id: 'slab-roof', type: 'Slab', ifc_type: 'IfcRoof',
   boundary_path_id: 'path-slab', thickness_m: 0.25, material_id: 'mat-block', elevation_m: 3.2, parent_group_id: 'storey-gf' };
 
 /** A roof element over x = 0..6, its path running north (+y) and rising 0.5 m per metre, its underside at the path. */

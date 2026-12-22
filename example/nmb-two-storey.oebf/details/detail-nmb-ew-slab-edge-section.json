@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-ew-slab-edge-section",
   "type": "Detail",
   "description": "External wall NMB-EW-01 at a party floor edge, section. NMB Details v1.0 (2023), pp. 28-29. Datum is the finished floor level. Cavity barrier aligns with the floor compartment; linear firestop seals the gap between the light steel frame and the CLT edge; full fill insulation (325) to the ceiling soffit.",

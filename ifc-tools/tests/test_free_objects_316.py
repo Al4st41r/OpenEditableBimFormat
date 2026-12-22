@@ -33,10 +33,10 @@ def _with_free_table(tmp_path, **extra):
     bundle = tmp_path / "b.oebf"
     shutil.copytree(TH, bundle)
     (bundle / "symbols" / "symbol-table.json").write_text(json.dumps({
-        "$schema": "oebf://schema/0.1/symbol", "id": "symbol-table", "type": "Symbol", "description": "Table",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json", "id": "symbol-table", "type": "Symbol", "description": "Table",
         "ifc_type": "IfcFurniture", "geometry_definition": "box",
         "parameters": {"width_m": 1.2, "depth_m": 0.6, "height_m": 0.75}}, indent=2))
-    obj = {"$schema": "oebf://schema/0.1/object", "id": "object-table", "type": "Object", "description": "Table",
+    obj = {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json", "id": "object-table", "type": "Object", "description": "Table",
            "ifc_type": "IfcFurniture", "symbol_id": "symbol-table", "position": {"x": 2.0, "y": 3.0, "z": 0.1},
            "rotation_deg": 30, "parent_group_id": "storey-gf", **extra}
     (bundle / "objects" / "object-table.json").write_text(json.dumps(obj, indent=2))

@@ -373,7 +373,7 @@ def detect_junctions(elements, profiles, junctions):
             counters[top] = n
             used.add(jid)
             entity = {
-                "$schema": "oebf://schema/0.1/junction", "id": jid, "type": "Junction",
+                "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json", "id": jid, "type": "Junction",
                 "description": (f"Detected {_DESCRIPTIONS[top]} between {cls['elements'][0]} and {cls['elements'][1]}"
                                 + (" (section detail)" if top in _SECTION else "")),
                 "elements": cls["elements"], "rule": "butt", "priority": cls["priority"], "trim_method": "none",

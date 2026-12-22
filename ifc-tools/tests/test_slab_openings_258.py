@@ -233,7 +233,7 @@ def test_the_slab_opening_comes_back_from_its_shape_without_the_oebf_records(tmp
 
 def test_an_arc_in_the_outline_survives_the_bundle_record(tmp_path, bundle):
     circle = {
-        "$schema": "oebf://schema/0.1/path", "id": "path-opening-slab-gf-soil-stack", "type": "Path", "closed": True,
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json", "id": "path-opening-slab-gf-soil-stack", "type": "Path", "closed": True,
         "segments": [
             {"type": "arc", "start": {"x": 4.6, "y": 7.65, "z": 0.0}, "mid": {"x": 4.75, "y": 7.5, "z": 0.0}, "end": {"x": 4.9, "y": 7.65, "z": 0.0}},
             {"type": "arc", "start": {"x": 4.9, "y": 7.65, "z": 0.0}, "mid": {"x": 4.75, "y": 7.8, "z": 0.0}, "end": {"x": 4.6, "y": 7.65, "z": 0.0}},

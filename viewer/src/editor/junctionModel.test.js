@@ -59,14 +59,14 @@ describe('validateNewJunction', () => {
 describe('buildJunction', () => {
   test('writes the junction fields the schema expects, with the first element primary', () => {
     expect(buildJunction('junction-x', good)).toEqual({
-      $schema: 'oebf://schema/0.1/junction', id: 'junction-x', type: 'Junction', elements: ['w1', 'w2'], rule: 'butt', priority: ['w1'],
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json', id: 'junction-x', type: 'Junction', elements: ['w1', 'w2'], rule: 'butt', priority: ['w1'],
       detail_id: 'detail-x', trim_method: 'none',
       location: { grid_id: 'grid-s', axes: ['2', 'A'], level_id: 'storey-ff', level_offset_m: 0 },
     });
   });
   test('a plain junction has no detail or location', () => {
     const j = buildJunction('j', { elements: ['w1', 'w2'], rule: 'mitre', description: 'Corner' });
-    expect(j).toEqual({ $schema: 'oebf://schema/0.1/junction', id: 'j', type: 'Junction', description: 'Corner', elements: ['w1', 'w2'], rule: 'mitre', priority: ['w1'] });
+    expect(j).toEqual({ $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json', id: 'j', type: 'Junction', description: 'Corner', elements: ['w1', 'w2'], rule: 'mitre', priority: ['w1'] });
   });
   test('does not share arrays with the spec', () => {
     const j = buildJunction('j', good);

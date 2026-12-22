@@ -27,36 +27,21 @@ Add `--json` for machine-readable output with JSON pointers and hints. The packa
 
 ## Check files in your editor
 
-Every schema is published at a stable URL. The `$id` of each schema (`oebf://schema/0.1/<name>`) maps to `https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/<name>`. Add the following to VS Code `settings.json` to get completion and error underlining in a bundle:
+Every entity file names its schema by URL in `$schema`, for example `https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json`. VS Code reads that URL, so no `json.schemas` mapping is needed. It downloads schemas only from trusted domains, and `github.io` is not trusted by default. Add this to VS Code `settings.json` to get completion and error underlining in a bundle:
 
 ```json
 {
-  "json.schemas": [
-    {
-      "fileMatch": ["**/*.oebf/paths/path-*.json"],
-      "url": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json"
-    },
-    {
-      "fileMatch": ["**/*.oebf/profiles/profile-*.json"],
-      "url": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json"
-    },
-    {
-      "fileMatch": ["**/*.oebf/elements/element-*.json"],
-      "url": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json"
-    },
-    {
-      "fileMatch": ["**/*.oebf/junctions/junction-*.json", "!**/*.oebf/junctions/junction-*-geometry.json"],
-      "url": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json"
-    },
-    {
-      "fileMatch": ["**/*.oebf/materials/library.json"],
-      "url": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json"
-    }
-  ]
+  "json.schemaDownload.trustedDomains": {
+    "https://al4st41r.github.io/": true
+  }
 }
 ```
 
-Add one entry for each entity you edit. The full list, with the folder for each entity, is in the [schema catalogue](https://al4st41r.github.io/OpenEditableBimFormat/schema/catalog.json), which follows the SchemaStore catalogue format. Each entry in the catalogue uses the same `fileMatch` globs.
+VS Code adds this entry to its default list of trusted domains; it does not replace the list.
+
+Files without a `$schema` field, such as `manifest.json` and `model.json`, are not checked this way. To check them, add a `json.schemas` entry for each. The [schema catalogue](https://al4st41r.github.io/OpenEditableBimFormat/schema/catalog.json) lists the schemas with the `fileMatch` globs to use, in the SchemaStore catalogue format.
+
+Older bundles name their schemas `oebf://schema/0.1/<name>`. They remain valid, and `oebf validate` and the web editor accept both forms, also mixed in one bundle. VS Code cannot fetch an `oebf://` address, so it does not check those files.
 
 ## Where next
 

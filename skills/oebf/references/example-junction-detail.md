@@ -14,7 +14,7 @@ axes and a level). The detail says *what* (members, drawn regions, parameters).
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-corner-cavity-butt",
   "type": "Detail",
   "description": "Plan detail: two cavity walls meeting at a butt corner, with a parameterised trim block on the exterior face",
@@ -323,7 +323,7 @@ to `details[]`.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-se-corner",
   "type": "Junction",
   "description": "SE corner: south wall butts into east wall (east wall runs through)",

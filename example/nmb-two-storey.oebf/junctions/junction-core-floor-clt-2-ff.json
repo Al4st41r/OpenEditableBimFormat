@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-core-floor-clt-2-ff",
   "type": "Junction",
   "description": "CLT wall on grid line 2 through the first floor, mid-depth",

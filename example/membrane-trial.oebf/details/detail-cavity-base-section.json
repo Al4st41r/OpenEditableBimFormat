@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-cavity-base-section",
   "type": "Detail",
   "description": "Section at the base of the cavity wall. A DPC runs through each leaf at floor level. The 0.3 mm DPM is one L-shaped region: it laps under the ground slab, turns up against the cavity face of the inner leaf and meets the inner leaf DPC. Tests section-plane drawing and L-shaped membranes.",

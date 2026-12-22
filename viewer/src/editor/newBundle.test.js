@@ -83,7 +83,7 @@ describe('createNewBundle: a bundle that validates by itself', () => {
   test('has a schema index listing the entity types', async () => {
     const adapter = createNewBundle('Test');
     const index = await adapter.readJson('schema/oebf-schema.json');
-    expect(index.$id).toBe('oebf://schema/0.1');
+    expect(index.$id).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1');
     expect(index.definitions.entityTypes).toContain('detail');
     expect(index.definitions.entityTypes).toContain('junction');
   });
@@ -91,7 +91,7 @@ describe('createNewBundle: a bundle that validates by itself', () => {
   test('the first storey group declares its schema and a description', async () => {
     const adapter = createNewBundle('Test');
     const g = await adapter.readJson('groups/storey-ground.json');
-    expect(g['$schema']).toBe('oebf://schema/0.1/group');
+    expect(g['$schema']).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json');
     expect(g.description).toBeTruthy();
     expect(g).toMatchObject({ id: 'storey-ground', ifc_type: 'IfcBuildingStorey', z_m: 0 });
   });
@@ -104,7 +104,7 @@ describe('createNewBundle: a bundle that validates by itself', () => {
 
   test('the empty materials library declares its schema', async () => {
     const lib = await createNewBundle('Test').readJson('materials/library.json');
-    expect(lib['$schema']).toBe('oebf://schema/0.1/materials');
+    expect(lib['$schema']).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json');
     expect(lib.materials).toEqual([]);
   });
 });

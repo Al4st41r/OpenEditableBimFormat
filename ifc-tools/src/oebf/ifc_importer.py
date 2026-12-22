@@ -319,7 +319,7 @@ def _import_free_object(entity, object_id, group_id, out_dir, rebuilt, symbols, 
         symbol_id = _fresh(symbol_id, taken)
         symbols[key] = symbol_id
         sym = {
-            "$schema": "oebf://schema/0.1/symbol", "id": symbol_id, "type": "Symbol",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json", "id": symbol_id, "type": "Symbol",
             "description": f"Imported {kind.replace('-', ' ')}, {w} x {d} x {h} mm",
             "ifc_type": ifc_class,
             "parameters": {"width_m": round(width, 4), "depth_m": round(depth, 4), "height_m": round(height, 4)},
@@ -330,7 +330,7 @@ def _import_free_object(entity, object_id, group_id, out_dir, rebuilt, symbols, 
         (out_dir / "symbols").mkdir(exist_ok=True)
         (out_dir / "symbols" / f"{symbol_id}.json").write_text(json.dumps(sym, indent=2))
     doc = {
-        "$schema": "oebf://schema/0.1/object", "id": object_id, "type": "Object",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json", "id": object_id, "type": "Object",
         "description": entity.Name or ifc_class, "ifc_type": ifc_class,
         "symbol_id": symbols[key], "position": position, "rotation_deg": turn,
         "parameter_overrides": {},
@@ -474,7 +474,7 @@ def _mesh_symbol(symbols, out_dir, ifc_type, predefined, vertices, triangles, ma
     symbols[key] = symbol_id
     w, d, h = size
     sym = {
-        "$schema": "oebf://schema/0.1/symbol", "id": symbol_id, "type": "Symbol",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json", "id": symbol_id, "type": "Symbol",
         "description": f"Imported {kind.replace('-', ' ')} mesh, {len(triangles)} triangles, "
                        f"{int(round(w * 1000))} x {int(round(d * 1000))} x {int(round(h * 1000))} mm",
         "ifc_type": ifc_type,
@@ -503,7 +503,7 @@ def _write_mesh_object(entity, object_id, ifc_type, group_id, out_dir, rebuilt, 
     material = _mesh_material(entity, rebuilt)
     symbol_id = _mesh_symbol(symbols, out_dir, ifc_type, _predefined_type(entity), vertices, triangles, material, size)
     doc = {
-        "$schema": "oebf://schema/0.1/object", "id": object_id, "type": "Object",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json", "id": object_id, "type": "Object",
         "description": description or archicad.description(entity), "ifc_type": ifc_type,
         "symbol_id": symbol_id, "position": position, "rotation_deg": turn,
         "parameter_overrides": {},
@@ -611,7 +611,7 @@ def _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_fi
             child = by_entity.get(part.id()) or part_ids.get(part.id())
             if child and child not in children:
                 children.append(child)
-        doc = {"$schema": "oebf://schema/0.1/group", "id": gid, "type": "Group",
+        doc = {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json", "id": gid, "type": "Group",
                "description": whole.Name or whole.is_a(), "ifc_type": whole.is_a()}
         if whole.Name:
             doc["name"] = whole.Name
@@ -672,7 +672,7 @@ def _write_ifc_groups(model, report, used, out_dir, rebuilt, source_file) -> lis
             child = ids.get(member.id()) or report.imported_id(member)
             if child and child != gid and child not in children:
                 children.append(child)
-        doc = {"$schema": "oebf://schema/0.1/group", "id": gid, "type": "Group",
+        doc = {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json", "id": gid, "type": "Group",
                "description": entity.Name or entity.is_a(), "ifc_type": entity.is_a()}
         if entity.Name:
             doc["name"] = entity.Name
@@ -973,13 +973,13 @@ def _copy_schemas(out_dir: Path) -> None:
         (out_dir / "schema" / f.name).write_text(f.read_text())
     (out_dir / "schema" / "oebf-schema.json").write_text(json.dumps({
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "$id": "oebf://schema/0.1",
+        "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1",
         "title": "OEBF Schema Bundle v0.1",
-        "description": "Combined OEBF schema bundle. Entity files reference individual sub-schemas by $id (e.g. oebf://schema/0.1/element). Validators should load the individual schema files from this bundle's schema/ directory.",
+        "description": "Combined OEBF schema bundle. Entity files reference individual sub-schemas by $id (e.g. https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json). Validators should load the individual schema files from this bundle's schema/ directory.",
         "definitions": {
             "schemaVersion": "0.1.0",
             "entityTypes": sorted(f.name[: -len(".schema.json")] for f in files),
-            "uriPattern": "oebf://schema/{version}/{type}",
+            "uriPattern": "https://al4st41r.github.io/OpenEditableBimFormat/schema/{version}/{type}.schema.json",
             "localResolution": "schema/{type}.schema.json",
         },
     }, indent=2))
@@ -1059,7 +1059,7 @@ def _restore_junctions(imported: dict, out_dir: Path) -> list:
             print(f"  Warning: junction {junction_id} needs two imported elements; skipped")
             continue
         junction = {
-            "$schema": "oebf://schema/0.1/junction",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
             "id": junction_id,
             "type": "Junction",
             "description": f"Imported junction {junction_id}",
@@ -1199,7 +1199,7 @@ class Rebuilt:
         if self.mapping:
             (out_dir / "ifc").mkdir(exist_ok=True)
             (out_dir / "ifc" / "mapping.json").write_text(json.dumps({
-                "$schema": "oebf://schema/0.1/ifc-mapping", "type": "IfcMapping",
+                "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/ifc-mapping.schema.json", "type": "IfcMapping",
                 "description": "Property sets read from the imported IFC, so they are written back to the same sets on export",
                 "classes": {}, "property_sets": self.mapping, "materials": {},
             }, indent=2))
@@ -1216,7 +1216,7 @@ def _profile_files(pid: str, lp: dict, height=None):
         "thickness": layer["thickness"], "function": rebuild.layer_function(f'{layer["name"]} {layer["material_name"]}'),
     } for i, layer in enumerate(lp["layers"], 1)]
     doc = {
-        "$schema": "oebf://schema/0.1/profile", "id": pid, "type": "Profile",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json", "id": pid, "type": "Profile",
         "description": f"Rebuilt from the IFC material layer set{' ' + repr(lp['name']) if lp['name'] else ''}",
         "svg_file": f"profiles/{pid}.svg", "width": width,
         "origin": {"x": rebuild.profile_origin_x(lp), "y": 0.0}, "alignment": "center", "assembly": assembly,
@@ -1239,7 +1239,7 @@ def _region_profile_files(pid, regions, materials, note):
     ys = [y for r in regions for _, y in r]
     one = len(regions) == 1
     doc = {
-        "$schema": "oebf://schema/0.1/profile", "id": pid, "type": "Profile",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json", "id": pid, "type": "Profile",
         "description": "Rebuilt from the IFC section" + (f" ({note})" if note else ""),
         "svg_file": f"profiles/{pid}.svg", "width": round(max(max(xs) - min(xs), 1e-6), 6),
         "height": round(max(ys) - min(ys), 6),
@@ -1373,7 +1373,7 @@ def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, 
             if boxes and cut_boxes is not None:
                 cut_boxes[element_id] = boxes
         path_data = {
-            "$schema": "oebf://schema/0.1/path",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
             "id": path_id,
             "type": "Path",
             "description": f"Imported path for {entity.is_a()} {getattr(entity, 'Name', '') or ''}".strip(),
@@ -1394,7 +1394,7 @@ def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, 
                 thickness = PLACEHOLDER_THICKNESS
             profile_id = rebuilt.profile_for(entity, thickness, height, shape.get("centred", False))
         elem_data = {
-            "$schema": "oebf://schema/0.1/element",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json",
             "id": element_id,
             "type": "Element",
             "description": archicad.description(entity),
@@ -1446,7 +1446,7 @@ def _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points
     """Write a Slab and its closed boundary Path: `points` is the plan outline, `elevation` that of the top face."""
     path_id = f"path-{slab_id}"
     path_data = {
-        "$schema": "oebf://schema/0.1/path",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
         "id": path_id,
         "type": "Path",
         "description": f"Imported boundary for IfcSlab {getattr(entity, 'Name', '') or ''}".strip(),
@@ -1460,7 +1460,7 @@ def _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points
         "tags": ["imported"],
     }
     slab = {
-        "$schema": "oebf://schema/0.1/slab",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json",
         "id": slab_id,
         "type": "Slab",
         "description": archicad.description(entity, "IfcSlab"),
@@ -1628,7 +1628,7 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
     for lv in levels:
         if _SLUG.match(str(lv["id"])):
             group = {
-                "$schema": "oebf://schema/0.1/group", "id": lv["id"], "type": "Group",
+                "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json", "id": lv["id"], "type": "Group",
                 "description": lv.get("name", lv["id"]), "ifc_type": "IfcBuildingStorey",
                 "name": lv.get("name", lv["id"]), "z_m": lv["elevation"],
             }
@@ -1640,7 +1640,7 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
     for node_id, node in containers.items():
         if not groups.get(node_id):
             continue
-        group = {"$schema": "oebf://schema/0.1/group", "id": node_id, "type": "Group", "description": node["name"],
+        group = {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json", "id": node_id, "type": "Group", "description": node["name"],
                  "ifc_type": node["ifc_type"], "name": node["name"], "z_m": _placement_z(node["entity"]),
                  "provenance": _provenance(node["entity"], source_file or "")}
         (out_dir / "groups" / f"{node_id}.json").write_text(json.dumps(group, indent=2))
@@ -1691,7 +1691,7 @@ def _write_placeholder_profile(out_dir: Path) -> None:
 
     Write it, so the bundle is complete and can be exported again."""
     profile = {
-        "$schema": "oebf://schema/0.1/profile",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
         "id": PLACEHOLDER_PROFILE,
         "type": "Profile",
         "description": "Placeholder for elements imported from IFC; replace with the real build-up",
@@ -1749,7 +1749,7 @@ def _write_materials(out_dir: Path, ifc_model, bundle=None, placeholder_used=Tru
             "id": PLACEHOLDER_MATERIAL, "type": "Material", "name": "Imported (placeholder)", "category": "imported",
             "colour_hex": "#888888", "ifc_material_name": "Imported", "properties": {}, "interactions": {},
         })
-    (out_dir / "materials" / "library.json").write_text(json.dumps({"$schema": "oebf://schema/0.1/materials", "materials": materials}, indent=2))
+    (out_dir / "materials" / "library.json").write_text(json.dumps({"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json", "materials": materials}, indent=2))
 
 
 def _slugify(text: str) -> str:
@@ -1794,7 +1794,7 @@ def _import_spaces(model, storeys, out_dir, used, groups, source_file) -> list:
         if number is not None:
             props["number"] = number
         props.update(ifc_attributes.attributes(entity, space=True))   # ObjectType and type name (#323)
-        doc = {"$schema": "oebf://schema/0.1/space", "id": space_id, "type": "Space", "name": name,
+        doc = {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/space.schema.json", "id": space_id, "type": "Space", "name": name,
                "storey_id": storey_id, "seed": {"x": sx, "y": sy}}
         if entity.Description:
             doc["description"] = entity.Description
@@ -1850,7 +1850,7 @@ def _fresh(oebf_id, used):
 
 def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=None, provenance=None, classifications=None):
     doc = {
-        "$schema": "oebf://schema/0.1/opening", "id": opening_id, "type": "Opening",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json", "id": opening_id, "type": "Opening",
         "description": name or "Opening",
         "host_element_id": wall_id, "path_id": wall["path_id"],
         "path_position": round(placed["position"], 4), "width_m": round(placed["width"], 4),
@@ -1936,14 +1936,14 @@ def _write_slab_opening(out_dir, opening_id, name, slab_id, ring, ifc_type=None,
         ring = ring[::-1]
     path_id = f"path-{opening_id}"[:128]
     path = {
-        "$schema": "oebf://schema/0.1/path", "id": path_id, "type": "Path",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json", "id": path_id, "type": "Path",
         "description": f"Imported outline of {name or opening_id}", "closed": True,
         "segments": [{"type": "line", "start": {"x": a[0], "y": a[1], "z": 0.0}, "end": {"x": b[0], "y": b[1], "z": 0.0}}
                      for a, b in zip(ring, ring[1:] + ring[:1])],
         "tags": ["imported", "opening"],
     }
     doc = {
-        "$schema": "oebf://schema/0.1/opening", "id": opening_id, "type": "Opening",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json", "id": opening_id, "type": "Opening",
         "description": name or "Opening", "host_element_id": slab_id, "boundary_path_id": path_id,
     }
     if ifc_type:
@@ -2140,7 +2140,7 @@ def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols
             symbol_id += f"-{int(round(depth * 1000))}"
         symbols[key] = symbol_id
         sym = {
-            "$schema": "oebf://schema/0.1/symbol", "id": symbol_id, "type": "Symbol",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json", "id": symbol_id, "type": "Symbol",
             "description": f"Imported {kind}, {int(round(width * 1000))} x {int(round(height * 1000))} mm",
             "ifc_type": ifc_class, "parameters": {"width_m": round(width, 4), "depth_m": round(depth, 4), "height_m": round(height, 4)},
             "geometry_definition": "box",
@@ -2151,7 +2151,7 @@ def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols
         (out_dir / "symbols" / f"{symbol_id}.json").write_text(json.dumps(sym, indent=2))
     object_id = _unused_id(_oebf_id(filler), f"object-{_slugify(filler.GlobalId or str(uuid.uuid4()))}", used_ids if used_ids is not None else set(), filler)
     doc = {
-        "$schema": "oebf://schema/0.1/object", "id": object_id, "type": "Object",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json", "id": object_id, "type": "Object",
         "description": filler.Name or ifc_class, "ifc_type": ifc_class,
         "symbol_id": symbols[key], "host_element_id": wall_id, "path_id": wall["path_id"],
         "path_position": round(opening_box["position"] + opening_box["width"] / 2, 4),

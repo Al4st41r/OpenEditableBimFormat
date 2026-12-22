@@ -1,6 +1,6 @@
 /** Enumerations and patterns shared by the detail editor modules (mirror detail.schema.json). */
 
-export const SCHEMA_ID = 'oebf://schema/0.1/detail';
+export const SCHEMA_ID = 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json';
 export const KINDS = ['wall', 'slab', 'beam', 'column', 'roof', 'other'];
 export const PLANES = ['section', 'plan'];
 export const VIEW_DIRECTIONS = ['along_path', 'across_path'];

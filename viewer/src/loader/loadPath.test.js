@@ -56,7 +56,7 @@ describe('parsePath — line segments', () => {
 
   test('real wall path from terraced-house bundle: 5.4 m length', () => {
     const pathData = {
-      '$schema': 'oebf://schema/0.1/path',
+      '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json',
       id: 'path-wall-north-gf',
       type: 'Path',
       closed: false,

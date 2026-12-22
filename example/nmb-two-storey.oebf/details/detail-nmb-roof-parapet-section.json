@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-roof-parapet-section",
   "type": "Detail",
   "description": "Parapet junction, NMB-EW-01 rising above a flat roof, section. NMB Details v1.0 (2023), pp. 76-77. Parapets must not be built from CLT or other timber components. Horizontal cavity barrier at the head, DPC under the coping, waterproofing turned up at least 300 mm.",

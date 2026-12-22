@@ -6,7 +6,7 @@
  * No DOM, so it is unit-testable.
  */
 
-export const SPACE_SCHEMA = 'oebf://schema/0.1/space';
+export const SPACE_SCHEMA = 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/space.schema.json';
 
 const round = (v) => Math.round(v * 1e4) / 1e4;   // a seed to 0.1 mm: no float noise from the raycast in the file
 

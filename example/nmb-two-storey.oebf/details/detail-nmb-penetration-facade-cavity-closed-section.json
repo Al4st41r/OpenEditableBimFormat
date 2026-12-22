@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-facade-cavity-closed-section",
   "type": "Detail",
   "description": "Service penetration through NMB-EW-01 with the cavity closed locally, section. NMB Details v1.0 (2023), pp. 108-109. Cavity barriers rated for 60 minutes (REI 60) around the penetration if fire rated ducts and collars are not installed (343); maximum opening 300 mm; voids between internal lining and the penetration sealed with intumescent gap sealer (312).",

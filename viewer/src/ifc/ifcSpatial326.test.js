@@ -204,7 +204,7 @@ describe('editor validation of a group in a spatial container (#326)', () => {
   const withAssembly = async (parent, extra = {}) => {
     const { adapter, model } = await imported(BRIDGE, 'bridge.ifc');
     adapter.store.set('groups/group-rail.json', JSON.stringify({
-      $schema: 'oebf://schema/0.1/group', id: 'group-rail', type: 'Group', description: 'Rail', ifc_type: 'IfcElementAssembly',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: 'group-rail', type: 'Group', description: 'Rail', ifc_type: 'IfcElementAssembly',
       name: 'Rail', children: [], parent_group_id: parent }));
     for (const [k, v] of Object.entries(extra)) adapter.store.set(k, JSON.stringify(v));
     const groups = [...model.groups, 'group-rail', ...Object.keys(extra).map(k => k.slice(7, -5))];
@@ -219,7 +219,7 @@ describe('editor validation of a group in a spatial container (#326)', () => {
 
   it('accepts a group whose ifc_type is a facility class as a group\'s parent', async () => {
     expect(await withAssembly('road-loose', { 'groups/road-loose.json': {
-      $schema: 'oebf://schema/0.1/group', id: 'road-loose', type: 'Group', description: 'Road', ifc_type: 'IfcRoad', name: 'Road' } })).toEqual([]);
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: 'road-loose', type: 'Group', description: 'Road', ifc_type: 'IfcRoad', name: 'Road' } })).toEqual([]);
   });
 
   it('still rejects an unknown parent', async () => {

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-slab-edge-west-ff",
   "type": "Junction",
   "description": "West facade at the first floor edge: FF wall over GF wall",

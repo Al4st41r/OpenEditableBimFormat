@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/opening",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
   "id": "opening-door-south-gf",
   "type": "Opening",
   "description": "Entrance door, south wall, ground floor, centre x = 7.5 m, level threshold through the upstand",

@@ -28,7 +28,7 @@ def path_of(poly, path_id="path-slab"):
     segs = [{"type": "line", "start": {"x": p["x"], "y": p["y"], "z": 0.0},
              "end": {"x": poly[(i + 1) % len(poly)]["x"], "y": poly[(i + 1) % len(poly)]["y"], "z": 0.0}}
             for i, p in enumerate(poly)]
-    return {"$schema": "oebf://schema/0.1/path", "id": path_id, "type": "Path", "description": "Slab outline",
+    return {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json", "id": path_id, "type": "Path", "description": "Slab outline",
             "closed": True, "segments": segs}
 
 
@@ -37,7 +37,7 @@ JOIST = {"type": "region", "layer": 3, "name": "Joist", "material_id": "mat-timb
 
 
 def profile(alignment="top-face", regions=(JOIST,)):
-    return {"$schema": "oebf://schema/0.1/profile", "id": "profile-floor", "type": "Profile", "description": "Floor",
+    return {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json", "id": "profile-floor", "type": "Profile", "description": "Floor",
             "profile_type": "slab", "alignment": alignment, "width": 0.6, "origin": {"x": 0.0, "y": 0.0},
             "assembly": [
                 {"layer": 1, "name": "Deck", "material_id": "mat-deck", "thickness": 0.05, "function": "finish"},
@@ -154,7 +154,7 @@ def _bundle(tmp_path, prof, slab_extra=None, poly=None):
     (b / "paths" / "path-slab.json").write_text(json.dumps(path_of(poly or rect(2, 1))))
     if prof is not None:
         (b / "profiles" / "profile-floor.json").write_text(json.dumps(prof))
-    s = {"$schema": "oebf://schema/0.1/slab", "id": "slab-floor", "type": "Slab", "description": "Floor",
+    s = {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json", "id": "slab-floor", "type": "Slab", "description": "Floor",
          "ifc_type": "IfcSlab", "boundary_path_id": "path-slab", "thickness_m": 0.15, "elevation_m": 3.0,
          "material_id": "mat-concrete", **(slab_extra or {})}
     (b / "slabs" / "slab-floor.json").write_text(json.dumps(s))

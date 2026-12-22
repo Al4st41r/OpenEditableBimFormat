@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-balcony-connection-section-3-ff",
   "type": "Junction",
   "description": "Balcony connection at the grid line 3 CLT wall, section. Accepted check warning (#293): the detail is drawn for the facade (NMB-EW-01) and the floor slab; a junction joins elements, not slabs, so the grid line 3 CLT wall stands in to locate the connection, and its IW-01-A build-up is not in the drawing.",

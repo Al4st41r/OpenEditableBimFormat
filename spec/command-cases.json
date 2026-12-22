@@ -24,7 +24,7 @@
         ],
         "files": {
           "openings/opening-w01.json": {
-            "$schema": "oebf://schema/0.1/opening",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
             "id": "opening-w01",
             "type": "Opening",
             "description": "Living room window",
@@ -66,7 +66,7 @@
         ],
         "files": {
           "openings/opening-w01.json": {
-            "$schema": "oebf://schema/0.1/opening",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
             "id": "opening-w01",
             "type": "Opening",
             "host_element_id": "element-wall-south-gf",
@@ -105,7 +105,7 @@
         ],
         "files": {
           "openings/opening-w01.json": {
-            "$schema": "oebf://schema/0.1/opening",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
             "id": "opening-w01",
             "type": "Opening",
             "host_element_id": "element-wall-south-gf",
@@ -158,7 +158,7 @@
         ],
         "files": {
           "openings/opening-d02.json": {
-            "$schema": "oebf://schema/0.1/opening",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
             "id": "opening-d02",
             "type": "Opening",
             "description": "Back door opening",
@@ -171,7 +171,7 @@
             "ifc_type": "IfcOpeningElement"
           },
           "objects/object-door-d02.json": {
-            "$schema": "oebf://schema/0.1/object",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
             "id": "object-door-d02",
             "type": "Object",
             "description": "Back door",
@@ -219,7 +219,7 @@
         ],
         "files": {
           "objects/object-tie-north.json": {
-            "$schema": "oebf://schema/0.1/object",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
             "id": "object-tie-north",
             "type": "Object",
             "ifc_type": "IfcMechanicalFastener",
@@ -434,7 +434,7 @@
       "name": "a point on a curved wall is measured along the arc",
       "setup": {
         "paths/path-wall-bay.json": {
-          "$schema": "oebf://schema/0.1/path",
+          "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
           "id": "path-wall-bay",
           "type": "Path",
           "description": "Semicircular bay, radius 1.5 m, south of the front wall",
@@ -489,7 +489,7 @@
         ],
         "files": {
           "openings/opening-bay.json": {
-            "$schema": "oebf://schema/0.1/opening",
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
             "id": "opening-bay",
             "type": "Opening",
             "host_element_id": "element-wall-bay",

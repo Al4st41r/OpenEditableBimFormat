@@ -3,7 +3,7 @@ import { DETAIL_FIELDS, applyJunctionFields, validateJunctionFields } from './ju
 import { deepFreeze } from './testUtils.js';
 
 const LOC = { grid_id: 'grid-structural', axes: ['2', 'B'], level_id: 'storey-gf' };
-const J = () => ({ $schema: 'oebf://schema/0.1/junction', id: 'j1', type: 'Junction', elements: ['a', 'b'], rule: 'butt', priority: ['b'], trim_planes: [{ element_id: 'a' }] });
+const J = () => ({ $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json', id: 'j1', type: 'Junction', elements: ['a', 'b'], rule: 'butt', priority: ['b'], trim_planes: [{ element_id: 'a' }] });
 
 describe('applyJunctionFields', () => {
   test('sets the detail fields and leaves every other field alone', () => {

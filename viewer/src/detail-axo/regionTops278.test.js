@@ -40,7 +40,7 @@ function corner({ region, plane = 'plan', tops = {}, profileHeight, post } = {})
   const ids = [NORTH, EAST];
   if (post) {
     const path = {
-      $schema: 'oebf://schema/0.1/path', id: 'path-post', type: 'Path', closed: false,
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json', id: 'path-post', type: 'Path', closed: false,
       segments: [{ type: 'line', start: { x: post.x, y: post.y, z: 0 }, end: { x: post.x, y: post.y, z: 3 } }],
     };
     const element = { ...ex(`elements/${EAST}.json`), id: POSTEL, path_id: 'path-post' };

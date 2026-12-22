@@ -13,7 +13,7 @@ instances it produces.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/path",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
   "id": "path-front-boundary",
   "type": "Path",
   "description": "Front boundary line — runs west to east, 1.2 m south of south wall",
@@ -32,7 +32,7 @@ instances it produces.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/symbol",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json",
   "id": "symbol-fence-post",
   "type": "Symbol",
   "description": "Timber fence post — 75 × 75 mm section, 1.2 m high",
@@ -53,7 +53,7 @@ instances it produces.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/array",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/array.schema.json",
   "id": "array-front-fence-posts",
   "type": "Array",
   "description": "Timber fence posts at 1.8 m centres along the front boundary",

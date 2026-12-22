@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/object",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
   "id": "object-wall-ties-south-gf",
   "type": "Object",
   "description": "Cavity wall ties, south wall: 900 mm along, 450 mm up",

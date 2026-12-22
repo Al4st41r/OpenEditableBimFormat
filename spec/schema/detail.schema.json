@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "oebf://schema/0.1/detail",
+  "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "title": "OEBF Detail",
   "description": "A reusable junction detail. Junctions reference it by detail_id and place it with a location (grid axes plus level). Detail space is a 2D drawing plane: x across the primary member, y up (section) or along the second axis (plan).",
   "type": "object",

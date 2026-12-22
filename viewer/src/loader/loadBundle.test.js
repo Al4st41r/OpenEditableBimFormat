@@ -171,7 +171,7 @@ describe('loadBundle — slabs', () => {
     ],
   };
   const SLAB = {
-    $schema: 'oebf://schema/0.1/slab',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json',
     id: 'slab-test',
     type: 'Slab',
     description: 'Test slab',

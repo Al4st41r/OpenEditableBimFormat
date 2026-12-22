@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-facade-fire-duct-section",
   "type": "Detail",
   "description": "Service penetration through NMB-EW-01 with a fire rated duct, section. NMB Details v1.0 (2023), pp. 106-107. Fire rated duct (316) constructed from, or encapsulated with, fire rated ductwork insulation; opening in the light steel frame framed using sheathing board.",

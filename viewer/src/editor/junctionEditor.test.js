@@ -203,7 +203,7 @@ describe('JunctionEditor adapter write', () => {
     expect(dataArg.id).toBe('junction-xyz');
     expect(dataArg.type).toBe('Junction');
     expect(dataArg.elements).toEqual(['el-1', 'el-2']);
-    expect(dataArg['$schema']).toBe('oebf://schema/0.1/junction');
+    expect(dataArg['$schema']).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json');
   });
 
   test('writeEntity not called when adapter is null', async () => {
@@ -262,7 +262,7 @@ describe('JunctionEditor: positions and detail links', () => {
   test('Apply keeps every other field of an existing junction (detail link, location, priority, trim planes)', async () => {
     writeEntityMock.mockClear();
     const existing = {
-      $schema: 'oebf://schema/0.1/junction', id: 'j-1', type: 'Junction', description: 'NE corner',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json', id: 'j-1', type: 'Junction', description: 'NE corner',
       elements: ['a', 'b'], rule: 'butt', priority: ['b'],
       detail_id: 'detail-x', location: { grid_id: 'g', axes: ['2', 'B'], level_id: 'storey-gf' }, detail_overrides: { w_m: 0.075 }, detail_mirrored: true,
       trim_planes: [{ element_id: 'a', at_end: 'end', plane_normal: { x: 1, y: 0, z: 0 }, plane_origin: { x: 0, y: 0, z: 0 } }],

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/opening",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
   "id": "opening-window-north-gf",
   "type": "Opening",
   "description": "Window, north wall, ground floor, centre x = 4.5 m, head at 2.6 m",

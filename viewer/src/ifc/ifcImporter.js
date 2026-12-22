@@ -358,7 +358,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       const pts = outline.points.map(p => [p[0], p[1], 0]);
       await _writePath(adapter, pathId, name, pts.map((a, i) => ({ type: 'line', start: a, end: pts[(i + 1) % pts.length] })), true);
       await adapter.writeJson(`slabs/${elemId}.json`, {
-        $schema:          'oebf://schema/0.1/slab',
+        $schema:          'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json',
         id:               elemId,
         type:             'Slab',
         description:      name,
@@ -411,7 +411,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     if (segments) await _writePath(adapter, pathId, name, segments, loop);
     else await _writePath(adapter, pathId, name, null, false, _extractPathSegment(entities, repRef));
     await adapter.writeJson(`elements/${elemId}.json`, {
-      $schema:        'oebf://schema/0.1/element',
+      $schema:        'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json',
       id:             elemId,
       type:           'Element',
       description:    name,
@@ -555,7 +555,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     let g = null;
     try { g = await adapter.readJson(`groups/${DEFAULT_STOREY}.json`); } catch { /* free */ }
     if (!g) await adapter.writeJson(`groups/${DEFAULT_STOREY}.json`, {
-      $schema: 'oebf://schema/0.1/group', id: DEFAULT_STOREY, type: 'Group', description: 'Imported', ifc_type: 'IfcBuildingStorey', name: 'Imported', z_m: 0,
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: DEFAULT_STOREY, type: 'Group', description: 'Imported', ifc_type: 'IfcBuildingStorey', name: 'Imported', z_m: 0,
     });
     const at = storeyList.findIndex(s => s.z_m > 0);
     storeyList.splice(at < 0 ? storeyList.length : at, 0, { id: DEFAULT_STOREY, name: 'Imported', z_m: 0 });
@@ -567,7 +567,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     containerIds.push(n.id);
     if (await _exists(adapter, `groups/${n.id}.json`)) continue;   // the same node, kept from an earlier import (#327)
     await adapter.writeJson(`groups/${n.id}.json`, {
-      $schema: 'oebf://schema/0.1/group', id: n.id, type: 'Group', description: n.name, ifc_type: n.ifc_type, name: n.name, z_m: n.z_m,
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: n.id, type: 'Group', description: n.name, ifc_type: n.ifc_type, name: n.name, z_m: n.z_m,
       provenance: _provenance(sourceFile, n.entity),
     });
   }
@@ -769,7 +769,7 @@ async function _importAssemblies(adapter, assemblies, ctx) {
     const predefined = _predefinedType(e);
     const parent = storeyIdOf(e);
     await adapter.writeJson(`groups/${id}.json`, {
-      $schema: 'oebf://schema/0.1/group', id, type: 'Group',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id, type: 'Group',
       description: name ?? ifcCase(e.type),
       ifc_type: ifcCase(e.type),
       ...(name ? { name } : {}),
@@ -845,7 +845,7 @@ async function _importGroups(entities, adapter, { idFor, report, sourceFile, cla
     const predefined = raw?.type === 'enum' && raw.value !== 'NOTDEFINED' && raw.value !== 'USERDEFINED' ? raw.value : null;
     const longName = cls.longName == null ? null : _text(e.attrs[cls.longName]);
     await adapter.writeJson(`groups/${id}.json`, {
-      $schema: 'oebf://schema/0.1/group', id, type: 'Group',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id, type: 'Group',
       description: name ?? cls.name,
       ifc_type: cls.name,
       ...(name ? { name } : {}),
@@ -938,7 +938,7 @@ async function _importFreeObject(reader, adapter, e, symbols, symbolIds, ctx) {
     if (taken.has(symbolId) && predefined) symbolId += `-${_slugify(predefined)}`;
     for (let n = 2, base = symbolId; taken.has(symbolId); n++) symbolId = `${base}-${n}`;
     symbolId = await _writeSymbol(adapter, symbolId, taken, {
-      $schema: 'oebf://schema/0.1/symbol', type: 'Symbol',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json', type: 'Symbol',
       description: `Imported ${kind.replace(/-/g, ' ')}, ${w} x ${d} x ${h} mm`,
       ifc_type: ifcClass,
       parameters: { width_m: _r4(width), depth_m: _r4(depth), height_m: _r4(height) },
@@ -952,7 +952,7 @@ async function _importFreeObject(reader, adapter, e, symbols, symbolIds, ctx) {
   const parent = ctx.storeyIdOf(e);
   ctx.hold?.(parent, objectId);
   await adapter.writeJson(`objects/${objectId}.json`, {
-    $schema: 'oebf://schema/0.1/object', id: objectId, type: 'Object',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: objectId, type: 'Object',
     description: name, ifc_type: ifcClass,
     symbol_id: symbols.get(key), position, rotation_deg: turn,
     parameter_overrides: {},
@@ -986,7 +986,7 @@ async function _importMeshObject(reader, adapter, e, body, ctx) {
     for (let n = 2; taken.has(symbolId); n++) symbolId = `symbol-mesh-${kind}-${n}`;
     const mm = (v) => Math.round(v * 1000);
     symbolId = await _writeSymbol(adapter, symbolId, taken, {
-      $schema: 'oebf://schema/0.1/symbol', type: 'Symbol',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json', type: 'Symbol',
       description: `Imported ${kind.replace(/-/g, ' ')} mesh, ${mm(geom.width)} x ${mm(geom.depth)} x ${mm(geom.height)} mm, ${mesh.triangles.length} triangles`,
       ifc_type: ifcClass,
       parameters: { width_m: _r4(geom.width), depth_m: _r4(geom.depth), height_m: _r4(geom.height) },
@@ -1001,7 +1001,7 @@ async function _importMeshObject(reader, adapter, e, body, ctx) {
   const parent = ctx.storeyIdOf(e);
   ctx.hold?.(parent, objectId);
   await adapter.writeJson(`objects/${objectId}.json`, {
-    $schema: 'oebf://schema/0.1/object', id: objectId, type: 'Object',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: objectId, type: 'Object',
     description: name, ifc_type: ifcClass,
     symbol_id: ctx.meshSymbols.get(key), position: geom.position, rotation_deg: turn,
     parameter_overrides: {},
@@ -1064,7 +1064,7 @@ async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, use
     }
     if (number !== null) props.number = number;
     Object.assign(props, sourceFile.attributes?.of(e));   // ObjectType and type name (#323); Description is description
-    const doc = { $schema: 'oebf://schema/0.1/space', id, type: 'Space', name, storey_id: storeyId, seed: { x: sx, y: sy } };
+    const doc = { $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/space.schema.json', id, type: 'Space', name, storey_id: storeyId, seed: { x: sx, y: sy } };
     if (typeof e.attrs[3] === 'string' && e.attrs[3]) doc.description = e.attrs[3];
     if (Object.keys(props).length) doc.properties = props;
     doc.provenance = _provenance(sourceFile, e);
@@ -1185,7 +1185,7 @@ async function _writeStoreys(adapter, storeys, levels = [], classes = null, mode
       let g = null;
       try { g = await adapter.readJson(`groups/${lv.id}.json`); } catch { /* free */ }
       if (!g) await adapter.writeJson(`groups/${lv.id}.json`, {
-        $schema: 'oebf://schema/0.1/group', id: lv.id, type: 'Group', description: s.name, ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m,
+        $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: lv.id, type: 'Group', description: s.name, ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m,
         ...classificationsDoc(classes, s.entity),
       });
       taken.add(lv.id);
@@ -1208,7 +1208,7 @@ async function _writeStoreys(adapter, storeys, levels = [], classes = null, mode
         try { g = await adapter.readJson(`groups/${id}.json`); } catch { /* free */ }
         if (!g) {
           await adapter.writeJson(`groups/${id}.json`, {
-            $schema: 'oebf://schema/0.1/group', id, type: 'Group', description: s.name, ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m,
+            $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id, type: 'Group', description: s.name, ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m,
             ...classificationsDoc(classes, s.entity),
           });
           break;
@@ -1246,7 +1246,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
   }
   const write = async (id, name, wall, placed, ifcType, product) => {
     const doc = {
-      $schema: 'oebf://schema/0.1/opening', id, type: 'Opening', description: name || 'Opening',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id, type: 'Opening', description: name || 'Opening',
       host_element_id: wall.elemId, path_id: wall.pathId,
       path_position: _r4(placed.position), width_m: _r4(placed.width), height_m: _r4(placed.height), sill_height_m: _r4(Math.max(placed.sill, 0)),
     };
@@ -1414,11 +1414,11 @@ async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, prove
   // never a path of the bundle's (#327)
   const pathId = usedIds ? await _freePathId(adapter, `path-${id}`.slice(0, 120), usedIds) : `path-${id}`.slice(0, 128);
   await adapter.writeJson(`paths/${pathId}.json`, {
-    $schema: 'oebf://schema/0.1/path', id: pathId, type: 'Path', description: `Imported outline of ${name || id}`, closed: true,
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json', id: pathId, type: 'Path', description: `Imported outline of ${name || id}`, closed: true,
     segments: ring.map((a, i) => ({ type: 'line', start: _pt(a), end: _pt(ring[(i + 1) % ring.length]) })),
     tags: ['imported', 'opening'],
   });
-  const doc = { $schema: 'oebf://schema/0.1/opening', id, type: 'Opening', description: name || 'Opening', host_element_id: slabId, boundary_path_id: pathId };
+  const doc = { $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id, type: 'Opening', description: name || 'Opening', host_element_id: slabId, boundary_path_id: pathId };
   if (ifcType) doc.ifc_type = ifcType;
   if (provenance) doc.provenance = provenance;
   Object.assign(doc, classified);
@@ -1450,7 +1450,7 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
     let symbolId = `symbol-imported-${kind}-${mm(width)}x${mm(height)}`;
     if ([...symbols.values()].includes(symbolId)) symbolId += `-${mm(depth)}`;
     symbolId = await _writeSymbol(adapter, symbolId, new Set(symbols.values()), {
-      $schema: 'oebf://schema/0.1/symbol', type: 'Symbol',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json', type: 'Symbol',
       description: `Imported ${kind}, ${mm(width)} x ${mm(height)} mm`,
       ifc_type: ifcClass, parameters: { width_m: _r4(width), depth_m: _r4(depth), height_m: _r4(height) },
       geometry_definition: 'box',
@@ -1463,7 +1463,7 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
   const parent = ctx.storeyIdOf ? ctx.storeyIdOf(filler, wall.storeyId) : (wall.storeyId || '');
   ctx.hold?.(parent, objectId);
   await adapter.writeJson(`objects/${objectId}.json`, {
-    $schema: 'oebf://schema/0.1/object', id: objectId, type: 'Object',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: objectId, type: 'Object',
     description: name, ifc_type: ifcClass,
     symbol_id: symbols.get(key), host_element_id: wall.elemId, path_id: wall.pathId,
     path_position: _r4(box.position + box.width / 2),
@@ -1566,7 +1566,7 @@ function _elementShape(reader, product, warnings, label, meshOk = true) {
 /** Write a path of segments ({type, start, end, mid?}, [x, y, z]), or of one ready-made segment `raw`. */
 async function _writePath(adapter, pathId, name, segments, closed = false, raw = null) {
   await adapter.writeJson(`paths/${pathId}.json`, {
-    $schema:     'oebf://schema/0.1/path',
+    $schema:     'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json',
     id:          pathId,
     type:        'Path',
     description: `Imported ${closed ? 'boundary' : 'path'} for ${name}`,
@@ -1621,7 +1621,7 @@ class Profiles {
     const id = await this._free(`profile-imported-${_slugify(lp.name) || _slugify(lp.layers[0].material_name) || 'layers'}`);
     this.bySignature.set(sig, id);
     const doc = {
-      $schema: 'oebf://schema/0.1/profile', id, type: 'Profile',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json', id, type: 'Profile',
       description: `Rebuilt from the IFC material layer set${lp.name ? ` '${lp.name}'` : ''}`,
       svg_file: `profiles/${id}.svg`, width, origin: { x: originX, y: 0 }, alignment: 'center',
       assembly: lp.layers.map((l, i) => ({
@@ -1661,7 +1661,7 @@ class Profiles {
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const one = shape.regions.length === 1;
     const doc = {
-      $schema: 'oebf://schema/0.1/profile', id, type: 'Profile',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json', id, type: 'Profile',
       description: 'Rebuilt from the IFC section' + (shape.note ? ` (${shape.note})` : ''),
       svg_file: `profiles/${id}.svg`, width: _r6(Math.max(x1 - x0, 1e-6)), height: _r6(y1 - y0),
       origin: { x: 0, y: 0 }, alignment: 'center',
@@ -1684,7 +1684,7 @@ class Profiles {
     if (!exists) {
       addMaterial(PLACEHOLDER_MATERIAL, 'Imported (placeholder)');
       await this._write(PLACEHOLDER_PROFILE, {
-        $schema: 'oebf://schema/0.1/profile', id: PLACEHOLDER_PROFILE, type: 'Profile',
+        $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json', id: PLACEHOLDER_PROFILE, type: 'Profile',
         description: 'Placeholder for elements imported from IFC; replace with the real build-up',
         svg_file: `profiles/${PLACEHOLDER_PROFILE}.svg`, width: 0.2, origin: { x: 0.1, y: 0 }, alignment: 'center',
         assembly: [{ layer: 1, name: 'Imported', material_id: PLACEHOLDER_MATERIAL, thickness: 0.2, function: 'structure' }],

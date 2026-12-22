@@ -35,10 +35,13 @@ def check_version(bundle_path: Path) -> None:
 
 Entity files declare their schema version via the `$schema` field:
 ```
-"$schema": "oebf://schema/0.1/element"
+"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json"
 ```
 
-The URI pattern is: `oebf://schema/{version}/{entity-type}`
+The URI pattern is: `https://al4st41r.github.io/OpenEditableBimFormat/schema/{version}/{entity-type}.schema.json`
+
+Bundles written earlier use `oebf://schema/{version}/{entity-type}`. Both forms are
+valid, so a change of form alone needs no migration.
 
 Migration scripts update both `format_version` in `manifest.json` and the `$schema`
 field in every entity file to reflect the new version.

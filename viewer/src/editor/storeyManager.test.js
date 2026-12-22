@@ -74,7 +74,7 @@ describe('StoreyManager storey group file', () => {
     await manager._writeStorey('storey-first');
     const [, path, data] = writeEntity.mock.calls.at(-1);
     expect(path).toBe('groups/storey-first.json');
-    expect(data).toMatchObject({ '$schema': 'oebf://schema/0.1/group', id: 'storey-first', type: 'Group', ifc_type: 'IfcBuildingStorey', name: 'First', z_m: 3 });
+    expect(data).toMatchObject({ '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: 'storey-first', type: 'Group', ifc_type: 'IfcBuildingStorey', name: 'First', z_m: 3 });
     expect(typeof data.description).toBe('string');
   });
 });

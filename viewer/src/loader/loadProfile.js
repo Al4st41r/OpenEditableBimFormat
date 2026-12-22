@@ -62,7 +62,7 @@ export function libraryProfileToBundle(lib, { mapMaterial = (id) => id } = {}) {
   const width = round6(layers.reduce((sum, l) => sum + (l.thickness_m ?? 0), 0));
   const originX = lib.origin_x > 0 ? lib.origin_x : round6(width / 2);
   return {
-    '$schema':    'oebf://schema/0.1/profile',
+    '$schema':    'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json',
     id:           lib.id,
     type:         'Profile',
     description:  lib.description ?? lib.id,

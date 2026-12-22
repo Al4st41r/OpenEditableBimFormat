@@ -84,7 +84,7 @@ def _add_path(b: Path, c: dict) -> str:
     pts = [{"x": p[0], "y": p[1], "z": p[2] if len(p) == 3 else 0.0} for p in c["points"]]
     pairs = list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if c.get("closed") else [])
     _write(target, {
-        "$schema": "oebf://schema/0.1/path", "id": c["id"], "type": "Path",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json", "id": c["id"], "type": "Path",
         **({"description": c["description"]} if "description" in c else {}),
         "closed": bool(c.get("closed", False)),
         "segments": [{"type": "line", "start": a, "end": e} for a, e in pairs],
@@ -136,7 +136,7 @@ def _add_element(b: Path, c: dict) -> str:
         raise CommandError("the model has no storey; give parent_group_id")
     children, save_parent = _parent_children(b, model, parent)
     _write(b / "elements" / f"{c['id']}.json", {
-        "$schema": "oebf://schema/0.1/element", "id": c["id"], "type": "Element", "description": c["description"],
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json", "id": c["id"], "type": "Element", "description": c["description"],
         "ifc_type": c.get("ifc_type", "IfcWall"), "path_id": c["path_id"], "profile_id": c["profile_id"],
         "sweep_mode": "perpendicular", "cap_start": "junction", "cap_end": "junction",
         "start_offset": 0.0, "end_offset": 0.0, "parent_group_id": parent,
@@ -355,7 +355,7 @@ def _add_opening(b: Path, c: dict) -> str:
         how = "by path_position"
     pos = round(pos, 6) + 0.0
     _write(b / "openings" / f"{c['id']}.json", {
-        "$schema": "oebf://schema/0.1/opening", "id": c["id"], "type": "Opening",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json", "id": c["id"], "type": "Opening",
         **({"description": c["description"]} if "description" in c else {}),
         "host_element_id": host["id"], "path_id": path["id"], "path_position": pos,
         "width_m": w, "height_m": c["height_m"], "sill_height_m": c.get("sill_height_m", 0.0),
@@ -405,7 +405,7 @@ def _add_object(b: Path, c: dict) -> str:
         raise CommandError("the model has no storey; give parent_group_id")
     children, save_parent = _parent_children(b, model, parent)
     _write(b / "objects" / f"{c['id']}.json", {
-        "$schema": "oebf://schema/0.1/object", "id": c["id"], "type": "Object",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json", "id": c["id"], "type": "Object",
         **({"description": c["description"]} if "description" in c else {}),
         "ifc_type": c.get("ifc_type") or symbol.get("ifc_type") or "IfcBuildingElementProxy",
         "symbol_id": c["symbol_id"], "host_element_id": host["id"], "path_id": path["id"], "path_position": centre,

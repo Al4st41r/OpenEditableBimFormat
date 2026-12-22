@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-rf-01",
   "type": "Profile",
   "description": "NMB-RF-01 flat roof, fall 1:40 to 1:5.5: lightweight timber structure, BROOF(t4)",

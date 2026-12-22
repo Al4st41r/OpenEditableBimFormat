@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/grid",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/grid.schema.json",
   "id": "grid-secondary",
   "type": "Grid",
   "description": "Secondary grid: the structural lines plus mid-bay lines (1-2, 2-3, 3-4) and mid-depth lines (A-M at 1.5 m, A-B at 3 m, M-B at 4.5 m), so details can be placed away from the corners",

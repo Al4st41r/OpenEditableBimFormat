@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/symbol",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json",
   "id": "symbol-door-single",
   "type": "Symbol",
   "description": "Single external door leaf and frame — 900 mm wide, 2.1 m high",

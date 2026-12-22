@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-roof-svp-riser",
   "type": "Junction",
   "description": "Soil vent pipe through the roof in the riser. Accepted check warning (#293): the pipe is a roof penetration, and the roof is a slab, which a junction cannot join; the riser shaft walls (NMB-IW-05-A) locate it. The NMB drawing's wall is a partition (NMB-IP-03-A) that this model does not have.",

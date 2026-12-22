@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/path",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
   "id": "path-front-boundary",
   "type": "Path",
   "description": "Front boundary line — runs west to east, 1.2 m south of south wall",

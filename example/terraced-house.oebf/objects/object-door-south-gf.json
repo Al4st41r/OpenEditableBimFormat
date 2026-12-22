@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/object",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
   "id": "object-door-south-gf",
   "type": "Object",
   "description": "Front door \u2014 south wall, ground floor",

@@ -111,7 +111,7 @@ def test_reference_examples_validate():
             except json.JSONDecodeError:
                 continue
             sid = d.get("$schema", "") if isinstance(d, dict) else ""
-            if not sid.startswith("oebf://schema/"):
+            if not sid.startswith("https://al4st41r.github.io/OpenEditableBimFormat/schema/"):
                 continue
             assert sid in SCHEMAS, f"{f.name} uses unknown schema {sid}"
             try:

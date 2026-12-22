@@ -12,6 +12,7 @@ Severity and hint come from validation-codes.json (a copy of spec/validation-cod
 """
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +31,22 @@ KIND_BY_IFC = {
     "IfcWall": "wall", "IfcWallStandardCase": "wall", "IfcSlab": "slab",
     "IfcBeam": "beam", "IfcColumn": "column", "IfcRoof": "roof",
 }
+
+
+# The base every schema id starts with. Bundles written before it use oebf://schema/0.1/<name>.
+SCHEMA_BASE = "https://al4st41r.github.io/OpenEditableBimFormat/schema/"
+_LEGACY_ID = re.compile(r"oebf://schema/([^/]+)/([^/]+)")
+
+
+def schema_id(value):
+    """A schema id in its https form. A legacy oebf://schema/<version>/<name> id is converted; anything else
+    is returned unchanged."""
+    m = _LEGACY_ID.fullmatch(value) if isinstance(value, str) else None
+    return f"{SCHEMA_BASE}{m[1]}/{m[2]}.schema.json" if m else value
+
+
+def _default_id(name: str) -> str:
+    return f"{SCHEMA_BASE}0.1/{name}.schema.json"
 
 
 def _load_catalogue() -> dict:
@@ -184,23 +201,23 @@ def validate_bundle(bundle_dir) -> list:
     if schema_dir.is_dir():
         for f in schema_dir.glob("*.schema.json"):
             s = _load(f)
-            schemas[s.get("$id")] = s
+            schemas[schema_id(s.get("$id"))] = s
     if not schemas:
         add("schemas-missing", "schema/", "the bundle has no schema/ folder, so files cannot be checked against their schemas")
 
-    def check_schema(rel, doc, schema_id):
-        schema = schemas.get(schema_id)
+    def check_schema(rel, doc, sid):
+        schema = schemas.get(schema_id(sid))
         if schema is None:
             if schemas:
-                add("schema-unknown", rel, f'no schema "{schema_id}" in this bundle', "/$schema")
+                add("schema-unknown", rel, f'no schema "{sid}" in this bundle', "/$schema")
             return
         cls = jsonschema.validators.validator_for(schema)
         for err in list(cls(schema).iter_errors(doc))[:5]:
             where = "/".join(str(p) for p in err.absolute_path) or "(root)"
             add("schema", rel, f"{where}: {err.message}", _pointer(*err.absolute_path))
 
-    if "manifest.json" in docs and "oebf://schema/0.1/manifest" in schemas:
-        check_schema("manifest.json", docs["manifest.json"], "oebf://schema/0.1/manifest")
+    if "manifest.json" in docs and _default_id("manifest") in schemas:
+        check_schema("manifest.json", docs["manifest.json"], _default_id("manifest"))
 
     # ── entities ──
     entities: dict[str, dict] = {folder: {} for folder in ENTITY_FOLDERS}
@@ -217,8 +234,8 @@ def validate_bundle(bundle_dir) -> list:
                 add("json-invalid", rel, str(exc))
                 continue
             sid = doc.get("$schema") if isinstance(doc, dict) else None
-            if not (isinstance(sid, str) and sid.startswith("oebf://")):
-                add("schema-field", rel, 'missing "$schema" (expected an oebf:// schema id)', "/$schema")
+            if not str(schema_id(sid)).startswith(SCHEMA_BASE):
+                add("schema-field", rel, 'missing "$schema" (expected an OEBF schema id)', "/$schema")
             else:
                 check_schema(rel, doc, sid)
             if doc.get("id") != f.stem:
@@ -230,7 +247,8 @@ def validate_bundle(bundle_dir) -> list:
     materials = {}
     try:
         lib = _load(bundle / "materials" / "library.json")
-        check_schema("materials/library.json", lib, "oebf://schema/0.1/materials") if "oebf://schema/0.1/materials" in schemas else None
+        if _default_id("materials") in schemas:
+            check_schema("materials/library.json", lib, _default_id("materials"))
         materials = {m["id"]: m for m in lib.get("materials", [])}
     except FileNotFoundError:
         add("missing-file", "materials/library.json", "materials library is missing")
@@ -246,7 +264,7 @@ def validate_bundle(bundle_dir) -> list:
         add("json-invalid", "ifc/mapping.json", str(exc))
         mapping = None
     if isinstance(mapping, dict):
-        check_schema("ifc/mapping.json", mapping, "oebf://schema/0.1/ifc-mapping")
+        check_schema("ifc/mapping.json", mapping, _default_id("ifc-mapping"))
         for mid in sorted(mapping.get("materials", {})):
             if materials and mid not in materials:
                 add("material-missing", "ifc/mapping.json", f'mapped material "{mid}" is not in the materials library', _pointer("materials", mid))

@@ -96,7 +96,7 @@ def test_export_slab_creates_ifc_slab(minimal_oebf_bundle, tmp_path):
     (minimal_oebf_bundle / "model.json").write_text(json.dumps(model_data))
 
     slab_path = {
-        "$schema": "oebf://schema/0.1/path", "id": "path-slab-test",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json", "id": "path-slab-test",
         "type": "Path", "closed": True,
         "segments": [
             {"type": "line", "start": {"x": 0, "y": 0, "z": 0}, "end": {"x": 5, "y": 0, "z": 0}},
@@ -106,7 +106,7 @@ def test_export_slab_creates_ifc_slab(minimal_oebf_bundle, tmp_path):
         ],
     }
     slab_entity = {
-        "$schema": "oebf://schema/0.1/slab", "id": "slab-test", "type": "Slab",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json", "id": "slab-test", "type": "Slab",
         "description": "Test slab", "ifc_type": "IfcSlab",
         "boundary_path_id": "path-slab-test", "thickness_m": 0.15,
         "material_id": "mat-concrete-block", "elevation_m": 0.0,
@@ -129,7 +129,7 @@ def test_export_slab_has_body_representation(minimal_oebf_bundle, tmp_path):
     model_data["slabs"] = ["slab-test"]
     (minimal_oebf_bundle / "model.json").write_text(json.dumps(model_data))
     slab_path = {
-        "$schema": "oebf://schema/0.1/path", "id": "path-slab-test",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json", "id": "path-slab-test",
         "type": "Path", "closed": True,
         "segments": [
             {"type": "line", "start": {"x": 0, "y": 0, "z": 0}, "end": {"x": 5, "y": 0, "z": 0}},
@@ -139,7 +139,7 @@ def test_export_slab_has_body_representation(minimal_oebf_bundle, tmp_path):
         ],
     }
     slab_entity = {
-        "$schema": "oebf://schema/0.1/slab", "id": "slab-test", "type": "Slab",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json", "id": "slab-test", "type": "Slab",
         "description": "Test slab", "ifc_type": "IfcSlab",
         "boundary_path_id": "path-slab-test", "thickness_m": 0.15,
         "material_id": "mat-concrete-block", "elevation_m": 0.0,
@@ -293,7 +293,7 @@ def test_a_wallstandardcase_takes_another_class_s_common_set_as_pset_wallcommon(
 
 def test_the_mapping_can_change_the_class_and_a_material_name(tmp_path):
     ifc = _export(tmp_path, mapping={
-        "$schema": "oebf://schema/0.1/ifc-mapping", "type": "IfcMapping",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/ifc-mapping.schema.json", "type": "IfcMapping",
         "classes": {"IfcWall": "IfcWallStandardCase"},
         "materials": {"mat-brick-common": "Facing brick"},
     })

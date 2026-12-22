@@ -100,7 +100,7 @@ describe.each(SHARED.cases)('$file', (c) => {
     expect(order).toEqual(['1aZone0000000000000000', '1aFlueSystem0000000000', '1aServices000000000000']);
     for (const id of model.groups) {
       const g = JSON.parse(adapter.store.get(`groups/${id}.json`));
-      expect(g).toMatchObject({ $schema: 'oebf://schema/0.1/group', type: 'Group', provenance: { format: 'ifc', file: c.file, ifc_class: g.ifc_type } });
+      expect(g).toMatchObject({ $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', type: 'Group', provenance: { format: 'ifc', file: c.file, ifc_class: g.ifc_type } });
       expect(g.description).toBe(g.name);
     }
   });

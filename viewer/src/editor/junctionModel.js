@@ -75,7 +75,7 @@ export function validateNewJunction(spec, ctx) {
 /** The Junction entity for a valid spec. The first element is the primary member. */
 export function buildJunction(id, spec) {
   const j = {
-    $schema: 'oebf://schema/0.1/junction', id, type: 'Junction',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json', id, type: 'Junction',
     description: spec.description ?? '',
     elements: [...spec.elements], rule: spec.rule, priority: [spec.elements[0]],
   };

@@ -28,7 +28,7 @@ describe('site build', () => {
     for (const f of schemaFiles) {
       const src = readFileSync(join(root, 'spec/schema', f));
       const json = JSON.parse(src.toString('utf8'));
-      const [, version, name] = /^oebf:\/\/schema\/([^/]+)\/(.+)$/.exec(json.$id);
+      const [, version, name] = /^https:\/\/al4st41r\.github\.io\/OpenEditableBimFormat\/schema\/([^/]+)\/(.+)\.schema\.json$/.exec(json.$id);
       expect(readFileSync(join(out, 'schema', version, f)).equals(src)).toBe(true);
       expect(readFileSync(join(out, 'schema', version, name)).equals(src)).toBe(true);
     }

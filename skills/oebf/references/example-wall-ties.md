@@ -22,7 +22,7 @@ button builds a symbol from a form with a front and side preview.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/symbol",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json",
   "id": "symbol-wall-tie",
   "type": "Symbol",
   "description": "Stainless steel cavity wall tie",
@@ -45,7 +45,7 @@ they are not listed in `model.json`.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/object",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
   "id": "object-wall-ties-south-gf",
   "type": "Object",
   "description": "Cavity wall ties, south wall",
@@ -76,7 +76,7 @@ its turned width. Register it in `objects[]` and its storey's `children[]` as an
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/object",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
   "id": "object-kitchen-table",
   "type": "Object",
   "description": "Kitchen table, 1200 x 800 mm",

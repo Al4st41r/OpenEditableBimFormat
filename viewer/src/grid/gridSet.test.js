@@ -4,12 +4,12 @@ import {
 } from './gridSet.js';
 
 const structural = {
-  $schema: 'oebf://schema/0.1/grid', id: 'grid-structural', type: 'Grid', description: 'Structural grid', ifc_type: 'IfcGrid',
+  $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/grid.schema.json', id: 'grid-structural', type: 'Grid', description: 'Structural grid', ifc_type: 'IfcGrid',
   axes: [{ id: '1', direction: 'y', offset_m: 0 }, { id: 'A', direction: 'x', offset_m: 0 }, { id: 'R1', direction: 'radial', angle_deg: 30 }],
   elevations: [{ id: 'GF', z_m: 0 }, { id: 'FF', z_m: 3 }],
 };
 const secondary = {
-  $schema: 'oebf://schema/0.1/grid', id: 'grid-secondary', type: 'Grid', description: 'Secondary grid', ifc_type: 'IfcGrid',
+  $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/grid.schema.json', id: 'grid-secondary', type: 'Grid', description: 'Secondary grid', ifc_type: 'IfcGrid',
   axes: [{ id: '1', direction: 'y', offset_m: 0 }, { id: '1-2', direction: 'y', offset_m: 1.5 }],
 };
 
@@ -100,7 +100,7 @@ describe('serialiseGrid', () => {
     const set = loadGridSet([]);
     addAxis(set, activeGrid(set).id, { label: '1', direction: 'y', offset_m: 0 });
     expect(serialiseGrid(set, 'grid-reference')).toEqual({
-      $schema: 'oebf://schema/0.1/grid', id: 'grid-reference', type: 'Grid', description: 'Reference grid', ifc_type: 'IfcGrid',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/grid.schema.json', id: 'grid-reference', type: 'Grid', description: 'Reference grid', ifc_type: 'IfcGrid',
       axes: [{ id: '1', direction: 'y', offset_m: 0 }], elevations: [],
     });
   });

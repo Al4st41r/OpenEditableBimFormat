@@ -129,7 +129,7 @@ describe('FloorTool polygon mode', () => {
     const slabKey = [...adapter._map.keys()].find(k => k.startsWith('slabs/'));
     const slab = JSON.parse(adapter._map.get(slabKey));
 
-    expect(slab['$schema']).toBe('oebf://schema/0.1/slab');
+    expect(slab['$schema']).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json');
     expect(slab.type).toBe('Slab');
     expect(slab.ifc_type).toBe('IfcSlab');
     expect(slab.thickness_m).toBe(0.2);
@@ -277,7 +277,7 @@ describe('FloorTool path mode', () => {
     const elKey = [...adapter._map.keys()].find(k => k.startsWith('elements/'));
     const el = JSON.parse(adapter._map.get(elKey));
 
-    expect(el['$schema']).toBe('oebf://schema/0.1/element');
+    expect(el['$schema']).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json');
     expect(el.type).toBe('Element');
     expect(el.ifc_type).toBe('IfcSlab');
     expect(el.sweep_mode).toBe('perpendicular');

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/commands",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/commands.schema.json",
   "description": "The command language for changing a bundle without editing its files by hand. Write a file {\"commands\": [ ... ]} and run: oebf apply <bundle> <file>. The bundle is validated before and after. If a command would leave it with a new problem, nothing is written.",
   "commands": {
     "add_path": {

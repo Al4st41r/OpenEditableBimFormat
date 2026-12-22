@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-gs-glulam-column-section",
   "type": "Detail",
   "description": "Glulam column on the ground floor slab, section. NMB Details v1.0 (2023), pp. 64-65. Datum is the internal finished floor level. Timber base at or above FFL on a masonry upstand; DPC protrudes 100 mm beyond the timber; end-grain sealer to the column base; acoustic flanking strip and L-shaped slab connection brackets (324).",

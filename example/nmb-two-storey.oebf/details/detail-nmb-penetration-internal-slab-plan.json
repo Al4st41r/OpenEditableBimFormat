@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-internal-slab-plan",
   "type": "Detail",
   "description": "Service penetration through internal walls and slab, plan. NMB Details v1.0 (2023), pp. 102-103. K2-60 encapsulation boxes in services so all mass timber elements and openings are fully encapsulated; intumescent fire stop collar (315) fixed to the manufacturer's requirements; mineral wool in voids. Positions indicative.",

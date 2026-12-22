@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-iw-01-a",
   "type": "Profile",
   "description": "NMB-IW-01-A internal CLT wall, apartment/apartment: K2 60 + REI 60, 346 mm overall",

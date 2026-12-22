@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/opening",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
   "id": "opening-slab-gf-soil-stack",
   "type": "Opening",
   "description": "Service opening for the soil stack through the ground floor slab",

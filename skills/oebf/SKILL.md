@@ -111,10 +111,11 @@ project.oebf/
 Every entity file must include `"$schema"` as the first field:
 
 ```
-"$schema": "oebf://schema/0.1/{type-lowercase}"
+"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/{type-lowercase}.schema.json"
 ```
 
-Examples: `"oebf://schema/0.1/path"` · `"oebf://schema/0.1/element"` · `"oebf://schema/0.1/opening"`
+For example, `{type-lowercase}` is `path`, `element` or `opening`. The older
+`oebf://schema/0.1/{type-lowercase}` form is still valid, also mixed in one bundle.
 
 ## Coordinates
 

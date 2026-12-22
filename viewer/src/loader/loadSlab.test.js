@@ -17,7 +17,7 @@ const RECT_PATH = {
 };
 
 const SLAB_DATA = {
-  $schema: 'oebf://schema/0.1/slab',
+  $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json',
   id: 'slab-gf',
   type: 'Slab',
   description: 'Ground floor slab',

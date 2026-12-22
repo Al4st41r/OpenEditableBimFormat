@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-fl-01",
   "type": "Profile",
   "description": "NMB-FL-01 party floor: 60 minutes REI, optional services zone and suspended ceiling not drawn",

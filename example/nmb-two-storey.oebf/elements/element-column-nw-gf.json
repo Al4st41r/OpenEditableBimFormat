@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/element",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json",
   "id": "element-column-nw-gf",
   "type": "Element",
   "description": "Glulam column nw, GF (303)",

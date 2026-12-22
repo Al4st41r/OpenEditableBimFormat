@@ -24,7 +24,8 @@
  * Materials are not written: material ids are passed in and must exist in the bundle's library.
  */
 
-const SCHEMA = (kind) => `oebf://schema/0.1/${kind}`;
+import { schemaId } from '../schemaId.js';
+
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 export const FRAME_LIMITS = {
@@ -315,7 +316,7 @@ export function buildFrame(params, ctx = {}) {
 
   const gridId = `grid-${P}`;
   const grid = {
-    $schema: SCHEMA('grid'), id: gridId, type: 'Grid',
+    $schema: schemaId('grid'), id: gridId, type: 'Grid',
     description: `Grid frame: ${p.baysX.length} x ${p.baysY.length} bays, ${n} storeys`,
     ifc_type: 'IfcGrid',
     axes: [
@@ -326,7 +327,7 @@ export function buildFrame(params, ctx = {}) {
   };
 
   const storeyGroups = storeys.filter((s) => s.isNew).map((s) => ({
-    $schema: SCHEMA('group'), id: s.id, type: 'Group', ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m, description: s.name,
+    $schema: schemaId('group'), id: s.id, type: 'Group', ifc_type: 'IfcBuildingStorey', name: s.name, z_m: s.z_m, description: s.name,
   }));
 
   // Profiles
@@ -336,7 +337,7 @@ export function buildFrame(params, ctx = {}) {
   const columnLimit = r6(Math.max(...columnHeights));
   const profiles = [
     {
-      $schema: SCHEMA('profile'), id: columnProfileId, type: 'Profile',
+      $schema: schemaId('profile'), id: columnProfileId, type: 'Profile',
       description: `Grid frame column, ${Math.round(p.column.width_m * 1000)} x ${Math.round(p.column.depth_m * 1000)} mm`,
       svg_file: `profiles/${columnProfileId}.svg`,
       width: p.column.depth_m, height: null, origin: { x: r6(p.column.depth_m / 2), y: 0 }, alignment: 'center',
@@ -344,7 +345,7 @@ export function buildFrame(params, ctx = {}) {
       assembly: [{ layer: 1, name: 'Column', material_id: p.column.material_id, thickness: p.column.depth_m, function: 'structure', type: 'band' }],
     },
     {
-      $schema: SCHEMA('profile'), id: beamProfileId, type: 'Profile',
+      $schema: schemaId('profile'), id: beamProfileId, type: 'Profile',
       description: `Grid frame beam, ${Math.round(p.beam.width_m * 1000)} x ${Math.round(p.beam.depth_m * 1000)} mm`,
       svg_file: `profiles/${beamProfileId}.svg`,
       width: p.beam.width_m, height: null, origin: { x: r6(p.beam.width_m / 2), y: 0 }, alignment: 'center',
@@ -372,12 +373,12 @@ export function buildFrame(params, ctx = {}) {
     const label = `Column ${numbers[c.i]}${letters[c.j]}, ${levelName(c.k)}`;
     const h = r6(c.top - c.base);
     paths.push({
-      $schema: SCHEMA('path'), id: pathId, type: 'Path', description: label, closed: false,
+      $schema: schemaId('path'), id: pathId, type: 'Path', description: label, closed: false,
       segments: [{ type: 'line', start: pt(c.x - cw, c.y, c.base), end: pt(c.x + cw, c.y, c.base) }],
       tags: ['frame', 'column'],
     });
     elements.push({
-      $schema: SCHEMA('element'), id, type: 'Element', description: label, ifc_type: 'IfcColumn',
+      $schema: schemaId('element'), id, type: 'Element', description: label, ifc_type: 'IfcColumn',
       path_id: pathId, profile_id: columnProfileId, sweep_mode: 'perpendicular', cap_start: 'flat', cap_end: 'flat',
       top: { type: 'plane', height_at_start_m: h, height_at_end_m: h },
       parent_group_id: storeyId(c.k), properties: { load_bearing: true },
@@ -398,12 +399,12 @@ export function buildFrame(params, ctx = {}) {
     const pathId = `path-${P}-beam-${key}`;
     const id = `element-${P}-beam-${key}`;
     paths.push({
-      $schema: SCHEMA('path'), id: pathId, type: 'Path', description: label, closed: false,
+      $schema: schemaId('path'), id: pathId, type: 'Path', description: label, closed: false,
       segments: [{ type: 'line', start: pt(b.a.x, b.a.y, b.z), end: pt(b.b.x, b.b.y, b.z) }],
       tags: ['frame', 'beam'],
     });
     elements.push({
-      $schema: SCHEMA('element'), id, type: 'Element', description: label, ifc_type: 'IfcBeam',
+      $schema: schemaId('element'), id, type: 'Element', description: label, ifc_type: 'IfcBeam',
       path_id: pathId, profile_id: beamProfileId, sweep_mode: 'perpendicular', cap_start: 'flat', cap_end: 'flat',
       parent_group_id: storeyId(b.k), properties: { load_bearing: true },
     });
@@ -420,12 +421,12 @@ export function buildFrame(params, ctx = {}) {
     const corners = [pt(extent.x0, extent.y0, z), pt(extent.x1, extent.y0, z), pt(extent.x1, extent.y1, z), pt(extent.x0, extent.y1, z)];
     const label = s.isRoof ? 'Roof slab' : `Floor slab, ${levelName(s.k)}`;
     paths.push({
-      $schema: SCHEMA('path'), id: pathId, type: 'Path', description: `${label} boundary`, closed: true,
+      $schema: schemaId('path'), id: pathId, type: 'Path', description: `${label} boundary`, closed: true,
       segments: corners.map((c, i) => ({ type: 'line', start: c, end: corners[(i + 1) % 4] })),
       tags: ['frame', s.isRoof ? 'roof' : 'slab'],
     });
     slabs.push({
-      $schema: SCHEMA('slab'), id, type: 'Slab', description: label, ifc_type: s.isRoof ? 'IfcRoof' : 'IfcSlab',
+      $schema: schemaId('slab'), id, type: 'Slab', description: label, ifc_type: s.isRoof ? 'IfcRoof' : 'IfcSlab',
       boundary_path_id: pathId, thickness_m: s.thickness,
       material_id: s.isRoof ? p.roof.material_id : p.floor.material_id,
       function: 'structure', elevation_m: z, parent_group_id: storeyId(s.k),
@@ -442,7 +443,7 @@ export function buildFrame(params, ctx = {}) {
           const els = [col, ...(beamsAt.get(`${k}:${i}:${j}`) ?? [])].filter(Boolean);
           if (els.length < 2) continue;
           junctions.push({
-            $schema: SCHEMA('junction'), id: `junction-${P}-${numbers[i]}${lc(letters[j])}-l${k}`, type: 'Junction',
+            $schema: schemaId('junction'), id: `junction-${P}-${numbers[i]}${lc(letters[j])}-l${k}`, type: 'Junction',
             description: `Column ${numbers[i]}${letters[j]} to beams, ${levelName(k)}`,
             elements: els, rule: 'butt', priority: [col], trim_method: 'none',
             location: {
@@ -456,7 +457,7 @@ export function buildFrame(params, ctx = {}) {
   }
 
   const frameGroup = {
-    $schema: SCHEMA('group'), id: `group-${P}`, type: 'Group', ifc_type: 'IfcElementAssembly', name: 'Grid frame',
+    $schema: schemaId('group'), id: `group-${P}`, type: 'Group', ifc_type: 'IfcElementAssembly', name: 'Grid frame',
     description: `Grid frame generated from parameters: ${p.baysX.length} x ${p.baysY.length} bays, ${n} storeys`,
     children: [...elements.map((e) => e.id), ...slabs.map((s) => s.id)],
     properties: { generator: { kind: 'grid-frame', version: 1, params: structuredClone(p) } },

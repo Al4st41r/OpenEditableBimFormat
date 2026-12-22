@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-balcony-connection-plan",
   "type": "Detail",
   "description": "Typical balcony connection through NMB-EW-01, plan. NMB Details v1.0 (2023), pp. 86-87. Encapsulated steel balcony brackets (326) at the facade slab connections (324); liquid applied waterproofing sealant to fixings; bracketry sealed to sheathing board and breather membrane; balcony thermally broken. Positions indicative.",

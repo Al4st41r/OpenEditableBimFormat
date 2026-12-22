@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-column-north-ff",
   "type": "Junction",
   "description": "Glulam column against the north facade at the first floor edge, bay 3-4",

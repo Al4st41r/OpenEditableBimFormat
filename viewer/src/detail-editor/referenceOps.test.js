@@ -5,7 +5,7 @@ import {
 import { validateDetail } from './detailValidate.js';
 import { serializeDetail } from './detailSerializer.js';
 
-const base = (extra = {}) => ({ $schema: 'oebf://schema/0.1/detail', id: 'd', type: 'Detail', description: 'x', members: [], datum: { kind: 'storey', reference: 'top' }, ...extra });
+const base = (extra = {}) => ({ $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json', id: 'd', type: 'Detail', description: 'x', members: [], datum: { kind: 'storey', reference: 'top' }, ...extra });
 
 describe('checks', () => {
   test('a reference line needs a kind, an axis and a number', () => {

@@ -75,7 +75,7 @@ Each wall segment of length `len` is split into `n = max(1, ceil(len / 0.1))` eq
 2. Numbers in the point are rounded to 6 decimal places.
 3. Ids: `junction-<topology in lower case>-<n>`, n counting from 1 per topology in detection order, skipping ids already in use.
 4. A detected junction entity is:
-   `{ "$schema": "oebf://schema/0.1/junction", "id", "type": "Junction", "description", "elements", "rule": "butt", "priority", "trim_method": "none" }`.
+   `{ "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json", "id", "type": "Junction", "description", "elements", "rule": "butt", "priority", "trim_method": "none" }`.
    The description is `Detected <name> between <elements[0]> and <elements[1]>`, with ` (section detail)` added for section junctions. Names: `L` L corner, `T` T junction, `X` crossing, `I` straight joint, `S` stacked junction, `ON` wall on slab, `UNDER` slab on wall, `EDGE` slab edge at wall.
 
 ### Type key

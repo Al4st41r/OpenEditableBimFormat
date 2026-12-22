@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "oebf://schema/0.1",
+  "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1",
   "title": "OEBF Schema Bundle v0.1",
-  "description": "Combined OEBF schema bundle. Entity files reference individual sub-schemas by $id (e.g. oebf://schema/0.1/element). Validators should load the individual schema files from spec/schema/ or from this bundle's schema/ directory.",
+  "description": "Combined OEBF schema bundle. Entity files reference individual sub-schemas by $id (e.g. https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json). Validators should load the individual schema files from spec/schema/ or from this bundle's schema/ directory.",
   "definitions": {
     "schemaVersion": "0.1.0",
     "entityTypes": [
@@ -25,7 +25,7 @@
       "space",
       "symbol"
     ],
-    "uriPattern": "oebf://schema/{version}/{type}",
+    "uriPattern": "https://al4st41r.github.io/OpenEditableBimFormat/schema/{version}/{type}.schema.json",
     "localResolution": "schema/{type}.schema.json"
   }
 }

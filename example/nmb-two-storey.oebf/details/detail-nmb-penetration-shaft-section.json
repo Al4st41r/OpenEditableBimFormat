@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-shaft-section",
   "type": "Detail",
   "description": "Penetration to a shaft: CLT wall IW-05-A with a floor, and riser partition IP-03-A, section. NMB Details v1.0 (2023), pp. 100-101. Non-loadbearing shaft wall linings designed to suit compartmentation requirements (320); shaft lining board continued to encapsulate the slab edge; soffit encapsulated to K2-60. IP-03-A riser partition shown separately as a profile.",

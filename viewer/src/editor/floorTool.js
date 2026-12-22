@@ -146,7 +146,7 @@ export class FloorTool {
     const pathData = closedOutlinePath(pathId, rawPts, storeyZ);
 
     let slabData = {
-      '$schema':         'oebf://schema/0.1/slab',
+      '$schema':         'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json',
       id:                slabId,
       type:              'Slab',
       ifc_type:          'IfcSlab',
@@ -232,7 +232,7 @@ export class FloorTool {
     }
 
     const pathData = {
-      '$schema':  'oebf://schema/0.1/path',
+      '$schema':  'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json',
       id:         pathId,
       type:       'Path',
       closed:     false,
@@ -240,7 +240,7 @@ export class FloorTool {
     };
 
     const elementData = {
-      '$schema':        'oebf://schema/0.1/element',
+      '$schema':        'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json',
       id:               elementId,
       type:             'Element',
       ifc_type:         'IfcSlab',

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "oebf://schema/0.1/ifc-mapping",
+  "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/ifc-mapping.schema.json",
   "title": "OEBF IFC Mapping",
   "description": "How a bundle's entities are written to IFC. Optional: without ifc/mapping.json the exporter uses each entity's own ifc_type, the material names, and one property set called OEBF_Properties.",
   "type": "object",

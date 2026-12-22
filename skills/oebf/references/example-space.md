@@ -13,7 +13,7 @@ never write them into the file.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/space",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/space.schema.json",
   "id": "space-living-gf",
   "type": "Space",
   "name": "Living Room",

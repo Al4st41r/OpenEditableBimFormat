@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-pen-facade-fire-collar",
   "type": "Junction",
   "description": "West facade: service penetration at 1.0 m above floor level",

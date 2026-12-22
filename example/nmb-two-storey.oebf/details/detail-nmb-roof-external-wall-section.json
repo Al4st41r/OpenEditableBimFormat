@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-roof-external-wall-section",
   "type": "Detail",
   "description": "Roof or terrace meeting an external wall NMB-EW-01, section. NMB Details v1.0 (2023), pp. 78-79. Datum is the roof structure top face. Waterproofing returns up the wall behind a cavity tray to 150 mm minimum above the roof finish.",

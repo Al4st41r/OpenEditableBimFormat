@@ -41,7 +41,7 @@ export function createNewBundle(projectName) {
   }, null, 2));
 
   map.set('groups/storey-ground.json', JSON.stringify({
-    '$schema':   'oebf://schema/0.1/group',
+    '$schema':   'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json',
     id:          'storey-ground',
     type:        'Group',
     ifc_type:    'IfcBuildingStorey',
@@ -51,7 +51,7 @@ export function createNewBundle(projectName) {
   }, null, 2));
 
   map.set('materials/library.json', JSON.stringify({
-    '$schema': 'oebf://schema/0.1/materials',
+    '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json',
     materials: [],
   }, null, 2));
 
@@ -63,13 +63,13 @@ export function createNewBundle(projectName) {
   }
   map.set('schema/oebf-schema.json', JSON.stringify({
     '$schema': 'http://json-schema.org/draft-07/schema#',
-    '$id': 'oebf://schema/0.1',
+    '$id': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1',
     title: 'OEBF Schema Bundle v0.1',
-    description: 'Combined OEBF schema bundle. Entity files reference individual sub-schemas by $id (e.g. oebf://schema/0.1/element). Validators should load the individual schema files from this bundle\'s schema/ directory.',
+    description: 'Combined OEBF schema bundle. Entity files reference individual sub-schemas by $id (e.g. https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json). Validators should load the individual schema files from this bundle\'s schema/ directory.',
     definitions: {
       schemaVersion: '0.1.0',
       entityTypes: types.sort(),
-      uriPattern: 'oebf://schema/{version}/{type}',
+      uriPattern: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/{version}/{type}.schema.json',
       localResolution: 'schema/{type}.schema.json',
     },
   }, null, 2));

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-core-floor-section",
   "type": "Detail",
   "description": "Core wall NMB-IW-01-A through a CLT floor, section. NMB Details v1.0 (2023), pp. 58-59. Floor soffit encapsulated with gypsum board to K2-60. Steel bracket (304) either fixed to the face of the CLT floor panel and over-boarded, or routed into the panel and boarded. Acoustic flanking strip under the walls.",

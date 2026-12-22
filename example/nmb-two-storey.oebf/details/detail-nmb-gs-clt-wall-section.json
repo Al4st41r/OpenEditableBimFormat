@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-gs-clt-wall-section",
   "type": "Detail",
   "description": "Internal CLT wall on the ground floor slab, section. NMB Details v1.0 (2023), pp. 66-67. As the column junction, with a 180 mm CLT wall. CLT thickness varies with design.",

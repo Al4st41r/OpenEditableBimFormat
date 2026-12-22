@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "oebf://schema/0.1/slab",
+  "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json",
   "title": "OEBF Slab",
   "description": "A flat horizontal element (floor, roof, landing) defined by a closed boundary path extruded vertically by a given thickness.",
   "type": "object",

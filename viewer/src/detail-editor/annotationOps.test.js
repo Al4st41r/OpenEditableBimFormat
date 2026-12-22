@@ -6,7 +6,7 @@ import {
 import { validateDetail } from './detailValidate.js';
 import { serializeDetail } from './detailSerializer.js';
 
-const base = () => ({ $schema: 'oebf://schema/0.1/detail', id: 'd', type: 'Detail', description: 'x', members: [], datum: { kind: 'storey', reference: 'top' } });
+const base = () => ({ $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json', id: 'd', type: 'Detail', description: 'x', members: [], datum: { kind: 'storey', reference: 'top' } });
 const line = { type: 'line', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }] };
 const dim = { type: 'dimension', from: { x: 0, y: 0 }, to: { x: 1, y: 0 }, offset_m: 0.2 };
 const note = { type: 'note', at: { x: 0.5, y: 0.5 }, text: 'DPC lapped 150', leader_to: { x: 0.2, y: 0.1 } };

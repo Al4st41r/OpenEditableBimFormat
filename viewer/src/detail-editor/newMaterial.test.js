@@ -131,7 +131,7 @@ describe('saveNewMaterials', () => {
     const a = new MemoryAdapter(new Map(), 'b');
     const m = materialFromAnswers(answers(), []);
     await saveNewMaterials(a, [m]);
-    expect(await a.readJson('materials/library.json')).toEqual({ $schema: 'oebf://schema/0.1/materials', materials: [m] });
+    expect(await a.readJson('materials/library.json')).toEqual({ $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json', materials: [m] });
   });
 
   test('nothing to add writes nothing', async () => {

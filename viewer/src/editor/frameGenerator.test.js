@@ -131,7 +131,7 @@ describe('buildFrame with the defaults', () => {
     for (const [kind, list] of byKind) {
       const req = required(kind);
       for (const e of list) {
-        expect(e.$schema).toBe(`oebf://schema/0.1/${kind}`);
+        expect(e.$schema).toBe(`https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/${kind}.schema.json`);
         expect(e.id).toMatch(ID);
         expect(typeof e.type).toBe('string');
         for (const k of req) expect(e, `${e.id} lacks ${k}`).toHaveProperty([k]);

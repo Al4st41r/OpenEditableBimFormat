@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-ew-01-ff",
   "type": "Profile",
   "description": "NMB-EW-01 external wall, first floor: as ground floor, raised to the roof build-up top",

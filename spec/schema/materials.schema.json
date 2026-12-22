@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "oebf://schema/0.1/materials",
+  "$id": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json",
   "title": "OEBF Material Library",
   "type": "object",
   "required": ["$schema", "materials"],

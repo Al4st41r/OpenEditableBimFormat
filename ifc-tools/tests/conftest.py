@@ -61,7 +61,7 @@ def minimal_oebf_bundle(tmp_path):
     }))
 
     (bundle / "paths" / "path-wall-test.json").write_text(json.dumps({
-        "$schema": "oebf://schema/0.1/path",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json",
         "id": "path-wall-test",
         "type": "Path",
         "description": "Test wall path running east",
@@ -72,7 +72,7 @@ def minimal_oebf_bundle(tmp_path):
     }))
 
     (bundle / "profiles" / "profile-test-wall.json").write_text(json.dumps({
-        "$schema": "oebf://schema/0.1/profile",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
         "id": "profile-test-wall",
         "type": "Profile",
         "description": "Single-layer 200mm block wall",
@@ -89,7 +89,7 @@ def minimal_oebf_bundle(tmp_path):
     }))
 
     (bundle / "elements" / "element-wall-test.json").write_text(json.dumps({
-        "$schema": "oebf://schema/0.1/element",
+        "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json",
         "id": "element-wall-test",
         "type": "Element",
         "description": "Test wall",

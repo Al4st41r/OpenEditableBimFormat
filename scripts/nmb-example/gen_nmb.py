@@ -20,7 +20,7 @@ def w(rel, data):
 
 
 def schema(kind):
-    return f"oebf://schema/0.1/{kind}"
+    return f"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/{kind}.schema.json"
 
 
 # ---- geometry constants -------------------------------------------------

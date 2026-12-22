@@ -1426,7 +1426,7 @@ async function _ensureDefaultProfile() {
   if (existingProfiles.length > 0) return false;
 
   const profile = {
-    $schema:   'oebf://schema/0.1/profile',
+    $schema:   'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json',
     id:        'default-wall',
     type:      'Profile',
     svg_file:  'profiles/default-wall.svg',
@@ -1578,7 +1578,7 @@ document.getElementById('add-subassembly-btn').addEventListener('click', async (
   try { await _ensureUnsetMaterial(); }
   catch (e) { _reportError(`Add sub-assembly failed: the material library could not be read (${e.message})`); return; }
   await writeEntity(adapter, `profiles/${id}.json`, {
-    $schema:   'oebf://schema/0.1/profile',
+    $schema:   'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json',
     id,
     type:      'Profile',
     detail:    true,
@@ -1608,7 +1608,7 @@ document.getElementById('add-material-btn').addEventListener('click', async () =
   if (!adapter) return;
   // Read existing library (or start fresh)
   let lib;
-  try { lib = await readJsonOr(adapter, 'materials/library.json', { '$schema': 'oebf://schema/0.1/materials', materials: [] }); }
+  try { lib = await readJsonOr(adapter, 'materials/library.json', { '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json', materials: [] }); }
   catch (err) { _reportError(`Add material failed: the material library could not be read (${err.message})`); return; }
   if (!Array.isArray(lib.materials)) lib.materials = [];
 

@@ -12,7 +12,7 @@ it; one with no `opening_id` has its centre at its own `path_position`.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/opening",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
   "id": "opening-d02",
   "type": "Opening",
   "description": "Hallway door opening in internal partition",
@@ -30,7 +30,7 @@ it; one with no `opening_id` has its centre at its own `path_position`.
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/object",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
   "id": "object-door-d02",
   "type": "Object",
   "description": "Hallway door",
@@ -64,7 +64,7 @@ stack through the ground floor slab:
 
 ```json
 {
-  "$schema": "oebf://schema/0.1/opening",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
   "id": "opening-slab-gf-soil-stack",
   "type": "Opening",
   "description": "Service opening for the soil stack through the ground floor slab",

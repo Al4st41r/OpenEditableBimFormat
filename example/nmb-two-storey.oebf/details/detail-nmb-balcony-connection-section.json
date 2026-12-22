@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-balcony-connection-section",
   "type": "Detail",
   "description": "Typical balcony connection through NMB-EW-01 at a party floor, section. NMB Details v1.0 (2023), pp. 88-89. Non-combustible balcony system with a thermally broken notched fin connection; internal brackets encapsulated to K2-60; cavity fire barriers around the primary brackets coordinated with the compartmentation barriers; penetrations to waterproofing taped with non-combustible product.",

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-nw-corner-gf",
   "type": "Junction",
   "description": "NW corner, ground floor: north wall butts into west wall",

@@ -52,7 +52,7 @@ describe('applyCommands', () => {
       'added element element-wall-garden to storey-gf',
     ]);
     expect(j(store, 'paths/path-wall-garden.json')).toEqual({
-      $schema: 'oebf://schema/0.1/path', id: 'path-wall-garden', type: 'Path', description: 'Garden wall centreline', closed: false,
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json', id: 'path-wall-garden', type: 'Path', description: 'Garden wall centreline', closed: false,
       segments: [{ type: 'line', start: { x: 0, y: 8.5, z: 0 }, end: { x: 5.4, y: 8.5, z: 1 } }],
     });
     const closed = j(store, 'paths/path-closed.json');
@@ -62,7 +62,7 @@ describe('applyCommands', () => {
     expect(closed.segments.at(-1)).toEqual({ type: 'line', start: { x: 1, y: 1, z: 0 }, end: { x: 0, y: 0, z: 0 } });
     const el = j(store, 'elements/element-wall-garden.json');
     expect(el).toEqual({
-      $schema: 'oebf://schema/0.1/element', id: 'element-wall-garden', type: 'Element', description: 'Garden wall',
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json', id: 'element-wall-garden', type: 'Element', description: 'Garden wall',
       ifc_type: 'IfcWall', path_id: 'path-wall-garden', profile_id: 'profile-cavity-250',
       sweep_mode: 'perpendicular', cap_start: 'junction', cap_end: 'junction',
       start_offset: 0, end_offset: 0, parent_group_id: 'storey-gf',

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/slab",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json",
   "id": "slab-ff-acoustic",
   "type": "Slab",
   "description": "NMB-FL-01: acoustic matting, 8 mm",

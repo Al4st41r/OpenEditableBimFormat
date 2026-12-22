@@ -51,14 +51,14 @@ const setJson = (map, p, data) => map.set(p, JSON.stringify(data, null, 2));
 
 describe('schemaFor', () => {
   test('maps bundle paths to schema ids', () => {
-    expect(schemaFor('paths/path-a.json')).toBe('oebf://schema/0.1/path');
-    expect(schemaFor('elements/e.json')).toBe('oebf://schema/0.1/element');
-    expect(schemaFor('profiles/p.json')).toBe('oebf://schema/0.1/profile');
-    expect(schemaFor('junctions/j.json')).toBe('oebf://schema/0.1/junction');
-    expect(schemaFor('model.json')).toBe('oebf://schema/0.1/model');
-    expect(schemaFor('manifest.json')).toBe('oebf://schema/0.1/manifest');
-    expect(schemaFor('materials/library.json')).toBe('oebf://schema/0.1/materials');
-    expect(schemaFor('ifc/mapping.json')).toBe('oebf://schema/0.1/ifc-mapping');
+    expect(schemaFor('paths/path-a.json')).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json');
+    expect(schemaFor('elements/e.json')).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json');
+    expect(schemaFor('profiles/p.json')).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json');
+    expect(schemaFor('junctions/j.json')).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json');
+    expect(schemaFor('model.json')).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/model.schema.json');
+    expect(schemaFor('manifest.json')).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/manifest.schema.json');
+    expect(schemaFor('materials/library.json')).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json');
+    expect(schemaFor('ifc/mapping.json')).toBe('https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/ifc-mapping.schema.json');
     expect(schemaFor('profiles/p.svg')).toBeNull();
     expect(schemaFor('notes/readme.json')).toBeNull();
   });
@@ -472,7 +472,7 @@ describe('design rules (#292)', () => {
 describe('free-standing objects (#316)', () => {
   const POST = 'objects/object-post-free.json';
   const post = {
-    $schema: 'oebf://schema/0.1/object', id: 'object-post-free', type: 'Object', symbol_id: 'symbol-fence-post',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: 'object-post-free', type: 'Object', symbol_id: 'symbol-fence-post',
     parent_group_id: 'storey-gf', position: { x: 1, y: -2, z: 0 }, rotation_deg: 45,
   };
   const withPost = (entity) => editedBundle((map) => {
@@ -495,5 +495,49 @@ describe('free-standing objects (#316)', () => {
     const found = codes(await validateBundle(withPost({ ...hosted, host_element_id: 'nope', path_id: 'nope', path_position: 1 })));
     expect(found).toEqual(expect.arrayContaining(['element-missing', 'path-missing']));
     expect(validateEntity(POST, hosted).length).toBeGreaterThan(0);   // neither a position nor a host
+  });
+});
+
+describe('legacy oebf:// schema ids', () => {
+  /** Rewrite the $schema of the files `pick` chooses to the oebf:// form, as bundles written before the https ids. */
+  const legacy = (pick = () => true) => editedBundle((map) => {
+    for (const [p, text] of map) {
+      if (p.endsWith('.json') && !p.startsWith('schema/') && pick(p)) {
+        map.set(p, text.replace(/https:\/\/al4st41r\.github\.io\/OpenEditableBimFormat\/schema\/0\.1\/([a-z-]+)\.schema\.json/g, 'oebf://schema/0.1/$1'));
+      }
+    }
+  });
+  const WALL = 'elements/element-wall-south-gf.json';
+
+  test('a bundle wholly in the legacy form validates like the current one', async () => {
+    const reader = legacy();
+    expect((await reader.readJson(WALL)).$schema).toBe('oebf://schema/0.1/element');
+    expect(await validateBundle(reader)).toEqual(await validateBundle(editedBundle(() => {})));
+  });
+
+  test('a bundle mixing both forms validates like the current one', async () => {
+    const reader = legacy(p => p.startsWith('paths/'));
+    expect((await reader.readJson(WALL)).$schema).toContain('https://');
+    expect((await reader.readJson('paths/path-wall-south-gf.json')).$schema).toBe('oebf://schema/0.1/path');
+    expect(await validateBundle(reader)).toEqual(await validateBundle(editedBundle(() => {})));
+  });
+
+  test('a legacy entity is still checked against its schema', async () => {
+    const el = await legacy().readJson(WALL);
+    expect(validateEntity(WALL, el)).toEqual([]);
+    delete el.path_id;
+    expect(validateEntity(WALL, el).join(' ')).toContain('path_id');
+  });
+
+  test.each(['oebf://schema/0.1/nonsense', 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/nonsense.schema.json'])(
+    'an unknown id is reported as written: %s', async (sid) => {
+      const reader = editedBundle(map => setJson(map, WALL, { ...readMap(map, WALL), $schema: sid }));
+      const p = (await validateBundle(reader)).find(x => x.code === 'schema-unknown' && x.path === WALL);
+      expect(p.message).toContain(sid);
+    });
+
+  test.each(['https://example.com/element.schema.json', 'oebf://schema/element'])('an id of neither form is a schema-field problem: %s', async (sid) => {
+    const reader = editedBundle(map => setJson(map, WALL, { ...readMap(map, WALL), $schema: sid }));
+    expect((await validateBundle(reader)).find(x => x.code === 'schema-field' && x.path === WALL)).toBeTruthy();
   });
 });

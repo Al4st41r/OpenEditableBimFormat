@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-wall-cavity-section",
   "type": "Detail",
   "description": "Section through the cavity wall with both leaves drawn as units: a brick leaf in stretcher bond and a dense block leaf, PIR board in the cavity and plaster. Every second course is cut through a joint, so the unit beyond it is drawn as a seen line",

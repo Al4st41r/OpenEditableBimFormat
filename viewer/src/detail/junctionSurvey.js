@@ -404,7 +404,7 @@ export function detectJunctions({ elements, profiles, junctions = [], usedIds = 
       if (!c) continue;
       const id = nextId(c.topology);
       const entity = {
-        $schema: 'oebf://schema/0.1/junction',
+        $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json',
         id,
         type: 'Junction',
         description: `Detected ${TOPOLOGY_NAME[c.topology]} between ${c.elements[0]} and ${c.elements[1]}${SECTION.has(c.topology) ? ' (section detail)' : ''}`,

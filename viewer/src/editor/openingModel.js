@@ -58,7 +58,7 @@ export function newOpening({ id, hostId, pathId, pathLength, ifcType = 'IfcDoor'
   const c = centre ?? pathLength / 2;
   const position = Math.max(0, Math.min(c - d.width_m / 2, Math.max(0, pathLength - d.width_m)));
   return {
-    $schema: 'oebf://schema/0.1/opening', id, type: 'Opening',
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id, type: 'Opening',
     description: ifcType === 'IfcDoor' ? 'Door' : ifcType === 'IfcWindow' ? 'Window' : 'Opening',
     host_element_id: hostId, path_id: pathId, path_position: round(position),
     width_m: d.width_m, height_m: d.height_m, sill_height_m: d.sill_height_m, ifc_type: ifcType,
@@ -130,7 +130,7 @@ export function nextSlabOpeningId(existingIds, slabId) {
  */
 export function newSlabOpening({ id, slabId, pathId, ifcType = 'IfcOpeningElement', description = 'Slab opening' }) {
   return {
-    $schema: 'oebf://schema/0.1/opening', id, type: 'Opening', description,
+    $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id, type: 'Opening', description,
     host_element_id: slabId, boundary_path_id: pathId, ifc_type: ifcType,
   };
 }
@@ -156,7 +156,7 @@ export function closedOutlinePath(id, points, z) {
     const b = ring[(i + 1) % ring.length];
     return { type: 'line', start: { x: a.x, y: a.y, z }, end: { x: b.x, y: b.y, z } };
   });
-  return { $schema: 'oebf://schema/0.1/path', id, type: 'Path', closed: true, segments };
+  return { $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json', id, type: 'Path', closed: true, segments };
 }
 
 /** The distinct ring points [{x, y}] of a closed line path (the start of each segment). */

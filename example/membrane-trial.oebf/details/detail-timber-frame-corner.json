@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-timber-frame-corner",
   "type": "Detail",
   "description": "Plan detail: two timber frame walls at a butt corner. The breather membrane and the VCL run round the corner. A VCL tape seals the internal corner and a breather membrane region runs continuously round the outside corner, so the drawing carries the continuity the two wall profiles cannot (design question 5).",

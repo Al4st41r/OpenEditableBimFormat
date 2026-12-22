@@ -70,7 +70,7 @@ export async function openLibraryBrowser({ onMaterialImported } = {}) {
 
 async function _importMaterial(mat) {
   if (!_adapter) return;
-  let existing = { '$schema': 'oebf://schema/0.1/materials', materials: [] };
+  let existing = { '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/materials.schema.json', materials: [] };
   try { existing = await _adapter.readJson('materials/library.json'); } catch { /* create new */ }
   // The library has its own dialect (issue #100); a bundle holds the schema's.
   const converted = libraryMaterialToBundle(mat);

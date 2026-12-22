@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-ew-window-section",
   "type": "Detail",
   "description": "Typical window in NMB-EW-01: sill above, head below a party floor, section. NMB Details v1.0 (2023), pp. 38-39. Datum is the finished floor level. Window cavity barriers (344) to the sill and head, coordinated with the horizontal compartment cavity barrier (342). Membrane seal between frame and outer face before barrier installation.",

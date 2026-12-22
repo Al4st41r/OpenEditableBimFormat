@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-cavity-dpc",
   "type": "Profile",
   "description": "Cavity wall with a DPC in each leaf 150 mm above its base: brick, clear cavity, PIR, dense block, plaster",

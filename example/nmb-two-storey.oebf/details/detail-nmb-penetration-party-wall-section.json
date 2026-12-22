@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/detail",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-party-wall-section",
   "type": "Detail",
   "description": "Service penetration through a party wall below a CLT floor, section. NMB Details v1.0 (2023), pp. 98-99. Pipe material to be identified for each penetration. Fire stopping suited to size and material of the pipe (314), achieving 60 minutes REI to the manufacturer's requirements; mineral wool in voids; end-grain sealer to openings in mass timber.",

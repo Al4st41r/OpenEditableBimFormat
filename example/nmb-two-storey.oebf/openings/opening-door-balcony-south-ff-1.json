@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/opening",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json",
   "id": "opening-door-balcony-south-ff-1",
   "type": "Opening",
   "description": "Balcony door, south wall, first floor, centre x = 4.5 m",

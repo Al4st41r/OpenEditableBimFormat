@@ -4,10 +4,10 @@
     {
       "name": "formatting only",
       "a": {
-        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+        "paths/path-a.json": "{\n  \"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
       },
       "b": {
-        "paths/path-a.json": "{\"$schema\": \"oebf://schema/0.1/path\", \"id\": \"path-a\", \"type\": \"Path\", \"closed\": false, \"segments\": [{\"type\": \"line\", \"start\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"end\": {\"x\": 5.4, \"y\": 0, \"z\": 0}}]}"
+        "paths/path-a.json": "{\"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\", \"id\": \"path-a\", \"type\": \"Path\", \"closed\": false, \"segments\": [{\"type\": \"line\", \"start\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"end\": {\"x\": 5.4, \"y\": 0, \"z\": 0}}]}"
       },
       "expected": {
         "identical": true,
@@ -23,10 +23,10 @@
     {
       "name": "path moved east",
       "a": {
-        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+        "paths/path-a.json": "{\n  \"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
       },
       "b": {
-        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0.6,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 6.0,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+        "paths/path-a.json": "{\n  \"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0.6,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 6.0,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
       },
       "expected": {
         "identical": false,
@@ -66,10 +66,10 @@
     {
       "name": "path moved in three axes",
       "a": {
-        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+        "paths/path-a.json": "{\n  \"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
       },
       "b": {
-        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0.6,\n        \"y\": -0.3,\n        \"z\": -0.1\n      },\n      \"end\": {\n        \"x\": 6.0,\n        \"y\": -0.3,\n        \"z\": -0.1\n      }\n    }\n  ]\n}"
+        "paths/path-a.json": "{\n  \"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0.6,\n        \"y\": -0.3,\n        \"z\": -0.1\n      },\n      \"end\": {\n        \"x\": 6.0,\n        \"y\": -0.3,\n        \"z\": -0.1\n      }\n    }\n  ]\n}"
       },
       "expected": {
         "identical": false,
@@ -133,10 +133,10 @@
     {
       "name": "path stretched",
       "a": {
-        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+        "paths/path-a.json": "{\n  \"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
       },
       "b": {
-        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 6.0,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+        "paths/path-a.json": "{\n  \"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 6.0,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
       },
       "expected": {
         "identical": false,
@@ -171,10 +171,10 @@
     {
       "name": "path gains a segment",
       "a": {
-        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+        "paths/path-a.json": "{\n  \"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    }\n  ]\n}"
       },
       "b": {
-        "paths/path-a.json": "{\n  \"$schema\": \"oebf://schema/0.1/path\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    },\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 4,\n        \"z\": 0\n      }\n    }\n  ]\n}"
+        "paths/path-a.json": "{\n  \"$schema\": \"https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json\",\n  \"id\": \"path-a\",\n  \"type\": \"Path\",\n  \"closed\": false,\n  \"segments\": [\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      }\n    },\n    {\n      \"type\": \"line\",\n      \"start\": {\n        \"x\": 5.4,\n        \"y\": 0,\n        \"z\": 0\n      },\n      \"end\": {\n        \"x\": 5.4,\n        \"y\": 4,\n        \"z\": 0\n      }\n    }\n  ]\n}"
       },
       "expected": {
         "identical": false,

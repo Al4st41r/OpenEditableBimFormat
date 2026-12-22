@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/profile",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json",
   "id": "profile-nmb-glulam-column-ew",
   "type": "Profile",
   "description": "NMB glulam column (303) at the external wall, 300 mm square: fire board (346) on the face against the light steel frame, two layers of 311 on the room face",

@@ -1,5 +1,5 @@
 {
-  "$schema": "oebf://schema/0.1/junction",
+  "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json",
   "id": "junction-se-corner",
   "type": "Junction",
   "description": "SE corner: south wall butts into east wall (east wall runs through)",
