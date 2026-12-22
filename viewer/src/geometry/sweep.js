@@ -95,13 +95,17 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  *   bonds of a wall carry the same list; sweepProfile applies it (bondedShapes) before it sweeps. A band so built has a
  *   mesh of units, which carries the joint-material bed as `bed` (a mesh of its own) when the unit has a
  *   joint_material_id
- * @property {boolean|'mitre'} [extend]    - this wall carries its layers on past the path end to fill the outer corner (#199): true on a butt (the wall that runs through), 'mitre' on both walls of a mitre
+ * @property {boolean|'mitre'} [extend]    - this wall carries its layers on past the path end to fill the outer corner (#199): true on a butt (the wall that runs through), 'mitre' on both walls of a mitre.
+ *   At a corner that is not a right angle (#336) a butt runs on to the line of the other wall's outer face, a mitre far
+ *   enough for the trim plane on the bisector to cut it
  * @property {{offset:number, partners:number[]}} [tee] - this path end butts into the run of the other wall at a T
  *   (#201): the end's lateral offset from that wall's path, and per layer of this wall the index of the other wall's
  *   layer it toothes into (-1: none, the layer keeps its trim plane). dir and binormal are then the other wall's
  *   direction and binormal at the T, shapes its shapes, and throughFirst false.
  * @property {Array<{at:number, skew:number}|null>} [layerEnds] - per layer of this wall, where it ends so that it meets the
- *   matching layer of the other wall (#206, cornerLayers.js); null for a layer with no match, which keeps `extend` and the trim plane
+ *   matching layer of the other wall (#206, cornerLayers.js): at the distance at + skew * x from the corner along this
+ *   wall's arm, for profile x (skew 0: a square cut; not 0 on a mitre, or at a corner that is not a right angle, #336).
+ *   null for a layer with no match, which keeps `extend` and the trim plane
  */
 
 /** Read the sweep options from an element entity. Missing fields give the defaults. */
@@ -277,8 +281,8 @@ function _sweepProfile(pathPoints, profileShapes, options) {
   // a T on the run (#201) is no path end, so a ring keeps its tees
   const bonds = ring ? (options.bonds?.tees ? { tees: options.bonds.tees } : {}) : (options.bonds ?? {});
   const angled = ring ? { start: false, end: false } : { start: capStart === 'angled', end: capEnd === 'angled' };
-  const coursedSweep = (pts, frs, shape, index, bondsFor) => (shape.repeat && sweepMode === 'perpendicular'
-    ? _sweepCourses(pts, frs, shape, caps, { index, bonds: bondsFor, angled })
+  const coursedSweep = (pts, frs, shape, index, bondsFor, endCuts) => (shape.repeat && sweepMode === 'perpendicular'
+    ? _sweepCourses(pts, frs, shape, caps, { index, bonds: bondsFor, angled, endCuts })
     : null);
   // the layer function travels with the mesh, so the renderer can tell a membrane (#127)
   const sweepLayer = (shape, index) => {
@@ -293,12 +297,16 @@ function _sweepProfile(pathPoints, profileShapes, options) {
     const live = Object.keys(cuts).filter(end => !bonded.includes(end));
     const cutEnds = [];
     if (live.length) {
-      const cut = _cutLayerEnds(points, live.map(end => [end, cuts[end]]), sweepMode, twistPerMetre, capStartAngleDeg, capEndAngleDeg, angled);
+      const cutLayer = (square) => _cutLayerEnds(points, live.map(end => [end, cuts[end]]), lateralRange(shape), square,
+        sweepMode, twistPerMetre, capStartAngleDeg, capEndAngleDeg, angled);
+      const cut = cutLayer(false);
       if (cut) {
         cutEnds.push(...cut.ends);
         const rest = { ...bonds };
         for (const end of cut.ends) delete rest[end];
-        swept = coursedSweep(cut.points, cut.frames, shape, index, rest)
+        // units are laid on a path with square ends and cut to a skewed end line one by one (#336)
+        const laid = shape.repeat ? cutLayer(true) : cut;
+        swept = coursedSweep(laid.points, laid.frames, shape, index, rest, laid.endCuts)
           ?? { ..._sweepShape(cut.frames, shape.points, shape.materialId, caps), ...(shape.repeat ? { whole: true } : {}) };
       }
     }
@@ -360,23 +368,35 @@ export function jointShape(shape) {
  * [[end, {at, skew}]]: the layer ends where the distance from the path end, along the arm away from the corner, is
  * at + skew * x for profile x (negative: past the path end). The end point is moved along its segment to `at` and the
  * end frame skewed (as an angled end is, _angleEnds), so the end face is square for a butt and on the layer's own
- * diagonal for a mitre. An end that would use up its segment is left alone.
- * @returns {{points: Array, frames: Array, ends: string[]}|null}
+ * diagonal for a mitre. An end whose cut would use up its segment anywhere across the layer (`range`, its profile x)
+ * is left alone.
+ *
+ * With `square` (a coursed layer, #336) the end stays square, at the furthest reach of the cut over the range, and the
+ * cut line is given in endCuts instead, for _sweepCourses to cut the units by: a unit may be shorter than the reach of
+ * the skew, and would fold inside out on a skewed frame. endCuts[end] = {d, skew}: the layer starts d + skew * x after
+ * the path start, or stops that far before the path end.
+ * @returns {{points: Array, frames: Array, ends: string[], endCuts: {start?: object, end?: object}}|null}
  */
-function _cutLayerEnds(points, cuts, sweepMode, twistPerMetre, startDeg, endDeg, angled) {
+function _cutLayerEnds(points, cuts, range, square, sweepMode, twistPerMetre, startDeg, endDeg, angled) {
   const pts = points.map(p => ({ ...p }));
   const n = pts.length;
-  const skews = {};
+  const skews = {}, endCuts = {};
   const ends = [];
-  for (const [end, { at, skew }] of cuts) {
+  let used = { at: 0, skew: 0 };                                 // what the other end's cut takes of a single segment
+  for (const [end, { at, skew: givenSkew }] of cuts) {
+    const skew = Math.abs(givenSkew ?? 0) < 1e-12 ? 0 : givenSkew;
     const [i, k] = end === 'start' ? [0, 1] : [n - 1, n - 2];
-    const seg = _sub(pts[k], pts[i]);
+    const seg = _sub(points[k], points[i]);
     const len = _len(seg);
-    if (!(len > 1e-9) || !(at < len - 1e-6) || !Number.isFinite(at)) continue;
+    const most = at + used.at + Math.max(...range.map(x => (skew + used.skew) * x));
+    if (!(len > 1e-9) || !Number.isFinite(most) || !(most < len - 1e-6)) continue;
     const arm = _normalize(seg);                                 // away from the corner
-    pts[i] = { x: pts[i].x + arm.x * at, y: pts[i].y + arm.y * at, z: pts[i].z + arm.z * at };
+    const to = square ? at + Math.min(...range.map(x => skew * x)) : at;
+    pts[i] = { x: pts[i].x + arm.x * to, y: pts[i].y + arm.y * to, z: pts[i].z + arm.z * to };
     // the tangent runs along the arm at the start and against it at the end
-    skews[end] = end === 'start' ? (skew ?? 0) : -(skew ?? 0);
+    if (!square) skews[end] = end === 'start' ? skew : -skew;
+    else if (skew) endCuts[end] = { d: at - to, skew };
+    if (n === 2) used = { at, skew };
     ends.push(end);
   }
   if (!ends.length) return null;
@@ -385,7 +405,7 @@ function _cutLayerEnds(points, cuts, sweepMode, twistPerMetre, startDeg, endDeg,
   frames = frames.slice();
   if (skews.start) frames[0] = { ...frames[0], skew: skews.start };
   if (skews.end) frames[n - 1] = { ...frames[n - 1], skew: skews.end };
-  return { points: pts, frames, ends };
+  return { points: pts, frames, ends, endCuts };
 }
 
 /** Clip a polygon to the half-plane sign * x <= 0 (Sutherland-Hodgman); returns [] when nothing is left. */
@@ -423,18 +443,23 @@ function _joinMesh(a, b) {
  * path, swept for as far as the other wall's outer face. A mitre trim plane then cuts the two patches along the diagonal.
  * A layer of the other wall that is bonded at this corner already runs into the square, so the stretch it covers is left
  * out. Returns mesh data, or null when there is nothing to add.
+ *
+ * At a corner that is not a right angle (#336) the patch is cut from the layer's plan cell past the path end: on a butt
+ * to the line of the other wall's outer face, on a mitre a square end past the outer corner, for the trim plane on the
+ * bisector to cut. The stretches filled by bonded layers have sloping sides (cutCells), and each piece is a closed solid.
  */
 function _cornerPatch(frames, end, shape, jb, ownShapes) {
   const f = frames[end === 'start' ? 0 : frames.length - 1];
   if (f.up) return null;
   const out2 = end === 'start' ? { x: f.tangent.x, y: f.tangent.y } : { x: -f.tangent.x, y: -f.tangent.y };   // own arm, away from the corner
-  const k = jb.binormal.x * out2.x + jb.binormal.y * out2.y;          // other wall's lateral x along the arm: v = x * k
-  if (!(Math.abs(k) > 0.5)) return null;
+  const k = jb.binormal.x * out2.x + jb.binormal.y * out2.y;          // other wall's lateral x along the arm: v = x * k at a right angle
+  if (!isBondableAngle(out2, jb.dir)) return null;
   const partnerX = jb.shapes.flatMap(sh => sh.points.map(p => p.x));
   if (!partnerX.length) return null;
   const reach = Math.max(0, -Math.min(...partnerX.map(x => x * k)));  // how far past the path end the other wall's outer face is
   const ownSide = Math.sign(f.binormal.x * jb.dir.x + f.binormal.y * jb.dir.y);   // own lateral x of the side that faces the other wall
   if (!ownSide) return null;
+  if (!isRightAngle(out2, jb.dir)) return _angledCornerPatch(f, end, shape, jb, ownShapes, { out2, k, partnerX, ownSide });
   let e = reach;
   if (jb.extend === 'mitre') e = Math.max(e, -Math.min(0, ...ownShapes.flatMap(sh => sh.points.map(p => p.x * ownSide))));   // the diagonal reaches as far as this wall's own outer face
   if (!(e > 1e-6)) return null;
@@ -468,6 +493,45 @@ function _cornerPatch(frames, end, shape, jb, ownShapes) {
     if (end === 'end') _appendSweep(out, [at(u0), at(u1)], poly, { start: near, end: true }, tris);
     else _appendSweep(out, [at(u1), at(u0)], poly, { start: true, end: near }, tris);
   }
+  return out.indices.length ? _meshOf(out, shape.materialId) : null;
+}
+
+/** Further along a path than any wall runs (metres): the far side of a gap that takes everything past a line. */
+const FAR = 1e6;
+
+/**
+ * _cornerPatch at a corner that is not a right angle (#336). A point at distance v from the corner along the own arm
+ * and at profile x lies at the other wall's profile x of v * k + x * m, so a line along that wall at its profile x = p
+ * is v = p / k + slope * x, with slope = -m / k. The patch lies at v < 0.
+ */
+function _angledCornerPatch(f, end, shape, jb, ownShapes, { out2, k, partnerX, ownSide }) {
+  const poly = _clipHalfPlane(shape.points, ownSide);
+  if (poly.length < 3) return null;
+  const [x0, x1] = lateralRange({ points: poly });
+  if (!(x1 - x0 > 1e-6)) return null;
+  const slope = -(jb.binormal.x * f.binormal.x + jb.binormal.y * f.binormal.y) / k;
+  const outer = Math.min(...partnerX.map(x => x / k));                // the other wall's outermost face, at x = 0
+  const gaps = [];
+  let e;
+  if (jb.extend === 'mitre') {
+    const ownOuter = -Math.min(0, ...ownShapes.flatMap(sh => sh.points.map(p => p.x * ownSide)));
+    const cotHalf = (1 + out2.x * jb.dir.x + out2.y * jb.dir.y) / Math.abs(k);
+    e = Math.max(-outer, ownOuter * cotHalf);                         // the bisector at this wall's own outer face
+  } else {
+    e = -Math.min(outer + slope * x0, outer + slope * x1);
+    gaps.push([-FAR, outer, slope]);
+  }
+  if (!(e > 1e-6)) return null;
+  // the stretches already filled by bonded layers of the other wall
+  jb.shapes.forEach((ps, j) => {
+    if (!ps.repeat || !pairLayer(ps, j, ownShapes)) return;
+    const vs = ps.points.map(p => p.x / k);
+    gaps.push([Math.min(...vs), Math.max(...vs), slope]);
+  });
+  const cell = [{ u: -e, x: x0 }, { u: 0, x: x0 }, { u: 0, x: x1 }, { u: -e, x: x1 }];
+  const along = end === 'start' ? 1 : -1;                             // the tangent runs along the arm at the start
+  const out = { positions: [], normals: [], indices: [] };
+  for (const { points } of cutCells(cell, gaps)) _appendCell(out, f, 0, poly, points.map(p => ({ u: along * p.u, x: p.x })));
   return out.indices.length ? _meshOf(out, shape.materialId) : null;
 }
 
@@ -574,6 +638,9 @@ const EPS = 1e-9;
  * The end units take the angled-end skew of the first and last frames. Openings and junction trims then cut the
  * mesh like any other, so units are cut through, not skipped.
  *
+ * ctx.endCuts ({start, end}, _cutLayerEnds) are skewed lines the layer ends on at a corner (#336): the path reaches past
+ * them, and the units are cut along them as they are along the sloping sides of a T's gap.
+ *
  * @returns {object|null} mesh data, or null to sweep the layer whole (a vertical path, or too many units)
  */
 function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {}, angled: {} }) {
@@ -614,10 +681,14 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
   const tris = polygonTriangles(shape.points);
   // where a butting wall toothes into this layer at a T (#201), on the courses it does
   const gapsOf = rep.alongRun ? _teeGaps(points, dist, ctx.bonds?.tees, ctx.index) : () => [];
-  // the gaps of a row: square ones shorten the spans; when any side slopes (#335) they are all cut from the units' plan cells
+  // a skewed end cut (#336) takes everything past its line, on every course
+  const endGaps = [];
+  if (ctx.endCuts?.start) endGaps.push([-FAR, ctx.endCuts.start.d, ctx.endCuts.start.skew]);
+  if (ctx.endCuts?.end) endGaps.push([L - ctx.endCuts.end.d, FAR, -ctx.endCuts.end.skew]);
+  // the gaps of a row: square ones shorten the spans; when a T's side slopes (#335) they are all cut from the units' plan cells
   const rowGaps = (r) => {
     const gaps = gapsOf(r);
-    return gaps.some(g => g[2]) ? { square: [], sloped: gaps } : { square: gaps, sloped: [] };
+    return gaps.some(g => g[2]) ? { square: [], sloped: [...gaps, ...endGaps] } : { square: gaps, sloped: endGaps };
   };
   const [cellLo, cellHi] = lateralRange(shape);
   /**

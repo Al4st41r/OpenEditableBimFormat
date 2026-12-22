@@ -177,9 +177,9 @@ describe('two walls at a 120-degree junction are bonded (#290)', () => {
       const ba = bonds.get('w-a').end, bb = bonds.get('w-b').start;
       expect(ba.throughFirst).toBe(true);
       expect(bb.throughFirst).toBe(false);
-      // right-angle arithmetic is left off: no layer ends, no outer-corner patch
-      expect(ba.layerEnds.every((e) => e === null)).toBe(true);
-      expect(ba.extend).toBe(false);
+      // the bonded layer's end is the bisector, for the bed under its units (#336); the units go by the bond
+      expect(ba.layerEnds.map((e) => e.source)).toEqual(['bond']);
+      expect(ba.extend).toBe(rule === 'butt');                        // a mitre without trim planes is not filled
       const ma = sweepProfile(wallA.points, shapes, { bonds: bonds.get('w-a') })[0];
       const mb = sweepProfile(wallB.points, shapes, { bonds: bonds.get('w-b') })[0];
       expect(ma.bondedEnds).toEqual(['end']);

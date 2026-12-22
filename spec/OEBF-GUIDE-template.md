@@ -932,9 +932,10 @@ Detail fields:
 - `members[].layer_ends[]` — optional `{ "layer": 1, "near_m": 0.1, "far_m": -0.05 }`: let that
   layer start or finish at a different point along the run (positive extends past the
   member's end, negative shortens), so a cavity wall's leaves can stop at different
-  places. On a slab with `length_m` in a section, the run is across the drawing. For this use only. At a butt or mitre corner of two walls the 3D view cuts
-  each layer at its `near_m` end when the detail's members fit the walls; without
-  them each layer meets the same layer of the other wall in nested L shapes.
+  places. On a slab with `length_m` in a section, the run is across the drawing. For this use only. At a butt or mitre corner of two walls (30 to 150 degrees)
+  the 3D view cuts each layer at its `near_m` end, square as the detail draws it, when
+  the detail's members fit the walls and meet at the same angle; without them each
+  layer meets the same layer of the other wall in nested L shapes, cut to its faces.
 - `members[].drawn_for` — optional `{ "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] }`:
   the member's profile as the detail was drawn for it, the profile's width and the
   thickness of each layer in assembly order (a region layer: its width across the

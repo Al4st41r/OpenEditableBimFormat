@@ -11,13 +11,12 @@
  * Anything else (three walls; a sharper or flatter angle; a curve; a wall that is not swept perpendicular) keeps the
  * clip-only behaviour, and so does a pair of coursed layers with different course heights (see courseBond.js).
  *
- * At a corner that is not a right angle (#290) only the coursed layers change: their units are cut on alternate courses
- * along the corner's bisector (sweep.js, courseBond.cornerEndLine). The layer ends of #206 (cornerLayers.js: nested L
- * shapes and per-layer diagonals measured on strips that assume arms at right angles), the plan detail's placement
- * (detailPlanMap, right angles only) and the outer-corner patch of #199 (_cornerPatch) are right-angle arithmetic, so
- * such a corner's bonds carry no layerEnds, no bands as units and `extend: false`: the layers that are not coursed are
- * clipped on the trim planes as they were before #290, when junctionCorner gave no corner there. The detail's own
- * corner_bond 'butt' still holds (courseBond: false).
+ * A corner that is not a right angle is built like one that is (#290, #336): its coursed layers are cut on alternate
+ * courses along the corner's bisector (sweep.js, courseBond.cornerEndLine), its other layers end on lines along the
+ * matching layer's faces (cornerLayers.js), its plan detail is placed on the two walls when it is drawn at the same
+ * angle (detailPlanMap), and the outer corner is filled (_cornerPatch). One thing differs. A coursed layer's units go by
+ * the bond, but the bed or joint core they sit in goes by layerEnds, so at such a corner the layerEnds entry of a bonded
+ * layer is the bisector (beddedEnds): each wall's bed covers its own half of the corner, as the detail editor draws it.
  *
  * T junctions (#201). A butt junction where one wall's path ends inside the other's footprint, on its run and at a right
  * angle or, since #335, any angle between 30 and 150 degrees (junctionTee), is toothed: each coursed layer of the butting wall that meets a coursed layer of the through
@@ -55,7 +54,7 @@
  * two walls pair their layers and count their courses on the same shapes.
  */
 import { offsetPolyline } from './sweep.js';
-import { isRightAngle, isBondableAngle, pairLayer, bandUnits, teePartner, teeGap, lateralRange, courseRows } from './courseBond.js';
+import { isRightAngle, isBondableAngle, pairLayer, bandUnits, teePartner, teeGap, lateralRange, courseRows, cornerEndLine } from './courseBond.js';
 import { cornerLayerEnds, detailPlanMap } from './cornerLayers.js';
 import { cornerBondOf, layerCornerBond } from '../detail-editor/cornerBond.js';
 
@@ -192,8 +191,7 @@ export function junctionBonds(items, junctions, ctx = {}) {
     taken.add(`${A.id}:${best.ea}`); taken.add(`${B.id}:${best.eb}`);
     const detail = j.detail_id ? details.get(j.detail_id) : undefined;
     // a CSG junction (junction-csg.js) is cut by the other wall's solid, so its detail is not placed
-    // (right angles only: at another angle the detail is not placed on the corner, #290)
-    const map = detail && j.trim_method !== 'csg' && best.right ? detailPlanMap(detail, best.walls, profiles) : null;
+    const map = detail && j.trim_method !== 'csg' ? detailPlanMap(detail, best.walls, profiles) : null;
     corners.push({ j, A, B, best, detail, map });
   }
 
@@ -226,20 +224,18 @@ export function junctionBonds(items, junctions, ctx = {}) {
     // the trim planes, so it needs a trim plane for each wall
     const mitred = j.rule === 'mitre';
     const trimmed = (id) => (j.trim_planes ?? []).some(tp => tp.element_id === id);
-    // (right angles only: at another angle the layers that are not coursed keep the trim planes, #290)
-    const extendA = !best.right ? false : mitred ? (trimmed(A.id) && trimmed(B.id) ? 'mitre' : false) : throughA;
-    const extendB = !best.right ? false : mitred ? extendA : !throughA;
+    const extendA = mitred ? (trimmed(A.id) && trimmed(B.id) ? 'mitre' : false) : throughA;
+    const extendB = mitred ? extendA : !throughA;
     // each layer to its own layer (#206): T is the wall that runs through on a butt
     const [shapesT, shapesO] = throughA ? [shapesA, shapesB] : [shapesB, shapesA];
     const walls = [{ ...best.walls[0], shapes: shapesT }, { ...best.walls[1], shapes: shapesO }];
     const ends = cornerLayerEnds(walls[0], walls[1], mitred ? 'mitre' : 'butt');
-    if (j.trim_method === 'csg' || !best.right) ends.a.fill(null), ends.b.fill(null);
+    if (j.trim_method === 'csg') ends.a.fill(null), ends.b.fill(null);
     // the detail's layer ends, when its members have any
     const hasEnds = map && detail.members.some((m) => Array.isArray(m.layer_ends) && m.layer_ends.length);
     const fromDetail = hasEnds ? map.ends : null;
     const layerEnds = (shapes, own, byKey) => shapes.map((s, i) => byKey?.get(s.layer) ?? own[i]);
     const endsT = layerEnds(shapesT, ends.a, fromDetail?.a), endsO = layerEnds(shapesO, ends.b, fromDetail?.b);
-    const [endsA, endsB] = throughA ? [endsT, endsO] : [endsO, endsT];
 
     // the corner bond (#267, #273): per layer from the detail's members when the detail fits, else the detail's own
     let extraA = {}, extraB = {};
@@ -250,6 +246,11 @@ export function junctionBonds(items, junctions, ctx = {}) {
       if (buttB.length) extraB = { buttLayers: buttB };
     } else if (detail && cornerBondOf(detail) === 'butt') {
       extraA = extraB = { courseBond: false };
+    }
+    let [endsA, endsB] = throughA ? [endsT, endsO] : [endsO, endsT];
+    if (!best.right && j.trim_method !== 'csg') {
+      endsA = beddedEnds(endsA, shapesA, best.a, shapesB, best.b, extraA);
+      endsB = beddedEnds(endsB, shapesB, best.b, shapesA, best.a, extraB);
     }
     // a wall's units are the same at both its ends (units is complete before this loop), so either bond gives them
     const unitsA = units.get(A.id), unitsB = units.get(B.id);
@@ -286,6 +287,28 @@ export function junctionBonds(items, junctions, ctx = {}) {
     (tb.tees ??= []).push({ point: tee.foot, tangent: tee.tangent, layers });
   }
   return out;
+}
+
+/**
+ * A wall's layer ends at a corner that is not a right angle (#336), with those of its bonded coursed layers put on the
+ * corner's bisector. The units of such a layer go by the bond, not by this end; the bed or joint core they sit in, and
+ * a layer with too many units, which is swept whole, are cut here, so the two walls' beds meet and do not overlap.
+ * @param {Array<object|null>} ends - the wall's layer ends, one per shape
+ * @param {Array} shapes
+ * @param {{dir, binormal}} arm - the wall's arm (_arm)
+ * @param {Array} partnerShapes
+ * @param {{dir, binormal}} partnerArm
+ * @param {{courseBond?: boolean, buttLayers?: number[]}} bond - what the wall's bond says of its corner bond
+ * @returns {Array<object|null>}
+ */
+function beddedEnds(ends, shapes, arm, partnerShapes, partnerArm, bond) {
+  if (bond.courseBond === false) return ends;
+  return shapes.map((s, i) => {
+    const partner = s.repeat && !bond.buttLayers?.includes(s.layer) ? pairLayer(s, i, partnerShapes) : null;
+    if (!partner) return ends[i];
+    const line = cornerEndLine({ ...arm, range: lateralRange(s), joint: 0 }, { ...partnerArm, range: lateralRange(partner) }, 'mitre');
+    return { at: line.v, skew: line.slope, source: 'bond' };
+  });
 }
 
 /**
