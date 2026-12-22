@@ -1,0 +1,156 @@
+/**
+ * #337: drafting slips in the NMB details that the overlap checks exempt (pipes, sealers and collars are drawn on
+ * top of what they cross, and two regions of one detail are not compared with their profiles).
+ */
+import { describe, test, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const BUNDLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../example/nmb-two-storey.oebf');
+const readDir = (dir) => fs.readdirSync(path.join(BUNDLE, dir)).filter((f) => f.endsWith('.json'))
+  .map((f) => JSON.parse(fs.readFileSync(path.join(BUNDLE, dir, f), 'utf8')));
+const profiles = Object.fromEntries(readDir('profiles').map((p) => [p.id, p]));
+const details = readDir('details');
+const EPS = 1e-6;
+
+const short = (r) => r.material_id.replace('mat-nmb-', '');
+const box = (r) => {
+  const xs = r.vertices.map((p) => p.x), ys = r.vertices.map((p) => p.y);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+};
+const isRect = (r) => {
+  const b = box(r);
+  return r.vertices.length === 4 && r.vertices.every((p) => (p.x === b.x0 || p.x === b.x1) && (p.y === b.y0 || p.y === b.y1));
+};
+const inside = (a, b) => a.x0 >= b.x0 - EPS && a.x1 <= b.x1 + EPS && a.y0 >= b.y0 - EPS && a.y1 <= b.y1 + EPS;
+const overlaps = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > EPS && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > EPS;
+/** Clear distance between two boxes; 0 when they touch or overlap. */
+const gap = (a, b) => Math.max(a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1, 0);
+const regionsOf = (d) => d.geometry?.regions ?? [];
+const byId = (id) => details.find((d) => d.id === `detail-nmb-${id}`);
+
+// A region wholly inside a rectangular one, on purpose (a stated region priority also marks one, #293)
+const NESTED = new Set([
+  'detail-nmb-penetration-internal-slab-plan: pipe in firestop-collar',        // a collar seen from above surrounds the pipe
+  'detail-nmb-roof-core-section: cavity-tray in roof-buildup',                 // a membrane turned up within the build-up
+  'detail-nmb-roof-external-wall-section: cavity-tray in roof-buildup',
+  'detail-nmb-roof-parapet-section: cavity-tray in roof-buildup',
+  // not yet checked against the source drawings
+  'detail-nmb-core-floor-plan: gap-sealer in acoustic-strip',
+  'detail-nmb-penetration-facade-fire-collar-section: ablative-batt in full-fill-insulation',
+]);
+
+describe('NMB details: drafting (#337)', () => {
+  test('no region lies wholly inside another unless intended', () => {
+    const found = [];
+    for (const d of details) {
+      for (const outer of regionsOf(d).filter(isRect)) {
+        for (const r of regionsOf(d)) {
+          if (r === outer || r.priority !== undefined || !inside(box(r), box(outer))) continue;
+          const key = `${d.id}: ${short(r)} in ${short(outer)}`;
+          if (!NESTED.has(key)) found.push(key);
+        }
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  test('a single-material upstand is as wide as its profile', () => {
+    let checked = 0;
+    for (const d of details.filter((x) => x.plane === 'section')) {
+      for (const m of d.members.filter((x) => x.role === 'upstand' && profiles[x.profile_id].assembly.length === 1)) {
+        for (const r of regionsOf(d).filter((x) => x.material_id === 'mat-nmb-upstand-masonry')) {
+          const b = box(r);
+          expect(b.x1 - b.x0, d.id).toBeCloseTo(profiles[m.profile_id].width);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBe(2);
+  });
+
+  test('wraps and collars go round a pipe or duct, not through it', () => {
+    const found = [];
+    for (const d of details.filter((x) => x.plane === 'section')) {
+      for (const p of regionsOf(d).filter((r) => ['mat-nmb-pipe', 'mat-nmb-fire-rated-duct'].includes(r.material_id))) {
+        for (const r of regionsOf(d).filter((x) => ['mat-nmb-firestop-wrap', 'mat-nmb-firestop-collar'].includes(x.material_id))) {
+          if (overlaps(box(p), box(r))) found.push(`${d.id}: ${short(r)}`);
+        }
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  test('a gap sealer is clear of the collar or wrap it sits beside', () => {
+    const found = [];
+    for (const d of details) {
+      for (const s of regionsOf(d).filter((r) => r.material_id === 'mat-nmb-gap-sealer')) {
+        for (const c of regionsOf(d).filter((r) => ['mat-nmb-firestop-collar', 'mat-nmb-firestop-wrap'].includes(r.material_id))) {
+          if (overlaps(box(s), box(c))) found.push(`${d.id}: sealer x ${short(c)}`);
+        }
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  test('wool, wraps and collars leave no sliver beside a pipe', () => {
+    const found = [];
+    const around = ['mat-nmb-full-fill-insulation', 'mat-nmb-firestop-wrap', 'mat-nmb-firestop-collar'];
+    for (const d of details) {
+      for (const p of regionsOf(d).filter((r) => r.material_id === 'mat-nmb-pipe')) {
+        for (const r of regionsOf(d).filter((x) => around.includes(x.material_id))) {
+          const g = gap(box(p), box(r));
+          if (g > EPS && g < 0.02) found.push(`${d.id}: ${short(r)} ${(g * 1000).toFixed(0)} mm`);
+        }
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  test('the roof pipe wool and collar meet the soil vent pipe', () => {
+    const regions = regionsOf(byId('penetration-roof-svp-section'));
+    const pipe = box(regions.find((r) => r.material_id === 'mat-nmb-pipe'));
+    for (const mat of ['mat-nmb-full-fill-insulation', 'mat-nmb-firestop-collar']) {
+      for (const r of regions.filter((x) => x.material_id === mat)) expect(gap(pipe, box(r)), mat).toBeCloseTo(0);
+    }
+  });
+
+  test('no region runs past the field of a roof', () => {
+    const found = [];
+    for (const d of details.filter((x) => x.plane === 'section')) {
+      const field = regionsOf(d).filter((r) => r.material_id === 'mat-nmb-roof-buildup').map(box);
+      if (!field.length) continue;
+      const lo = Math.min(...field.map((b) => b.x0)), hi = Math.max(...field.map((b) => b.x1));
+      for (const r of regionsOf(d)) {
+        const b = box(r);
+        // only a side on which the roof field runs out to the edge of the detail
+        if ((lo < -0.8 && b.x0 < lo - EPS) || (hi > 0.8 && b.x1 > hi + EPS)) found.push(`${d.id}: ${short(r)}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  test('a roof pipe sealer fills the gap between the pipe and the ceiling lining, with the collar below', () => {
+    for (const id of ['penetration-roof-rwp-section', 'penetration-roof-svp-section']) {
+      const of = (mat) => regionsOf(byId(id)).filter((r) => r.material_id === `mat-nmb-${mat}`).map(box);
+      const [pipe] = of('pipe'), sealers = of('gap-sealer'), lining = of('wall-lining-board'), collars = of('firestop-collar');
+      expect([sealers.length, lining.length, collars.length], id).toEqual([2, 2, 2]);
+      for (const s of sealers) {
+        expect(gap(s, pipe), id).toBeCloseTo(0);
+        expect(lining.some((l) => gap(s, l) < EPS && l.y0 === s.y0 && l.y1 === s.y1), id).toBe(true);
+      }
+      for (const c of collars) expect(c.y1, id).toBeCloseTo(lining[0].y0);
+    }
+  });
+
+  test('the vapour barrier crosses no other region', () => {
+    const found = [];
+    for (const d of details) {
+      for (const v of regionsOf(d).filter((r) => r.material_id === 'mat-nmb-vapour-barrier')) {
+        for (const r of regionsOf(d)) if (r !== v && overlaps(box(v), box(r))) found.push(`${d.id}: ${short(r)}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+});

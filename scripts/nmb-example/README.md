@@ -2,6 +2,8 @@
 
 Builds `example/nmb-two-storey.oebf` from the New Model Building Details v1.0 (Waugh Thistleton Architects, 2023).
 
+**Do not run this over the committed bundle.** Since it was first written, the bundle has been edited directly, and the generator does not reproduce it: a run would remove those edits. To take a change from the generator, run it on a scratch folder (with `example/terraced-house.oebf/schema` and `OEBF-GUIDE.md` copied into it) and copy across only the parts that changed.
+
 Run from the repository root (standard library only):
 
 ```

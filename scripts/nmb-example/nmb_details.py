@@ -185,12 +185,14 @@ GAP, FS, CBH, CBV, CBW = ("mat-nmb-gap-sealer", "mat-nmb-linear-firestop", "mat-
 FFI, STB, FBD, COL = "mat-nmb-full-fill-insulation", "mat-nmb-steel-bracket", "mat-nmb-fire-board", "mat-nmb-glulam"
 
 
-def fl01(xa, xb, y=0.0, mirror=False):
-    """FL-01 floor build-up between wall-local x = xa and xb, top face at y."""
+def fl01(xa, xb, y=0.0, mirror=False, strip=0.0):
+    """FL-01 floor build-up between wall-local x = xa and xb, top face at y. The floating layers stop `strip`
+    short of xa, at the acoustic flanking strip; the CLT and ceiling lining do not."""
     s = -1 if mirror else 1
     out, top = [], y
     for mat, t in [(FIN, .020), (SCB, .020), (UFH, .035), (ACO, .008), (CLTM, .140), (LIN, .030)]:
-        out.append(rect(mat, min(s * xa, s * xb), max(s * xa, s * xb), top - t, top))
+        x0 = xa if mat in (CLTM, LIN) else xa + strip
+        out.append(rect(mat, min(s * x0, s * xb), max(s * x0, s * xb), top - t, top))
         top -= t
     return out
 
@@ -354,18 +356,20 @@ detail("detail-nmb-ew-window-plan", "Typical window jambs in NMB-EW-01 either si
 # --- ground slab ---------------------------------------------------------------------------------
 def ground_wall(core_w, lining_t, id_, title, pages, prof, notes):
     h = core_w / 2
+    # half-width of the upstand, as profile-nmb-upstand-col (360 mm) and profile-nmb-upstand-int (200 mm)
+    u = .18 if "column" in id_ else h + .01
     regs = [rect(COL if "column" in id_ else CLTM, -h, h, .030, 1.0),
             rect("mat-nmb-dpc", -(h + .10), h + .10, .020, .030),
-            rect("mat-nmb-upstand-masonry", -h - .01, h + .01, -.120, .020)]
+            rect("mat-nmb-upstand-masonry", -u, u, -.120, .020)]
     for s in (-1, 1):
-        a, b = sorted((s * h, s * (h + lining_t)))
-        regs.append(rect(LIN, a, b, -.120, 1.0))
+        regs.append(poly(LIN, [(s * x, y) for x, y in ((h + lining_t, -.120), (u, -.120), (u, .020), (h, .020),
+                                                      (h, 1.0), (h + lining_t, 1.0))][::-s]))
         a, b = sorted((s * (h + lining_t + .004), s * (h + lining_t + .014)))
         regs.append(rect("mat-nmb-acoustic-strip", a, b, -.120, .034))
         a, b = sorted((s * h, s * (h + .006)))
-        regs.append(rect(STB, a, b, -.110, .084))
+        regs.append(dict(rect(STB, a, b, -.110, .084), priority=1))
         a, b = sorted((s * h, s * (h + .14)))
-        regs.append(rect(STB, a, b, -.116, -.110))
+        regs.append(dict(rect(STB, a, b, -.116, -.110), priority=1))
         regs += fl02(h + lining_t + .014, .60, mirror=(s < 0))
     detail(id_, title, pages, "section",
            [member("wall", "wall" if "column" not in id_ else "column", prof), member("slab", "slab", FL2)],
@@ -429,11 +433,13 @@ detail("detail-nmb-core-floor-section", "Core wall NMB-IW-01-A through a CLT flo
 RD = {"kind": "storey", "reference": "elevation"}
 
 
-def roof_kit(xa, xb, mirror=False):
+def roof_kit(xa, xb, mirror=False, vcl=-.004):
+    """Roof layers between x = xa and xb. `vcl` is the underside of the vapour barrier: the structure top, or
+    the top of decking laid on the structure."""
     s = -1 if mirror else 1
     a, b = sorted((s * xa, s * xb))
-    return [rect("mat-nmb-roof-buildup", a, b, 0.0, ROOF_BU),
-            rect("mat-nmb-vapour-barrier", a, b, -.004, 0.0),
+    return [rect("mat-nmb-roof-buildup", a, b, vcl + .004, ROOF_BU),
+            rect("mat-nmb-vapour-barrier", a, b, vcl, vcl + .004),
             rect("mat-nmb-roof-structure", a, b, -ROOF_ST - .004, -.004),
             rect(LIN, a, b, -ROOF_ST - .034, -ROOF_ST - .004)]
 
@@ -484,9 +490,9 @@ detail("detail-nmb-roof-external-wall-section", "Roof or terrace meeting an exte
 detail("detail-nmb-roof-party-wall-section", "Roof junction with a party wall, section",
        "pp. 80-81", "section",
        [member("party-wall", "wall", IW1), member("roof", "roof", RF1, x=.80)],
-       roof_kit(.173, 1.2) + roof_kit(-.173, -1.2) + [
-           rect("mat-nmb-roof-sheeting", .173, .173 + 1.5, -.004, .014),
-           rect("mat-nmb-roof-sheeting", -.173 - 1.5, -.173, -.004, .014),
+       roof_kit(.173, 1.2, vcl=.014) + roof_kit(-.173, -1.2, vcl=.014) + [
+           rect("mat-nmb-roof-sheeting", .173, 1.2, -.004, .014),
+           rect("mat-nmb-roof-sheeting", -1.2, -.173, -.004, .014),
            rect("mat-nmb-end-grain-sealer", -.090, .090, -.012, -.004)],
        1.0, datum=RD,
        notes="Where the building height exceeds 15 m, roof decking within 1.5 m of a separating wall is non-combustible (364). "
@@ -555,11 +561,11 @@ detail("detail-nmb-balcony-door-section", "External balcony door threshold in NM
 detail("detail-nmb-penetration-party-wall-section", "Service penetration through a party wall below a CLT floor, section",
        "pp. 98-99", "section",
        [member("party-wall", "wall", IW1), member("floor", "slab", FL1, x=.173)],
-       fl01(.173, .90) + fl01(.173, .90, mirror=True) + [
+       fl01(.173, .90, strip=.010) + fl01(.173, .90, mirror=True, strip=.010) + [
            rect("mat-nmb-pipe", -.90, .90, -.388, -.332),
-           rect("mat-nmb-firestop-wrap", -.123, .123, -.352, -.332), rect("mat-nmb-firestop-wrap", -.123, .123, -.388, -.368),
-           rect(GAP, -.153, -.123, -.340, -.320), rect(GAP, .123, .153, -.340, -.320),
-           rect("mat-nmb-end-grain-sealer", -.090, .090, -.332, -.326),
+           rect("mat-nmb-firestop-wrap", -.123, .123, -.332, -.312), rect("mat-nmb-firestop-wrap", -.123, .123, -.408, -.388),
+           rect(GAP, -.153, -.123, -.332, -.320), rect(GAP, .123, .153, -.332, -.320),
+           rect("mat-nmb-end-grain-sealer", -.090, .090, -.312, -.306),
            rect("mat-nmb-acoustic-strip", .173, .183, -.083, 0.0), rect("mat-nmb-acoustic-strip", -.183, -.173, -.083, 0.0)],
        1.0, notes="Pipe material to be identified for each penetration. Fire stopping suited to size and material of the pipe (314), achieving "
                   "60 minutes REI to the manufacturer's requirements; mineral wool in voids; end-grain sealer to openings in mass timber.",
@@ -640,11 +646,12 @@ detail("detail-nmb-penetration-roof-svp-section", "Soil vent pipe through the ro
        [rect("mat-nmb-pipe", -.085, .085, -.60, .60),
         rect("mat-nmb-waterproofing", .085, .090, 0.0, .30), rect("mat-nmb-waterproofing", -.090, -.085, 0.0, .30),
         rect("mat-nmb-roof-buildup", .090, 1.2, 0.0, ROOF_BU), rect("mat-nmb-roof-buildup", -1.2, -.090, 0.0, ROOF_BU),
-        rect("mat-nmb-roof-structure", .090, 1.2, -ROOF_ST - .004, -.004), rect("mat-nmb-roof-structure", -1.2, -.090, -ROOF_ST - .004, -.004),
-        rect(FFI, .090, .20, -ROOF_ST, 0.0), rect(FFI, -.20, -.090, -ROOF_ST, 0.0),
-        rect("mat-nmb-firestop-collar", .090, .13, -ROOF_ST - .034, -ROOF_ST - .004),
-        rect("mat-nmb-firestop-collar", -.13, -.090, -ROOF_ST - .034, -ROOF_ST - .004),
-        rect(GAP, .090, .105, -ROOF_ST - .034, -ROOF_ST - .004), rect(GAP, -.105, -.090, -ROOF_ST - .034, -ROOF_ST - .004)],
+        rect("mat-nmb-roof-structure", .20, 1.2, -ROOF_ST - .004, -.004), rect("mat-nmb-roof-structure", -1.2, -.20, -ROOF_ST - .004, -.004),
+        rect(FFI, .085, .20, -ROOF_ST, 0.0), rect(FFI, -.20, -.085, -ROOF_ST, 0.0),
+        rect("mat-nmb-firestop-collar", .085, .13, -ROOF_ST - .064, -ROOF_ST - .034),
+        rect("mat-nmb-firestop-collar", -.13, -.085, -ROOF_ST - .064, -ROOF_ST - .034),
+        rect(GAP, .085, .10, -ROOF_ST - .034, -ROOF_ST - .004), rect(GAP, -.10, -.085, -ROOF_ST - .034, -ROOF_ST - .004),
+        rect(LIN, .10, 1.2, -ROOF_ST - .034, -ROOF_ST - .004), rect(LIN, -1.2, -.10, -ROOF_ST - .034, -ROOF_ST - .004)],
        1.0, datum=RD,
        notes="Service sealed and taped to the structural deck during construction; waterproofing lapped at least 150 mm above the roof finish with an "
              "apron flashing bonded to the pipe; full fill mineral wool and intumescent collar at the soffit; maximum internal diameter 160 mm.",
@@ -656,12 +663,13 @@ detail("detail-nmb-penetration-roof-rwp-section", "Rainwater outlet through the 
        [rect("mat-nmb-pipe", -.040, .040, -.60, .0),
         rect("mat-nmb-waterproofing", -.10, .10, 0.0, .004),
         rect("mat-nmb-roof-buildup", .10, 1.2, 0.0, ROOF_BU), rect("mat-nmb-roof-buildup", -1.2, -.10, 0.0, ROOF_BU),
-        rect("mat-nmb-roof-structure", .10, 1.2, -ROOF_ST - .004, -.004), rect("mat-nmb-roof-structure", -1.2, -.10, -ROOF_ST - .004, -.004),
+        rect("mat-nmb-roof-structure", .15, 1.2, -ROOF_ST - .004, -.004), rect("mat-nmb-roof-structure", -1.2, -.15, -ROOF_ST - .004, -.004),
         rect(FFI, .040, .15, -ROOF_ST, 0.0), rect(FFI, -.15, -.040, -ROOF_ST, 0.0),
-        rect("mat-nmb-firestop-collar", .040, .090, -ROOF_ST - .034, -ROOF_ST - .004),
-        rect("mat-nmb-firestop-collar", -.090, -.040, -ROOF_ST - .034, -ROOF_ST - .004),
+        rect("mat-nmb-firestop-collar", .040, .090, -ROOF_ST - .064, -ROOF_ST - .034),
+        rect("mat-nmb-firestop-collar", -.090, -.040, -ROOF_ST - .064, -ROOF_ST - .034),
         rect("mat-nmb-roof-gravel", .30, .50, .35, .45), rect("mat-nmb-roof-gravel", -.50, -.30, .35, .45),
-        rect(GAP, .040, .055, -ROOF_ST - .034, -ROOF_ST - .004), rect(GAP, -.055, -.040, -ROOF_ST - .034, -ROOF_ST - .004)],
+        rect(GAP, .040, .055, -ROOF_ST - .034, -ROOF_ST - .004), rect(GAP, -.055, -.040, -ROOF_ST - .034, -ROOF_ST - .004),
+        rect(LIN, .055, 1.2, -ROOF_ST - .034, -ROOF_ST - .004), rect(LIN, -1.2, -.055, -ROOF_ST - .034, -ROOF_ST - .004)],
        1.0, datum=RD,
        notes="Roof outlet spigot with gravel guard; vapour control layer turned back over insulation; voids within the roof construction around the "
              "service filled with mineral wool; maximum internal diameter 160 mm.",
