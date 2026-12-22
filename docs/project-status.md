@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-22
 **Branch:** main
-**Tests:** 4183 JS (Vitest, 282 test files) + 1404 Python (1380 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 116 Playwright e2e (run in CI)
+**Tests:** 4304 JS (Vitest, 284 test files) + 1404 Python (1380 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 116 Playwright e2e (run in CI)
+
+**Coursed Ts at any bondable angle, and crosses of two centred members (2026-12-22, #335).** The #290 rule, cut units on alternate courses, now covers toothing from 30 to 150 degrees, in the model and in the detail editor. The butting layer's ends are cut to the through layer's faces (`teeEndLine` in `geometry/courseBond.js`). On odd courses the through layer's units are cut along the butting layer's faces, a joint clear measured square to them (`teeGap` returns `[a, b, slope]`; `cutCells` cuts the units). `sweep.js` extrudes each cut piece as one closed solid, so quantities count it. In a plan detail, two centred members whose lines cross interlock (`crossBonds` in `detail-editor/cornerBond.js`): the first runs through on even courses, the second on odd ones, for each pair of coursed layers of the same material and course height. The bed of joint material covers the crossing once. Right-angle Ts are unchanged. Not covered (#366): walls that cross in mid-run in the model, crossing layers of different materials, and a bend in the through wall beside an angled T. Decision record: `docs/decisions/2026-12-14-angled-corner-bonds.md`. Tests: `geometry/teeAngled335.test.js` (90), `detail-editor/teeAngled335.test.js` (31).
 
 **Licence lines in bundle copies (2026-12-22, #334).** Each schema, including the `oebf-schema.json` index, has a root `$comment` with `SPDX-License-Identifier: Apache-2.0`, and the guide's header comment gives `SPDX-License-Identifier: CC-BY-4.0` and the attribution text. The example bundles and demo archives carry both, as do bundles that the editor or the IFC importer creates from now on. Existing bundles are unchanged. 4 new pytest tests.
 

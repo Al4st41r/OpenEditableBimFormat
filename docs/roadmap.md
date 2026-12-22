@@ -49,7 +49,7 @@ A three-panel browser editor (`editor.html`) for creating and modifying OEBF bun
 - Detail review: seen lines, an embodied carbon total, per-region line weights and repeating units on profile layers (#134).
 - Detail editor: trim, extend and stretch, a base point picked on the canvas, add a material from any picker, Edit profile on a member (#135, #185, #192, #194, #197, #205).
 - The building 3D view draws plain layers unless "Show coursing" is on (or `?courses=1`); the 2D views always show coursing (#201).
-- Coursed walls bonded at corners and at butt and mitre junctions, and toothed at T junctions; each layer of a cavity wall meets its own layer at a corner (#191, #199, #201, #206).
+- Coursed walls bonded at corners and at butt and mitre junctions, and toothed at T junctions, at right angles or with cut units from 30 to 150 degrees; each layer of a cavity wall meets its own layer at a corner (#191, #199, #201, #206, #290, #335).
 - IFC: both importers and both exporters cover I-shape, circle and arbitrary profiles, BREP bodies, sloping, curved and closed walls, with shared fixtures (#133, #189, #190, #198).
 - `oebf pack` and `unpack`; Save writes a `.oebfz` (#193, #196).
 - Swept meshes wind outward with one normal per side face; closed paths are mitred at the closing vertex (#208, #210, #212).

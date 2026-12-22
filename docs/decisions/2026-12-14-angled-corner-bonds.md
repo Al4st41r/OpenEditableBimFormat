@@ -27,5 +27,16 @@ The owner chose cut units. BS 4729 special shapes are not modelled for now.
 ## Consequences
 
 - No schema change. `corner_bond` and `layer_bonds` apply to corners of any angle in the range.
-- Centred members: a centred member that a second member ends on is the through member of a T, toothed since #201. Ts at angles other than 90 degrees and a cross of two centred members are still not bonded.
+- Centred members: a centred member that a second member ends on is the through member of a T, toothed since #201. Ts at other angles and crosses of two centred members follow the extension below.
 - Special shapes can be added later as an option on the bond (a unit shape per corner) without changing the stored bundles.
+
+## Extension: Ts and Crosses (2026-12-22, #335)
+
+[Issue #335](https://github.com/Al4st41r/OpenEditableBimFormat/issues/335) applies the same rule, cut units on alternate courses, to toothing between 30 and 150 degrees.
+
+- **T, even courses:** the through leaf runs on. The butting leaf stops a joint short of it, cut parallel to its face.
+- **T, odd courses:** the butting leaf runs to the through leaf's far face and is cut to it. The through leaf's units are cut along the butting leaf's faces, a joint clear on each side. The joint is measured square to the faces.
+- **Cross of two centred members (plan details only):** the first member runs through on even courses and the second on odd courses. The units of the other member are cut round it. Every pair of coursed layers of the same material and course height interlocks. Layers of different materials are drawn as before.
+- No course is cut on a bisector, because at least one leaf continues past the junction.
+
+The cross rule applies to the detail editor and the detail's 3D view. Two walls that cross in mid-run in the model are not bonded.

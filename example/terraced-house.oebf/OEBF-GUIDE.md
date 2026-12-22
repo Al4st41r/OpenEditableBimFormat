@@ -911,7 +911,11 @@ Detail fields:
   the reverse. At an obtuse or acute corner (30 to 150 degrees) the units are
   cut, not special shapes: on even courses one leaf runs through and the other
   stops, both cut to the other leaf's face; on odd courses both are cut along
-  the corner's bisector. The quantities count the cut units. The member whose
+  the corner's bisector. At a T, where a member ends on the line of a `centred`
+  member (30 to 150 degrees), the ending leaf runs into the other on odd
+  courses and stops a joint short on even ones. Where two `centred` members
+  cross, they take turns to run through. At an angle these units are cut to
+  the other leaf's faces. The quantities count the cut units. The member whose
   `role` names the through wall, else the first, runs through on the first
   course. `butt` ends every layer straight at its
   own end (a movement joint, a cavity barrier). A member's `layer_bonds` can

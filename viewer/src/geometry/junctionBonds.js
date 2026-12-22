@@ -19,11 +19,12 @@
  * clipped on the trim planes as they were before #290, when junctionCorner gave no corner there. The detail's own
  * corner_bond 'butt' still holds (courseBond: false).
  *
- * T junctions (#201). A butt junction where one wall's path ends inside the other's footprint, on its run and at right
- * angles (junctionTee), is toothed: each coursed layer of the butting wall that meets a coursed layer of the through
+ * T junctions (#201). A butt junction where one wall's path ends inside the other's footprint, on its run and at a right
+ * angle or, since #335, any angle between 30 and 150 degrees (junctionTee), is toothed: each coursed layer of the butting wall that meets a coursed layer of the through
  * wall of the same material and course height (courseBond.teePartner) runs into that layer on odd courses and stops a
  * joint short of it on even ones; the through wall's bond lists the T in `tees`, and its layer's units are cut round
- * the butting layer on the toothed courses (sweep.js, _teeGaps). The butting wall's other layers keep their trim plane.
+ * the butting layer on the toothed courses (sweep.js, _teeGaps). At an angle that is not a right angle the units are cut:
+ * the butting layer's ends to the through layer's faces, the through layer's units along the butting layer's faces. The butting wall's other layers keep their trim plane.
  * A junction whose detail has corner_bond 'butt' is not toothed. A path end that makes a corner is not also a T.
  *
  * The same corner is what the outer-corner patch (#199) needs: paths end on the centreline, so the square outside the
@@ -115,8 +116,8 @@ export function junctionCorner(A, B, j) {
 }
 
 /**
- * The T a butt junction makes (#201): one wall (the butting wall) ends on the run of the other (the through wall), at
- * right angles, its path end inside the through wall's footprint and away from the through wall's own ends. Both walls
+ * The T a butt junction makes (#201): one wall (the butting wall) ends on the run of the other (the through wall), at a
+ * bondable angle (a right angle, or 30 to 150 degrees, #335), its path end inside the through wall's footprint and away from the through wall's own ends. Both walls
  * swept perpendicular, the butting end and the through wall's segment there horizontal. Null when the junction is no
  * such T (a corner is junctionCorner's).
  * @returns {{butt: object, end: string, arm: object, through: object, foot: {x,y,z}, tangent: {x,y}, binormal: {x,y},
@@ -152,7 +153,7 @@ export function junctionTee(A, B, j) {
         const binormal = { x: t.y, y: -t.x };
         const offset = (arm.point.x - a.x) * binormal.x + (arm.point.y - a.y) * binormal.y;
         if (offset < wlo - CORNER_TOLERANCE || offset > whi + CORNER_TOLERANCE) continue;   // the end is not in the wall
-        if (!isRightAngle(arm.dir, t)) continue;
+        if (!isBondableAngle(arm.dir, t)) continue;
         const side = Math.sign(arm.dir.x * binormal.x + arm.dir.y * binormal.y);
         const d = Math.abs(offset);
         if (!best || d < best.d) best = { d, butt, end, arm, through, foot: { x: a.x + t.x * u, y: a.y + t.y * u, z: a.z }, tangent: t, binormal, offset, side };
@@ -271,11 +272,12 @@ export function junctionBonds(items, junctions, ctx = {}) {
     if (!partners.some(p => p >= 0)) continue;
     taken.add(`${tee.butt.id}:${tee.end}`);
     const layers = [];
+    const rel = { x: tee.offset * tee.binormal.x, y: tee.offset * tee.binormal.y };   // the butting path end from the foot
     buttShapes.forEach((s, i) => {
       const p = partners[i];
       if (p < 0) return;
       const rep = throughShapes[p].repeat;
-      layers.push({ index: p, gap: teeGap(lateralRange(s), tee.arm.binormal, tee.tangent, rep.pitchRun - rep.depth), rows: courseRows(s).length });
+      layers.push({ index: p, gap: teeGap(lateralRange(s), tee.arm.binormal, tee.tangent, rep.pitchRun - rep.depth, tee.binormal, rel), rows: courseRows(s).length });
     });
     if (!out.has(tee.butt.id)) out.set(tee.butt.id, {});
     if (!out.has(tee.through.id)) out.set(tee.through.id, {});

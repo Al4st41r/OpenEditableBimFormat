@@ -78,6 +78,8 @@
  * is drawn, from w0 to w1, like any other member shape). A member's
  * layer_bonds can set a layer 'butt' or 'bonded' on its own (#273). Each layer counts its courses up to its wall's top
  * at the corner (cornerTop), so on the courses above a lower wall the higher wall's leaf runs through the corner.
+ * A member ending on a centred one is a T, toothed on odd courses (#201), and two centred members that cross interlock,
+ * taking turns to run through (#335), both at any of those angles.
  *
  * A member with `draw: false` is a reference (#250): it still gives the regions inside it their top, but it is not
  * drawn, so regions that draw the same build-up with a local variation are not drawn over.

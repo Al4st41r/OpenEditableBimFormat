@@ -100,7 +100,7 @@ describe('finding a T (#201)', () => {
     expect(detailCornerBonds(off, profileOf).size).toBe(0);
     const near = teeDetail(); near.members[1].placement.offset_y_m = TEE_TOLERANCE_M - 0.005;
     expect(detailCornerBonds(near, profileOf).size).toBe(2);
-    const angled = teeDetail(); angled.members[1].placement.rotation_deg = 60;
+    const angled = teeDetail(); angled.members[1].placement.rotation_deg = 20;   // sharper than 30 degrees (#335)
     expect(detailCornerBonds(angled, profileOf).size).toBe(0);
   });
 

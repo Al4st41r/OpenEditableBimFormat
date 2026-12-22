@@ -16,7 +16,7 @@
  *
  * Only a plain corner is bonded: two horizontal arms, layers with the same course height. Anything else (different
  * course heights, a curve) keeps the old behaviour: the units are only clipped by the trim plane (junctions) or split on
- * the mitre frame (path corners). T junctions are toothed (#201, below).
+ * the mitre frame (path corners). T junctions are toothed (#201, #335, below).
  *
  * Corners at other angles (#290). Two arms that meet at an obtuse or acute angle, between MIN_CORNER_ANGLE_DEG and
  * 180 - MIN_CORNER_ANGLE_DEG (isBondableAngle), are bonded with cut units, not special shapes (BS 4729 squints and
@@ -280,16 +280,23 @@ export function bandUnits(band, unit) {
 }
 
 /**
- * T junctions (#201). One wall (the butting wall) ends on the run of another (the through wall), at right angles. As a
+ * T junctions (#201). One wall (the butting wall) ends on the run of another (the through wall), at a right angle or,
+ * since #335, at any angle that isBondableAngle takes. As a
  * bricklayer toothes it: on even courses the through wall's units run on past the junction and the butting wall's
  * units stop a joint short of the through wall's leaf; on odd courses the butting wall's units run into that leaf, as
  * far as its far face, and the through wall's units are cut back either side of them (closers), a joint clear. Only a
  * coursed layer of the butting wall and the coursed layer of the through wall that it meets (teePartner) are toothed;
  * every other layer keeps its plain end. Course 0 is never toothed, so a T reads like a butt on the first course.
  *
- * The butting wall's end on each course is cornerEnd(own, partner, teeToothed(r)): the partner's far face when toothed
- * (cornerEnd 'through'), a joint beyond its near face otherwise. The through wall's gap is teeGap.
+ * The butting wall's end on each course is teeEndLine: the partner's far face when toothed (cornerEndLine 'through'), a
+ * joint beyond its near face otherwise ('stop'). The through wall's gap is teeGap. At an angle (#335) the units are cut
+ * as at an angled corner (#290): the butting end is cut to the through leaf's face on every course, and on toothed
+ * courses the through units are cut along the butting leaf's faces (cutCells). No course is cut on a bisector, since the
+ * through wall runs on both sides of the T.
  */
+
+/** Where the butting layer's units end at a T, as cornerEndLine gives it; `into`: they run into the through leaf. */
+export const teeEndLine = (own, partner, into) => cornerEndLine(own, partner, into ? 'through' : 'stop');
 
 /** Whether the butting layer runs into the through wall's leaf on course r (and the through layer is cut round it). */
 export const teeToothed = (r) => r % 2 === 1;
@@ -319,18 +326,68 @@ export function teePartner(shape, throughShapes, side) {
 }
 
 /**
- * The stretch of the through wall's run that a toothed course of the butting layer takes up, a joint clear either side:
- * [a, b] as distances along the through wall from the foot of the butting wall's path end.
+ * The stretch of the through wall's run that a toothed course of the butting layer takes up, a joint clear either side
+ * (measured square to the butting layer's faces), as a gap [a, b, slope]: at a point x across the through wall it runs
+ * from a + slope * x to b + slope * x, distances along the through wall from the foot. At a right angle slope is 0; at
+ * another angle (#335) the sides of the gap run along the butting layer's faces, so the units beside it are cut.
  * @param {[number, number]} buttRange - lateralRange of the butting layer (about the butting wall's path)
  * @param {{x,y}} buttBinormal - the butting wall's binormal in plan
  * @param {{x,y}} throughTangent - the through wall's direction in plan
  * @param {number} joint - the through layer's joint (pitch - unit length)
+ * @param {{x,y}} [throughAcross] - the axis x is measured along in the through wall (its binormal). Needed at an angle
+ * @param {{x,y}} [rel] - the butting wall's path end (or origin) from the point the gap is measured from
+ * @returns {[number, number, number]}
  */
-export function teeGap(buttRange, buttBinormal, throughTangent, joint) {
+export function teeGap(buttRange, buttBinormal, throughTangent, joint, throughAcross = { x: 0, y: 0 }, rel = { x: 0, y: 0 }) {
   const k = dot2(buttBinormal, throughTangent);                 // +-1 at right angles
-  const a = buttRange[0] * k, b = buttRange[1] * k;
-  const j = Math.max(0, joint);
-  return [Math.min(a, b) - j, Math.max(a, b) + j];
+  const m = dot2(buttBinormal, throughAcross);                  // 0 at right angles
+  const c = dot2(buttBinormal, rel);
+  const a = (buttRange[0] + c) / k, b = (buttRange[1] + c) / k;
+  const j = Math.max(0, joint) / Math.abs(k);
+  return [Math.min(a, b) - j, Math.max(a, b) + j, Math.abs(m) < 1e-12 ? 0 : -m / k];
+}
+
+/** The part of a convex polygon [{u, x}] where f (linear in u and x) is not negative. */
+function clipCell(cell, f) {
+  const out = [];
+  const add = (p) => { if (!out.some(q => Math.hypot(q.u - p.u, q.x - p.x) < 1e-9)) out.push(p); };
+  cell.forEach((p, i) => {
+    const q = cell[(i + 1) % cell.length];
+    const fp = f(p), fq = f(q);
+    if (fp >= 0) add(p);
+    if ((fp > 0 && fq < 0) || (fp < 0 && fq > 0)) {
+      const t = fp / (fp - fq);
+      add({ u: p.u + (q.u - p.u) * t, x: p.x + (q.x - p.x) * t });
+    }
+  });
+  return out;
+}
+
+const cellArea = (c) => Math.abs(c.reduce((s, p, i) => { const q = c[(i + 1) % c.length]; return s + p.u * q.x - q.u * p.x; }, 0)) / 2;
+
+/**
+ * cutSpans for gaps with sloping sides (#335): a unit's plan cell with the gaps taken out. The pieces are convex: a
+ * side of a gap that crosses the end of the unit leaves a triangle or a five-sided piece, not only a skewed end. A
+ * piece shorter than minPiece on average over the cell's width is dropped.
+ * @param {Array<{u: number, x: number}>} cell - convex; u along the run, x across the layer
+ * @param {Array<[number, number, number?]>} gaps - as teeGap gives them, in the same u and x
+ * @param {number} [minPiece]
+ * @returns {Array<{points: Array<{u: number, x: number}>, cut: boolean}>} in the cell's winding; cut: a gap took part of it
+ */
+export function cutCells(cell, gaps, minPiece = 1e-4) {
+  const xs = cell.map(p => p.x);
+  const least = minPiece * (Math.max(...xs) - Math.min(...xs));
+  let out = [{ points: cell, cut: false }];
+  for (const [a, b, slope = 0] of gaps ?? []) {
+    out = out.flatMap((piece) => {
+      const before = clipCell(piece.points, p => a + slope * p.x - p.u);
+      const after = clipCell(piece.points, p => p.u - b - slope * p.x);
+      const whole = cellArea(piece.points);
+      return [before, after].filter(c => c.length >= 3 && cellArea(c) > least)
+        .map(c => (cellArea(c) > whole - 1e-12 ? piece : { points: c, cut: true }));
+    });
+  }
+  return out;
 }
 
 /**

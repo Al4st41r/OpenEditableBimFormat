@@ -76,7 +76,7 @@ describe('junctionTee', () => {
     expect(junctionTee(through, { ...butt, points: [P(3, 0), P(3, -2)] }, J)).toBeNull();
     expect(junctionTee(through, { ...butt, points: [P(1.5, -0.5), P(1.5, -2)] }, J)).toBeNull();
     expect(junctionTee(through, butt, { ...J, rule: 'mitre' })).toBeNull();
-    expect(junctionTee(through, { ...butt, points: [P(1.5, -0.05), P(0.5, -1)] }, J)).toBeNull();   // not at right angles
+    expect(junctionTee(through, { ...butt, points: [P(1.5, -0.05), P(0.5, -0.3)] }, J)).toBeNull();   // sharper than 30 degrees (#335)
   });
 });
 

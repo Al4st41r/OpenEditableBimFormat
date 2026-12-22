@@ -35,7 +35,7 @@
  */
 import { polygonTriangles } from './polygonTriangles.js';
 import { repeatRunSpans } from '../detail-editor/memberShapes.js';
-import { courseRows, lateralRange, pairLayer, isRightAngle, isBondableAngle, cornerEnd, cornerEndLine, cornerCourse, endAt, bondedSpans, bandUnits, teeToothed, cutSpans } from './courseBond.js';
+import { courseRows, lateralRange, pairLayer, isRightAngle, isBondableAngle, cornerEndLine, cornerCourse, endAt, bondedSpans, bandUnits, teeEndLine, teeToothed, cutSpans, cutCells } from './courseBond.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeightAt } from './wallTop.js';
 
 /**
@@ -72,8 +72,9 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  * @typedef {object} TeeBond
  * @property {{x:number,y:number,z:number}} point - the foot of the butting wall's path end on this wall's path
  * @property {{x:number,y:number}} tangent        - this wall's direction there, which the gaps are measured along
- * @property {Array<{index:number, gap:[number,number], rows:number}>} layers - this wall's layer (index into its
- *   shapes), the gap from the foot along `tangent` (courseBond.teeGap) and how many courses the butting layer has
+ * @property {Array<{index:number, gap:[number,number,number], rows:number}>} layers - this wall's layer (index into its
+ *   shapes), the gap [a, b, slope] from the foot along `tangent` (courseBond.teeGap: its sides slope across the layer
+ *   at a T that is not a right angle, #335) and how many courses the butting layer has
  */
 
 /**
@@ -470,6 +471,93 @@ function _cornerPatch(frames, end, shape, jb, ownShapes) {
   return out.indices.length ? _meshOf(out, shape.materialId) : null;
 }
 
+/** The part of a polygon [{x, y}] with x between lo and hi (its edges along lo and hi may run over each other). */
+function _strip(points, lo, hi) {
+  const half = (pts, sign, at) => pts.flatMap((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    const fp = sign * (p.x - at), fq = sign * (q.x - at);
+    const out = fp >= 0 ? [p] : [];
+    if ((fp > 0 && fq < 0) || (fp < 0 && fq > 0)) out.push({ x: at, y: p.y + (q.y - p.y) * fp / (fp - fq) });
+    return out;
+  });
+  return half(half(points, 1, lo), -1, hi);
+}
+
+/**
+ * Append a unit cut to a plan cell (#335) to `out`: the profile section swept along one segment between the near and
+ * far edges of a convex cell [{u, x}] (u the path distance, u0 at the frame's origin; x the profile x), one closed
+ * solid with flat faces. Each edge of the cell is straight between the cell's corners, so the section is split at the
+ * corners' x and each strip has one flat end face either way; the strips share their vertices there and no face is
+ * made between them.
+ */
+function _appendCell(out, frame, u0, profilePoints, cell) {
+  const near = 1e-9;
+  // the cell's near and far edge at x
+  const uAt = (x, pick) => {
+    const us = [];
+    cell.forEach((p, i) => {
+      const q = cell[(i + 1) % cell.length];
+      if (Math.abs(p.x - x) < near) us.push(p.u);
+      else if ((p.x - x) * (q.x - x) < 0 && Math.abs(q.x - x) >= near) us.push(p.u + (q.u - p.u) * (x - p.x) / (q.x - p.x));
+    });
+    return pick(...us);
+  };
+  const xs = cell.map(p => p.x).sort((a, b) => a - b).filter((x, i, all) => i === 0 || x - all[i - 1] >= near);
+  const ends = xs.map(x => [uAt(x, Math.min) - u0, uAt(x, Math.max) - u0]);
+
+  const { origin: o, tangent: t, binormal: b } = frame;
+  const place = (u, p) => [o.x + u * t.x + p.x * b.x, o.y + u * t.y + p.x * b.y, o.z + u * t.z + p.x * b.z + p.y];
+  // a flat face of triangles over its own vertices, turned to face the way `ref` does
+  const face = (verts, faceTris, ref) => {
+    const live = faceTris.map((tri) => {
+      const [p, q, r] = tri.map(i => ({ x: verts[i][0], y: verts[i][1], z: verts[i][2] }));
+      return { tri, n: _cross(_sub(q, p), _sub(r, p)) };
+    }).filter(f => _len(f.n) > 1e-14);
+    if (!live.length) return;
+    const big = live.reduce((m, f) => (_len(f.n) > _len(m.n) ? f : m)).n;
+    const s = _dot(big, ref) < 0 ? -1 : 1, l = s / _len(big);
+    const n = { x: big.x * l, y: big.y * l, z: big.z * l };
+    const base = out.positions.length / 3;
+    for (const v of verts) { out.positions.push(...v); out.normals.push(n.x, n.y, n.z); }
+    for (const { tri: [i, j, k], n: m } of live) out.indices.push(base + i, ...(_dot(m, n) > 0 ? [base + j, base + k] : [base + k, base + j]));
+  };
+
+  const area2 = profilePoints.reduce((s, p, i) => { const q = profilePoints[(i + 1) % profilePoints.length]; return s + p.x * q.y - q.x * p.y; }, 0);
+  const ccw = area2 < 0 ? [...profilePoints].reverse() : profilePoints;
+  const side = (p, q, [n0, f0], [n1, f1]) => {
+    const dx = q.x - p.x, dy = q.y - p.y;                        // anticlockwise, so (dy, -dx) faces out
+    face([place(n0, p), place(n1, q), place(f1, q), place(f0, p)], [[0, 1, 2], [0, 2, 3]], { x: dy * b.x, y: dy * b.y, z: dy * b.z - dx });
+  };
+  const seams = xs.map(() => []);                                // the strips' edges along each corner's x: [y from, y to]
+  for (let i = 0; i < xs.length - 1; i++) {
+    const [x0, x1] = [xs[i], xs[i + 1]], e0 = ends[i], e1 = ends[i + 1];
+    const poly = _strip(ccw, x0, x1).filter((p, k, all) => { const q = all[(k + 1) % all.length]; return Math.hypot(p.x - q.x, p.y - q.y) > near; });
+    if (poly.length < 3) continue;
+    const at = (x) => { const k = (x - x0) / (x1 - x0); return [e0[0] + (e1[0] - e0[0]) * k, e0[1] + (e1[1] - e0[1]) * k]; };
+    const capTris = polygonTriangles(poly);
+    face(poly.map(p => place(at(p.x)[0], p)), capTris, { x: -t.x, y: -t.y, z: -t.z });
+    face(poly.map(p => place(at(p.x)[1], p)), capTris, t);
+    poly.forEach((p, k) => {
+      const q = poly[(k + 1) % poly.length];
+      const on = [i, i + 1].find(m => Math.abs(p.x - xs[m]) < near && Math.abs(q.x - xs[m]) < near);
+      if (on === undefined) side(p, q, at(p.x), at(q.x));
+      else seams[on].push([p.y, q.y]);
+    });
+  }
+  // along a corner's x, a face only where the section is on one side of it: edges that run both ways cancel
+  seams.forEach((edges, i) => {
+    const ys = [...new Set(edges.flat())].sort((a, c) => a - c);
+    for (let k = 0; k < ys.length - 1; k++) {
+      const [y0, y1] = [ys[k], ys[k + 1]];
+      if (y1 - y0 < near) continue;
+      const net = edges.reduce((s, [a, c]) => s + (Math.min(a, c) <= y0 && Math.max(a, c) >= y1 ? Math.sign(c - a) : 0), 0);
+      const p = { x: xs[i], y: y0 }, q = { x: xs[i], y: y1 };
+      if (net > 0) side(p, q, ends[i], ends[i]);
+      else if (net < 0) side(q, p, ends[i], ends[i]);
+    }
+  });
+}
+
 /** The most units (pieces) one layer is drawn as; a layer that would need more is swept whole, with a warning. */
 export const MAX_COURSE_UNITS = 20000;
 
@@ -526,6 +614,38 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
   const tris = polygonTriangles(shape.points);
   // where a butting wall toothes into this layer at a T (#201), on the courses it does
   const gapsOf = rep.alongRun ? _teeGaps(points, dist, ctx.bonds?.tees, ctx.index) : () => [];
+  // the gaps of a row: square ones shorten the spans; when any side slopes (#335) they are all cut from the units' plan cells
+  const rowGaps = (r) => {
+    const gaps = gapsOf(r);
+    return gaps.some(g => g[2]) ? { square: [], sloped: gaps } : { square: gaps, sloped: [] };
+  };
+  const [cellLo, cellHi] = lateralRange(shape);
+  /**
+   * Append one unit, swept through frames fs, the first pair of which is on segment j0. Where a sloped gap touches it
+   * (#335) its plan cell on each segment (u: path distance, x: profile x, between the lines its frames cut) is cut, and
+   * each piece is extruded on its own.
+   */
+  const append = (fs, j0, pts, unitCaps, sloped) => {
+    if (sloped.length) {
+      const cells = [];
+      for (let i = 0; i < fs.length - 1; i++) {
+        const j = j0 + i, { tangent } = seg[j], o = points[j];
+        const uAt = (f, x) => {
+          const [px, py, pz] = _place(f, { x, y: 0 });
+          return dist[j] + (px - o.x) * tangent.x + (py - o.y) * tangent.y + (pz - o.z) * tangent.z;
+        };
+        const side = (x) => { const b = uAt(fs[i + 1], x); return [Math.min(uAt(fs[i], x), b), b]; };
+        const [a0, b0] = side(cellLo), [a1, b1] = side(cellHi);
+        const cell = [{ u: a0, x: cellLo }, { u: b0, x: cellLo }, { u: b1, x: cellHi }, { u: a1, x: cellHi }];
+        cells.push({ j, pieces: cutCells(cell, sloped) });
+      }
+      if (cells.some(c => c.pieces.length !== 1 || c.pieces[0].cut)) {
+        for (const { j, pieces } of cells) for (const p of pieces) _appendCell(out, { ...seg[j], origin: points[j] }, dist[j], pts, p.points);
+        return;
+      }
+    }
+    _appendSweep(out, fs, pts, unitCaps, tris);
+  };
 
   const bond = rep.alongRun ? _cornerBonds(points, seg, shape, ctx) : null;
   if (bond) {
@@ -550,20 +670,23 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
     runs.push([from, n - 1]);
     rows.forEach((dy, r) => {
       const pts = shape.points.map(p => ({ x: p.x, y: p.y + dy }));
+      const gaps = rowGaps(r);
       for (const [i0, i1] of runs) {
         const sl = bond.next[i0]?.(r), el = bond.prev[i1]?.(r);
         const lo = dist[i0] + (sl ? endAt(sl, xmid) : 0), hi = dist[i1] - (el ? endAt(el, xmid) : 0);
-        for (const [a, b] of cutSpans(bondedSpans(rep, lo, hi, !!sl, !!el), gapsOf(r))) {
+        const { square: sq, sloped } = gaps;
+        for (const [a, b] of cutSpans(bondedSpans(rep, lo, hi, !!sl, !!el), sq)) {
           // an end that is the free end of the path keeps its cap setting and angled-end frame (as in the plain case)
           const freeStart = i0 === 0 && !sl && a <= EPS, freeEnd = i1 === n - 1 && !el && b >= L - EPS;
           // an end anchored on a corner's end line (a skewed cut at an angle that is not a right angle)
           const lineStart = sl && sl.slope && Math.abs(a - lo) < 1e-7, lineEnd = el && el.slope && Math.abs(b - hi) < 1e-7;
           let j = i0;                                                 // the segment the unit starts on
           while (j < i1 - 1 && dist[j + 1] <= a + EPS) j++;
+          const j0 = j;
           const fs = [freeStart ? frames[0] : lineStart ? squareAt(dist[i0] + sl.v, j, sl.slope) : squareAt(a, j)];
           for (; j < i1 - 1 && dist[j + 1] < b - EPS; j++) fs.push(squareAt(dist[j + 1], j + 1));
           fs.push(freeEnd ? frames[n - 1] : lineEnd ? squareAt(dist[i1] - el.v, j, -el.slope) : squareAt(b, j));
-          _appendSweep(out, fs, pts, { start: !freeStart || caps.start, end: !freeEnd || caps.end }, tris);
+          append(fs, j0, pts, { start: !freeStart || caps.start, end: !freeEnd || caps.end }, sloped);
         }
       }
     });
@@ -573,14 +696,15 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
 
   rows.forEach((dy, r) => {
     const pts = shape.points.map(p => ({ x: p.x, y: p.y + dy }));
-    const spans = rep.alongRun ? cutSpans(repeatRunSpans(rep, [0, L], 0, r % 2 ? rep.stagger : 0), gapsOf(r)) : [[0, L]];
+    const { square: sq, sloped } = rowGaps(r);
+    const spans = rep.alongRun ? cutSpans(repeatRunSpans(rep, [0, L], 0, r % 2 ? rep.stagger : 0), sq) : [[0, L]];
     let j = 0;
     for (let [a, b] of spans) {
       while (j < n - 2 && a >= dist[j + 1] - EPS) j++;
       while (b - a > EPS) {
         const e = Math.min(b, dist[j + 1]);
         if (e - a > EPS) {
-          _appendSweep(out, [frameAt(a, j), frameAt(e, j)], pts, { start: a > EPS || caps.start, end: e < L - EPS || caps.end }, tris);
+          append([frameAt(a, j), frameAt(e, j)], j, pts, { start: a > EPS || caps.start, end: e < L - EPS || caps.end }, sloped);
         }
         a = e;
         if (a >= dist[j + 1] - EPS && j < n - 2) j++;
@@ -602,7 +726,7 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
  * other vertex is not a bondable corner (a curve tessellated into many small angles, a very sharp angle, a slope) or
  * when no corner is bonded at all. A junction end is left to be clipped when the other wall's layer has different
  * course heights (or is not coursed), the walls meet at an angle that is not bondable, or the end is angled. A T
- * (jb.tee) is toothed at a right angle only.
+ * (jb.tee) is toothed at the same angles (#335), its units cut to the through layer's faces (teeEndLine).
  *
  * `prev[k](r)` and `next[k](r)` give, for the arm that ends at vertex k (the segment before it) and the arm that starts
  * there (the segment after it), where the units of course r end, as a line {v, slope} (courseBond.cornerEndLine): the
@@ -671,12 +795,12 @@ function _cornerBonds(points, seg, shape, ctx) {
       const p = jb.tee.partners?.[ctx.index] ?? -1;
       const partnerShape = p >= 0 ? jb.shapes[p] : null;
       if (!partnerShape) continue;
-      if (!isRightAngle(own.dir, jb.dir)) continue;
+      if (!isBondableAngle(own.dir, jb.dir)) continue;
       const [plo, phi] = lateralRange(partnerShape);
       const partner = { binormal: jb.binormal, range: [plo - jb.tee.offset, phi - jb.tee.offset] };
       const partnerRows = courseRows(partnerShape).length;
       // above the through wall's last course there is nothing to stop against: run in
-      const fn = (r) => square(cornerEnd(own, partner, r >= partnerRows || teeToothed(r)));
+      const fn = (r) => teeEndLine(own, partner, r >= partnerRows || teeToothed(r));
       if (end === 'start') next[k] = fn; else prev[k] = fn;
       junctionEnds.push(end);
       continue;
@@ -701,7 +825,8 @@ function _cornerBonds(points, seg, shape, ctx) {
  * The stretches of a coursed layer's run taken by butting walls that tooth into it at T junctions (#201; bonds.tees from
  * junctionBonds.js): for course r, the gaps as path distances [a, b]. Each tee is placed by projecting its foot onto
  * the path (the layer's own, which may have been cut at an end), so the gaps follow the path as this layer has it.
- * @returns {(r: number) => Array<[number, number]>}
+ * A gap [a, b, slope] runs from a + slope * x to b + slope * x at profile x (#335).
+ * @returns {(r: number) => Array<[number, number, number]>}
  */
 function _teeGaps(points, dist, tees, index) {
   const found = [];
@@ -721,7 +846,8 @@ function _teeGaps(points, dist, tees, index) {
     if (!best || best.d > 0.05) continue;
     for (const l of layers) {
       const g = [best.s + best.sign * l.gap[0], best.s + best.sign * l.gap[1]];
-      found.push({ gap: [Math.min(...g), Math.max(...g)], rows: l.rows });
+      // measured the other way round, both the run and x turn, so the slope stays
+      found.push({ gap: [Math.min(...g), Math.max(...g), l.gap[2] ?? 0], rows: l.rows });
     }
   }
   if (!found.length) return () => [];

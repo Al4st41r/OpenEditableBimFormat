@@ -170,7 +170,7 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
   };
 }
 
-/** The coursed-layer pairs that meet at a plan detail's corner, whatever the settings: [{ a, b: { role, layer, corner_bond }, bonds }]. */
+/** The coursed-layer pairs that meet at a plan detail's corner, T or cross, whatever the settings: [{ a, b: { role, layer, corner_bond }, bonds }]. */
 function cornerBondPairs(doc, profiles) {
   const found = detailCornerBonds(doc, (id) => profiles[id], { ignoreSettings: true });
   const memberOf = (role) => (doc.members ?? []).find((m) => m.role === role);
@@ -178,11 +178,14 @@ function cornerBondPairs(doc, profiles) {
   const seen = new Set(), pairs = [];
   for (const [role, layers] of found) {
     for (const [layer, bond] of layers) {
-      const k = [`${role}:${layer}`, `${bond.partnerRole}:${bond.partnerLayer}`].sort().join('|');
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const a = side(role, layer), b = side(bond.partnerRole, bond.partnerLayer);
-      pairs.push({ a, b, bonds: a.corner_bond === 'bonded' && b.corner_bond === 'bonded' });
+      // a layer with gaps (a T's through layer, a cross, #335) can have several partners
+      for (const p of bond.partners ?? [{ role: bond.partnerRole, layer: bond.partnerLayer }]) {
+        const k = [`${role}:${layer}`, `${p.role}:${p.layer}`].sort().join('|');
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const a = side(role, layer), b = side(p.role, p.layer);
+        pairs.push({ a, b, bonds: a.corner_bond === 'bonded' && b.corner_bond === 'bonded' });
+      }
     }
   }
   return pairs;
