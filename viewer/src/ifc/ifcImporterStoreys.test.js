@@ -57,7 +57,14 @@ function ifc({ unit = '$', storeys, body = '' }) {
   return `ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n${lines.join('\n')}\n${body}\nENDSEC;\nEND-ISO-10303-21;`;
 }
 const wall = (n, name) => `#${n}=IFCWALL('wallguid${String(n).padStart(14, '0')}',$,'${name}',$,$,$,$,$,$);`;
-const slab = (n, name) => `#${n}=IFCSLAB('slabguid${String(n).padStart(14, '0')}',$,'${name}',$,$,$,$,$,$);`;
+/** A slab body as STEP lines (#900-#908): a triangle extruded 0.2 m. */
+const SLAB_BODY = [
+  '#900=IFCCARTESIANPOINT((0.,0.));', '#901=IFCCARTESIANPOINT((4.,0.));', '#902=IFCCARTESIANPOINT((4.,3.));',
+  '#903=IFCPOLYLINE((#900,#901,#902,#900));', '#904=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#903);',
+  '#905=IFCDIRECTION((0.,0.,1.));', '#906=IFCEXTRUDEDAREASOLID(#904,$,#905,0.2);',
+  "#907=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#906));", '#908=IFCPRODUCTDEFINITIONSHAPE($,$,(#907));',
+].join('\n');
+const slab = (n, name) => `#${n}=IFCSLAB('slabguid${String(n).padStart(14, '0')}',$,'${name}',$,$,$,#908,$,$);`;
 const contain = (n, products, storey) => `#${n}=IFCRELCONTAINEDINSPATIALSTRUCTURE('rel${String(n).padStart(19, '0')}',$,$,$,(${products.map(p => `#${p}`).join(',')}),#${storey});`;
 const aggregate = (n, whole, parts) => `#${n}=IFCRELAGGREGATES('agg${String(n).padStart(19, '0')}',$,$,$,#${whole},(${parts.map(p => `#${p}`).join(',')}));`;
 const elementId = (n) => `imp-wallguid${String(n).padStart(14, '0')}`.toLowerCase();
@@ -65,7 +72,7 @@ const slabId = (n) => `imp-slabguid${String(n).padStart(14, '0')}`.toLowerCase()
 
 const TWO = ifc({
   storeys: [{ name: 'Level 2', z: 3 }, { name: 'Level 1', z: 0 }],
-  body: [wall(200, 'Upper wall'), wall(201, 'Lower wall'), slab(202, 'Upper floor'), contain(210, [200, 202], 100), contain(211, [201], 110)].join('\n'),
+  body: [wall(200, 'Upper wall'), wall(201, 'Lower wall'), slab(202, 'Upper floor'), SLAB_BODY, contain(210, [200, 202], 100), contain(211, [201], 110)].join('\n'),
 });
 
 describe('storeys from an IFC (#299)', () => {
@@ -117,7 +124,7 @@ describe('storeys from an IFC (#299)', () => {
   it('puts a slab that is part of a roof in the storey of the roof', async () => {
     const text = ifc({
       storeys: [{ name: 'Ground', z: 0 }, { name: 'Roof', z: 6 }],
-      body: [`#400=IFCROOF('roofguid00000000000000',$,'Roof',$,$,$,$,$,$);`, slab(401, 'Roof slab'), aggregate(402, 400, [401]), contain(403, [400], 110)].join('\n'),
+      body: [`#400=IFCROOF('roofguid00000000000000',$,'Roof',$,$,$,$,$,$);`, slab(401, 'Roof slab'), SLAB_BODY, aggregate(402, 400, [401]), contain(403, [400], 110)].join('\n'),
     });
     const a = memoryAdapter();
     await importIfcText(text, a);

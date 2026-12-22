@@ -1286,7 +1286,7 @@ def _line(a, b) -> dict:
     return {"type": "line", "start": a, "end": b}
 
 
-def _element_shape(entity, mesh_ok=True):
+def _element_shape(entity, mesh_ok=True, ifc_type=None):
     """How the element is swept, read from its IFC shape: {segments (world tuples), thickness, height} or, for a
     section, {segments, regions, sources, note}; {"mesh": _MeshBody} for a faceted body that no sweep reproduces
     exactly (#328, imported as a mesh object, as the browser importer's _elementShape). `mesh_ok` False keeps the old
@@ -1296,7 +1296,7 @@ def _element_shape(entity, mesh_ok=True):
     representation (several legs or an arc), the rectangle the body is swept from, or a wall footprint (an L, several
     legs, a curve) gives the path. Any other body (a BREP, say) is read through the geometry engine: the outline of
     its base, when that is a wall's, gives a centreline; else its plan bounding box stands in. With none of these the
-    path is a 1 m stub."""
+    path is a 1 m stub. `ifc_type` is that of the element to be written."""
     section = shapes.section_profile(entity)
     if section and section["regions"]:
         return {"segments": [_line(a, b) for a, b in section["segments"]], "regions": section["regions"],
@@ -1344,6 +1344,8 @@ def _element_shape(entity, mesh_ok=True):
     if segments is None:
         if items:
             print(f"  Warning: {_label(entity)}: its shape could not be read; it was given a 1 m placeholder path")
+        elif ifc_type in _SLAB_CLASSES:
+            print(f"  Warning: {_label(entity)}: it has no body shape; it was given a 1 m placeholder path")
         stub = _extract_path_segment(entity)
         return {"segments": [_line(tuple(stub["start"].values()), tuple(stub["end"].values()))], "thickness": thickness, "stub": True}
     return {"segments": segments, "thickness": thickness, "height": height, "centred": centred}
@@ -1360,7 +1362,7 @@ def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, 
     written) when it is faceted and no sweep reproduces it exactly (#328)."""
     try:
         path_id = f"path-{element_id}"
-        shape = _element_shape(entity, mesh_ok)
+        shape = _element_shape(entity, mesh_ok, oebf_type)
         if "mesh" in shape:
             return shape["mesh"]
         segments, angled, height, tops = shape["segments"], {}, shape.get("height"), []
@@ -1386,7 +1388,11 @@ def _process_element(entity, element_id, oebf_type, group_id, out_dir, rebuilt, 
         if shape.get("regions"):
             profile_id = rebuilt.region_profile_for(entity, shape["regions"], shape.get("note"), shape.get("sources"))
         else:
-            profile_id = rebuilt.profile_for(entity, shape.get("thickness"), height, shape.get("centred", False))
+            thickness = shape.get("thickness")
+            # a slab with no readable shape keeps its material, on a placeholder thickness (#330)
+            if shape.get("stub") and not thickness and oebf_type in _SLAB_CLASSES and rebuild.primary_material(entity):
+                thickness = PLACEHOLDER_THICKNESS
+            profile_id = rebuilt.profile_for(entity, thickness, height, shape.get("centred", False))
         elem_data = {
             "$schema": "oebf://schema/0.1/element",
             "id": element_id,
@@ -1676,6 +1682,8 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
 
 PLACEHOLDER_PROFILE = "profile-imported-placeholder"
 PLACEHOLDER_MATERIAL = "mat-imported"
+PLACEHOLDER_THICKNESS = 0.2   # metres
+_SLAB_CLASSES = ("IfcSlab", "IfcRoof", "IfcCovering")
 
 
 def _write_placeholder_profile(out_dir: Path) -> None:

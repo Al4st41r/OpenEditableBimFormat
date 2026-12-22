@@ -39,9 +39,17 @@ const WALL_IFC = wrapData(
   `#2=IFCWALL('wall-guid-01',$,'Ground Wall',$,$,$,$,$,$);`
 );
 
+/** A slab body as STEP lines (#900-#908): a triangle extruded 0.2 m. */
+const SLAB_BODY = [
+  '#900=IFCCARTESIANPOINT((0.,0.));', '#901=IFCCARTESIANPOINT((4.,0.));', '#902=IFCCARTESIANPOINT((4.,3.));',
+  '#903=IFCPOLYLINE((#900,#901,#902,#900));', '#904=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#903);',
+  '#905=IFCDIRECTION((0.,0.,1.));', '#906=IFCEXTRUDEDAREASOLID(#904,$,#905,0.2);',
+  "#907=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#906));", '#908=IFCPRODUCTDEFINITIONSHAPE($,$,(#907));',
+].join('\n');
 const SLAB_IFC = wrapData(
   `#1=IFCPROJECT('proj-01',$,'My House',$,$,$,$,$,$);\n` +
-  `#2=IFCSLAB('slab-guid-01',$,'Ground Floor',$,$,$,$,$,$);`
+  `#2=IFCSLAB('slab-guid-01',$,'Ground Floor',$,$,$,#908,$,$);\n` +
+  SLAB_BODY
 );
 
 const MATERIAL_IFC = wrapData(

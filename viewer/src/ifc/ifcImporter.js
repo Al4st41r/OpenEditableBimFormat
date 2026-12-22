@@ -22,8 +22,8 @@
  * (#258), restored as written from OEBF_Bundle.Openings when an OEBF export recorded it. It is
  * tested against the IFC fixtures it shares with the Python importer (fixtures/ifc/, sharedFixtures.test.js). An
  * element whose shape cannot be read keeps the old fallback: a path from its first extrusion (else a 1 m stub) and the
- * placeholder profile. A door or window becomes an Object on its wall with a box Symbol of its own size, as in the
- * Python importer (#189). Each IfcSpace becomes a Space (spaces/<id>.json, #302) with a seed point inside its
+ * placeholder profile; a slab or roof among these keeps its material in a 0.2 m band profile (#330). A door or window
+ * becomes an Object on its wall with a box Symbol of its own size, as in the Python importer (#189). Each IfcSpace becomes a Space (spaces/<id>.json, #302) with a seed point inside its
  * footprint, on the storey that aggregates it; its boundary is not stored. Not read here: bodies the browser cannot mesh (non-faceted BREPs, swept disks).
  *
  * As the Python importer (#298, #317): every other element with a body of its own (footings, members, plates, proxies,
@@ -99,6 +99,7 @@ const SLAB_TYPES = new Set(['IFCSLAB', 'IFCROOF', 'IFCCOVERING']);
 
 const PLACEHOLDER_PROFILE  = 'profile-imported-placeholder';
 const PLACEHOLDER_MATERIAL = 'mat-imported';
+const PLACEHOLDER_THICKNESS = 0.2;   // metres, the layer given to an unread slab's material (#330)
 const GREYS = ['#8a8a8a', '#b4b4b4', '#6e6e6e', '#c8c8c8'];
 
 /**
@@ -299,10 +300,10 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     // IFC Representation is at attr index 6 for IfcElement subtypes
     const repRef = e.attrs[6] || e.attrs[5];
 
-    let outline = null, rings = [], slabMesh = null;
+    let outline = null, rings = [], slabMesh = null, items = null;
     if (SLAB_TYPES.has(kind)) {
       try {
-        const items = bodyItems(reader, e);
+        items = bodyItems(reader, e);
         outline = slabOutline(reader, e, items);
         rings = outline ? slabCutRings(reader, items) : [];
         // a faceted body (#328, #330): a horizontal upright prism with one outline loop is a Slab of that boundary;
@@ -314,8 +315,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         }
       } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
-    // not a flat outline: swept as an element (as the Python importer); a slab or roof whose shape cannot be read at
-    // all keeps the old fallback, a slab on a placeholder boundary
+    // not a flat outline: swept as an element (as the Python importer), also when its shape cannot be read at all
     let shape = slabMesh;
     if (!outline && !shape) {
       try { shape = _elementShape(reader, e, warnings, label); } catch (err) { warnings.push(`${label}: ${err.message}`); }
@@ -327,10 +327,11 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       shape = null;
       try { shape = _elementShape(reader, e, warnings, label, false); } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
-    const stubSlab = !outline && !shape && SLAB_TYPES.has(kind) && !covering;
+    // _elementShape warns of a body it cannot read; a slab with none at all is warned of here
+    if (!outline && !shape && items?.length === 0) warnings.push(`${label}: it has no body shape; it was given a placeholder path`);
 
     const baseId = `imp-${_slugify(globalId).slice(0, 22)}`;
-    const dir = outline || stubSlab ? 'slabs' : 'elements';
+    const dir = outline ? 'slabs' : 'elements';
     // the bundle already holds this product from an earlier import (#327): the first is kept and this one is not
     // written; openings, groups and parts of this import refer to the kept entity
     const k = await keptOf(e, dir, baseId);
@@ -352,14 +353,10 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
 
     const parent = storeyIdOf(e);
     hold(parent, elemId);
-    if (outline || stubSlab) {
+    if (outline) {
       if (rings.length) slabCuts.push({ slabId: elemId, rings });
-      if (outline) {
-        const pts = outline.points.map(p => [p[0], p[1], 0]);
-        await _writePath(adapter, pathId, name, pts.map((a, i) => ({ type: 'line', start: a, end: pts[(i + 1) % pts.length] })), true);
-      } else {
-        await _writePath(adapter, pathId, name, null, false, _extractPathSegment(entities, repRef));
-      }
+      const pts = outline.points.map(p => [p[0], p[1], 0]);
+      await _writePath(adapter, pathId, name, pts.map((a, i) => ({ type: 'line', start: a, end: pts[(i + 1) % pts.length] })), true);
       await adapter.writeJson(`slabs/${elemId}.json`, {
         $schema:          'oebf://schema/0.1/slab',
         id:               elemId,
@@ -368,9 +365,9 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         ifc_type:         covering ? 'IfcSlab' : oebfType,
         ...(membrane ? { function: 'membrane' } : covering ? { function: 'finish' } : {}),
         boundary_path_id: pathId,
-        thickness_m:      outline ? _r4(outline.thickness) : 0.2,
+        thickness_m:      _r4(outline.thickness),
         material_id:      _slabMaterial(reader, e, addMaterial),   // whatever its body (#330)
-        ...(outline ? { elevation_m: _r4(outline.elevation) } : {}),
+        elevation_m:      _r4(outline.elevation),
         parent_group_id:  parent,
         properties:       properties(e),
         provenance:       _provenance(sourceFile, e),
@@ -402,6 +399,10 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         caps.top = topToJson(clipped.tops, segments[0].start, segments.at(-1).end, straight);
       }
       profileId = await profiles.band(reader, e, shape.thickness, clipped.height, addMaterial, shape.centred);
+    }
+    // an unread slab or roof keeps its material (#330)
+    if (!shape && SLAB_TYPES.has(kind) && (layerProfile(reader, e) || primaryMaterial(reader, e))) {
+      profileId = await profiles.band(reader, e, PLACEHOLDER_THICKNESS, null, addMaterial);
     }
     if (!profileId) profileId = await profiles.placeholder(addMaterial);
 
