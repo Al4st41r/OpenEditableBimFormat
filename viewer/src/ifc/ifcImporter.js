@@ -350,7 +350,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       else if (k.dir === 'elements' && typeof k.doc.path_id === 'string') {
         let segs = shape?.segments ?? null;
         if (shape && !shape.regions) { try { segs = clipPath(reader, shape.items, shape.segments, shape.height, shape.thickness).segments; } catch { /* the axis */ } }
-        if (segs) walls.set(e.id, { elemId: k.id, pathId: k.doc.path_id, segments: segs, name, thickness: shape?.thickness ?? 0.2, storeyId: k.doc.parent_group_id ?? '' });
+        if (segs) walls.set(e.id, { elemId: k.id, pathId: k.doc.path_id, segments: segs, name, thickness: shape?.thickness ?? 0.2, height: shape?.height, isWall: isA(e.type, 'IFCWALL', schema), storeyId: k.doc.parent_group_id ?? '' });
       }
       return;
     }
@@ -388,7 +388,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       return;
     }
 
-    let segments, profileId;
+    let segments, profileId, bandHeight = null;
     const caps = { cap_start: 'flat', cap_end: 'flat' };
     if (shape?.regions) {
       segments = shape.segments;
@@ -405,6 +405,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         const straight = segments.length === 1 && segments[0].type === 'line';
         caps.top = topToJson(clipped.tops, segments[0].start, segments.at(-1).end, straight);
       }
+      bandHeight = clipped.height;
       profileId = await profiles.band(reader, e, shape.thickness, clipped.height, addMaterial, shape.centred);
     }
     // an unread slab or roof keeps its material (#330)
@@ -438,7 +439,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     imported.push([e, elemId]);
     importedIds.set(e.id, elemId);
     report.imported(e, 'element', elemId);
-    if (segments) walls.set(e.id, { elemId, pathId, segments, name, thickness: shape?.thickness ?? 0.2, storeyId: parent });
+    if (segments) walls.set(e.id, { elemId, pathId, segments, name, thickness: shape?.thickness ?? 0.2, height: bandHeight, isWall: isA(e.type, 'IFCWALL', schema), storeyId: parent });
   };
 
   // The classes read first (walls, slabs, roofs, beams, columns, coverings; an Archicad proxy as the class its
@@ -1358,17 +1359,22 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
       openingIds.push(id);
     }
   }
-  // a door or window that is in no opening is hung on the wall it stands in, without an opening
-  for (const [, filler] of reader.entities) {
-    if ((filler.type !== 'IFCDOOR' && filler.type !== 'IFCWINDOW') || placedFillers.has(filler.id)) continue;
+  // a door or window that is in no opening is hung on the wall it stands in, without an opening: of the walls standing
+  // over one another on several storeys, the one its middle is level with, then the nearest in plan (#346)
+  for (const filler of ['IFCDOOR', 'IFCWINDOW'].flatMap(type => byNumber.filter(e => e.type === type))) {
+    if (placedFillers.has(filler.id)) continue;
     let host = null;
     try {
       const pts = bodyPoints(reader, filler);
       for (const wall of walls.values()) {
+        if (!wall.isWall) continue;
         const placed = pts && placeOnPath(pts, wall.segments);
         if (!placed || placed.width < 1e-3 || placed.height < 1e-3 || placed.gap > HOST_GAP) continue;
         if (placed.offset > wall.thickness / 2 + HOST_GAP) continue;
-        if (!host || placed.offset < host.placed.offset) host = { wall, placed };
+        const middle = placed.sill + placed.height / 2;
+        const level = Math.round(Math.max(0, -middle, middle - (wall.height || Infinity)) * 1000);
+        const offset = _r4(placed.offset);
+        if (!host || level < host.level || (level === host.level && offset < host.offset)) host = { wall, placed, level, offset };
       }
     } catch { /* no host below */ }
     if (!host) {

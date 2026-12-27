@@ -159,7 +159,7 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     junctions = _restore_junctions(imported, out_dir)
     openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file,
                                          bundle, slab_cuts, used_ids=set(free_objects), free_hosts=free_hosts,
-                                         mesh_ids=mesh_objects)
+                                         mesh_ids=mesh_objects, storeys=storeys)
     objects = free_objects + objects
 
     part_ids = {entity.id(): eid for eid, entity in imported.items()}
@@ -891,14 +891,15 @@ class Storeys:
             node = ifc_element.get_aggregate(node) or _container(node)
         return None
 
-    def of(self, entity) -> str:
+    def of(self, entity, fallback=None) -> str:
+        """The node the entity is in: its nearest storey or container, else `fallback`, else the default storey."""
         node, seen = entity, set()
         while node is not None and node.id() not in seen:
             seen.add(node.id())
             if node.id() in self._group:
                 return self._group[node.id()]
             node = _container(node) or ifc_element.get_aggregate(node)
-        return self.default
+        return fallback or self.default
 
     def storey_of(self, entity) -> str:
         """The storey a space is on: its nearest node when that is a storey, else `default` (#326)."""
@@ -2049,7 +2050,7 @@ def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file):
 
 
 def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None, source_file=None,
-                     bundle=None, slab_cuts=None, used_ids=None, free_hosts=None, mesh_ids=None):
+                     bundle=None, slab_cuts=None, used_ids=None, free_hosts=None, mesh_ids=None, storeys=None):
     """Openings cut in imported walls and slabs become Opening entities; the doors and windows that fill wall openings
     become Objects.
 
@@ -2058,7 +2059,12 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
     written. A door or window that is in no opening is hung on the wall it stands in, without an opening; one that
     stands in no imported wall has no host and is skipped with a warning. An opening in a free-standing object
     (`free_hosts`, IFC entity id -> object id, #316) is folded into it; `mesh_ids` are those of the objects kept as a
-    mesh (#328). Returns (opening ids, object ids)."""
+    mesh (#328). A door or window is on its own storey in the file (`storeys`), else on its wall's (#346). Returns
+    (opening ids, object ids)."""
+    def parent_of(filler, wall):
+        on_wall = wall.get("parent_group_id", group_id)
+        return storeys.of(filler, on_wall) if storeys is not None else on_wall
+
     host_id = {e.id(): eid for eid, e in imported.items()}
     openings, objects, symbols, placed_fillers = [], [], {}, set()
     used_ids = set(used_ids or ())   # ids taken already (free-standing objects, #316)
@@ -2099,12 +2105,13 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
         openings.append(opening_id)
         _record(source_file, opening, "opening", opening_id)
         for filler in fillers:
-            object_id = _import_filler(filler, opening_id, placed, wall_id, wall, path, symbols, out_dir, source_file, used_ids, rebuilt)
+            parent = parent_of(filler, wall)
+            object_id = _import_filler(filler, opening_id, placed, wall_id, wall, path, symbols, out_dir, parent, source_file, used_ids, rebuilt)
             if object_id:
                 _record(source_file, filler, "object", object_id)
                 placed_fillers.add(filler.id())
                 objects.append(object_id)
-                groups.setdefault(wall.get("parent_group_id", group_id), []).append(object_id)
+                groups.setdefault(parent, []).append(object_id)
 
     for wall_id, boxes in sorted((cut_boxes or {}).items()):
         wall, path = _read_wall(out_dir, wall_id)
@@ -2129,7 +2136,7 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
             openings.append(opening_id)
 
     walls = {eid: _read_wall(out_dir, eid) for eid, e in imported.items() if e.is_a("IfcWall")}
-    for filler in [f for kind in _FILLERS for f in model.by_type(kind) if f.id() not in placed_fillers]:
+    for filler in [f for kind in _FILLERS for f in _by_number(model, kind) if f.id() not in placed_fillers]:
         points = _points(filler)
         host = _host_wall(points, walls, rebuilt, out_dir) if points is not None else None
         if host is None:
@@ -2137,15 +2144,17 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
             continue
         wall_id, placed = host
         wall, path = walls[wall_id]
-        object_id = _import_filler(filler, None, placed, wall_id, wall, path, symbols, out_dir, source_file, used_ids, rebuilt)
+        parent = parent_of(filler, wall)
+        object_id = _import_filler(filler, None, placed, wall_id, wall, path, symbols, out_dir, parent, source_file, used_ids, rebuilt)
         if object_id:
             _record(source_file, filler, "object", object_id)
             objects.append(object_id)
-            groups.setdefault(wall.get("parent_group_id", group_id), []).append(object_id)
+            groups.setdefault(parent, []).append(object_id)
     return openings, objects
 
 
-def _wall_thickness(wall, rebuilt, out_dir) -> float:
+def _wall_size(wall, rebuilt, out_dir):
+    """(thickness, height) of an imported wall from its profile; the height is infinite when the profile has none."""
     pid = wall.get("profile_id")
     doc = rebuilt.profiles.get(pid, (None,))[0] if rebuilt else None
     if doc is None:
@@ -2153,27 +2162,31 @@ def _wall_thickness(wall, rebuilt, out_dir) -> float:
             doc = json.loads((out_dir / "profiles" / f"{pid}.json").read_text())
         except (FileNotFoundError, json.JSONDecodeError):
             doc = {}
-    return float(doc.get("width") or 0.2)
+    return float(doc.get("width") or 0.2), float(doc.get("height_limit_m") or math.inf)
 
 
 def _host_wall(points, walls, rebuilt, out_dir):
     """(wall id, placement) of the wall a box of world points stands in: on its path's run and no further from its
-    centreline than half its thickness plus HOST_GAP. The nearest such wall; None when there is none."""
-    best = None
+    centreline than half its thickness plus HOST_GAP. Of the walls standing over one another on several storeys, the
+    one the middle of the box is level with (#346), then the nearest in plan; None when there is none."""
+    best, best_rank = None, None
     for wall_id, (wall, path) in walls.items():
         if wall is None:
             continue
         placed = rebuild.place_on_path(points, path["segments"])
         if not placed or placed["width"] < 1e-3 or placed["height"] < 1e-3 or placed["gap"] > HOST_GAP:
             continue
-        if placed["offset"] > _wall_thickness(wall, rebuilt, out_dir) / 2 + HOST_GAP:
+        thickness, height = _wall_size(wall, rebuilt, out_dir)
+        if placed["offset"] > thickness / 2 + HOST_GAP:
             continue
-        if best is None or placed["offset"] < best[1]["offset"]:
-            best = (wall_id, placed)
+        middle = placed["sill"] + placed["height"] / 2
+        rank = (round(max(0.0, -middle, middle - height), 3), round(placed["offset"], 4))
+        if best is None or rank < best_rank:
+            best, best_rank = (wall_id, placed), rank
     return best
 
 
-def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols, out_dir, source_file=None, used_ids=None, rebuilt=None):
+def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols, out_dir, parent, source_file=None, used_ids=None, rebuilt=None):
     """A door or window as an Object on its wall, with a box Symbol of its own size. Returns the object id.
     Without an opening, `opening_box` is where the filler itself stands, and its height above the path is kept."""
     scale = rebuild.unit_scale(filler)
@@ -2209,7 +2222,7 @@ def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols
         "symbol_id": symbols[key], "host_element_id": wall_id, "path_id": wall["path_id"],
         "path_position": round(opening_box["position"] + opening_box["width"] / 2, 4),
         "parameter_overrides": {},
-        "parent_group_id": wall.get("parent_group_id", DEFAULT_GROUP),
+        "parent_group_id": parent,
         "properties": {"imported_from_ifc": True, **(rebuilt.properties(filler) if rebuilt else {})},
         **_cls(filler),
         **({"provenance": _provenance(filler, source_file)} if source_file else {}),

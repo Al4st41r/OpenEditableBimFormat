@@ -2,9 +2,9 @@
 
 **Date:** 2026-12-27
 **Branch:** main
-**Tests:** 4642 JS (Vitest, 295 test files) + 1492 Python (1468 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+**Tests:** 4642 JS (Vitest, 295 test files) + 1493 Python (1469 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
 
-**IFC import: both importers checked against files Archicad wrote (2026-12-27, #346).** Follow-up to #132 and #312. `ifc-tools/tests/test_archicad_real_346.py` imports each file with both importers and compares products, types, descriptions, properties and classifications. The committed fixture is an extract of the Schependomlaan model (Archicad 18, CC BY 4.0; `ifc-tools/tests/fixtures/archicad/`), whose geometry is compared too. Project files go in an ignored folder. The real files showed five faults that the synthetic ones did not:
+**IFC import: both importers checked against files Archicad wrote (2026-12-27, #346).** Follow-up to #132 and #312. `ifc-tools/tests/test_archicad_real_346.py` imports each file with both importers and compares products, types, descriptions, properties and classifications. The committed fixture is an extract of the Schependomlaan model (Archicad 18, CC BY 4.0; `ifc-tools/tests/fixtures/archicad/`), whose geometry is compared too. Project files go in an ignored folder. The real files showed six faults that the synthetic ones did not:
 
 | Importer | Fault, now fixed |
 |---|---|
@@ -13,6 +13,7 @@
 | Python | A property that had a key could get a second key on a later element. It now keeps the first |
 | Browser | A typed value broken over a line (`IFCLABEL`, new line, `('...')`) was kept as raw STEP text |
 | Both | Products were read in different orders, so property keys and profile ids shared by several differed. Both now read class by class in STEP number order |
+| Both | A door or window in no opening was hung on the nearest wall in plan, so on any of the walls standing over one another (the browser also used beams). It now goes on the wall it is level with, and keeps the storey the file gives it |
 
 Follow-ups: #377 (irregular bodies approximated differently), #378 (Python import slow with many faceted bodies).
 
