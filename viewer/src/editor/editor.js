@@ -1270,7 +1270,8 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   );
   const elementPaths = new Map([..._elementRegistry].map(([id, reg]) => [id, parsePath(reg.pathData).points]));
   _bundleCtx.positionCtx = { model: withStoreyGroups(model, await loadStoreyGroups((p) => adapter.readJson(p), model)), grids, elementPaths };
-  junctionEditor.loadJunctions(junctions, (j) => junctionPoint(j, _bundleCtx.positionCtx));
+  const survey = await _markerSurvey();
+  junctionEditor.loadJunctions(junctions, (j) => junctionPoint(j, { ..._bundleCtx.positionCtx, survey }));
   junctionEditor.onOpenDetail = (detailId) => _openDetailEditor(detailId);
   junctionEditor.beginProps = (title) => props.begin(title).fold('properties', 'junction.main', 'General', { open: true });
   junctionEditor.onFocusJunction = (id) => _focusJunction(id);
@@ -2168,7 +2169,9 @@ async function _commitSlabEdit(id, reg, edit, message) {
   const rel = `slabs/${id}.json`;
   try {
     await writeEntity(adapter, rel, edit(await readEntity(adapter, rel)));
+    _bundleCtx?._survey?.ifcTypes.delete(id);   // the junction survey reads the slab again
     await _reRenderElement(id, reg.pathData);
+    await _syncSectionMarkers();
     statusBar.textContent = message;
     await _reshowElementProps(id);
   } catch (e) {
@@ -2205,21 +2208,46 @@ function _addLengthRows(view, elementId, reg) {
   });
 }
 
+/** The survey inputs that place section junction markers (#310), or null: the markers then go by the paths alone. */
+async function _markerSurvey() {
+  try { return await _surveyInputs(); }
+  catch (err) {
+    console.warn('[OEBF] section junction markers not placed:', err.message);
+    return null;
+  }
+}
+
+/** Move the markers of these junctions to where the elements are now. */
+async function _placeJunctionMarkers(junctions) {
+  _bundleCtx.positionCtx.elementPaths = new Map([..._elementRegistry].map(([id, reg]) => [id, parsePath(reg.pathData).points]));
+  const survey = await _markerSurvey();
+  for (const j of junctions) {
+    const p = junctionPoint(j, { ..._bundleCtx.positionCtx, followElements: true, survey });
+    const live = junctionEditor._junctions.find((x) => x.id === j.id);
+    if (p && live) junctionEditor.setDetail(j.id, live.detailId, p);
+  }
+}
+
 /** After a path moved, put each junction marker (and its detail geometry) where the walls now meet. */
 async function _syncJunctionMarkers() {
   if (!junctionEditor || !_bundleCtx?.positionCtx) return;
   try {
-    _bundleCtx.positionCtx.elementPaths = new Map([..._elementRegistry].map(([id, reg]) => [id, parsePath(reg.pathData).points]));
-    for (const j of _bundleCtx.junctions ?? []) {
-      const p = junctionPoint(j, { ..._bundleCtx.positionCtx, followElements: true });
-      const live = junctionEditor._junctions.find((x) => x.id === j.id);
-      if (p && live) junctionEditor.setDetail(j.id, live.detailId, p);
-    }
+    await _placeJunctionMarkers(_bundleCtx.junctions ?? []);
     const detailIds = [...new Set((_bundleCtx.junctions ?? []).map((j) => j.detail_id).filter(Boolean))];
     if (detailIds.length) await _refreshDetailScene(detailIds);
   } catch (err) {
     console.warn('[OEBF] junction markers not refreshed:', err.message);
   }
+}
+
+/**
+ * After a level, thickness, type or profile changed: section junction markers depend on them. Only junctions without a
+ * grid location are moved; those with one stay where the location puts them.
+ */
+async function _syncSectionMarkers() {
+  if (!junctionEditor || !_bundleCtx?.positionCtx) return;
+  try { await _placeJunctionMarkers((_bundleCtx.junctions ?? []).filter((j) => !j.location)); }
+  catch (err) { console.warn('[OEBF] junction markers not refreshed:', err.message); }
 }
 
 async function _applySegmentLength(elementId, segIndex, inp, previous) {
@@ -2411,6 +2439,7 @@ async function _changeElementProfile(elementId, newProfileId) {
       const existing = await readEntity(adapter, `elements/${elementId}.json`);
       await writeEntity(adapter, `elements/${elementId}.json`, { ...existing, profile_id: newProfileId });
     } catch { /* element not in bundle yet */ }
+    await _syncSectionMarkers();   // the new profile's height moves a junction on its top
 
     statusBar.textContent = `Profile updated: ${newProfileId}`;
   } catch (e) {
@@ -3280,10 +3309,11 @@ async function _createJunctionNow(id, spec) {
 /**
  * The survey's inputs: every element and slab as a polyline of its path's segment ends with its IFC type and profile
  * (slabs with their elevation and thickness, #310), the profile widths and heights, and the bundle's junctions.
- * Entities and profiles are read once per load.
+ * Entities are read once per load (an edit here drops its entry); profiles every time, as a library import can
+ * overwrite one without a reload.
  */
 async function _surveyInputs() {
-  const cache = (_bundleCtx._survey ??= { ifcTypes: new Map(), slabLevels: new Map(), profiles: new Map() });
+  const cache = (_bundleCtx._survey ??= { ifcTypes: new Map(), slabLevels: new Map() });
   const elements = [];
   for (const [id, reg] of _elementRegistry) {
     if (!reg.pathData || (reg.kind !== 'element' && reg.kind !== 'slab')) continue;
@@ -3297,12 +3327,8 @@ async function _surveyInputs() {
   }
   const profiles = {};
   for (const pid of new Set(elements.map((e) => e.profile_id).filter(Boolean))) {
-    if (!cache.profiles.has(pid)) {
-      const p = await readEntity(adapter, `profiles/${pid}.json`).catch(() => null);
-      cache.profiles.set(pid, { width: p?.width ?? null, height: p?.height_limit_m ?? null });
-    }
-    const { width, height } = cache.profiles.get(pid);
-    profiles[pid] = { width, height };
+    const p = await readEntity(adapter, `profiles/${pid}.json`).catch(() => null);
+    profiles[pid] = { width: p?.width ?? null, height: p?.height_limit_m ?? null };
   }
   const junctions = (_bundleCtx.junctions ?? []).filter((j) => Array.isArray(j.elements));
   return { elements, profiles, junctions };
@@ -3361,7 +3387,7 @@ async function _openJunctionSurvey() {
     const groups = surveyJunctions(all, inputs);
     const foundById = new Map(found.map((f) => [f.id, f]));
     const existingById = new Map(inputs.junctions.map((j) => [j.id, j]));
-    const posCtx = { ..._bundleCtx.positionCtx, followElements: true, halfWidths: _halfWidths(inputs) };
+    const posCtx = { ..._bundleCtx.positionCtx, followElements: true, halfWidths: _halfWidths(inputs), survey: inputs };
     let detailIds = [];
     try { detailIds = (await readEntity(adapter, 'model.json')).details ?? []; } catch { /* no model yet */ }
     if (!panel.isConnected) return;
@@ -3471,7 +3497,7 @@ async function _addJunctionRows(view, id, gen) {
   const btnCss = 'padding:2px 8px;cursor:pointer;background:#333;color:#ddd;border:1px solid #555;border-radius:3px;font-size:11px';
   const mk = (tag, props = {}, style) => { const n = Object.assign(document.createElement(tag), props); if (style) n.style.cssText = style; return n; };
 
-  const posCtx = { ..._bundleCtx.positionCtx, followElements: true, halfWidths: _halfWidths(inputs) };
+  const posCtx = { ..._bundleCtx.positionCtx, followElements: true, halfWidths: _halfWidths(inputs), survey: inputs };
   const click = _clickPoint?.elementId === id ? _clickPoint.point : null;
   const rows = junctionsOfElement(inputs.junctions, id, (j) => junctionPoint(j, posCtx), click);
   if (!rows.length) {
@@ -4240,6 +4266,7 @@ async function _commitEntityField(id, reg, entityPath, key, value) {
         await _reRenderElement(id, reg.pathData);
       }
     }
+    if (['ifc_type', 'elevation_m', 'thickness_m'].includes(key)) await _syncSectionMarkers();
     statusBar.textContent = key === 'material_id' ? `Material set to ${materialLabel(value, activeProfileMap)}`
       : value === null ? `${key.replace(/_/g, ' ')} cleared` : `${key.replace(/_/g, ' ')} set to ${value}`;
     if (key === 'sweep_mode') await _reshowElementProps(id);   // the twist rate row appears or goes

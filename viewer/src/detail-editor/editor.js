@@ -268,12 +268,12 @@ export function startDetailEditor(hooks = {}) {
       const pm = buildPanelModel({
         doc: st.doc, selection: st.selection, validation, dirty: isDirty(st), canUndo: canUndo(st), canRedo: canRedo(st),
         profileIds: bundle.ctx.profileIds, materialIds: bundle.ctx.materialIds, junctions: bundle.ctx.junctions, elements: bundle.ctx.elements,
-        grids: bundle.ctx.grids, levels: bundle.ctx.levels, elementPaths: bundle.ctx.elementPaths, previewValues: st.preview, profiles: bundle.ctx.profiles,
+        grids: bundle.ctx.grids, levels: bundle.ctx.levels, elementPaths: bundle.ctx.elementPaths, survey: bundle.ctx.survey, previewValues: st.preview, profiles: bundle.ctx.profiles,
       });
       const reference = {
         data: buildBuildingReference({
           detailId: st.doc.id, details: bundle.ctx.detailIds, junctions: bundle.ctx.junctions, elementPaths: bundle.ctx.elementPaths,
-          elements: bundle.ctx.elements, grids: bundle.ctx.grids, levels: bundle.ctx.levels, levelId: refLevel,
+          elements: bundle.ctx.elements, grids: bundle.ctx.grids, levels: bundle.ctx.levels, levelId: refLevel, survey: bundle.ctx.survey,
           candidateIds: pm.usage.candidates.map((c) => c.id),
         }),
         levels: bundle.ctx.levels, levelId: refLevel, highlight: refHighlight,

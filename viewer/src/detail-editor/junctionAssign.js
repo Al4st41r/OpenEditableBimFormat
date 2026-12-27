@@ -60,10 +60,10 @@ export function nearestGridLocation(point, { grids = [], levels = [] } = {}, tol
   };
 }
 
-/** Where a junction without a location probably is, as a grid location (from its elements' paths). */
+/** Where a junction without a location probably is, as a grid location (from its elements' paths, or ctx.survey for a section junction). */
 export function suggestLocation(junction, ctx) {
   const elementPaths = ctx.elementPaths instanceof Map ? ctx.elementPaths : new Map(Object.entries(ctx.elementPaths ?? {}));
-  const point = junctionPoint({ elements: junction.elements }, { elementPaths });
+  const point = junctionPoint({ elements: junction.elements }, { elementPaths, survey: ctx.survey });
   return point ? nearestGridLocation(point, ctx) : null;
 }
 

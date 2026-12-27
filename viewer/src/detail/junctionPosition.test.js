@@ -147,3 +147,50 @@ describe('junctionPoint: T junctions (#129)', () => {
     close(p.x, 4.01); close(p.y, 0);
   });
 });
+
+describe('junctionPoint: section junctions without a location', () => {
+  const wall = (id, z, x1 = 4) => ({ id, ifc_type: 'IfcWall', profile_id: 'w', points: [{ x: 0, y: 0, z }, { x: x1, y: 0, z }] });
+  const slab = (id, elevation_m) => ({
+    id, ifc_type: 'IfcSlab', profile_id: null, elevation_m, thickness_m: 0.2,
+    points: [{ x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }, { x: 4, y: 3, z: 0 }, { x: 0, y: 3, z: 0 }, { x: 0, y: 0, z: 0 }],
+  });
+  const at = (elements) => {
+    const survey = { elements, profiles: { w: { width: 0.3, height: 2.7 } } };
+    const elementPaths = new Map(elements.map((e) => [e.id, e.points]));
+    return (ids, extra = {}) => junctionPoint({ id: 'j', elements: ids, ...extra.junction }, { elementPaths, survey, ...extra.ctx });
+  };
+
+  test('stacked walls: on the lower wall top, in either order', () => {
+    const p = at([wall('lower', 0), wall('upper', 3)]);
+    for (const ids of [['lower', 'upper'], ['upper', 'lower']]) close(p(ids).z, 2.7);
+  });
+
+  test('a wall on an upper slab: on the slab top', () => {
+    close(at([wall('a', 3), slab('s', 3)])(['a', 's']).z, 3);
+  });
+
+  test('a slab on a wall: at the slab underside', () => {
+    close(at([wall('a', 0), slab('s', 2.9)])(['a', 's']).z, 2.7);
+  });
+
+  test('a slab edge at a wall: at the slab top', () => {
+    close(at([wall('a', 0), slab('s', 1.5)])(['a', 's']).z, 1.5);
+  });
+
+  test('followElements and an unresolvable location use it too', () => {
+    const p = at([wall('lower', 0), wall('upper', 3)]);
+    close(p(['lower', 'upper'], { ctx: { followElements: true } }).z, 2.7);
+    close(p(['lower', 'upper'], { junction: { location: { grid_id: 'nope', axes: ['1', 'A'], level_id: 'x' } }, ctx: { model, grids } }).z, 2.7);
+  });
+
+  test('a location still wins', () => {
+    const p = at([wall('lower', 0), wall('upper', 3)]);
+    const location = rj('junctions/junction-ne-corner.json').location;
+    close(p(['lower', 'upper'], { junction: { location }, ctx: { model, grids } }).x, 5.4);
+  });
+
+  test('the survey does not move a plan junction', () => {
+    const b = { ...wall('b', 0), points: [{ x: 4.02, y: 0, z: 0 }, { x: 4.02, y: 3, z: 0 }] };
+    close(at([wall('a', 0), b])(['a', 'b']).x, 4.01);
+  });
+});

@@ -46,14 +46,14 @@ function boundsOf(points) {
 /**
  * @param {{ detailId: string, details?: string[], junctions?: object[], elementPaths?: Object<string, Array>,
  *   elements?: Object<string, object>, grids?: object[], levels?: Array<{id, elevation}>,
- *   levelId?: string|null, candidateIds?: string[] }} input
+ *   levelId?: string|null, candidateIds?: string[], survey?: object }} input   (survey: see junctionPosition.js)
  */
 export function buildBuildingReference({
-  detailId, details = [], junctions = [], elementPaths = {}, elements = {}, grids = [], levels = [], levelId = null, candidateIds = [],
+  detailId, details = [], junctions = [], elementPaths = {}, elements = {}, grids = [], levels = [], levelId = null, candidateIds = [], survey,
 }) {
   const candidates = new Set(candidateIds);
   const pathMap = new Map(Object.entries(elementPaths));
-  const positionCtx = { model: toModel(levels), grids, elementPaths: pathMap };
+  const positionCtx = { model: toModel(levels), grids, elementPaths: pathMap, survey };
 
   // Stable colours: by detail id, independent of junction order.
   const others = [...new Set([...details, ...junctions.map((j) => j.detail_id).filter(Boolean)])].filter((d) => d !== detailId).sort();

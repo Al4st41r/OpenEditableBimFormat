@@ -28,9 +28,12 @@ function describeLocation(loc) {
 
 /**
  * @param {{ doc, selection, validation, dirty, canUndo, canRedo, profileIds?: string[], materialIds?: string[], junctions?: object[], elements?: object,
- *   grids?: object[], levels?: object[], elementPaths?: object }} input   (grids, levels and elementPaths let candidates carry a suggested location)
+ *   grids?: object[], levels?: object[], elementPaths?: object, survey?: object }} input
+ *   (grids, levels, elementPaths and survey let candidates carry a suggested location; survey also holds the slabs)
  */
-export function buildPanelModel({ doc, selection, validation, dirty, canUndo, canRedo, profileIds, materialIds, junctions = [], elements = {}, grids, levels, elementPaths, previewValues, profiles = {} }) {
+export function buildPanelModel({ doc, selection, validation, dirty, canUndo, canRedo, profileIds, materialIds, junctions = [], elements = {}, grids, levels, elementPaths, survey, previewValues, profiles = {} }) {
+  // junctions can name slabs, which are not among the elements
+  const joinable = { ...Object.fromEntries((survey?.elements ?? []).map((e) => [e.id, e])), ...elements };
   const profileSet = profileIds ? new Set(profileIds) : null;
   const materialSet = materialIds ? new Set(materialIds) : null;
   const regions = doc.geometry?.regions ?? [];
@@ -111,14 +114,14 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
   }
 
   const suggestionRow = (j) => {
-    const s = suggestLocation(j, { grids, levels, elementPaths });
+    const s = suggestLocation(j, { grids, levels, elementPaths, survey });
     return {
       id: j.id, rule: j.rule,
       suggestion: s ? describeLocation({ axes: s.axes, level_id: s.level_id, level_offset_m: s.level_offset_m }) : null,
       approximate: s ? !s.exact : false,
     };
   };
-  const candidateRows = findCandidates(doc, junctions, elements).map(suggestionRow);
+  const candidateRows = findCandidates(doc, junctions, joinable).map(suggestionRow);
   const candidateIds = new Set(candidateRows.map((c) => c.id));
 
   const bondPairs = cornerBondPairs(doc, profiles);
@@ -157,7 +160,7 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
           parameters: Object.entries(doc.parameters ?? {}).map(([name, p]) => ({
             name, value: values[name], overridden: name in (j.detail_overrides ?? {}), min: p.min, max: p.max,
           })),
-          warnings: detailFit(doc, j, elements),
+          warnings: detailFit(doc, j, joinable),
         };
       }),
       candidates: candidateRows,

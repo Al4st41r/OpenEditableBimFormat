@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-27
 **Branch:** main
-**Tests:** 4629 JS (Vitest, 294 test files) + 1482 Python (1458 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+**Tests:** 4641 JS (Vitest, 295 test files) + 1482 Python (1458 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+
+**Junction markers: section junctions without a location (2026-12-27, #344).** Follow-up to #310. A stacked junction, wall on slab, slab on wall or slab edge at a wall with no `location` is now placed at the point `classifyPair` gives (lower wall top, slab top or slab underside), not from the path end points. `junctionPoint` takes the survey inputs as `ctx.survey`. The model editor passes them and moves these markers when a slab level, thickness, type or profile changes. The detail editor passes them to the location picker, suggestions and plan thumbnail, and now finds slabs when checking detail fit. `MEET_TOLERANCE_M` moved to `detail/meetTolerance.js` to avoid an import cycle. A junction with a `location` is placed as before.
 
 **Stale details: regions, details without a record, U-values and a notice in the detail editor (2026-12-27, #343).** Follow-up to #300.
 

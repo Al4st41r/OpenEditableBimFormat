@@ -80,6 +80,26 @@ test('NMB two-storey: the junctions found where walls and slabs meet are added i
   await page.locator('#js-add-found').click();
   await expect(page.locator('#js-summary')).toContainText('no more found where walls meet', { timeout: 90_000 });
   expect(await page.evaluate(() => window.__editor.junctions().length)).toBe(before + found);
+
+  // The found junctions have no grid location: section ones are marked on the lower column top and the roof slab top
+  const marker = (id) => page.evaluate((j) => window.__editor.junctionMarkers().find((m) => m.id === j), id);
+  const stacked = await marker('junction-s-1');
+  expect([stacked.x, stacked.y, stacked.z].map((v) => +v.toFixed(3))).toEqual([7.5, 3, 2.777]);
+  const parapet = await marker('junction-on-3');
+  expect([parapet.x, parapet.y, parapet.z].map((v) => +v.toFixed(3))).toEqual([4.45, 0, 6.252]);
+
+  // Raising the roof build-up moves that marker without a reload; one undo step puts it back
+  await page.locator('#js-close').click();
+  await page.locator('#elements-list .tree-item[data-element-id="slab-roof-buildup"]').click();
+  const elevation = page.locator('#field-elevation_m');
+  const raised = String(Number(await elevation.inputValue()) + 100);   // mm
+  await elevation.fill(raised);
+  await elevation.press('Enter');
+  await expect.poll(async () => (await marker('junction-on-3'))?.z.toFixed(3), { timeout: 30_000 }).toBe('6.352');
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await marker('junction-on-3'))?.z.toFixed(3), { timeout: 60_000 }).toBe('6.252');
+  await page.evaluate(() => window.__editor.openJunctionSurvey());
   const model = await page.evaluate(() => JSON.parse(window.__editor.adapter()._map.get('model.json')));
   expect(model.junctions.filter((id) => /^junction-(l|t|x|i|s|on|under|edge)-\d+$/.test(id))).toHaveLength(found);
 

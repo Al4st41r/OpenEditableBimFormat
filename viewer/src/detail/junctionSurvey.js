@@ -18,7 +18,7 @@
  */
 
 import { elementKind } from './detailUsage.js';
-import { MEET_TOLERANCE_M } from './junctionPosition.js';
+import { MEET_TOLERANCE_M } from './meetTolerance.js';
 import { DEFAULT_WALL_HEIGHT_M } from '../loader/loadProfile.js';
 
 /** Base tolerance, metres. */

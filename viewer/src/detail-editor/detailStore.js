@@ -10,6 +10,7 @@ import { validateDetail } from './detailValidate.js';
 import { serializeDetail } from './detailSerializer.js';
 import { listLevels, withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
+import { pathPolyline } from '../detail/junctionSurvey.js';
 import { drawnFor } from '../editor/aiRules.js';
 import { looseEnds } from './detailEnds.js';
 import { readJsonOr } from '../editor/storageAdapter.js';
@@ -35,7 +36,10 @@ async function readAll(adapter, ids, pathFor, what, warnings) {
  * @returns {Promise<{ mode: 'adapter', projectName: string, details: object[], detailIds: string[],
  *   profiles: Object<string, object>, profileIds: string[], materials: Object<string, object>, materialIds: string[],
  *   junctions: object[], elements: Object<string, object>, grids: object[], levels: Array<{id, elevation}>,
- *   elementPaths: Object<string, Array<{x, y, z}>>, slabs: object[], warnings: string[] }>}
+ *   elementPaths: Object<string, Array<{x, y, z}>>, slabs: object[], survey: { elements: object[], profiles: object },
+ *   warnings: string[] }>}
+ *   survey: elements and slabs with their polylines, and profile widths and heights, as junctionSurvey.js takes
+ *   them, to place section junctions that have no location (junctionPosition.js)
  *   slabs: every slab in model.slabs, as the model viewer reads them (loadDetails.js), so a detail whose datum is
  *   "bottom" (measured from the slab under its storey: detail/datum.js) can be placed to draw the walls' tops (#257)
  */
@@ -77,16 +81,29 @@ export async function loadDetailContext(adapter) {
   // What assigning a detail to a junction needs: the grids, the levels, and where each element runs.
   const grids = await readAll(adapter, model.grids ?? [], (id) => `grids/${id}.json`, 'Grid', warnings);
   const elementPaths = {};
+  const surveyElements = [];
+  const surveyed = (e, path) => ({ id: e.id, ifc_type: e.ifc_type, profile_id: e.profile_id ?? null, points: pathPolyline(path) });
   for (const el of Object.values(elements)) {
-    try { elementPaths[el.id] = parsePath(await adapter.readJson(`paths/${el.path_id}.json`)).points; }
-    catch (err) { warnings.push(`Path of element "${el.id}" could not be read: ${err.message}`); }
+    try {
+      const path = await adapter.readJson(`paths/${el.path_id}.json`);
+      elementPaths[el.id] = parsePath(path).points;
+      surveyElements.push(surveyed(el, path));
+    } catch (err) { warnings.push(`Path of element "${el.id}" could not be read: ${err.message}`); }
   }
   const slabs = await readAll(adapter, model.slabs ?? [], (id) => `slabs/${id}.json`, 'Slab', warnings);
+  for (const s of slabs) {
+    try {
+      const path = await adapter.readJson(`paths/${s.boundary_path_id}.json`);
+      surveyElements.push({ ...surveyed(s, path), ifc_type: s.ifc_type ?? 'IfcSlab', elevation_m: s.elevation_m, thickness_m: s.thickness_m });
+    } catch (err) { warnings.push(`Boundary of slab "${s.id}" could not be read: ${err.message}`); }
+  }
+  const surveyProfiles = Object.fromEntries(Object.entries(profiles).map(([id, p]) => [id, { width: p?.width, height: p?.height_limit_m }]));
 
   return {
     mode: 'adapter', projectName, details, detailIds: details.map((d) => d.id),
     profiles, profileIds: Object.keys(profiles), materials, materialIds: Object.keys(materials),
     junctions, elements, grids, elementPaths, slabs, symbols, warnings,
+    survey: { elements: surveyElements, profiles: surveyProfiles },
     levels: listLevels(withStoreyGroups(model, await loadStoreyGroups((p) => adapter.readJson(p), model))),
   };
 }

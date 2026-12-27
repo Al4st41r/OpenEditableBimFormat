@@ -12,10 +12,20 @@
  *      branch wall stops on the face of the through wall, whose own ends are
  *      far away (#129).
  *
+ * A section junction (stacked walls, wall on slab, slab on wall, slab edge at
+ * a wall; #310) with no usable location is instead placed where the survey's
+ * `classifyPair` puts it: on the lower wall's top, the slab top or the slab
+ * underside. That needs `ctx.survey`, because path end points alone do not
+ * carry wall heights or slab levels.
+ *
  * Returns null when neither is possible, so the caller can decide what to show.
  */
 
 import { resolveLocation } from './locationResolver.js';
+import { classifyPair, topologyPlane } from './junctionSurvey.js';
+import { MEET_TOLERANCE_M } from './meetTolerance.js';
+
+export { MEET_TOLERANCE_M };
 
 const usable = (pts) => Array.isArray(pts) && pts.length >= 2;
 
@@ -65,8 +75,15 @@ function inferFromElements(junction, elementPaths) {
   return proj ?? ends;
 }
 
-/** Walls whose ends are closer than this are taken to meet at the junction. */
-export const MEET_TOLERANCE_M = 0.05;
+/** The survey's point for a section junction between the first two elements, or null. */
+function sectionPoint(junction, survey) {
+  const els = survey?.elements;
+  if (!els) return null;
+  const byId = els instanceof Map ? els : new Map(els.map((e) => [e.id, e]));
+  const [a, b] = (junction.elements ?? []).map((id) => byId.get(id));
+  const c = classifyPair(a, b, survey.profiles);
+  return c && topologyPlane(c.topology) === 'section' ? { ...c.point } : null;
+}
 
 /**
  * At a T the branch's axis stops at the through wall's face, half its width
@@ -85,12 +102,16 @@ function meets(met, halfWidths) {
 
 /**
  * @param {object} junction
- * @param {{ model?: object, grids?: object[], elementPaths?: Map<string, Array<{x, y, z?}>>, followElements?: boolean, halfWidths?: Map<string, number> }} ctx
+ * @param {{ model?: object, grids?: object[], elementPaths?: Map<string, Array<{x, y, z?}>>, followElements?: boolean, halfWidths?: Map<string, number>, survey?: { elements: object[]|Map<string, object>, profiles: object } }} ctx
  *   followElements: use the point where the elements meet, ahead of the grid location, when they do meet
+ *   survey: elements and profiles as `classifyPair` takes them (see junctionSurvey.js), for section junctions
  *   halfWidths: element id -> half its profile width, for the T allowance (default T_HALF_WIDTH_M)
  * @returns {{ x: number, y: number, z: number }|null}
  */
 export function junctionPoint(junction, ctx = {}) {
+  const section = sectionPoint(junction, ctx.survey);
+  // A section junction is often half a storey or more from any pair of path ends, so those are no guide to it
+  if (section && !junction.location) return section;
   // After the walls have been edited the grid location can be out of date: where the elements still meet wins
   if (ctx.followElements) {
     const met = inferFromElements(junction, ctx.elementPaths);
@@ -99,6 +120,7 @@ export function junctionPoint(junction, ctx = {}) {
   if (junction.location && ctx.model && ctx.grids) {
     try { return resolveLocation(junction.location, ctx); } catch { /* fall back to the elements */ }
   }
+  if (section) return section;
   const p = inferFromElements(junction, ctx.elementPaths);
   return p ? { x: p.x, y: p.y, z: p.z } : null;
 }
