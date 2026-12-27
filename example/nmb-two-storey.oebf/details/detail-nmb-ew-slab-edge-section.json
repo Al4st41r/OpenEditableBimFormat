@@ -128,7 +128,8 @@
             "x": 0.107,
             "y": 0.07
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-steel-bracket",

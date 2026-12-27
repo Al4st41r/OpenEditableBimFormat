@@ -107,7 +107,8 @@
             "x": -0.185,
             "y": -0.24
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-end-grain-sealer",

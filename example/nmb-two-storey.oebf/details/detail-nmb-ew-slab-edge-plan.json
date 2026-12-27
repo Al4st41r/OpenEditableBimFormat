@@ -85,7 +85,8 @@
             "x": -0.331,
             "y": -0.107
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-linear-firestop",

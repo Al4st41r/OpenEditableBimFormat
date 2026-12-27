@@ -166,47 +166,9 @@ describe('the example bundles (#294)', () => {
     expect(exampleWarnings('membrane-trial')).toEqual([]);
   });
 
-  // Drafting questions in the NMB details, left for the author (see the #294 report): regions drawn over the members
-  // added in #250 rather than cut back to them. Region, material, member, overlap in mm².
-  test('nmb-two-storey: the overlaps left', () => {
-    expect(exampleWarnings('nmb-two-storey')).toEqual([
-      'balcony-connection-plan r5 full-fill-insulation x through-wall 83400.0',
-      'balcony-connection-section r7 full-fill-insulation x through-wall 9520.0',
-      'balcony-door-plan r2 window-frame x through-wall 48000.0',
-      'balcony-door-plan r5 balcony-connection x through-wall 10000.0',
-      'balcony-door-plan r6 balcony-connection x through-wall 10000.0',
-      'balcony-door-section r7 full-fill-insulation x through-wall 9520.0',
-      'core-floor-plan r2 steel-bracket x core-wall 1020.0',
-      'core-floor-plan r2 steel-bracket x floor 1020.0',
-      'core-floor-plan r3 steel-bracket x core-wall 1020.0',
-      'core-floor-plan r3 steel-bracket x floor 1020.0',
-      'ew-column-plan r4 full-fill-insulation x through-wall 1242.0',
-      'ew-column-section r5 full-fill-insulation x through-wall 9660.0',
-      'ew-corner-butt r0 cavity-barrier-vertical x through-wall 14448.0',
-      'ew-slab-edge-plan r1 full-fill-insulation x through-wall 83400.0',
-      'ew-slab-edge-section r3 full-fill-insulation x through-wall 9520.0',
-      'ew-window-plan r3 full-fill-insulation x through-wall 83400.0',
-      'ew-window-section r3 full-fill-insulation x through-wall 9520.0',
-      'gs-clt-wall-section r2 upstand-masonry x wall 4000.0',
-      'gs-clt-wall-section r3 wall-lining-board x wall 49800.0',
-      'gs-clt-wall-section r4 acoustic-strip x wall 340.0',
-      'gs-clt-wall-section r12 wall-lining-board x wall 49800.0',
-      'gs-clt-wall-section r13 acoustic-strip x wall 340.0',
-      'gs-external-wall-section r0 upstand-masonry x through-wall 13680.0',
-      'gs-external-wall-section r1 closed-cell-insulation x through-wall 44496.0',
-      'gs-external-wall-section r10 concrete x through-wall 25344.0',
-      'penetration-facade-cavity-closed-section r0 pipe x penetration 87300.0',
-      'penetration-facade-cavity-closed-section r2 cavity-barrier-window x penetration 4620.0',
-      'penetration-facade-fire-collar-section r0 pipe x penetration 72750.0',
-      'penetration-facade-fire-duct-section r0 fire-rated-duct x penetration 87300.0',
-      'penetration-facade-fire-duct-section r2 firestop-wrap x penetration 5820.0',
-      'penetration-internal-slab-plan r2 ablative-batt x wall 2900.0',
-      'penetration-shaft-section r2 gap-sealer x floor 240.0',
-      'roof-core-section r0 roof-buildup x core-wall 18550.0',
-      'roof-core-section r5 cavity-barrier-horizontal x facade 9800.0',
-      'roof-core-section r9 roof-green x facade 51150.0',
-      'roof-core-section r10 roof-gravel x facade 23900.0',
-      'roof-external-wall-section r8 full-fill-insulation x external-wall 27600.0',
-    ]);
+  // Reviewed case by case in #342: regions cut back to the members, members moved or made reference members, or
+  // priority 1 given to an item that is drawn in a layer on purpose (see docs/project-status.md).
+  test('nmb-two-storey: no region overlaps a member layer', () => {
+    expect(exampleWarnings('nmb-two-storey')).toEqual([]);
   });
 });

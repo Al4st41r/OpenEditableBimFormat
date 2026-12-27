@@ -4,6 +4,19 @@
 **Branch:** main
 **Tests:** 4592 JS (Vitest, 292 test files) + 1466 Python (1442 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 119 Playwright e2e (run in CI)
 
+**NMB details: region against member layers reviewed (2026-12-27, #342).** The 37 `region-member-overlap` warnings in `nmb-two-storey` (38 lines when filed in #294, one since fixed by #332 to #337) are cleared, none accepted; a test pins zero. `oebf validate` is clean and the demo archive is re-packed. Follow-ups: #374 (region `priority` is documented as more than it does), #375 (drafting points to check against the source drawings).
+
+| Details | Change |
+|---|---|
+| Balcony connection and door, ew-column, ew-corner-butt, ew-slab-edge, ew-window, roof-external-wall | `priority: 1` on the full-fill insulation in the frame zone, the cavity barrier, and the balcony brackets (connection plan insulation also notched round them) |
+| balcony-door-plan | Wall made a reference member (`draw: false`): the plan cuts through the door |
+| gs-clt-wall | Wall member raised 30 mm onto the upstand; lining boards and acoustic strips cut back |
+| gs-external-wall | Through wall raised 144 mm to start on the upstand |
+| Facade penetrations (3) | The turned shaft-wall member made a reference; pipes, duct and firestops unchanged |
+| penetration-internal-slab-plan | Wall member stops at the opening edge (`length_m`) |
+| roof-core | Build-up stops at the core wall face; facade member moved against it and above the roof finishes; barrier at its base |
+| core-floor-plan, penetration-shaft | `priority: 1` on the brackets and the gap sealer |
+
 **Design rules: opening height under sloping and attached wall tops (2026-12-27, #341).** Follow-up to #294. `opening-too-tall` now checks walls with a `top` or `top_attach`, in `oebf check` and the browser. The wall's top is sampled at the start, middle and end of the opening, heights are measured from the path at its middle (where the cut places the sill), a sample no plane covers takes the profile height, and the lowest of the three counts. The message gives the distance along the path of the governing sample. An attachment that gives no plane falls back to the wall's own height, without a warning from the rules. `geometry/topAttach.js` gains synchronous entry points sharing one core with the async ones. Curved walls may differ between the two languages (#373). Tests: `test_rules.py` (+5), `aiRules.test.js` (+7).
 
 **Spaces: viewer switch, selection in plan, importer and exporter parity (2026-12-27, #339).** Follow-up to #302. The viewer has a Show spaces button (on by default, stored; `?spaces=0` or `1` overrides it), which only changes the overlay's visibility (`viewer/src/spaces/spacesSetting.js`). In the editor's plan view a further click at the same place selects the next thing below (`viewer/src/editor/pickStack.js`), so a room under floors and a roof can be reached, as can any element; a click on a space's label selects that space in every view. Both IFC importers now read a room that is not an upright extrusion from the outline of its base, else from the plan projection of its faces, so the seed of an L-shaped room or a room round a courtyard is inside it (`_space_seed` in `ifc_importer.py`, `spaceSeed` in `ifcMesh.js`). A space or product in no storey goes to the first level an OEBF export recorded, else to `storey-imported`, in both importers; storeys of a plain file already had the same ids in both. `test_browser_export_198.py` compares each IfcSpace of the two exporters (names, storey, quantities, solid, property sets), and `test_import_parity_339.py` runs both importers on the same files. Left: in the browser, a room whose body is neither an upright extrusion nor faceted is still seeded from its hull (#372).
