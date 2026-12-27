@@ -133,6 +133,12 @@
           <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
           <div id="review-2d" hidden><div id="drawing"></div><div id="empty-2d" hidden>This detail has no solids to draw in 2D.</div><span id="zoom-hint">wheel zoom · drag pan · double-click fit</span></div>
           <div id="tip" hidden></div>
+          <div id="stale-notice" class="for-detail" role="status" hidden>
+            <strong>This detail may describe an old build-up</strong>
+            <ul id="stale-lines"></ul>
+            <p>Check it, then mark it as checked. Saving alone keeps the warning.</p>
+            <div class="stale-actions"><button type="button" id="stale-check">Mark as checked</button><button type="button" id="stale-hide">Hide</button></div>
+          </div>
           <div id="status" role="status"></div>
           <div id="cmd" hidden><input id="cmd-input" type="text" autocomplete="off" spellcheck="false" placeholder="2400,1200   @300,0   500<45   or a distance"><span id="cmd-hint"></span></div>
           <div id="profile-2d" class="for-profile">

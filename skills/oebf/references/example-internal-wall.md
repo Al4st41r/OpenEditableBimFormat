@@ -55,6 +55,14 @@ How the optional sweep fields behave:
   the end face, which pivots on the path (between -90 and 90; absent or 0 is square).
 - `start_offset` / `end_offset`: metres removed from that end of the path
   (negative values extend it). Offsets that would remove the whole path are ignored.
+- `property_basis` (optional): the profile build-up that a property in `properties` was worked
+  out for, keyed by the property's name:
+  `"property_basis": { "u_value_W_m2K": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] } }`.
+  Record it when you work out a value that depends on the build-up, such as a U-value, with the
+  profile's width and the thickness of each layer in assembly order (a region layer: its width
+  across the profile), in metres. When the element's profile no longer matches the record,
+  `oebf check` reports `property-stale`: work the value out again and update the record, or
+  remove the record. It is not written as an IFC property.
 - `top` (optional): a sloping top, for a gable, a wall under a mono-pitch roof or a raking
   parapet. `{"type": "plane", "height_at_start_m": 2.4, "height_at_end_m": 5.1}` gives the
   height in metres above the path's first and last points; the top runs straight between

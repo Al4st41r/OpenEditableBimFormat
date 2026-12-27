@@ -37,13 +37,8 @@
           "length_m": { "type": "number", "exclusiveMinimum": 0, "description": "How far the member is drawn in this detail, in metres; a drawing aid only. In a plan, its length along the run (default 0.6). In a section, for a slab or roof profile aligned to a face: the strip's length across the drawing, laid from the insertion point as extent says, in place of the profile's width about its origin (eg a floor that starts at a wall face and stops where the detail does). Ignored for other members in a section." },
           "draw": { "type": "boolean", "default": true, "description": "false: the member is a reference in this detail. It still stands for its element (matching, placement, the tops it gives the regions), but its profile layers are not drawn, in 2D or 3D; the detail's regions draw that build-up instead, eg where they vary it locally (a step, a packer, a gap at a wall). Default true: the member draws its profile." },
           "drawn_for": {
-            "type": "object",
-            "additionalProperties": false,
-            "description": "The member's profile as it was when the detail was drawn (#300): its width and the across-size of each layer in assembly order (a band layer's thickness, a region layer's width across the profile), in metres to 0.1 mm. The detail editor writes it on save. oebf check warns (detail-stale) when the profile no longer matches, as the detail's layer_ends, placements, clip and regions were worked out for the old build-up. After checking the detail against the new profile, set it to the current values.",
-            "properties": {
-              "width_m": { "type": "number", "exclusiveMinimum": 0 },
-              "layers": { "type": "array", "items": { "type": "number", "minimum": 0 } }
-            }
+            "description": "The member's profile as it was when the detail was drawn (#300): its width and the across-size of each layer in assembly order (a band layer's thickness, a region layer's width across the profile), in metres to 0.1 mm. The detail editor writes it on save for a member without one (and with no loose layer end); a record that no longer matches its profile is kept until the author marks it as checked. oebf check warns (detail-stale) when the profile no longer matches, as the detail's layer_ends, placements, clip and regions were worked out for the old build-up. After checking the detail against the new profile, set it to the current values.",
+            "allOf": [{ "$ref": "#/definitions/profile_record" }]
           },
           "insertion": {
             "type": "object",
@@ -188,6 +183,20 @@
                     "y": { "$ref": "#/definitions/coordinate" }
                   }
                 }
+              },
+              "stands_for": {
+                "type": "object",
+                "description": "The layer of a profile, not a member of the detail, that this region draws (or draws part of), so that a change to that profile is noticed (#343). A record only: it does not change geometry.",
+                "required": ["profile_id", "layer"],
+                "additionalProperties": false,
+                "properties": {
+                  "profile_id": { "type": "string" },
+                  "layer":      { "type": "integer", "minimum": 1, "description": "The layer's number in the profile's assembly." },
+                  "drawn_for":  {
+                    "description": "The profile as it was when the region was drawn, as a member's drawn_for. oebf check warns (detail-stale) when the profile no longer matches. Without it the region is not checked.",
+                    "allOf": [{ "$ref": "#/definitions/profile_record" }]
+                  }
+                }
               }
             }
           }
@@ -306,6 +315,15 @@
       "description": "Line weight in millimetres at print scale. Limited to the pen series so drawings plot predictably and map onto DXF lineweights. The same series as profile.schema.json.",
       "type": "number",
       "enum": [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7]
+    },
+    "profile_record": {
+      "description": "A record of a profile's build-up: its width and the across-size of each layer in assembly order (a band layer's thickness, a region layer's width across the profile), in metres to 0.1 mm.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width_m": { "type": "number", "exclusiveMinimum": 0 },
+        "layers": { "type": "array", "items": { "type": "number", "minimum": 0 } }
+      }
     },
     "point": {
       "type": "object",

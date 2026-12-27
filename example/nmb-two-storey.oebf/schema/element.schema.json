@@ -7,6 +7,15 @@
   "required": ["$schema", "id", "type", "ifc_type", "path_id", "profile_id", "sweep_mode", "cap_start", "cap_end", "parent_group_id"],
   "additionalProperties": false,
   "definitions": {
+    "profile_record": {
+      "description": "A record of a profile's build-up: its width and the across-size of each layer in assembly order (a band layer's thickness, a region layer's width across the profile), in metres to 0.1 mm.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width_m": { "type": "number", "exclusiveMinimum": 0 },
+        "layers": { "type": "array", "items": { "type": "number", "minimum": 0 } }
+      }
+    },
     "point3": {
       "type": "object", "required": ["x", "y", "z"], "additionalProperties": false,
       "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } }
@@ -78,6 +87,7 @@
     },
     "parent_group_id": { "type": "string" },
     "properties":      { "type": "object" },
+    "property_basis":  { "type": "object", "additionalProperties": { "$ref": "#/definitions/profile_record" }, "description": "The profile build-up that a property was worked out for (#343), keyed by the property's name in properties, eg u_value_W_m2K. oebf check warns (property-stale) when the element's profile no longer matches the record. It is not written as an IFC property." },
     "classifications": {"type": "array", "items": {"type": "object", "additionalProperties": false, "minProperties": 1, "description": "One classification reference: an IfcClassificationReference (or a direct IfcClassification) associated with the IFC object. At least one field.", "properties": {"system": {"type": "string", "minLength": 1, "description": "Name of the classification system (IfcClassification.Name), for example Uniclass 2015"}, "identification": {"type": "string", "minLength": 1, "description": "The item's code (IfcClassificationReference.Identification; IFC2X3 ItemReference), for example EF_25_10"}, "name": {"type": "string", "minLength": 1, "description": "The item's name (IfcClassificationReference.Name)"}, "uri": {"type": "string", "minLength": 1, "description": "Where the item is published (IfcClassificationReference.Location), for example a bSDD URI"}}}, "description": "Classification references of the element (#322), in the order read: its own, then those of its IFC type object. The IFC importers write them; both exporters write each as an IfcClassificationReference (Location = uri) with an IfcRelAssociatesClassification."},
     "provenance":      { "type": "object", "description": "Where an imported entity came from (#287), written by the IFC importers. format is the source format; file is the name of the file it was read from; global_id is the IFC GlobalId of the product it reproduces (absent for an opening cut by a boolean, which has none of its own); ifc_class is that product's IFC class; application is the authoring application the file names in its IfcApplication (#132). Editing the entity does not change it.", "required": ["format", "file"], "additionalProperties": false, "properties": { "format": { "type": "string", "enum": ["ifc"] }, "file": { "type": "string" }, "global_id": { "type": "string", "pattern": "^[0-9A-Za-z_$]{22}$" }, "ifc_class": { "type": "string" }, "application": { "type": "string" } } }
   }

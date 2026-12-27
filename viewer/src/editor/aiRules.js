@@ -581,15 +581,40 @@ export function drawnFor(profile) {
   return { width_m: num(width) ? pyRound(width, 4) : pyRound(layers.reduce((s, v) => s + v, 0), 4), layers };
 }
 
-const mm = (values) => values.map((v) => trim(v * 1000)).join(', ');
+export const mm = (values) => values.map((v) => trim(v * 1000)).join(', ');
 const same = (a, c) => num(a) && num(c) && pyRound(a, 4) === pyRound(c, 4);
 const THERMAL_KEYS = ['u_value', 'thermal_transmittance', 'r_value'];
 
 /**
+ * The staleness test of a profile record (drawn_for, stands_for.drawn_for, property_basis) against the profile as it
+ * is now: null when they match, else { now, wasWidth, wasLayers }. A record field that is absent is not compared.
+ */
+export function recordStale(record, profile) {
+  const now = drawnFor(profile);
+  const wasWidth = get(record, 'width_m'), wasLayers = get(record, 'layers');
+  const staleW = wasWidth !== null && !same(wasWidth, now.width_m);
+  const staleL = Array.isArray(wasLayers)
+    && (wasLayers.length !== now.layers.length || !wasLayers.every((a, k) => same(a, now.layers[k])));
+  return staleW || staleL ? { now, wasWidth, wasLayers } : null;
+}
+
+/** A stale record in words: `0.29 m wide with layers 102, 75, 100, 13 mm`, or `an unrecorded width`. */
+function wasText({ wasWidth, wasLayers }) {
+  const was = num(wasWidth) ? `${trim(wasWidth)} m wide` : 'an unrecorded width';
+  return Array.isArray(wasLayers) && wasLayers.every(num) ? `${was} with layers ${mm(wasLayers)} mm` : was;
+}
+
+const nowText = ({ now }) => `${trim(now.width_m)} m wide with layers ${mm(now.layers)} mm`;
+
+/** A detail's regions, as a list; none when the detail has no geometry. */
+const regionsOf = (d) => iter(get(get(d, 'geometry', {}), 'regions', []));
+
+/**
  * A detail drawn for one build-up still describes it after the profile changes (#300): each member may record
- * drawn_for, the profile as it was drawn; a member whose profile no longer matches the record is stale. A member
- * without the record is not checked. Names the junctions where the detail is placed, and any element using the
- * profile that carries a thermal property, as information only.
+ * drawn_for, the profile as it was drawn, and each region that stands for a profile's layer may record it in
+ * stands_for (#343); a member or region whose profile no longer matches the record is stale. One without the record is
+ * not checked. A member's message names the junctions where the detail is placed, and any element using the profile
+ * that carries a thermal property with no property_basis of its own, as information only.
  */
 function checkDetailDrawnFor(b, add) {
   const placed = new Map();
@@ -602,34 +627,42 @@ function checkDetailDrawnFor(b, add) {
   }
   for (const did of ids(b.details)) {
     const d = b.details[did];
+    const where = placed.has(did) ? `placed at ${placed.get(did).join(', ')}` : 'placed at no junction';
     iter(get(d, 'members', [])).forEach((m, i) => {
       const rec = isDict(m) ? get(m, 'drawn_for') : null;
       const profile = isDict(rec) ? lookup(b.profiles, get(m, 'profile_id')) : null;
       if (!isDict(profile)) return;
-      const now = drawnFor(profile);
-      const wasW = get(rec, 'width_m'), wasL = get(rec, 'layers');
-      const staleW = wasW !== null && !same(wasW, now.width_m);
-      const staleL = Array.isArray(wasL) && (wasL.length !== now.layers.length || !wasL.every((a, k) => same(a, now.layers[k])));
-      if (!(staleW || staleL)) return;
+      const stale = recordStale(rec, profile);
+      if (!stale) return;
       const pid = m.profile_id;
-      let was = num(wasW) ? `${trim(wasW)} m wide` : 'an unrecorded width';
-      if (Array.isArray(wasL) && wasL.every(num)) was += ` with layers ${mm(wasL)} mm`;
-      const where = placed.has(did) ? `placed at ${placed.get(did).join(', ')}` : 'placed at no junction';
-      let msg = `member "${pyStr(get(m, 'role'))}" was drawn for profile "${pyStr(pid)}" ${was}; the profile is now ${trim(now.width_m)} m wide `
-        + `with layers ${mm(now.layers)} mm, so the layer_ends, placements, clip and regions of detail "${did}" may describe `
+      let msg = `member "${pyStr(get(m, 'role'))}" was drawn for profile "${pyStr(pid)}" ${wasText(stale)}; the profile is now `
+        + `${nowText(stale)}, so the layer_ends, placements, clip and regions of detail "${did}" may describe `
         + `the old build-up (${where})`;
       const found = new Map();
       for (const eid of Object.keys(b.elements)) {
         const e = b.elements[eid];
         if (!pyEq(get(e, 'profile_id'), pid)) continue;
         const props = get(e, 'properties');
+        const basis = get(e, 'property_basis');
         for (const k of truthy(props) ? iter(props) : []) {
+          if (isDict(basis) && isDict(lookup(basis, k))) continue;   // property-stale covers it
           if (typeof k === 'string' && THERMAL_KEYS.some((t) => k.toLowerCase().includes(t))) found.set(`${eid}\u0000${k}`, [eid, k]);
         }
       }
       const thermal = [...found.values()].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0));
       if (thermal.length) msg += `; ${thermal.map(([eid, k]) => `${k} of "${eid}"`).join(', ')} may also need recalculating`;
       add('detail-stale', `details/${did}.json`, msg, pointer('members', i, 'drawn_for'));
+    });
+    regionsOf(d).forEach((r, i) => {
+      const stands = isDict(r) ? get(r, 'stands_for') : null;
+      const rec = isDict(stands) ? get(stands, 'drawn_for') : null;
+      const profile = isDict(rec) ? lookup(b.profiles, get(stands, 'profile_id')) : null;
+      if (!isDict(profile)) return;
+      const stale = recordStale(rec, profile);
+      if (!stale) return;
+      add('detail-stale', `details/${did}.json`, `region ${i} (${pyStr(get(r, 'material_id'))}) stands for layer ${pyStr(get(stands, 'layer'))} `
+        + `of profile "${pyStr(stands.profile_id)}", drawn when it was ${wasText(stale)}; the profile is now ${nowText(stale)}, so the region `
+        + `may describe the old build-up (${where})`, pointer('geometry', 'regions', i, 'stands_for', 'drawn_for'));
     });
   }
 }
@@ -638,7 +671,7 @@ const LAYER_FIELDS = ['layer_ends', 'layer_units', 'layer_bonds', 'layer_starts'
 
 /**
  * A detail member's per-layer settings name layers by number; after a layer is removed from the profile a number may
- * name no layer (#300), and the setting is ignored.
+ * name no layer (#300), and the setting is ignored. A region's stands_for names a layer of its profile likewise.
  */
 function checkDetailLayers(b, add) {
   for (const did of ids(b.details)) {
@@ -664,6 +697,42 @@ function checkDetailLayers(b, add) {
         }
       }
     });
+    regionsOf(d).forEach((r, i) => {
+      const stands = isDict(r) ? get(r, 'stands_for') : null;
+      if (!isDict(stands) || !has(stands, 'layer')) return;
+      const profile = lookup(b.profiles, get(stands, 'profile_id'));
+      if (!isDict(profile)) return;
+      const have = iter(get(profile, 'assembly', [])).filter(isDict).map((l) => get(l, 'layer'));
+      if (have.some((h) => pyEq(h, stands.layer))) return;
+      add('detail-layer-missing', `details/${did}.json`, `region ${i} (${pyStr(get(r, 'material_id'))}) stands for layer `
+        + `${pyStr(stands.layer)}, but profile "${pyStr(stands.profile_id)}" has layers ${have.map(pyStr).join(', ')}`,
+      pointer('geometry', 'regions', i, 'stands_for', 'layer'));
+    });
+  }
+}
+
+// ── stale properties (#343) ──────────────────────────────────────────────────
+
+/**
+ * An element's property worked out for one build-up (a U-value) may be wrong after the profile changes:
+ * property_basis records, per property name, the profile's width and layers the value was worked out for.
+ */
+function checkPropertyStale(b, add) {
+  for (const eid of ids(b.elements)) {
+    const e = b.elements[eid];
+    const basis = isDict(e) ? get(e, 'property_basis') : null;
+    if (!isDict(basis)) continue;
+    const props = get(e, 'properties');
+    const pid = get(e, 'profile_id');
+    for (const key of pySorted(Object.keys(basis))) {
+      if (!isDict(props) || !has(props, key) || !isDict(basis[key])) continue;
+      const profile = lookup(b.profiles, pid);
+      if (!isDict(profile)) continue;
+      const stale = recordStale(basis[key], profile);
+      if (!stale) continue;
+      add('property-stale', `elements/${eid}.json`, `${key} was worked out for profile "${pyStr(pid)}" ${wasText(stale)}; the profile is now `
+        + `${nowText(stale)}, so the value may need recalculating`, pointer('property_basis', key));
+    }
   }
 }
 
@@ -794,7 +863,7 @@ function checkRegionOverlaps(b, add) {
 }
 
 const RULES = [checkOpenings, checkOpeningHeights, checkOpeningOverlaps, checkSlabOpenings, checkDetailFit, checkDetailDrawnFor,
-  checkDetailLayers, checkMembraneContinuity, checkRegionOverlaps];
+  checkDetailLayers, checkPropertyStale, checkMembraneContinuity, checkRegionOverlaps];
 const FOLDERS = ['paths', 'profiles', 'elements', 'slabs', 'junctions', 'details', 'openings'];
 
 /**

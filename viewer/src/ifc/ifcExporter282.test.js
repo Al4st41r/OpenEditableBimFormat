@@ -152,6 +152,16 @@ describe('OEBF_Bundle property set (#282)', () => {
     expect(bundled.Materials).toHaveLength(4);
   });
 
+  it('carries a profile that only a region stands for (#343)', async () => {
+    const adapter = bundle({
+      'details/d2.json': { id: 'd2', type: 'Detail', members: [],
+        geometry: { regions: [{ stands_for: { profile_id: 'pr-stands', layer: 1 } }, {}] } },
+      'profiles/pr-stands.json': { id: 'pr-stands', type: 'Profile', assembly: [] },
+    });
+    const out = await bundleExtensions(adapter, { details: ['d2'] }, { elements: {}, slabs: {}, openings: {}, paths: {}, profileIds: new Set() });
+    expect(Object.keys(out.Profiles)).toEqual(['pr-stands']);
+  });
+
   it('gives a null svg when the adapter has no readRaw, and omits empty keys', async () => {
     const adapter = bundle();
     const out = await bundleExtensions(adapter, {}, { elements: {}, slabs: {}, openings: {}, paths: {}, profileIds: new Set(['pr1']) });

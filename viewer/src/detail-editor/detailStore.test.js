@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
-import { loadDetailContext, saveDetail, DetailSaveError, saveProfileEdit } from './detailStore.js';
+import { loadDetailContext, saveDetail, DetailSaveError, saveProfileEdit, stampDrawnFor, markChecked } from './detailStore.js';
 import { ServerAdapter, MemoryAdapter } from '../editor/storageAdapter.js';
-import { makeFsAdapter, makeMemoryAdapter, exampleDetail } from './testUtils.js';
+import { makeFsAdapter, makeMemoryAdapter, exampleDetail, readExample, thickerProfiles } from './testUtils.js';
 import { drawnFor } from '../editor/aiRules.js';
 import { validateDetail } from './detailValidate.js';
 import { serializeDetail, normaliseDetail } from './detailSerializer.js';
@@ -90,16 +90,61 @@ describe('loadDetailContext', () => {
   });
 });
 
-describe('saveDetail drawn_for (#300)', () => {
-  test('stamps each member with its profile as it is now', async () => {
+const corner = () => readExample('details/detail-corner-cavity-butt.json');
+
+describe('saveDetail drawn_for (#300, #343)', () => {
+  const ctxOf = (c) => ({ profileIds: c.profileIds, materialIds: c.materialIds, profiles: c.profiles });
+  const PATH = 'details/detail-corner-cavity-butt.json';
+
+  test('a member without a record is given one; a record that no longer matches is kept', async () => {
     const adapter = await makeMemoryAdapter();
     const c = await loadDetailContext(adapter);
-    const doc = exampleDetail();
+    const doc = corner();
     doc.members[0].drawn_for = { width_m: 0.1, layers: [0.1] };
-    await saveDetail(adapter, doc, { profileIds: c.profileIds, materialIds: c.materialIds, profiles: c.profiles });
-    const stored = await adapter.readJson('details/detail-corner-cavity-butt.json');
-    for (const m of stored.members) expect(m.drawn_for).toEqual(drawnFor(c.profiles[m.profile_id]));
-    expect(stored.members[0].drawn_for.width_m).toBe(0.29);
+    delete doc.members[1].drawn_for;
+    await saveDetail(adapter, doc, ctxOf(c));
+    const stored = await adapter.readJson(PATH);
+    expect(stored.members[0].drawn_for).toEqual({ width_m: 0.1, layers: [0.1] });
+    expect(stored.members[1].drawn_for).toEqual(drawnFor(c.profiles['profile-cavity-250']));
+  });
+
+  test('a member without a record whose layer_ends no longer meet is not stamped', async () => {
+    const c = await loadDetailContext(await makeMemoryAdapter());
+    const profiles = thickerProfiles(c.profiles);
+    const doc = corner();
+    for (const m of doc.members) delete m.drawn_for;
+    expect(stampDrawnFor(doc, profiles).members.map((m) => 'drawn_for' in m)).toEqual([false, false]);
+    expect(stampDrawnFor(doc, c.profiles).members.map((m) => 'drawn_for' in m)).toEqual([true, true]);
+  });
+
+  test("a region's stands_for is stamped when it has no record and kept when it has one", async () => {
+    const adapter = await makeMemoryAdapter();
+    const c = await loadDetailContext(adapter);
+    const doc = corner();
+    const region = doc.geometry.regions[0];
+    doc.geometry.regions = [
+      { ...region, stands_for: { profile_id: 'profile-cavity-250', layer: 1 } },
+      { ...region, priority: 1, stands_for: { profile_id: 'profile-cavity-250', layer: 2, drawn_for: { width_m: 0.1 } } },
+    ];
+    await saveDetail(adapter, doc, ctxOf(c));
+    const [a, b] = (await adapter.readJson(PATH)).geometry.regions;
+    expect(a.stands_for.drawn_for).toEqual(drawnFor(c.profiles['profile-cavity-250']));
+    expect(b.stands_for.drawn_for).toEqual({ width_m: 0.1 });
+    expect(Object.keys(a).at(-1)).toBe('stands_for');
+  });
+
+  test('markChecked restamps every member and stands_for, and changes nothing when all match', async () => {
+    const c = await loadDetailContext(await makeMemoryAdapter());
+    const profiles = thickerProfiles(c.profiles);
+    const doc = corner();
+    doc.geometry.regions[0].stands_for = { profile_id: 'profile-cavity-250', layer: 2, drawn_for: drawnFor(c.profiles['profile-cavity-250']) };
+    const checked = markChecked(doc, profiles);
+    const now = drawnFor(profiles['profile-cavity-250']);
+    expect(checked.members.map((m) => m.drawn_for)).toEqual([now, now]);
+    expect(checked.geometry.regions[0].stands_for.drawn_for).toEqual(now);
+    expect(doc.members[0].drawn_for.width_m).toBe(0.29);
+    expect(markChecked(checked, profiles)).toBe(checked);
+    expect(stampDrawnFor(checked, profiles)).toBe(checked);
   });
 
   test('keeps the existing record when the profile is not known', async () => {

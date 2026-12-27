@@ -94,6 +94,34 @@ describe('validateBundle', () => {
     expect(await validateBundle(memoryReader(loadFiles()))).toEqual([]);
   });
 
+  test('a region standing for a layer of a profile that does not exist gives profile-missing (#343)', async () => {
+    const reader = editedBundle(map => {
+      const d = readMap(map, 'details/detail-corner-cavity-butt.json');
+      d.geometry.regions[0].stands_for = { profile_id: 'profile-nope', layer: 1 };
+      setJson(map, 'details/detail-corner-cavity-butt.json', d);
+    });
+    expect((await validateBundle(reader)).map(p => [p.code, p.pointer, p.message])).toContainEqual(['profile-missing',
+      '/geometry/regions/0/stands_for/profile_id', 'region 0 stands for a layer of profile "profile-nope", which does not exist']);
+  });
+
+  test('loose layer ends of a detail without records are reported by the browser rule (#343)', async () => {
+    const reader = editedBundle(map => {
+      const d = readMap(map, 'details/detail-corner-cavity-butt.json');
+      for (const m of d.members) delete m.drawn_for;
+      setJson(map, 'details/detail-corner-cavity-butt.json', d);
+      const profile = readMap(map, 'profiles/profile-cavity-250.json');
+      profile.assembly[1].thickness = 0.1;
+      profile.width = 0.315;
+      profile.origin.x = 0.1575;
+      setJson(map, 'profiles/profile-cavity-250.json', profile);
+    });
+    const loose = (await validateBundle(reader)).filter(p => p.code === 'detail-ends-loose');
+    expect(loose.map(p => [p.path, p.pointer, p.severity])).toEqual([
+      ['details/detail-corner-cavity-butt.json', '/members/0/layer_ends', 'warning'],
+      ['details/detail-corner-cavity-butt.json', '/members/1/layer_ends', 'warning'],
+    ]);
+  });
+
   test('an element with a missing profile gives profile-missing', async () => {
     const reader = editedBundle(map => {
       const e = readMap(map, 'elements/element-wall-south-gf.json');
@@ -329,7 +357,7 @@ describe('problem shape and pointers', () => {
 });
 
 describe('catalogue and report', () => {
-  const source = ['./aiValidate.js', './aiRules.js', './aiMemberOverlaps.js']
+  const source = ['./aiValidate.js', './aiRules.js', './aiMemberOverlaps.js', '../detail-editor/detailEnds.js']
     .map((f) => fs.readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8')).join('\n');
   const emitted = new Set([...source.matchAll(/\badd\('([a-z-]+)'/g)].map(m => m[1]));
 

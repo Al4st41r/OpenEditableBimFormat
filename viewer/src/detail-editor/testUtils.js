@@ -54,3 +54,13 @@ export async function makeMemoryAdapter() {
   walk(BUNDLE, '');
   return new MemoryAdapter(map, 'terraced-house');
 }
+
+/** The profiles with the cavity wall's insulation thickened from 75 to 100 mm, so the wall is 0.315 m (#343). */
+export function thickerProfiles(profiles) {
+  const out = structuredClone(profiles);
+  const p = out['profile-cavity-250'];
+  p.assembly[1].thickness = 0.1;
+  p.width = 0.315;
+  p.origin.x = 0.1575;
+  return out;
+}

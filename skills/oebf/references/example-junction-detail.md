@@ -249,6 +249,14 @@ Detail fields:
   and at least three `vertices` in drawing space, simple (not self-intersecting).
   Optional `priority` (a whole number, default 0) decides which solid owns an
   overlap: the higher is drawn on top; on a tie the smaller wins.
+- `geometry.regions[].stands_for` — optional, for a region that draws a layer, or part of a
+  layer, of a profile that is not a member of the detail (eg the cavity insulation in a
+  section whose members are only the two leaves):
+  `{ "profile_id": "profile-cavity-250", "layer": 2, "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] } }`.
+  `layer` is the layer's number in that profile's `assembly`. `drawn_for` is the same record
+  as a member's (below); with it, `oebf check` reports `detail-stale` when the profile no
+  longer matches. Without it the region is not checked. It is a record only and does not
+  change geometry.
 - `members[].layer_ends[]` — optional `{ "layer": 1, "near_m": 0.1, "far_m": -0.05 }`: let that
   layer start or finish at a different point along the run (positive extends past the
   member's end, negative shortens), so a cavity wall's leaves can stop at different
@@ -259,10 +267,15 @@ Detail fields:
 - `members[].drawn_for` — optional `{ "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] }`:
   the member's profile as the detail was drawn for it, the profile's width and the
   thickness of each layer in assembly order (a region layer: its width across the
-  profile), in metres to 0.1 mm. The detail editor writes it on save. When you change a
-  profile's layers, `oebf check` reports `detail-stale` for every detail drawn for the old
-  build-up; check its `layer_ends`, placements, `clip` and regions against the new profile,
-  then set `drawn_for` to the values the message gives.
+  profile), in metres to 0.1 mm. When you change a profile's layers, `oebf check` reports
+  `detail-stale` for every detail drawn for the old build-up; check its `layer_ends`,
+  placements, `clip` and regions against the new profile, then set `drawn_for` to the
+  current width and layers. On save the detail editor writes a record only where there is
+  none (on a member, only if its layer ends still meet the other members' layers; on a
+  region's `stands_for`, always). It keeps a record that no longer matches and lists what is
+  stale; its Mark as checked button records the current profiles, and that edit can be
+  undone. The browser checks also report `detail-ends-loose` for a member with no
+  `drawn_for` whose `layer_ends` no longer meet another member's layers.
 - `members[].insertion` — optional `{ "layer": 3, "at": "left-face" }`: put the member's
   insertion point on the left face, centre or right face of that profile layer (eg the
   external face of the blockwork) instead of the profile's own origin.

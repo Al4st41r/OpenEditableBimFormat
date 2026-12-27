@@ -274,3 +274,30 @@ describe('structure (mirrors the JSON Schema)', () => {
     expect(check(d)).toEqual([]);
   });
 });
+
+describe('region stands_for (#343)', () => {
+  const check = (stands_for, ctx) => {
+    const d = makeDetail();
+    d.geometry = { extrusion_m: 1, regions: [{ material_id: 'mat-brick-common', vertices: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }], stands_for }] };
+    return validateDetail(d, ctx).map((p) => [p.path.replace('geometry.regions[0].', ''), p.code]);
+  };
+
+  test('accepts a record', () => {
+    expect(check({ profile_id: 'p', layer: 2, drawn_for: { width_m: 0.29, layers: [0.1] } })).toEqual([]);
+  });
+
+  test.each([
+    [5, 'stands_for', 'stands-for'],
+    [{ layer: 1 }, 'stands_for.profile_id', 'required'],
+    [{ profile_id: 'p', layer: 0 }, 'stands_for.layer', 'stands-for'],
+    [{ profile_id: 'p', layer: 1, extra: 1 }, 'stands_for.extra', 'unknown-field'],
+    [{ profile_id: 'p', layer: 1, drawn_for: { width_m: -1 } }, 'stands_for.drawn_for.width_m', 'drawn-for'],
+  ])('rejects %j', (stands, path, code) => {
+    expect(check(stands)).toEqual([[path, code]]);
+  });
+
+  test('the profile must be in the bundle', () => {
+    expect(check({ profile_id: 'nope', layer: 1 }, { profileIds: ['p', 'p1', 'profile-cavity-250'] }))
+      .toContainEqual(['stands_for.profile_id', 'profile-missing']);
+  });
+});

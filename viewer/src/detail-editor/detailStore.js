@@ -11,6 +11,7 @@ import { serializeDetail } from './detailSerializer.js';
 import { listLevels, withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
 import { drawnFor } from '../editor/aiRules.js';
+import { looseEnds } from './detailEnds.js';
 import { readJsonOr } from '../editor/storageAdapter.js';
 
 export class DetailSaveError extends Error {
@@ -90,25 +91,60 @@ export async function loadDetailContext(adapter) {
   };
 }
 
-/** A copy of the detail whose members record the profiles they are saved against (#300). */
-export function stampDrawnFor(doc, profiles) {
-  if (!profiles || !Array.isArray(doc.members)) return doc;
-  return {
-    ...doc,
-    members: doc.members.map((m) => {
-      const profile = profiles[m.profile_id];
-      if (!profile || typeof profile !== 'object') return m;
-      try { return { ...m, drawn_for: drawnFor(profile) }; } catch { return m; }
-    }),
+/**
+ * The document with `record(profile, held)` applied to each member and each region's stands_for whose profile is known:
+ * `held` is the object that carries drawn_for, `member` its index (null for a region). The same document when nothing
+ * changes.
+ */
+function withRecords(doc, profiles, record) {
+  if (!profiles) return doc;
+  let changed = false;
+  const stamp = (held, member) => {
+    const profile = profiles[held.profile_id];
+    if (!profile || typeof profile !== 'object') return held;
+    try {
+      const next = record(profile, held, member);
+      if (next === null || JSON.stringify(next) === JSON.stringify(held.drawn_for)) return held;
+      changed = true;
+      return { ...held, drawn_for: next };
+    } catch { return held; }
   };
+  const members = Array.isArray(doc.members) ? doc.members.map(stamp) : doc.members;
+  const regions = doc.geometry?.regions?.map((r) => {
+    if (!r?.stands_for) return r;
+    const stands = stamp(r.stands_for, null);
+    return stands === r.stands_for ? r : { ...r, stands_for: stands };
+  });
+  if (!changed) return doc;
+  return { ...doc, members, ...(regions ? { geometry: { ...doc.geometry, regions } } : {}) };
 }
+
+/**
+ * The detail with a profile record (drawn_for, #300) on each member and each region's stands_for that has none. A record
+ * already there is kept, even when its profile has changed since: only markChecked renews it (#343). A member without
+ * one whose layer_ends no longer meet the other members' layers (looseEnds) is not stamped, so that warning stays.
+ */
+export function stampDrawnFor(doc, profiles) {
+  let loose = null;
+  return withRecords(doc, profiles, (profile, held, member) => {
+    if (held.drawn_for !== undefined) return null;
+    if (member !== null) {
+      loose ??= looseEnds(doc, profiles);
+      if (loose[member]?.length) return null;
+    }
+    return drawnFor(profile);
+  });
+}
+
+/** The detail checked against its profiles as they are now: every member and stands_for records them (#343). */
+export const markChecked = (doc, profiles) => withRecords(doc, profiles, (profile) => drawnFor(profile));
 
 /**
  * Validate and write details/<id>.json, and add the id to model.details when
  * it is not listed yet. Nothing is written if validation fails.
  *
- * Each member is stamped with drawn_for, its profile as it is now (#300): saving counts as checking the detail against
- * the profile. A member whose profile is not in validationCtx.profiles keeps the record it has.
+ * A member or stands_for with no profile record is given one (stampDrawnFor, #300); saving keeps a record that no longer
+ * matches its profile, so the warning stays until the detail is marked as checked (#343).
  *
  * @param {{ profileIds?: string[], materialIds?: string[], profiles?: Object<string, object> }} [validationCtx]
  * @returns {Promise<{ path: string, modelUpdated: boolean }>}

@@ -62,3 +62,15 @@ describe('pasteInto', () => {
     expect(() => pasteInto(exampleDetail(), payload(), { materialIds: ['mat-pir-insulation'] })).not.toThrow();
   });
 });
+
+describe('stands_for (#343)', () => {
+  const region = { material_id: 'm', vertices: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }], stands_for: { profile_id: 'p', layer: 1 } };
+  const doc = { geometry: { extrusion_m: 1, regions: [region] } };
+
+  it('is copied with its region, and dropped when pasted where the profile is not', () => {
+    const payload = parsePayload(JSON.stringify(copySelection(doc, { type: 'region', index: 0 })));
+    expect(pasteInto(doc, payload, { profileIds: ['p'] }).doc.geometry.regions[1].stands_for).toEqual(region.stands_for);
+    expect('stands_for' in pasteInto(doc, payload, { profileIds: ['q'] }).doc.geometry.regions[1]).toBe(false);
+    expect(payload.regions[0].stands_for).toEqual(region.stands_for);
+  });
+});

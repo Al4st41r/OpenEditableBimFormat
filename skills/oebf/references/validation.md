@@ -64,14 +64,17 @@ same format; it exits 1 only on an error. The rules are:
   profile layers differ from every member of that kind in the detail; profiles
   with identical band layers count as the same build-up), `detail-rule-mismatch`
   (the junction's rule differs from the detail's `condition.rule`),
-  `detail-stale` (a detail member's `drawn_for` no longer matches its
-  profile's width or layers, so the detail's `layer_ends`, placements, clip
-  and regions may describe the old build-up; the message names the profile,
-  the detail and the junctions where it is placed, and any element using the
-  profile with a U-value property that may also need recalculating),
+  `detail-stale` (a detail member's `drawn_for`, or a region's
+  `stands_for.drawn_for`, no longer matches its profile's width or layers, so
+  the detail's `layer_ends`, placements, clip and regions may describe the old
+  build-up; the message names the profile and the junctions where the detail is
+  placed, and for a member also the detail and any element using the profile
+  with a U-value property, and no `property_basis` entry for it, that may also
+  need recalculating), `property-stale` (an element's `property_basis` entry no
+  longer matches its profile, so the property's value may need recalculating),
   `detail-layer-missing` (a member's `insertion`, `layer_ends`, `layer_units`,
-  `layer_bonds` or `layer_starts` names a layer number its profile does not
-  have), `membrane-discontinuous` (an element that is not in the junction's `priority`
+  `layer_bonds` or `layer_starts`, or a region's `stands_for`, names a layer
+  number its profile does not have), `membrane-discontinuous` (an element that is not in the junction's `priority`
   ends there, and a membrane layer of its profile is in no other element of the
   junction and is not drawn as a region in the junction's detail) and
   `region-overlap` (two regions of one detail overlap by more than 0.01 mm²;
@@ -91,6 +94,12 @@ material, a region wholly inside the members, a region with a `priority`
 other than 0 (members have 0), the part of a layer in the region's own
 material, and a region that crosses the member's full thickness (a pipe
 through a floor, a coping across a wall's drawn top).
+
+They also run `detail-ends-loose` (warning), for a member without a
+`drawn_for` record only: the end of a band layer set by `layer_ends` lies more
+than 1 mm from every face of another member's drawn band layers that run square
+to it, so the detail may describe an old build-up. An end is not judged where no
+other member has a face parallel to it.
 
 `oebf validate` also takes a saved archive (`.oebfz`, or the older `.oebf.zip`)
 and checks it without unpacking it by hand. `oebf unpack project.oebfz [folder]`

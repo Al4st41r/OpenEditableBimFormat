@@ -361,42 +361,76 @@ def _same(a, b) -> bool:
 THERMAL_KEYS = ("u_value", "thermal_transmittance", "r_value")
 
 
+def _stale(rec: dict, now: dict) -> bool:
+    """Whether a profile record (width_m, layers) no longer matches the profile as it is now (see drawn_for). A part the
+    record leaves out is not compared."""
+    was_w, was_l = rec.get("width_m"), rec.get("layers")
+    stale_w = was_w is not None and not _same(was_w, now["width_m"])
+    stale_l = isinstance(was_l, list) and (len(was_l) != len(now["layers"]) or not all(_same(a, c) for a, c in zip(was_l, now["layers"])))
+    return stale_w or stale_l
+
+
+def _was(rec: dict) -> str:
+    """A profile record in words."""
+    was_w, was_l = rec.get("width_m"), rec.get("layers")
+    was = f"{_trim(was_w)} m wide" if _num(was_w) else "an unrecorded width"
+    if isinstance(was_l, list) and all(_num(v) for v in was_l):
+        was += f" with layers {_mm(was_l)} mm"
+    return was
+
+
+def _now(now: dict) -> str:
+    return f'{_trim(now["width_m"])} m wide with layers {_mm(now["layers"])} mm'
+
+
+def _stale_record(b, rec, pid):
+    """The profile's build-up now, when `rec` is a record of the known profile `pid` that no longer matches it."""
+    profile = b["profiles"].get(pid) if isinstance(rec, dict) else None
+    if not isinstance(profile, dict):
+        return None
+    now = drawn_for(profile)
+    return now if _stale(rec, now) else None
+
+
 def check_detail_drawn_for(b, add):
     """A detail drawn for one build-up still describes it after the profile changes (#300): its layer_ends, placements,
     clip and regions are numbers worked out from the old widths. Each member may record drawn_for, the profile as it
     was drawn (see drawn_for); a member whose profile no longer matches the record is stale. A member without the
-    record is not checked. The junctions where the detail is placed are named, and any element using the profile
-    that carries a thermal property (a U-value), which may also be out of date, as information only."""
+    record is not checked. A region that draws a layer of a profile that is not a member may record it in the same way,
+    in stands_for.drawn_for (#343). The junctions where the detail is placed are named, and for a member any element
+    using the profile that carries a thermal property (a U-value), which may also be out of date, as information only; a
+    property with a property_basis entry is left to check_property_basis."""
     placed: dict = {}
     for jid in sorted(b["junctions"]):
         did = b["junctions"][jid].get("detail_id")
         if isinstance(did, str):
             placed.setdefault(did, []).append(jid)
     for did, d in b["details"].items():
+        where = f'placed at {", ".join(placed[did])}' if did in placed else "placed at no junction"
         for i, m in enumerate(d.get("members", [])):
             rec = m.get("drawn_for") if isinstance(m, dict) else None
-            profile = b["profiles"].get(m.get("profile_id")) if isinstance(rec, dict) else None
-            if not isinstance(profile, dict):
-                continue
-            now = drawn_for(profile)
-            was_w, was_l = rec.get("width_m"), rec.get("layers")
-            stale_w = was_w is not None and not _same(was_w, now["width_m"])
-            stale_l = isinstance(was_l, list) and (len(was_l) != len(now["layers"]) or not all(_same(a, c) for a, c in zip(was_l, now["layers"])))
-            if not (stale_w or stale_l):
+            now = _stale_record(b, rec, m.get("profile_id")) if isinstance(rec, dict) else None
+            if now is None:
                 continue
             pid = m["profile_id"]
-            was = f"{_trim(was_w)} m wide" if _num(was_w) else "an unrecorded width"
-            if isinstance(was_l, list) and all(_num(v) for v in was_l):
-                was += f" with layers {_mm(was_l)} mm"
-            where = f'placed at {", ".join(placed[did])}' if did in placed else "placed at no junction"
-            msg = (f'member "{m.get("role")}" was drawn for profile "{pid}" {was}; the profile is now {_trim(now["width_m"])} m wide '
-                   f'with layers {_mm(now["layers"])} mm, so the layer_ends, placements, clip and regions of detail "{did}" may describe '
-                   f"the old build-up ({where})")
+            msg = (f'member "{m.get("role")}" was drawn for profile "{pid}" {_was(rec)}; the profile is now {_now(now)}, '
+                   f'so the layer_ends, placements, clip and regions of detail "{did}" may describe the old build-up ({where})')
             thermal = sorted({(eid, k) for eid, e in b["elements"].items() if e.get("profile_id") == pid
-                              for k in (e.get("properties") or {}) if isinstance(k, str) and any(t in k.lower() for t in THERMAL_KEYS)})
+                              for k in (e.get("properties") or {}) if isinstance(k, str) and any(t in k.lower() for t in THERMAL_KEYS)
+                              and not isinstance((e.get("property_basis") or {}).get(k), dict)})
             if thermal:
                 msg += "; " + ", ".join(f'{k} of "{eid}"' for eid, k in thermal) + " may also need recalculating"
             add("detail-stale", f"details/{did}.json", msg, _pointer("members", i, "drawn_for"))
+        for i, region in enumerate((d.get("geometry") or {}).get("regions", [])):
+            sf = region.get("stands_for") if isinstance(region, dict) else None
+            rec = sf.get("drawn_for") if isinstance(sf, dict) else None
+            now = _stale_record(b, rec, sf.get("profile_id")) if isinstance(rec, dict) else None
+            if now is None:
+                continue
+            add("detail-stale", f"details/{did}.json",
+                f'region {i} ({region.get("material_id")}) stands for layer {sf.get("layer")} of profile "{sf["profile_id"]}", '
+                f"drawn when it was {_was(rec)}; the profile is now {_now(now)}, so the region may describe the old build-up ({where})",
+                _pointer("geometry", "regions", i, "stands_for", "drawn_for"))
 
 
 LAYER_FIELDS = ("layer_ends", "layer_units", "layer_bonds", "layer_starts")
@@ -405,13 +439,18 @@ LAYER_FIELDS = ("layer_ends", "layer_units", "layer_bonds", "layer_starts")
 def check_detail_layers(b, add):
     """A detail member's per-layer settings (insertion, layer_ends, layer_units, layer_bonds, layer_starts) name layers
     by number; after a layer is removed from the profile a number may name no layer (#300), and the setting is
-    ignored."""
+    ignored. A region's stands_for.layer (#343) must name a layer of its profile too."""
+    def numbers(pid):
+        profile = b["profiles"].get(pid)
+        if not isinstance(profile, dict):
+            return None
+        return [l.get("layer") for l in profile.get("assembly", []) if isinstance(l, dict)]
+
     for did, d in b["details"].items():
         for i, m in enumerate(d.get("members", [])):
-            profile = b["profiles"].get(m.get("profile_id"))
-            if not isinstance(profile, dict):
+            have = numbers(m.get("profile_id"))
+            if have is None:
                 continue
-            have = [l.get("layer") for l in profile.get("assembly", []) if isinstance(l, dict)]
             names = ", ".join(str(n) for n in have)
             refs = []
             ins = m.get("insertion")
@@ -425,6 +464,31 @@ def check_detail_layers(b, add):
                 if n not in have:
                     add("detail-layer-missing", f"details/{did}.json", f'member "{m.get("role")}" {field} names layer {n}, but profile '
                         f'"{m["profile_id"]}" has layers {names}, so the setting is ignored', ptr)
+        for i, region in enumerate((d.get("geometry") or {}).get("regions", [])):
+            sf = region.get("stands_for") if isinstance(region, dict) else None
+            if not (isinstance(sf, dict) and "layer" in sf):
+                continue
+            have = numbers(sf.get("profile_id"))
+            if have is not None and sf["layer"] not in have:
+                add("detail-layer-missing", f"details/{did}.json", f'region {i} ({region.get("material_id")}) stands for layer {sf["layer"]}, '
+                    f'but profile "{sf["profile_id"]}" has layers {", ".join(str(n) for n in have)}',
+                    _pointer("geometry", "regions", i, "stands_for", "layer"))
+
+
+def check_property_basis(b, add):
+    """A property worked out from a profile's build-up (a U-value) may record that build-up in the element's
+    property_basis (#343); it may need recalculating when the element's profile no longer matches the record."""
+    for eid, e in b["elements"].items():
+        basis, properties, pid = e.get("property_basis"), e.get("properties"), e.get("profile_id")
+        if not (isinstance(basis, dict) and isinstance(properties, dict)):
+            continue
+        for key in sorted(basis):
+            rec = basis[key]
+            now = _stale_record(b, rec, pid) if key in properties else None
+            if now is None:
+                continue
+            add("property-stale", f"elements/{eid}.json", f'{key} was worked out for profile "{pid}" {_was(rec)}; the profile is now '
+                f"{_now(now)}, so the value may need recalculating", _pointer("property_basis", key))
 
 
 def _membranes(profile: dict, materials: dict) -> dict:
@@ -541,7 +605,7 @@ def check_region_overlaps(b, add):
 
 
 RULES = (check_openings, check_opening_heights, check_opening_overlaps, check_slab_openings, check_detail_fit, check_detail_drawn_for,
-         check_detail_layers, check_membrane_continuity, check_region_overlaps)
+         check_detail_layers, check_property_basis, check_membrane_continuity, check_region_overlaps)
 
 
 def check_rules(bundle_dir) -> list:

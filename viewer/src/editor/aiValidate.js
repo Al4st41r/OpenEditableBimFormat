@@ -16,6 +16,7 @@ import { deriveSpaceBoundary } from '../spaces/spaceBoundary.js';
 import { isBoundingWall, wallFaceOffsets } from '../spaces/bundleSpaces.js';
 import { checkRules } from './aiRules.js';
 import { checkMemberOverlaps } from './aiMemberOverlaps.js';
+import { checkDetailEnds } from '../detail-editor/detailEnds.js';
 import { CONTAINER_TYPES, isContainerIfcType } from '../ifc/ifcSpatial.js';
 import { hasEdgeSlopes, roofFaces } from '../geometry/roofSlopes.js';
 import { schemaId, canonicalSchemaId, isOebfSchemaId } from '../schemaId.js';
@@ -252,7 +253,7 @@ async function load(reader, path) {
  *
  * The design rules (tier "rules" in the catalogue: an opening wider than its wall, a detail drawn for another build-up,
  * a membrane that stops at a junction, overlapping detail regions) run too, as `oebf check` (= `oebf validate
- * --rules`), and the browser-only rule region-member-overlap (tier "browser-rules"); pass { rules: false } for the first tier only, as plain `oebf validate`.
+ * --rules`), and the browser-only rules region-member-overlap and detail-ends-loose (tier "browser-rules"); pass { rules: false } for the first tier only, as plain `oebf validate`.
  */
 export async function validateBundle(reader, { rules = true } = {}) {
   const problems = [];
@@ -520,6 +521,10 @@ export async function validateBundle(reader, { rules = true } = {}) {
     (d.geometry?.regions ?? []).forEach((region, ri) => {
       if (matMissing(region.material_id)) add('material-missing', rel, `region ${ri} material "${py(region.material_id)}" is not in the materials library`, `/geometry/regions/${ri}/material_id`);
       checkRegionRepeat(region, ri, rel, add);
+      const stands = region.stands_for;
+      if (isObj(stands) && typeof stands.profile_id === 'string' && !has(profiles, stands.profile_id)) {
+        add('profile-missing', rel, `region ${ri} stands for a layer of profile "${py(stands.profile_id)}", which does not exist`, `/geometry/regions/${ri}/stands_for/profile_id`);
+      }
       (region.vertices ?? []).forEach((v, vi) => {
         for (const axis of ['x', 'y']) {
           const c = v?.[axis];
@@ -606,6 +611,11 @@ export async function validateBundle(reader, { rules = true } = {}) {
     // tier "browser-rules": needs the JS member geometry, so oebf check has no twin (#294)
     try {
       checkMemberOverlaps({ profiles: pr, details: de, materials }, add);
+    } catch {
+      // malformed data the first tier reports
+    }
+    try {
+      checkDetailEnds({ profiles: pr, details: de }, add);
     } catch {
       // malformed data the first tier reports
     }

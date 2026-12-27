@@ -26,7 +26,8 @@ import { createDetail, toJsonText } from './detailSerializer.js';
 import { findCounterpart, counterpartDraft, counterpartId, otherPlane } from './counterpart.js';
 import { materialOptions, materialLabel } from './materialNames.js';
 import { openObjectMaker } from './objectMakerDialog.js';
-import { loadDetailContext, saveDetail, saveNewMaterials, saveMaterialEdit } from './detailStore.js';
+import { loadDetailContext, saveDetail, saveNewMaterials, saveMaterialEdit, stampDrawnFor, markChecked } from './detailStore.js';
+import { staleNotice } from './staleNotice.js';
 import { withOpacityPercent, opacityPercent } from '../editor/materialForm.js';
 import { NEW_MATERIAL, NEW_MATERIAL_LABEL, IMPORT_MATERIAL, IMPORT_MATERIAL_LABEL, askNewMaterial, addToContext } from './newMaterial.js';
 import { librarySource, inProjectIds } from '../materials/libraryData.js';
@@ -237,6 +238,24 @@ export function startDetailEditor(hooks = {}) {
     } catch (err) { status(err.message, true); }
   });
 
+  // ── a detail that may describe an old build-up (#343) ────────────────────────
+  let hiddenNotice = null;     // the notice hidden with Hide, until another detail is opened or what is stale changes
+  let shownNotice = null;
+  function paintNotice() {
+    const bar = $('stale-notice');
+    if (!bar) return;   // a host page without the bar
+    const notice = st && bundle ? staleNotice(st.doc, bundle.ctx.profiles) : null;
+    shownNotice = notice ? JSON.stringify([st.doc.id, notice.lines]) : null;
+    if (shownNotice !== hiddenNotice) hiddenNotice = null;
+    bar.hidden = !notice || shownNotice === hiddenNotice;
+    // the text is left alone while it is the same, so a screen reader does not announce it again at every edit
+    if (!notice || bar.dataset.notice === shownNotice) return;
+    bar.dataset.notice = shownNotice;
+    $('stale-lines').replaceChildren(...notice.lines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
+  }
+  $('stale-check')?.addEventListener('click', () => apply((d) => markChecked(d, bundle.ctx.profiles)));
+  $('stale-hide')?.addEventListener('click', () => { hiddenNotice = shownNotice; paintNotice(); });
+
   let saveEnabled = false;     // the detail has unsaved changes and is valid
   function refresh() {
     if (!bundle) return;
@@ -283,6 +302,7 @@ export function startDetailEditor(hooks = {}) {
     $('marks-menu').classList.toggle('active', mark);
     $('marks-summary').querySelector('.lbl').textContent = mark ? `Marks: ${$(`tool-${st.tool}`).textContent.trim()}` : 'Marks';
     svg.style.cursor = controller.pick || (st && st.tool !== 'select') ? 'crosshair' : 'default';
+    paintNotice();
     paint();
     hooks.onRefresh?.(api);
   }
@@ -875,6 +895,7 @@ export function startDetailEditor(hooks = {}) {
     const doc = bundle.ctx.details.find((d) => d.id === id);
     if (!doc) { status(`Detail "${id}" is not in this bundle`, true); return; }
     st = freshState(structuredClone(doc));
+    hiddenNotice = null;
     lastPushed = toJsonText(st.doc);   // as it is in the bundle
     display = null; draft = null; controller = createController('select'); refHighlight = null;
     $('empty').hidden = true;
@@ -914,6 +935,7 @@ export function startDetailEditor(hooks = {}) {
       bundle.ctx = ctx;
       let note = local ? '' : `Changed in another window: ${paths.length} file${paths.length === 1 ? '' : 's'}`;
       if (st) {
+        keepRecords(paths, before.profiles);
         for (const p of paths) {
           const id = /^profiles\/(.+)\.json$/.exec(p)?.[1];
           if (!id || !before.profiles[id] || !ctx.profiles[id]) continue;
@@ -936,6 +958,18 @@ export function startDetailEditor(hooks = {}) {
       refresh();
       if (note) status(note);
     } catch (err) { status(`An edit from ${local ? 'the profile view' : 'another window'} could not be shown: ${err.message}`, true); }
+  }
+
+  /**
+   * Before a profile of this detail changes under it: a member or stands_for with no record is given one of the profile
+   * as it was on screen, so that the change shows as stale and a later Save cannot record the new profile unseen (#343).
+   * Not a step of undo; the history and the saved document get the records too, so nothing becomes unsaved.
+   */
+  function keepRecords(paths, profiles) {
+    const used = [...(st.doc.members ?? []), ...(st.doc.geometry?.regions ?? []).map((r) => r.stands_for ?? {})];
+    if (!used.some((u) => profiles[u.profile_id] && paths.includes(`profiles/${u.profile_id}.json`))) return;
+    const record = (d) => stampDrawnFor(d, profiles);
+    st = { ...rewrite(st, record), saved: st.saved && record(st.saved) };
   }
 
   /**
@@ -1135,16 +1169,20 @@ export function startDetailEditor(hooks = {}) {
     const problems = validateDetail(st.doc, validationContext());
     if (problems.length) { status(`Not saved: ${problems[0].message}`, true); return false; }
     try {
-      await saveDetail(bundle.adapter, st.doc, validationContext());
-      lastPushed = toJsonText(st.doc);
+      // the document as stored, with the profile records a save adds, is the one on screen from now on (#343)
+      const before = st.doc;
+      const stored = stampDrawnFor(before, bundle.ctx.profiles);
+      await saveDetail(bundle.adapter, stored, validationContext());
+      lastPushed = toJsonText(stored);
       // shared Save (#223): a folder or the live copy is written with every window's changes; a bundle in memory keeps
       // them until Download .oebfz, and a served example is never written (saveTarget, shared with the model editor, #229)
       const target = saveTarget(bundle.source);
       if (target === 'files') await session.save();
-      const saved = structuredClone(st.doc);
+      const saved = structuredClone(stored);
       const at = bundle.ctx.details.findIndex((d) => d.id === saved.id);
       if (at >= 0) bundle.ctx.details[at] = saved; else { bundle.ctx.details.push(saved); bundle.ctx.detailIds.push(saved.id); }
-      st = markSaved(st);
+      if (st.doc === before) st = markSaved({ ...st, doc: stored });
+      else if (st.doc.id === stored.id) st = { ...st, saved: stored };   // edited again while it was written
       status(target === 'archive' ? 'Saved in memory. Use Download .oebfz to keep it.' : target === 'windows' ? `${SAVED_IN_WINDOWS} Export, Detail JSON keeps it.` : 'Saved');
       refresh();
       return true;
@@ -1413,7 +1451,7 @@ export function startDetailEditor(hooks = {}) {
     const again = clipFrom === st.doc.id;   // pasting back into the same detail would hide the copy, so step it aside
     const shift = again ? 0.05 * ++pasteCount : 0;
     try {
-      const r = pasteInto(st.doc, payload, { dx: shift, dy: -shift, materialIds: bundle.ctx.materialIds });
+      const r = pasteInto(st.doc, payload, { dx: shift, dy: -shift, materialIds: bundle.ctx.materialIds, profileIds: bundle.ctx.profileIds });
       st = commitStep(st, r.doc); st = select(st, r.selection); display = null; refresh();
       status(`Pasted ${payload.regions.length + payload.annotations.length} item(s).`);
     } catch (err) { status(err.message, true); }

@@ -1761,7 +1761,8 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
     """Details, grids, levels and the entities IFC cannot express, as JSON text on the project.
 
     An OEBF import restores a complete bundle from these (issue #106): the element, slab, slab opening (#258) and
-    path files, the profiles (with their SVG) that elements and details use, and the materials."""
+    path files, the profiles (with their SVG) that elements and details use
+    (members and regions' stands_for), and the materials."""
     details = {}
     for detail_id in model_data.get("details", []):
         d = _read_json(oebf_dir / "details" / f"{detail_id}.json")
@@ -1795,6 +1796,8 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
             paths[path_id] = path
     for detail in details.values():
         profile_ids.update(m.get("profile_id") for m in detail.get("members", []))
+        # a region may stand for a layer of a profile no member or element uses (#343)
+        profile_ids.update((r.get("stands_for") or {}).get("profile_id") for r in (detail.get("geometry") or {}).get("regions", []))
     profiles = {}
     for profile_id in sorted(p for p in profile_ids if p):
         profile = _read_json(oebf_dir / "profiles" / f"{profile_id}.json")

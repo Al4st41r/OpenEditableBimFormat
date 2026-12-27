@@ -40,7 +40,11 @@ export class HttpAdapter extends MemoryAdapter {
       Promise.all((model.objects ?? []).map((id) => read('objects', id))),
     ]);
     const ids = new Set();
-    for (const d of details) for (const m of d?.members ?? []) if (m.profile_id) ids.add(m.profile_id);
+    for (const d of details) {
+      for (const m of d?.members ?? []) if (m.profile_id) ids.add(m.profile_id);
+      // a region that stands for a layer of a profile the detail has no member of (#343): needed to check it
+      for (const r of d?.geometry?.regions ?? []) if (r?.stands_for?.profile_id) ids.add(r.stands_for.profile_id);
+    }
     for (const e of elements) if (e?.profile_id) ids.add(e.profile_id);
     const listed = (dir) => (Array.isArray(index?.dirs?.[dir]) ? index.dirs[dir].filter((f) => typeof f === 'string' && f.endsWith('.json')) : []);
     a._profileNames = [...new Set([...listed('profiles'), ...[...ids].map((id) => `${id}.json`)])];

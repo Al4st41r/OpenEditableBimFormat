@@ -339,7 +339,7 @@ describe('stale details (#300)', () => {
   it('a detail drawn for a thinner wall is stale', () => {
     const b = fresh();
     thicker(b);
-    const ps = find(b, 'detail-stale');
+    const ps = find(b, 'detail-stale', DETAIL_FILE);
     expect(ps.map((p) => [p.path, p.pointer])).toEqual([[DETAIL_FILE, '/members/0/drawn_for'], [DETAIL_FILE, '/members/1/drawn_for']]);
     const m = ps[0].message;
     expect(m).toContain('member "through-wall" was drawn for profile "profile-cavity-250" 0.29 m wide with layers 102, 75, 100, 13 mm');
@@ -354,7 +354,10 @@ describe('stale details (#300)', () => {
   it('a restamped detail is no longer stale', () => {
     const b = fresh();
     thicker(b);
-    for (const m of b.details[DETAIL].members) m.drawn_for = drawnFor(b.profiles[m.profile_id]);
+    for (const d of Object.values(b.details)) {
+      const held = [...d.members, ...(d.geometry?.regions ?? []).map((r) => r.stands_for).filter(Boolean)];
+      for (const h of held) h.drawn_for = drawnFor(b.profiles[h.profile_id]);
+    }
     expect(find(b, 'detail-stale')).toEqual([]);
   });
 
@@ -379,7 +382,7 @@ describe('stale details (#300)', () => {
     const b = fresh();
     thicker(b);
     for (const m of b.details[DETAIL].members) delete m.drawn_for;
-    expect(find(b, 'detail-stale')).toEqual([]);
+    expect(find(b, 'detail-stale', DETAIL_FILE)).toEqual([]);
   });
 
   it('a layer end on a removed layer', () => {
@@ -389,6 +392,57 @@ describe('stale details (#300)', () => {
     const ps = find(b, 'detail-layer-missing');
     expect(ps.map((p) => p.pointer)).toEqual(['/members/0/layer_ends/4/layer', '/members/1/insertion/layer']);
     expect(ps[0].message).toBe('member "through-wall" layer_ends names layer 7, but profile "profile-cavity-250" has layers 1, 2, 3, 4, so the setting is ignored');
+  });
+
+  const standing = (b, more = {}) => {
+    const r = b.details[DETAIL].geometry.regions[0];
+    r.stands_for = { profile_id: 'profile-cavity-250', layer: 2, drawn_for: drawnFor(b.profiles['profile-cavity-250']), ...more };
+    return r;
+  };
+
+  it('a region that stands for a layer is stale', () => {
+    const b = fresh();
+    standing(b);
+    thicker(b);
+    const ps = find(b, 'detail-stale', DETAIL_FILE);
+    expect(ps.map((p) => p.pointer)).toEqual(['/geometry/regions/0/stands_for/drawn_for', '/members/0/drawn_for', '/members/1/drawn_for']);
+    expect(ps[0].message).toBe('region 0 (mat-brick-common) stands for layer 2 of profile "profile-cavity-250", drawn when it was '
+      + '0.29 m wide with layers 102, 75, 100, 13 mm; the profile is now 0.315 m wide with layers 102, 100, 100, 13 mm, so the region may '
+      + 'describe the old build-up (placed at junction-ne-corner, junction-nw-corner, junction-se-corner, junction-sw-corner)');
+  });
+
+  it('a region with no record is not checked', () => {
+    const b = fresh();
+    delete standing(b).stands_for.drawn_for;
+    thicker(b);
+    expect(find(b, 'detail-stale', DETAIL_FILE)).toHaveLength(2);
+  });
+
+  it('a region standing for a layer the profile has not', () => {
+    const b = fresh();
+    standing(b, { layer: 7 });
+    const ps = find(b, 'detail-layer-missing');
+    expect(ps.map((p) => [p.pointer, p.message])).toEqual([['/geometry/regions/0/stands_for/layer',
+      'region 0 (mat-brick-common) stands for layer 7, but profile "profile-cavity-250" has layers 1, 2, 3, 4']]);
+  });
+
+  it('a property worked out for the old build-up is stale, and leaves the member message', () => {
+    const b = fresh();
+    b.elements[EAST_WALL].property_basis = { u_value_W_m2K: drawnFor(b.profiles['profile-cavity-250']), 'not/a property': { width_m: 1 } };
+    expect(find(b, 'property-stale')).toEqual([]);
+    thicker(b);
+    const ps = find(b, 'property-stale');
+    expect(ps.map((p) => [p.path, p.pointer, p.message])).toEqual([[`elements/${EAST_WALL}.json`, '/property_basis/u_value_W_m2K',
+      'u_value_W_m2K was worked out for profile "profile-cavity-250" 0.29 m wide with layers 102, 75, 100, 13 mm; the profile is now '
+      + '0.315 m wide with layers 102, 100, 100, 13 mm, so the value may need recalculating']]);
+    expect(find(b, 'detail-stale', DETAIL_FILE)[0].message).not.toContain(`u_value_W_m2K of "${EAST_WALL}"`);
+  });
+
+  it('a property key is escaped in the pointer', () => {
+    const b = fresh();
+    b.elements[EAST_WALL].properties['a/b~c'] = 1;
+    b.elements[EAST_WALL].property_basis = { 'a/b~c': { width_m: 1 } };
+    expect(find(b, 'property-stale').map((p) => p.pointer)).toEqual(['/property_basis/a~1b~0c']);
   });
 });
 
@@ -566,8 +620,8 @@ describe('robustness', () => {
   it('every problem is recorded with a literal code', () => {
     const src = readFileSync(join(REPO, 'viewer', 'src', 'editor', 'aiRules.js'), 'utf8');
     const codes = [...src.matchAll(/add\('([a-z-]+)'/g)].map((m) => m[1]).sort();
-    expect(codes).toEqual(['detail-kind-missing', 'detail-layer-missing', 'detail-profile-mismatch', 'detail-rule-mismatch', 'detail-stale', 'membrane-discontinuous',
+    expect(codes).toEqual(['detail-kind-missing', 'detail-layer-missing', 'detail-layer-missing', 'detail-profile-mismatch', 'detail-rule-mismatch', 'detail-stale', 'detail-stale', 'membrane-discontinuous',
       'opening-outside-host', 'opening-outside-slab', 'opening-overlap', 'opening-path-host', 'opening-too-tall', 'opening-too-wide',
-      'region-overlap']);
+      'property-stale', 'region-overlap']);
   });
 });

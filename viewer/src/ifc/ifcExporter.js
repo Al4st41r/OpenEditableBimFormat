@@ -683,7 +683,7 @@ export function junctionProperties(junction) {
 /**
  * The project's OEBF_Bundle values, as ifc_exporter._export_bundle_extensions: the details, grids and storeys, the
  * exported elements, slabs and slab openings with their paths, the profiles (with their SVG) that elements, slabs and
- * details use, and the materials. Each key only when it has something in it. `bundled` holds what the export wrote.
+ * details use (members and regions' stands_for), and the materials. Each key only when it has something in it. `bundled` holds what the export wrote.
  */
 export async function bundleExtensions(adapter, model, bundled) {
   const details = {};
@@ -698,7 +698,11 @@ export async function bundleExtensions(adapter, model, bundled) {
   }
   const levels = await bundleLevels(adapter, model);
   const profileIds = new Set(bundled.profileIds);
-  for (const d of Object.values(details)) for (const m of d.members ?? []) profileIds.add(m?.profile_id);
+  for (const d of Object.values(details)) {
+    for (const m of d.members ?? []) profileIds.add(m?.profile_id);
+    // a region may stand for a layer of a profile no member or element uses (#343)
+    for (const r of d.geometry?.regions ?? []) profileIds.add(r?.stands_for?.profile_id);
+  }
   const profiles = {};
   for (const id of [...profileIds].filter(Boolean).sort()) {
     const json = await readOptional(adapter, `profiles/${id}.json`);

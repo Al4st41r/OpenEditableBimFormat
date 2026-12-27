@@ -223,6 +223,14 @@ How the optional sweep fields behave:
   the end face, which pivots on the path (between -90 and 90; absent or 0 is square).
 - `start_offset` / `end_offset`: metres removed from that end of the path
   (negative values extend it). Offsets that would remove the whole path are ignored.
+- `property_basis` (optional): the profile build-up that a property in `properties` was worked
+  out for, keyed by the property's name:
+  `"property_basis": { "u_value_W_m2K": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] } }`.
+  Record it when you work out a value that depends on the build-up, such as a U-value, with the
+  profile's width and the thickness of each layer in assembly order (a region layer: its width
+  across the profile), in metres. When the element's profile no longer matches the record,
+  `oebf check` reports `property-stale`: work the value out again and update the record, or
+  remove the record. It is not written as an IFC property.
 - `top` (optional): a sloping top, for a gable, a wall under a mono-pitch roof or a raking
   parapet. `{"type": "plane", "height_at_start_m": 2.4, "height_at_end_m": 5.1}` gives the
   height in metres above the path's first and last points; the top runs straight between
@@ -972,6 +980,14 @@ Detail fields:
   and at least three `vertices` in drawing space, simple (not self-intersecting).
   Optional `priority` (a whole number, default 0) decides which solid owns an
   overlap: the higher is drawn on top; on a tie the smaller wins.
+- `geometry.regions[].stands_for` — optional, for a region that draws a layer, or part of a
+  layer, of a profile that is not a member of the detail (eg the cavity insulation in a
+  section whose members are only the two leaves):
+  `{ "profile_id": "profile-cavity-250", "layer": 2, "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] } }`.
+  `layer` is the layer's number in that profile's `assembly`. `drawn_for` is the same record
+  as a member's (below); with it, `oebf check` reports `detail-stale` when the profile no
+  longer matches. Without it the region is not checked. It is a record only and does not
+  change geometry.
 - `members[].layer_ends[]` — optional `{ "layer": 1, "near_m": 0.1, "far_m": -0.05 }`: let that
   layer start or finish at a different point along the run (positive extends past the
   member's end, negative shortens), so a cavity wall's leaves can stop at different
@@ -982,10 +998,15 @@ Detail fields:
 - `members[].drawn_for` — optional `{ "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] }`:
   the member's profile as the detail was drawn for it, the profile's width and the
   thickness of each layer in assembly order (a region layer: its width across the
-  profile), in metres to 0.1 mm. The detail editor writes it on save. When you change a
-  profile's layers, `oebf check` reports `detail-stale` for every detail drawn for the old
-  build-up; check its `layer_ends`, placements, `clip` and regions against the new profile,
-  then set `drawn_for` to the values the message gives.
+  profile), in metres to 0.1 mm. When you change a profile's layers, `oebf check` reports
+  `detail-stale` for every detail drawn for the old build-up; check its `layer_ends`,
+  placements, `clip` and regions against the new profile, then set `drawn_for` to the
+  current width and layers. On save the detail editor writes a record only where there is
+  none (on a member, only if its layer ends still meet the other members' layers; on a
+  region's `stands_for`, always). It keeps a record that no longer matches and lists what is
+  stale; its Mark as checked button records the current profiles, and that edit can be
+  undone. The browser checks also report `detail-ends-loose` for a member with no
+  `drawn_for` whose `layer_ends` no longer meet another member's layers.
 - `members[].insertion` — optional `{ "layer": 3, "at": "left-face" }`: put the member's
   insertion point on the left face, centre or right face of that profile layer (eg the
   external face of the blockwork) instead of the profile's own origin.
@@ -1451,14 +1472,17 @@ same format; it exits 1 only on an error. The rules are:
   profile layers differ from every member of that kind in the detail; profiles
   with identical band layers count as the same build-up), `detail-rule-mismatch`
   (the junction's rule differs from the detail's `condition.rule`),
-  `detail-stale` (a detail member's `drawn_for` no longer matches its
-  profile's width or layers, so the detail's `layer_ends`, placements, clip
-  and regions may describe the old build-up; the message names the profile,
-  the detail and the junctions where it is placed, and any element using the
-  profile with a U-value property that may also need recalculating),
+  `detail-stale` (a detail member's `drawn_for`, or a region's
+  `stands_for.drawn_for`, no longer matches its profile's width or layers, so
+  the detail's `layer_ends`, placements, clip and regions may describe the old
+  build-up; the message names the profile and the junctions where the detail is
+  placed, and for a member also the detail and any element using the profile
+  with a U-value property, and no `property_basis` entry for it, that may also
+  need recalculating), `property-stale` (an element's `property_basis` entry no
+  longer matches its profile, so the property's value may need recalculating),
   `detail-layer-missing` (a member's `insertion`, `layer_ends`, `layer_units`,
-  `layer_bonds` or `layer_starts` names a layer number its profile does not
-  have), `membrane-discontinuous` (an element that is not in the junction's `priority`
+  `layer_bonds` or `layer_starts`, or a region's `stands_for`, names a layer
+  number its profile does not have), `membrane-discontinuous` (an element that is not in the junction's `priority`
   ends there, and a membrane layer of its profile is in no other element of the
   junction and is not drawn as a region in the junction's detail) and
   `region-overlap` (two regions of one detail overlap by more than 0.01 mm²;
@@ -1478,6 +1502,12 @@ material, a region wholly inside the members, a region with a `priority`
 other than 0 (members have 0), the part of a layer in the region's own
 material, and a region that crosses the member's full thickness (a pipe
 through a floor, a coping across a wall's drawn top).
+
+They also run `detail-ends-loose` (warning), for a member without a
+`drawn_for` record only: the end of a band layer set by `layer_ends` lies more
+than 1 mm from every face of another member's drawn band layers that run square
+to it, so the detail may describe an old build-up. An end is not judged where no
+other member has a face parallel to it.
 
 `oebf validate` also takes a saved archive (`.oebfz`, or the older `.oebf.zip`)
 and checks it without unpacking it by hand. `oebf unpack project.oebfz [folder]`

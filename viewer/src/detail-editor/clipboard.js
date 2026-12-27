@@ -57,9 +57,10 @@ export function parsePayload(text) {
 
 /**
  * Add the payload to a document, shifted by (dx, dy). Returns the new document and the selection for what was added.
- * Regions whose material is not in `materialIds` (when given) are refused with an error naming them.
+ * Regions whose material is not in `materialIds` (when given) are refused with an error naming them. A stands_for that
+ * names a profile not in `profileIds` (when given), pasted from another bundle, is dropped.
  */
-export function pasteInto(doc, payload, { dx = 0, dy = 0, materialIds = null } = {}) {
+export function pasteInto(doc, payload, { dx = 0, dy = 0, materialIds = null, profileIds = null } = {}) {
   if (materialIds) {
     const missing = [...new Set(payload.regions.map((r) => r.material_id).filter((m) => !materialIds.includes(m)))];
     if (missing.length) throw new DetailEditError(`This detail's bundle has no material ${missing.join(', ')}`);
@@ -68,7 +69,10 @@ export function pasteInto(doc, payload, { dx = 0, dy = 0, materialIds = null } =
   d.geometry ??= { extrusion_m: 1, regions: [] };
   d.geometry.regions ??= [];
   const first = d.geometry.regions.length;
-  d.geometry.regions.push(...clone(payload.regions));
+  d.geometry.regions.push(...clone(payload.regions).map((r) => {
+    if (profileIds && r.stands_for && !profileIds.includes(r.stands_for.profile_id)) delete r.stands_for;
+    return r;
+  }));
   const added = payload.regions.map((_, k) => first + k);
   if (added.length && (dx || dy)) d = translateRegions(d, added, dx, dy).doc;
   d.annotations ??= [];

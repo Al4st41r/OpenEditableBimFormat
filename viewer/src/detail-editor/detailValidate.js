@@ -64,6 +64,14 @@ export function validateDetail(doc, ctx) {
   if (doc.view_direction !== undefined && !VIEW_DIRECTIONS.includes(doc.view_direction)) add('view_direction', 'enum', `view_direction must be one of ${VIEW_DIRECTIONS.join(', ')}`);
   if (doc.tags !== undefined && !(Array.isArray(doc.tags) && doc.tags.every((t) => typeof t === 'string'))) add('tags', 'tags', 'tags must be an array of strings');
 
+  // a profile record (drawn_for): the profile's width and layers as something was drawn
+  const checkRecord = (df, path) => {
+    if (!isObj(df)) { add(path, 'drawn-for', 'drawn_for must be an object'); return; }
+    noExtra(df, ['width_m', 'layers'], path);
+    if (df.width_m !== undefined && !(isNum(df.width_m) && df.width_m > 0)) add(`${path}.width_m`, 'drawn-for', 'width_m must be a number above 0');
+    if (df.layers !== undefined && !(Array.isArray(df.layers) && df.layers.every((n) => isNum(n) && n >= 0))) add(`${path}.layers`, 'drawn-for', 'layers must be an array of numbers');
+  };
+
   // ── members ──
   const members = Array.isArray(doc.members) ? doc.members : [];
   if (!Array.isArray(doc.members)) add('members', 'required', 'members is required and must be an array');
@@ -75,15 +83,7 @@ export function validateDetail(doc, ctx) {
     noExtra(m, ['role', 'kind', 'profile_id', 'drawn_for', 'extent', 'length_m', 'draw', 'insertion', 'layer_ends', 'layer_units', 'layer_bonds', 'layer_starts', 'placement'], p);
     if (m.extent !== undefined && !EXTENTS.includes(m.extent)) add(`${p}.extent`, 'enum', `extent must be one of ${EXTENTS.join(', ')}`);
     if (m.length_m !== undefined && !(isNum(m.length_m) && m.length_m > 0)) add(`${p}.length_m`, 'length', 'length_m must be a number above 0');
-    if (m.drawn_for !== undefined) {
-      const df = m.drawn_for;
-      if (!isObj(df)) add(`${p}.drawn_for`, 'drawn-for', 'drawn_for must be an object');
-      else {
-        noExtra(df, ['width_m', 'layers'], `${p}.drawn_for`);
-        if (df.width_m !== undefined && !(isNum(df.width_m) && df.width_m > 0)) add(`${p}.drawn_for.width_m`, 'drawn-for', 'width_m must be a number above 0');
-        if (df.layers !== undefined && !(Array.isArray(df.layers) && df.layers.every((n) => isNum(n) && n >= 0))) add(`${p}.drawn_for.layers`, 'drawn-for', 'layers must be an array of numbers');
-      }
-    }
+    if (m.drawn_for !== undefined) checkRecord(m.drawn_for, `${p}.drawn_for`);
     if (m.draw !== undefined && typeof m.draw !== 'boolean') add(`${p}.draw`, 'type', 'draw must be true or false');
     if (typeof m.role !== 'string' || !SLUG.test(m.role)) add(`${p}.role`, 'role', 'role must be lower-case letters, numbers and hyphens');
     else if (seenRoles.has(m.role)) add(`${p}.role`, 'role-duplicate', `Role "${m.role}" is used more than once`);
@@ -207,9 +207,20 @@ export function validateDetail(doc, ctx) {
       (Array.isArray(g.regions) ? g.regions : []).forEach((region, r) => {
         const rp = `geometry.regions[${r}]`;
         if (!isObj(region)) { add(rp, 'geometry', 'A region must be an object'); return; }
-        noExtra(region, ['material_id', 'vertices', 'depth_m', 'repeat_x_m', 'repeat_y_m', 'count_x', 'count_y', 'stagger_x_m', 'priority', 'tags', 'outline_mm'], rp);
+        noExtra(region, ['material_id', 'vertices', 'depth_m', 'repeat_x_m', 'repeat_y_m', 'count_x', 'count_y', 'stagger_x_m', 'priority', 'tags', 'outline_mm', 'stands_for'], rp);
         if (region.priority !== undefined && !(Number.isInteger(region.priority) && region.priority >= -99 && region.priority <= 99)) add(`${rp}.priority`, 'priority', 'priority must be a whole number from -99 to 99');
         if (region.outline_mm !== undefined && !PEN_SERIES.includes(region.outline_mm)) add(`${rp}.outline_mm`, 'pen', `outline_mm must be one of ${PEN_SERIES.join(', ')}`);
+        if (region.stands_for !== undefined) {
+          const sf = region.stands_for, sp = `${rp}.stands_for`;
+          if (!isObj(sf)) add(sp, 'stands-for', 'stands_for must be an object');
+          else {
+            noExtra(sf, ['profile_id', 'layer', 'drawn_for'], sp);
+            if (typeof sf.profile_id !== 'string' || sf.profile_id === '') add(`${sp}.profile_id`, 'required', 'profile_id is required');
+            else if (profileIds && !profileIds.has(sf.profile_id)) add(`${sp}.profile_id`, 'profile-missing', `Profile "${sf.profile_id}" is not in the bundle`);
+            if (!Number.isInteger(sf.layer) || sf.layer < 1) add(`${sp}.layer`, 'stands-for', 'layer must be a whole number from 1');
+            if (sf.drawn_for !== undefined) checkRecord(sf.drawn_for, `${sp}.drawn_for`);
+          }
+        }
         if (region.tags !== undefined) for (const p of checkClassification(region.tags, `${rp}.tags`)) add(p.path, p.code, p.message);
         if (typeof region.material_id !== 'string' || region.material_id === '') add(`${rp}.material_id`, 'required', 'material_id is required');
         else if (materialIds && !materialIds.has(region.material_id)) add(`${rp}.material_id`, 'material-missing', `Material "${region.material_id}" is not in the library`);

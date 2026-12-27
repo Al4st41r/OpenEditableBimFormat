@@ -291,7 +291,7 @@ def test_examples_record_the_profiles_their_details_were_drawn_for():
 
 def test_detail_drawn_for_a_thinner_wall_is_stale(bundle):
     edit(bundle / "profiles" / "profile-cavity-250.json", thicker_insulation)
-    ps = find(bundle, "detail-stale")
+    ps = find(bundle, "detail-stale", DETAIL)
     assert [(p.path, p.pointer, severity(p.code)) for p in ps] == [
         (DETAIL, "/members/0/drawn_for", "warning"), (DETAIL, "/members/1/drawn_for", "warning")]
     m = ps[0].message
@@ -311,7 +311,7 @@ def test_restamped_detail_is_no_longer_stale(bundle):
         for m in d["members"]:
             m["drawn_for"] = {"width_m": 0.315, "layers": [0.102, 0.1, 0.1, 0.013]}
     edit(bundle / DETAIL, restamp)
-    assert find(bundle, "detail-stale") == []
+    assert find(bundle, "detail-stale", DETAIL) == []
 
 
 def test_layer_added_to_the_profile_is_stale(bundle):
@@ -330,12 +330,130 @@ def test_a_section_detail_off_any_junction_is_stale_too(bundle):
 def test_member_without_a_record_is_not_checked(bundle):
     edit(bundle / "profiles" / "profile-cavity-250.json", thicker_insulation)
     edit(bundle / DETAIL, lambda d: [m.pop("drawn_for") for m in d["members"]])
-    assert find(bundle, "detail-stale") == []
+    assert find(bundle, "detail-stale", DETAIL) == []
 
 
 def test_stale_record_is_valid_against_the_schema(bundle):
     edit(bundle / "profiles" / "profile-cavity-250.json", thicker_insulation)
     assert validate_bundle(bundle) == []
+
+
+# ── regions that stand for a profile layer, and property_basis (#343) ────────
+
+SECTION = "details/detail-wall-cavity-section.json"
+CAVITY = "profiles/profile-cavity-250.json"
+NOW_315 = "the profile is now 0.315 m wide with layers 102, 100, 100, 13 mm"
+RECORD = {"width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013]}
+
+
+def regions(d):
+    return d["geometry"]["regions"]
+
+
+def test_a_region_standing_for_a_changed_profile_is_stale(bundle):
+    edit(bundle / CAVITY, thicker_insulation)
+    ps = find(bundle, "detail-stale", SECTION)
+    assert [(p.pointer, severity(p.code)) for p in ps] == [
+        ("/geometry/regions/0/stands_for/drawn_for", "warning"), ("/geometry/regions/1/stands_for/drawn_for", "warning")]
+    assert ps[0].message == (
+        'region 0 (mat-pir-insulation) stands for layer 2 of profile "profile-cavity-250", drawn when it was 0.29 m wide with '
+        f"layers 102, 75, 100, 13 mm; {NOW_315}, so the region may describe the old build-up (placed at no junction)")
+
+
+def test_a_current_region_record_is_not_flagged(bundle):
+    assert find(bundle, "detail-stale") == []
+    assert find(bundle, "detail-layer-missing") == []
+
+
+def test_a_region_without_a_record_is_not_checked(bundle):
+    edit(bundle / CAVITY, thicker_insulation)
+    edit(bundle / SECTION, lambda d: [r["stands_for"].pop("drawn_for") for r in regions(d)])
+    assert find(bundle, "detail-stale", SECTION) == []
+    assert validate_bundle(bundle) == []
+
+
+def test_a_region_standing_for_a_removed_layer(bundle):
+    edit(bundle / SECTION, lambda d: regions(d)[1]["stands_for"].update(layer=7))
+    (p,) = find(bundle, "detail-layer-missing")
+    assert (p.path, p.pointer) == (SECTION, "/geometry/regions/1/stands_for/layer")
+    assert p.message == ('region 1 (mat-gypsum-plaster) stands for layer 7, but profile "profile-cavity-250" has layers '
+                         "1, 2, 3, 4")
+
+
+def test_a_region_standing_for_a_missing_profile(bundle):
+    edit(bundle / SECTION, lambda d: regions(d)[0]["stands_for"].update(profile_id="profile-ghost"))
+    (p,) = validate_bundle(bundle)
+    assert (p.code, p.path, p.pointer) == ("profile-missing", SECTION, "/geometry/regions/0/stands_for/profile_id")
+    assert p.message == 'region 0 stands for a layer of profile "profile-ghost", which does not exist'
+
+
+@pytest.mark.parametrize("change", [
+    lambda sf: sf.pop("layer"),
+    lambda sf: sf.update(layer=0),
+    lambda sf: sf.update(note="x"),
+    lambda sf: sf["drawn_for"].update(height_m=1),
+])
+def test_a_malformed_stands_for_fails_the_schema(bundle, change):
+    edit(bundle / SECTION, lambda d: change(regions(d)[0]["stands_for"]))
+    assert [p.path for p in validate_bundle(bundle)] == [SECTION]
+
+
+def basis(bundle_dir, record=RECORD, **properties):
+    def change(e):
+        e.setdefault("properties", {}).update(properties)
+        e["property_basis"] = {"u_value_W_m2K": record}
+    edit(bundle_dir / EAST_WALL, change)
+
+
+def test_a_property_worked_out_for_the_old_build_up_is_stale(bundle):
+    basis(bundle)
+    assert validate_bundle(bundle) == []
+    assert find(bundle, "property-stale") == []
+    edit(bundle / CAVITY, thicker_insulation)
+    (p,) = find(bundle, "property-stale")
+    assert (p.path, p.pointer, severity(p.code)) == (EAST_WALL, "/property_basis/u_value_W_m2K", "warning")
+    assert p.message == (
+        'u_value_W_m2K was worked out for profile "profile-cavity-250" 0.29 m wide with layers 102, 75, 100, 13 mm; '
+        f"{NOW_315}, so the value may need recalculating")
+
+
+def test_a_property_basis_is_compared_with_the_element_s_present_profile(bundle):
+    basis(bundle)
+
+    def thinner(d):
+        d["assembly"][1]["thickness"] = 0.05
+    use_profile(bundle, EAST_WALL, new_profile(bundle, "profile-cavity-thin", thinner))
+    (p,) = find(bundle, "property-stale")
+    assert 'profile "profile-cavity-thin"' in p.message
+
+
+def test_a_basis_for_a_property_the_element_does_not_have_is_ignored(bundle):
+    edit(bundle / EAST_WALL, lambda e: e.update(property_basis={"r_value": RECORD}))
+    edit(bundle / CAVITY, thicker_insulation)
+    assert find(bundle, "property-stale") == []
+
+
+def test_property_basis_keys_are_sorted_and_escaped_in_the_pointer(bundle):
+    def change(e):
+        e["properties"].update({"z/~k": 1, "a": 2})
+        e["property_basis"] = {"z/~k": RECORD, "a": RECORD}
+    edit(bundle / EAST_WALL, change)
+    edit(bundle / CAVITY, thicker_insulation)
+    assert [p.pointer for p in find(bundle, "property-stale")] == ["/property_basis/a", "/property_basis/z~1~0k"]
+
+
+def test_the_thermal_suffix_leaves_out_a_property_with_a_basis(bundle):
+    edit(bundle / CAVITY, thicker_insulation)
+    before = find(bundle, "detail-stale", DETAIL)[0].message
+    assert 'u_value_W_m2K of "element-wall-east-gf"' in before
+    basis(bundle)
+    after = find(bundle, "detail-stale", DETAIL)[0].message
+    assert 'of "element-wall-east-gf"' not in after and 'u_value_W_m2K of "element-wall-north-gf"' in after
+
+
+def test_a_property_basis_that_is_not_a_profile_record_fails_the_schema(bundle):
+    basis(bundle, record={"width_m": 0.29, "thickness": 1})
+    assert [p.path for p in validate_bundle(bundle)] == [EAST_WALL]
 
 
 def test_layer_end_on_a_removed_layer(bundle):

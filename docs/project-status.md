@@ -2,7 +2,18 @@
 
 **Date:** 2026-12-27
 **Branch:** main
-**Tests:** 4592 JS (Vitest, 292 test files) + 1466 Python (1442 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 119 Playwright e2e (run in CI)
+**Tests:** 4629 JS (Vitest, 294 test files) + 1482 Python (1458 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+
+**Stale details: regions, details without a record, U-values and a notice in the detail editor (2026-12-27, #343).** Follow-up to #300.
+
+| Part | Change |
+|---|---|
+| Regions | `geometry.regions[].stands_for` { `profile_id`, `layer`, `drawn_for` } names the layer of a non-member profile that the region draws. `detail-stale` and `detail-layer-missing` cover it. Set on the PIR and plaster of `detail-wall-cavity-section` |
+| Details without `drawn_for` | New browser-only rule `detail-ends-loose`: a `layer_ends` end more than 1 mm from every layer face of another member square to it. An intended gap is also reported until the member has a record (with the records removed, three NMB floor members are) |
+| Detail editor | A notice lists what is stale. Saving no longer renews a record that does not match; **Mark as checked** does, as an undoable edit |
+| U-values | An element's `property_basis` records the build-up a property was worked out for; `property-stale` warns when the profile no longer matches. Not set on the examples: the terraced house's 0.18 W/m²K has no calculation behind it to record |
+
+Both IFC exporters keep profiles named only by `stands_for`. `layer_bonds` now follow their layer when a profile is renumbered. The Python and browser rules gave identical output on an edited copy of the terraced house. Follow-up: #376 (settings on region layers are dropped on renumbering).
 
 **NMB details: region against member layers reviewed (2026-12-27, #342).** The 37 `region-member-overlap` warnings in `nmb-two-storey` (38 lines when filed in #294, one since fixed by #332 to #337) are cleared, none accepted; a test pins zero. `oebf validate` is clean and the demo archive is re-packed. Follow-ups: #374 (region `priority` is documented as more than it does), #375 (drafting points to check against the source drawings).
 

@@ -31,7 +31,12 @@
           { "x": 0.177, "y": 0 },
           { "x": 0.177, "y": 0.6 },
           { "x": 0.127, "y": 0.6 }
-        ]
+        ],
+        "stands_for": {
+          "profile_id": "profile-cavity-250",
+          "layer": 2,
+          "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] }
+        }
       },
       {
         "material_id": "mat-gypsum-plaster",
@@ -40,7 +45,12 @@
           { "x": 0.29, "y": 0 },
           { "x": 0.29, "y": 0.6 },
           { "x": 0.277, "y": 0.6 }
-        ]
+        ],
+        "stands_for": {
+          "profile_id": "profile-cavity-250",
+          "layer": 4,
+          "drawn_for": { "width_m": 0.29, "layers": [0.102, 0.075, 0.1, 0.013] }
+        }
       }
     ]
   },

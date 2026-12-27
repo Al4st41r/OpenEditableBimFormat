@@ -449,6 +449,10 @@ def validate_bundle(bundle_dir) -> list:
             if materials and region.get("material_id") not in materials:
                 add("material-missing", rel, f'region {ri} material "{region.get("material_id")}" is not in the materials library',
                     f"/geometry/regions/{ri}/material_id")
+            sf = region.get("stands_for")
+            if isinstance(sf, dict) and isinstance(sf.get("profile_id"), str) and sf["profile_id"] not in profiles:
+                add("profile-missing", rel, f'region {ri} stands for a layer of profile "{sf["profile_id"]}", which does not exist',
+                    f"/geometry/regions/{ri}/stands_for/profile_id")
             _check_region_repeat(region, ri, rel, add)
             for vi, v in enumerate(region.get("vertices", [])):
                 for axis in ("x", "y"):

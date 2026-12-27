@@ -17,6 +17,25 @@ describe('layerMap', () => {
 });
 
 describe('remapDocLayers', () => {
+  test("a region's stands_for and a member's layer_bonds follow their layer; a removed layer drops the stands_for", () => {
+    const old = { assembly: [...before.assembly, { layer: 5, name: 'Sill', type: 'region' }] };
+    const now = { assembly: [{ layer: 1, name: 'Brick' }, { layer: 2, name: 'Air' }, { layer: 3, name: 'Block' }, { layer: 4, name: 'Sill', type: 'region' }] };
+    const stands = (layer, profile_id = 'p') => ({ material_id: 'm', vertices: [], stands_for: { profile_id, layer } });
+    const r = remapDocLayers({
+      members: [{ role: 'a', profile_id: 'p', layer_bonds: [{ layer: 3, corner_bond: 'butt' }] }],
+      geometry: { regions: [stands(3), stands(2), stands(5), stands(2, 'other')] },
+    }, 'p', old, now);
+    expect(r.doc.members[0].layer_bonds).toEqual([{ layer: 3, corner_bond: 'butt' }]);
+    expect(r.doc.geometry.regions.map((g) => g.stands_for?.layer)).toEqual([3, undefined, 4, 2]);
+    expect(r.dropped).toBe(1);
+  });
+  test('a renumbered region layer alone is a change', () => {
+    const old = { assembly: [{ layer: 1, name: 'Brick' }, { layer: 2, name: 'Sill', type: 'region' }] };
+    const now = { assembly: [{ layer: 1, name: 'Brick' }, { layer: 3, name: 'Sill', type: 'region' }] };
+    const r = remapDocLayers({ members: [], geometry: { regions: [{ stands_for: { profile_id: 'p', layer: 2 } }] } }, 'p', old, now);
+    expect(r.changed).toBe(true);
+    expect(r.doc.geometry.regions[0].stands_for.layer).toBe(3);
+  });
   const doc = {
     members: [
       { role: 'a', profile_id: 'p', insertion: { layer: 3, at: 'left-face' }, layer_ends: [{ layer: 1, near_m: 0.1 }, { layer: 3, near_m: 0.2 }], layer_units: [{ layer: 2, depth_m: 0.1, repeat_m: 0.11 }] },

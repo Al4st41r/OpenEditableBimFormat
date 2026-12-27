@@ -681,7 +681,7 @@ def test_catalogue_matches_source_codes():
     browser_codes = {c for c, v in cat.items() if v.get("tier") == "browser-rules"}
     assert used <= set(cat) - rule_codes - browser_codes, used - (set(cat) - rule_codes - browser_codes)
     assert set(cat) - rule_codes - browser_codes - used == {"archive-invalid"}
-    assert browser_codes == {"region-member-overlap"}
+    assert browser_codes == {"region-member-overlap", "detail-ends-loose"}
     assert used_rules == rule_codes, used_rules ^ rule_codes
     assert all(v["severity"] in ("error", "warning") and v["hint"] for v in cat.values())
 

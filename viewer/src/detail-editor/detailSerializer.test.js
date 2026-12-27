@@ -183,3 +183,14 @@ describe('optional detail and region fields (#183)', () => {
     expect(serializeDetail(back)).toEqual(serializeDetail(d));
   });
 });
+
+describe('region stands_for (#343)', () => {
+  test('is written last in its region', () => {
+    const d = createDetail({ name: 'x', description: 'x', members: [{ kind: 'wall', profile_id: 'p' }, { kind: 'wall', profile_id: 'p' }] });
+    const stands_for = { profile_id: 'p', layer: 1, drawn_for: { width_m: 0.1, layers: [0.1] } };
+    d.geometry = { extrusion_m: 1, regions: [{ stands_for, outline_mm: 0.25, material_id: 'm', vertices: [{ x: 0, y: 0 }] }] };
+    const region = serializeDetail(d).geometry.regions[0];
+    expect(region.stands_for).toEqual(stands_for);
+    expect(Object.keys(region)).toEqual(['material_id', 'vertices', 'outline_mm', 'stands_for']);
+  });
+});

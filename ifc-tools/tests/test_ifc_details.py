@@ -419,3 +419,16 @@ def test_a_wall_moved_in_the_other_tool_is_reported_but_the_record_wins(bundle, 
     import_ifc(ifc, out)
     assert "element-wall-south-gf was moved" in capsys.readouterr().out
     assert load(out / "paths" / "path-wall-south-gf.json") == load(EXAMPLE / "paths" / "path-wall-south-gf.json")
+
+
+def test_a_profile_that_only_a_region_stands_for_survives_the_round_trip(bundle, tmp_path):
+    profile = load(bundle / "profiles" / "profile-cavity-250.json") | {"id": "profile-stood-for"}
+    (bundle / "profiles" / "profile-stood-for.json").write_text(json.dumps(profile))
+    path = bundle / "details" / "detail-corner-cavity-butt.json"
+    detail = load(path)
+    detail["geometry"]["regions"][0]["stands_for"] = {"profile_id": "profile-stood-for", "layer": 1}
+    path.write_text(json.dumps(detail))
+    export(bundle, tmp_path)
+    import_ifc(tmp_path / "out.ifc", tmp_path / "back.oebf")
+    assert load(tmp_path / "back.oebf" / "profiles" / "profile-stood-for.json") == profile
+    assert validate_bundle(tmp_path / "back.oebf") == []

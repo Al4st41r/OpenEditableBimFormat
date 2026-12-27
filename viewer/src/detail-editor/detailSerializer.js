@@ -51,7 +51,7 @@ const coordOut = (c) => {
   return o;
 };
 
-const REGION_FIELDS = ['depth_m', 'repeat_x_m', 'repeat_y_m', 'stagger_x_m', 'count_x', 'count_y', 'priority', 'tags', 'outline_mm'];
+const REGION_FIELDS = ['depth_m', 'repeat_x_m', 'repeat_y_m', 'stagger_x_m', 'count_x', 'count_y', 'priority', 'tags', 'outline_mm', 'stands_for'];
 
 /** Ordered, default-free plain object ready for JSON.stringify. */
 export function serializeDetail(doc) {
