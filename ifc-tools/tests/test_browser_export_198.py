@@ -479,3 +479,71 @@ def test_ifc_material_name_comes_between_the_mapping_and_the_library_name(tmp_pa
     py, js = _export_both(bundle, tmp_path)
     names = lambda f: {m.Name for m in f.by_type("IfcMaterial")}
     assert names(js) == names(py) == {"Brick (IFC)", "PIR board, mapped", "Block"}
+
+
+# --- Spaces (#302, #339) ------------------------------------------------------------------------------------------
+
+def _spaces(f):
+    """{OebfId: IfcSpace}."""
+    out = {E.get_pset(s, "OEBF_Element", "OebfId"): s for s in f.by_type("IfcSpace")}
+    assert len(out) == len(f.by_type("IfcSpace"))
+    return out
+
+
+def _quantities(space):
+    """{quantity name: (IFC class, value)} of Qto_SpaceBaseQuantities, empty without one."""
+    for rel in space.IsDefinedBy or ():
+        qto = rel.RelatingPropertyDefinition
+        if qto.Name == "Qto_SpaceBaseQuantities":
+            return {q.Name: (q.is_a(), q[3]) for q in qto.Quantities}
+    return {}
+
+
+def _same_spaces(js, py):
+    """The same IfcSpaces from both exporters; returns {OebfId: browser IfcSpace}."""
+    js_s, py_s = _spaces(js), _spaces(py)
+    assert js_s.keys() == py_s.keys()
+    for oebf_id, ps in py_s.items():
+        s = js_s[oebf_id]
+        assert (s.Name, s.LongName) == (ps.Name, ps.LongName)
+        for f, space in ((js, s), (py, ps)):
+            assert E.get_aggregate(space).is_a("IfcBuildingStorey")
+            assert not [r for r in f.by_type("IfcRelContainedInSpatialStructure") if space in r.RelatedElements]
+        assert E.get_aggregate(s).Name == E.get_aggregate(ps).Name
+        jq, pq = _quantities(s), _quantities(ps)
+        assert jq.keys() == pq.keys()
+        for name, (cls, value) in pq.items():
+            assert jq[name][0] == cls
+            assert jq[name][1] == pytest.approx(value, abs=1e-6)
+        assert (s.Representation is None) == (ps.Representation is None)
+        if ps.Representation is not None:
+            _same_solid(s, ps)
+    # the property sets, value types and values: OEBF_Element and OEBF_Properties
+    assert _psets_by_id(js, js_s.keys()) == _psets_by_id(py, py_s.keys())
+    return js_s
+
+
+def test_browser_spaces_match_the_python_exporter(both_exports):
+    bundle, py, js = both_exports
+    spaces = _same_spaces(js, py)
+    assert set(spaces) == ({"space-living-gf"} if bundle.name.startswith("terraced") else set())
+
+
+def test_browser_spaces_with_no_number_and_no_enclosure_match(tmp_path):
+    """A second room with a non-ASCII name and no number, and one the walls do not enclose (no body or quantities)."""
+    bundle = tmp_path / "t.oebf"
+    shutil.copytree(EXAMPLES / "terraced-house.oebf", bundle)
+    living = json.loads((bundle / "spaces" / "space-living-gf.json").read_text())
+    extra = {"space-study": ("Bureau – séjour", {"x": 1.2, "y": 1.5}, {"occupancy": "Étude", "seats": 2}),
+             "space-outside": ("Garden", {"x": 20.0, "y": 4.25}, {"occupancy": "None"})}
+    for space_id, (name, seed, props) in extra.items():
+        doc = {**living, "id": space_id, "name": name, "seed": seed, "properties": props}
+        (bundle / "spaces" / f"{space_id}.json").write_text(json.dumps(doc))
+    model = json.loads((bundle / "model.json").read_text())
+    _edit(bundle / "model.json", spaces=model["spaces"] + list(extra))
+    py, js = _export_both(bundle, tmp_path)
+    spaces = _same_spaces(js, py)
+    assert set(spaces) == {"space-living-gf", *extra}
+    assert spaces["space-study"].Name == "Bureau – séjour" and spaces["space-study"].LongName is None
+    assert _quantities(spaces["space-study"]) and spaces["space-study"].Representation is not None
+    assert spaces["space-outside"].Representation is None and not _quantities(spaces["space-outside"])

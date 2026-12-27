@@ -39,5 +39,6 @@ the four 290 mm cavity walls on a 5.4 x 8.5 m path rectangle give a net area of 
 (5.11 x 8.21 m) and a gross area of 45.90 m2. `oebf validate` warns when a seed point is inside
 a wall (`space-seed-in-wall`) or the walls round it do not close (`space-not-enclosed`): add the
 missing wall or move the seed. The editor draws each space's outline and name on its storey,
-the Quantities panel lists a room schedule, and both IFC exporters write an `IfcSpace` from the
-derived boundary (read back as a Space with a seed point inside its footprint).
+the viewer shows them too (Show spaces turns them off), the Quantities panel lists a room
+schedule, and both IFC exporters write an `IfcSpace` from the derived boundary (read back as a
+Space with a seed point inside its footprint, also when the room is a BRep of any shape).

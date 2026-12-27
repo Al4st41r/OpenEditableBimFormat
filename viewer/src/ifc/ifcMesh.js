@@ -11,7 +11,8 @@
  * approximation above MAX_MESH_TRIANGLES.
  */
 
-import { apply, baseRing, boxAxis } from './ifcShapes.js';
+import { apply, baseRing, boxAxis, area, bodyItems, firstUprightRing, openingRing } from './ifcShapes.js';
+import { seedInside, pointInRing, seedInTriangles, inTriangles } from './seedInside.js';
 import { polygonTriangles3d } from '../geometry/polygonTriangles.js';
 
 /** The body items read as a mesh. */
@@ -210,4 +211,56 @@ export function meshSymbolGeometry(worldTriangles, turnDeg) {
     position: box.position, width: box.width, depth: box.depth, height: box.height,
     mesh: { vertices: used.map(i => vertices[i]), triangles: triangles.map(t => t.map(i => renumber.get(i))) },
   };
+}
+
+/** The ring without corners that lie on the line between their neighbours, null under three (as ifc_importer._drop_collinear). */
+function dropCollinear(ring) {
+  if (!ring) return null;
+  const out = [...ring];
+  for (let changed = true; changed && out.length > 3;) {
+    changed = false;
+    for (let i = 0; i < out.length; i++) {
+      const a = out.at(i - 1), b = out[i], c = out[(i + 1) % out.length];
+      if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) < 1e-8) {
+        out.splice(i, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return out.length >= 3 ? out : null;
+}
+
+/**
+ * {seed: [x, y], inside: (point) => boolean} for an IfcSpace (#339, as ifc_importer._space_seed), or null when its
+ * footprint cannot be read. The footprint is, in order: the ring of its first upright extruded solid; the one outline
+ * of a faceted body's base (a level floor under any top); else (a floor in pieces, a room round a courtyard) the plan
+ * projection of the body's sloping and level faces, seeded as its hull when that is inside, else on its widest chord.
+ * A body that is not read as triangles keeps the hull.
+ */
+export function spaceSeed(reader, product) {
+  const items = bodyItems(reader, product);
+  let ring = firstUprightRing(reader, items);
+  const body = ring ? null : meshBody(reader, items);
+  if (body) {
+    const z0 = body.triangles.reduce((z, t) => Math.min(z, t[0][2], t[1][2], t[2][2]), Infinity);
+    const loop = baseRing(body.triangles, z0, EXACT, true);
+    // rounded to 0.1 mm with repeats dropped, as ifc_importer._clean_ring
+    const clean = (loop ?? []).map(p => [r4(p[0]), r4(p[1])])
+      .filter((p, i, all) => { const q = all.at(i - 1); return all.length < 2 || p[0] !== q[0] || p[1] !== q[1]; });
+    ring = clean.length >= 3 && Math.abs(area(clean)) > 1e-8 ? dropCollinear(clean) : null;
+  }
+  if (!ring) {
+    const hull = openingRing(reader, product);
+    let seed = hull ? seedInside(hull) : null;
+    if (body) {
+      const plan = body.triangles.map(t => t.map(p => [p[0], p[1]])).filter(t => Math.abs(area(t)) > 1e-6);
+      const inside = (p) => inTriangles(p, plan);
+      if (!seed || !inside(seed)) seed = seedInTriangles(plan);
+      return seed ? { seed, inside } : null;
+    }
+    ring = hull;
+  }
+  const seed = ring ? seedInside(ring) : null;
+  return seed ? { seed, inside: (p) => pointInRing(p, ring) } : null;
 }

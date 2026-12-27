@@ -9,8 +9,9 @@
  * (#326, docs/plans/2026-12-20-spatial-hierarchy-326.md) goes into model.json `hierarchy`: every IfcSite, IfcBuilding,
  * IfcFacility and IfcFacilityPart as a node with its name and GlobalId, nested as in the file, the storeys under them.
  * A product whose nearest node is a site, building or facility is in a container group named after it
- * (groups/<node id>.json, listed in model.json groups); one under no node at all in the default storey
- * `storey-imported`. `hierarchy` and `containerIds` are returned for a caller that writes model.json itself.
+ * (groups/<node id>.json, listed in model.json groups); one under no node at all in the default storey: the first
+ * recorded level (OEBF_Bundle.Levels), else `storey-imported`. `hierarchy` and `containerIds` are returned for a
+ * caller that writes model.json itself.
  *
  * Elements are read with ifcShapes.js (#169, #181): a wall's path (its Axis, else the centreline of its footprint,
  * else of a faceted body's base, else its bounding box), thickness and height, its half-space clips (bounded or not,
@@ -47,13 +48,12 @@ import { IfcClassifications, classificationsDoc } from './ifcClassifications.js'
 import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
 import { productAttributes, loadMapping, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { IfcAttributes, withTypePropertySets } from './ifcAttributes.js';
-import { seedInside, pointInRing } from './seedInside.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
 import { materialColours } from './ifcColours.js';
 import { ImportReport, skipReason, productLabel } from './importReport.js';
 import { groupClass } from './ifcGroups.js';
 import { spatialKind, spatialName, NODE_PREFIX, CONTAINER_TYPES } from './ifcSpatial.js';
-import { freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry } from './ifcMesh.js';
+import { freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry, spaceSeed } from './ifcMesh.js';
 
 // The classes read first, each with its subtypes (as IFC_TO_OEBF in ifc_importer.py): STEP type -> OEBF ifc_type
 const IFC_TO_OEBF_TYPE = {
@@ -82,7 +82,8 @@ const CURVE_ITEM = /^IFC(POLYLINE|LINE|CIRCLE|ELLIPSE|CLOTHOID|[A-Z]*CURVE)$/;
 
 const GLOBAL_ID = /^[0-9A-Za-z_$]{22}$/;
 
-// the storey of products under no kept spatial node (#326, as DEFAULT_GROUP in ifc_importer.py)
+// the storey of products under no kept spatial node (#326, as DEFAULT_GROUP in ifc_importer.py) when the file
+// records no level; else the first recorded one (#339, as Storeys.default)
 const DEFAULT_STOREY = 'storey-imported';
 
 /** Where an entity came from (#287): format, file, then the product's GlobalId and class when it has them. `e` may be null (a boolean cut). */
@@ -201,8 +202,11 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const spatial = storeyContainment(reader, schema);
   let existingModel = null;
   try { existingModel = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
-  const storeys = await _writeStoreys(adapter, spatial.storeys, bundle.Levels, classes, existingModel);
-  const nodes = await _containerNodes(adapter, spatial, storeys, reader, existingModel);
+  const levels = _recordedLevels(bundle.Levels);
+  const defaultStorey = levels[0]?.id ?? DEFAULT_STOREY;
+  const reserved = [...levels.map(l => l.id), DEFAULT_STOREY];   // ids no other node or group takes (#326)
+  const storeys = await _writeStoreys(adapter, spatial.storeys, levels, classes, existingModel);
+  const nodes = await _containerNodes(adapter, spatial, storeys, reserved, reader, existingModel);
   // what the bundle already holds by GlobalId (#327), so a product another import wrote is kept, not written again
   const kept = await BundleIndex.read(adapter, existingModel);
   /** The entity the bundle already holds with `e`'s GlobalId (#327), {id, dir, doc, file}, or null; `dir`/`id` where its own import would write it. */
@@ -223,7 +227,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     const id = nodeIdOf(e) || fallback;
     if (id) { if (!storeyIdSet.has(id)) containersUsed.add(id); return id; }
     defaultUsed = true;
-    return DEFAULT_STOREY;
+    return defaultStorey;
   };
   /** Record that node `parent` holds product `id` (its children in the hierarchy). */
   const hold = (parent, id) => {
@@ -235,7 +239,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     const id = nodeIdOf(e);
     if (storeyIdSet.has(id)) return id;
     defaultUsed = true;
-    return DEFAULT_STOREY;
+    return defaultStorey;
   };
   const walls = new Map();   // IFC entity id -> {elemId, path segments}, for openings
   const slabs = new Map();   // IFC entity id -> {slabId, name}, for slab openings (#258)
@@ -518,7 +522,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
 
   const groupIds = await _importAssemblies(adapter, assemblies, {
     partsOf, wholeOf, childIds: new Map([...importedIds, ...freeHosts]), idFor, properties, sourceFile, storeyIdOf, report, keptOf, guard,
-    taken: [...storeys.list.map(s => s.id), ...nodes.list.map(n => n.id), DEFAULT_STOREY],
+    taken: [...storeys.list.map(s => s.id), ...nodes.list.map(n => n.id), ...reserved],
   });
 
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
@@ -528,7 +532,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const ifcGroupIds = await _importGroups(entities, adapter, {
     idFor, report, sourceFile, classes, keptOf, guard,
     properties: e => ({ imported_from_ifc: true, ...rebuilt.properties(psets.get(e.id), qtos.get(e.id)), ...attributes.of(e) }),
-    taken: new Set([...usedIds, ...storeys.list.map(s => s.id), ...nodes.list.map(n => n.id), DEFAULT_STOREY, ...groupIds, ...elementIds, ...slabIds, ...openingIds, ...objectIds, ...spaceIds]),
+    taken: new Set([...usedIds, ...storeys.list.map(s => s.id), ...nodes.list.map(n => n.id), ...reserved, ...groupIds, ...elementIds, ...slabIds, ...openingIds, ...objectIds, ...spaceIds]),
   });
   groupIds.push(...ifcGroupIds);
   // the parts of an imported element (a wall written as parts, #202) are in it
@@ -552,16 +556,20 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const siteItems = classes.site(), buildingItems = classes.building();
   const site = siteItems.length ? { classifications: siteItems } : null;
   const building = buildingItems.length ? { classifications: buildingItems } : null;
-  // the default storey (#326): written only when something fell to it, as storeyManager writes a storey group
+  // the default storey (#326): written only when something fell to it, as storeyManager writes a storey group; a
+  // recorded level that is one of the file's storeys is listed already (#339)
   const storeyList = [...storeys.list];
-  if (defaultUsed) {
+  let fallback = null;   // the default storey when no IFC storey is it: {id, name, z_m}
+  if (defaultUsed && !storeyList.some(s => s.id === defaultStorey)) {
+    const lv = levels[0];
+    fallback = { id: defaultStorey, name: lv ? lv.name || lv.id : 'Imported', z_m: lv ? lv.elevation : 0 };
     let g = null;
-    try { g = await adapter.readJson(`groups/${DEFAULT_STOREY}.json`); } catch { /* free */ }
-    if (!g) await adapter.writeJson(`groups/${DEFAULT_STOREY}.json`, {
-      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: DEFAULT_STOREY, type: 'Group', description: 'Imported', ifc_type: 'IfcBuildingStorey', name: 'Imported', z_m: 0,
+    try { g = await adapter.readJson(`groups/${defaultStorey}.json`); } catch { /* free */ }
+    if (!g) await adapter.writeJson(`groups/${defaultStorey}.json`, {
+      $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json', id: defaultStorey, type: 'Group', description: fallback.name, ifc_type: 'IfcBuildingStorey', name: fallback.name, z_m: fallback.z_m,
     });
-    const at = storeyList.findIndex(s => s.z_m > 0);
-    storeyList.splice(at < 0 ? storeyList.length : at, 0, { id: DEFAULT_STOREY, name: 'Imported', z_m: 0 });
+    const at = storeyList.findIndex(s => s.z_m > fallback.z_m);
+    storeyList.splice(at < 0 ? storeyList.length : at, 0, fallback);
   }
   // a site, building or facility that holds a product directly is a container group of its own (#326)
   const containerIds = [];
@@ -574,7 +582,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       provenance: _provenance(sourceFile, n.entity),
     });
   }
-  const hierarchy = _hierarchy(spatial, storeys, nodes, held, defaultUsed);
+  const hierarchy = _hierarchy(spatial, storeys, nodes, held, fallback);
   let model = null;
   try { model = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
   if (model) {
@@ -596,9 +604,9 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
 /**
  * The model.json hierarchy of an import (#326, as ifc_importer.Storeys.hierarchy): the kept nodes nested as in the
  * file under the project, node children first (in file order), then the ids of the products each holds (`held`); the
- * default storey, when used, at the root after the nodes.
+ * default storey, when used and not one of the file's (`fallback`), at the root after the nodes.
  */
-function _hierarchy(spatial, storeys, nodes, held, defaultUsed) {
+function _hierarchy(spatial, storeys, nodes, held, fallback) {
   const name = _text(spatial.project?.attrs[2]);
   const root = { type: 'Project', id: 'project-root', description: name ?? 'Imported', children: [] };
   const zOf = new Map(storeys.list.map(s => [s.id, s.z_m]));
@@ -618,8 +626,8 @@ function _hierarchy(spatial, storeys, nodes, held, defaultUsed) {
     const doc = out.get(n.entity.id);
     if (doc) (out.get(n.parent) ?? root).children.push(doc);
   }
-  if (defaultUsed && ![...out.values()].some(d => d.id === DEFAULT_STOREY)) {
-    const doc = { type: 'Storey', id: DEFAULT_STOREY, name: 'Imported', description: 'Imported', elevation: 0, children: [] };
+  if (fallback) {
+    const doc = { type: 'Storey', id: fallback.id, name: fallback.name, description: fallback.name, elevation: fallback.z_m, children: [] };
     out.set(null, doc);
     root.children.push(doc);
   }
@@ -663,13 +671,13 @@ export function mergeHierarchy(existing, imported) {
 
 /**
  * The sites, buildings, facilities and facility parts of the file (#326) with their node ids: prefix + slug of the
- * name, else `unnamed`, made unique with `-2`, `-3`... against the storeys, the default storey, the other nodes, and a
+ * name, else `unnamed`, made unique with `-2`, `-3`... against the storeys, the `reserved` ids, the other nodes, and a
  * group file or a hierarchy node of the bundle that is not the same node (same ifc_type and name), so a re-import
  * gives the same ids. Returns {list: [{id, type, name, ifc_type, entity, z_m}], byEntity}.
  */
-async function _containerNodes(adapter, spatial, storeys, reader, model) {
+async function _containerNodes(adapter, spatial, storeys, reserved, reader, model) {
   const list = [], byEntity = new Map();
-  const taken = new Set([...storeys.list.map(s => s.id), DEFAULT_STOREY]);
+  const taken = new Set([...storeys.list.map(s => s.id), ...reserved]);
   const findNode = (node, id) => {
     if (!node || typeof node !== 'object') return null;
     if (node.id === id) return node;
@@ -1047,15 +1055,14 @@ async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, use
     const oebfId = oebfIdOf(sets);
     const [name, number] = spaceNames(e, oebfId);
     const label = `IfcSpace ${typeof e.attrs[2] === 'string' && e.attrs[2] ? e.attrs[2] : `#${e.id}`}`;
-    let ring = null;
-    try { ring = e.attrs[6] ? openingRing(reader, e) : null; } catch { /* skipped below */ }
-    const seed = ring ? seedInside(ring) : null;
-    if (!seed) {
+    let found = null;
+    try { found = e.attrs[6] ? spaceSeed(reader, e) : null; } catch { /* skipped below */ }
+    if (!found) {
       skip(e, label, 'its footprint could not be read, so it has no seed point');
       continue;
     }
-    let [sx, sy] = [_r4(seed[0]), _r4(seed[1])];
-    if (!pointInRing([sx, sy], ring)) [sx, sy] = seed;   // rounding to 0.1 mm must not move it out
+    let [sx, sy] = [_r4(found.seed[0]), _r4(found.seed[1])];
+    if (!found.inside([sx, sy])) [sx, sy] = found.seed;   // rounding to 0.1 mm must not move it out
     const storeyId = storeyIdOf(e);
     const base = oebfId ?? `space-${_slugify(name) || _slugify(typeof e.attrs[0] === 'string' ? e.attrs[0] : _makeId())}`;
     let id = base;
@@ -1162,12 +1169,17 @@ export function storeyContainment(reader, schema = null) {
   return { storeys, nodes, storeyOf, nodeOf, project };
 }
 
+/** The valid storeys an OEBF export recorded in OEBF_Bundle.Levels (as ifc_importer.Storeys). */
+function _recordedLevels(levels) {
+  return (Array.isArray(levels) ? levels : []).filter(lv => lv && typeof lv.id === 'string' && SLUG.test(lv.id) && typeof lv.elevation === 'number');
+}
+
 /**
  * Write each storey as groups/<id>.json (`storey-<name>`, as storeyManager._writeStorey); a storey group the bundle
  * already has with the same name and elevation (to 1 mm) is reused, so importing a file again does not repeat its
  * storeys; another file of that id moves the new one to `-2`, `-3`... Returns {list: [{id, name, z_m}], byEntity}.
  */
-async function _writeStoreys(adapter, storeys, levels = [], classes = null, model = null) {
+async function _writeStoreys(adapter, storeys, recorded = [], classes = null, model = null) {
   const list = [], byEntity = new Map(), taken = new Set([DEFAULT_STOREY]);   // the default storey's id is reserved (#326)
   // the storeys of the bundle's hierarchy by GlobalId (#327): an earlier import's storey of the same GlobalId is reused
   const byGlobalId = new Map();
@@ -1178,11 +1190,11 @@ async function _writeStoreys(adapter, storeys, levels = [], classes = null, mode
   };
   walk(model?.hierarchy);
   // levels an OEBF export recorded (OEBF_Bundle.Levels): a storey of the same name and elevation (1 mm) is that level
-  // again, so a round trip keeps the storey ids (#299).
-  const recorded = (Array.isArray(levels) ? levels : []).filter(lv => lv && typeof lv.id === 'string' && SLUG.test(lv.id) && typeof lv.elevation === 'number');
+  // again, so a round trip keeps the storey ids (#299). A new storey takes none of the recorded ids.
+  const reserved = new Set(recorded.map(l => l.id));
   const matched = new Set();
   for (const s of storeys) {
-    const lv = recorded.find(l => !matched.has(l.id) && (l.name ?? l.id) === s.name && Math.abs(l.elevation - s.z_m) < 1e-3);
+    const lv = recorded.find(l => !matched.has(l.id) && (l.name || l.id) === s.name && Math.abs(l.elevation - s.z_m) < 1e-3);
     if (lv) {
       matched.add(lv.id);
       let g = null;
@@ -1206,7 +1218,7 @@ async function _writeStoreys(adapter, storeys, levels = [], classes = null, mode
     const base = `storey-${_slugify(s.name) || 'unnamed'}`;
     let id = base;
     for (let n = 2; ; n++) {
-      if (!taken.has(id)) {
+      if (!taken.has(id) && !reserved.has(id)) {
         let g = null;
         try { g = await adapter.readJson(`groups/${id}.json`); } catch { /* free */ }
         if (!g) {

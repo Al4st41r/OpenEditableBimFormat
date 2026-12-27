@@ -422,8 +422,9 @@ the four 290 mm cavity walls on a 5.4 x 8.5 m path rectangle give a net area of 
 (5.11 x 8.21 m) and a gross area of 45.90 m2. `oebf validate` warns when a seed point is inside
 a wall (`space-seed-in-wall`) or the walls round it do not close (`space-not-enclosed`): add the
 missing wall or move the seed. The editor draws each space's outline and name on its storey,
-the Quantities panel lists a room schedule, and both IFC exporters write an `IfcSpace` from the
-derived boundary (read back as a Space with a seed point inside its footprint).
+the viewer shows them too (Show spaces turns them off), the Quantities panel lists a room
+schedule, and both IFC exporters write an `IfcSpace` from the derived boundary (read back as a
+Space with a seed point inside its footprint, also when the room is a BRep of any shape).
 
 ---
 
@@ -1164,8 +1165,8 @@ each element takes the storey that contains it as `parent_group_id`. Each `IfcSi
 `hierarchy` (`site-<name>`, `building-<name>`, `facility-<name>`, `facility-part-<name>`, with `name`,
 `ifc_type` and `global_id`), nested as in the file. An element contained directly in a site, building or
 facility takes that node's id as `parent_group_id`, and a container `Group` of the same id is written; an
-element under no spatial element goes to `storey-imported`. With the CLI, a storey an OEBF export
-recorded keeps its id,
+element under no spatial element goes to the first storey an OEBF export recorded in the file, else to
+`storey-imported`. A storey an OEBF export recorded keeps its id,
 and a slab with a polyline outline becomes a `Slab` with a closed boundary path.
 An `IfcOpeningElement` that voids an imported wall becomes an `Opening` (position, width, height and
 sill read from its box), and the `IfcDoor` or `IfcWindow` that fills it becomes an `Object` with a box

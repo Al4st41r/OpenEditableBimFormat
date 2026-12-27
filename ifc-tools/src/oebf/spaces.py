@@ -370,6 +370,55 @@ def seed_inside(ring):
     return best[1] if best else None
 
 
+MAX_SCAN_LEVELS = 100   # seed_in_triangles: scan at most this many bands between corner heights
+
+
+def in_triangles(point, triangles) -> bool:
+    """Whether a plan point is in the union of plan triangles [((x, y), (x, y), (x, y))], clear of its outline by
+    1 mm (tested at the point and 1 mm off each diagonal, so a point on an edge two triangles share is in)."""
+    def covered(x, y):
+        for (ax, ay), (bx, by), (cx, cy) in triangles:
+            d = ((bx - ax) * (y - ay) - (by - ay) * (x - ax), (cx - bx) * (y - by) - (cy - by) * (x - bx),
+                 (ax - cx) * (y - cy) - (ay - cy) * (x - cx))
+            if min(d) >= -1e-12 or max(d) <= 1e-12:
+                return True
+        return False
+    x, y = point
+    return all(covered(x + dx, y + dy) for dx, dy in ((0, 0), (1e-3, 1e-3), (-1e-3, 1e-3), (1e-3, -1e-3), (-1e-3, -1e-3)))
+
+
+def seed_in_triangles(triangles):
+    """A plan point inside the union of plan triangles: the middle of the widest horizontal chord through it (scan
+    lines as seed_inside's). It depends on the union only, not on how it is cut into triangles, so both importers
+    agree; of equal chords the lowest, then the leftmost. None without one."""
+    ys = sorted({round(p[1], 6) for t in triangles for p in t})
+    step = max(1, math.ceil((len(ys) - 1) / MAX_SCAN_LEVELS))
+    best = None
+    for k in range(0, len(ys) - 1, step):
+        y0, y1 = ys[k], ys[k + 1]
+        if y1 - y0 < 1e-5:
+            continue
+        for f in (0.5, 0.25, 0.75):
+            y = y0 + f * (y1 - y0)
+            spans = []
+            for t in triangles:
+                xs = [ax + (y - ay) * (bx - ax) / (by - ay)
+                      for (ax, ay), (bx, by) in zip(t, (t[1], t[2], t[0])) if (ay > y) != (by > y)]
+                if len(xs) == 2:
+                    spans.append((min(xs), max(xs)))
+            spans.sort()
+            merged = []
+            for lo, hi in spans:
+                if merged and lo <= merged[-1][1] + 1e-6:
+                    merged[-1][1] = max(merged[-1][1], hi)
+                else:
+                    merged.append([lo, hi])
+            for lo, hi in merged:
+                if best is None or hi - lo > best[0] + 1e-6:
+                    best = (hi - lo, ((lo + hi) / 2, y))
+    return best[1] if best else None
+
+
 # ── derivation ──────────────────────────────────────────────────────────────
 
 class SpacePlan:

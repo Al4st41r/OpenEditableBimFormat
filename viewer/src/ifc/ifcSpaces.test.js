@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exportBundleToIfc } from './ifcExporter.js';
 import { importIfcText, spaceNames } from './ifcImporter.js';
-import { seedInside, pointInRing } from './seedInside.js';
+import { seedInside, pointInRing, seedInTriangles, inTriangles } from './seedInside.js';
 import { parseStep } from './stepParser.js';
 import { readSpaceInputs, deriveSpaces } from '../spaces/bundleSpaces.js';
 
@@ -208,6 +208,115 @@ END-ISO-10303-21;`;
     const res = await importIfcText(text, memoryAdapter());
     expect(res.spaceIds).toEqual([]);
     expect(res.warnings).toContain('skipped IfcSpace Lounge: its footprint could not be read, so it has no seed point');
+  });
+});
+
+const L_ROOM = [[0, 0], [6, 0], [6, 1], [1, 1], [1, 6], [0, 6]];
+
+/**
+ * An IFC file with an L-shaped IfcSpace as an IfcFacetedBrep (level floor, sloping top) and an IfcColumn, both in the
+ * building, and one storey 'Ground' at 0; `levels` as an OEBF export records them in OEBF_Bundle.
+ */
+function brepRoom(levels = null) {
+  const lines = [];
+  let n = 100;
+  const add = (entity) => { lines.push(`#${n}=${entity};`); return `#${n++}`; };
+  const real = (v) => (Number.isInteger(v) ? `${v}.` : String(v));
+  const point = (p) => add(`IFCCARTESIANPOINT((${p.map(real).join(',')}))`);
+  const low = L_ROOM.map(([x, y]) => point([x, y, 0]));
+  const high = L_ROOM.map(([x, y]) => point([x, y, 2.5 + 0.2 * x]));
+  const loops = [[...low].reverse(), high, ...low.map((p, i) => [p, low[(i + 1) % 6], high[(i + 1) % 6], high[i]])];
+  const faces = loops.map((l) => add(`IFCFACE((${add(`IFCFACEOUTERBOUND(${add(`IFCPOLYLOOP((${l.join(',')}))`)},.T.)`)}))`));
+  const brep = add(`IFCFACETEDBREP(${add(`IFCCLOSEDSHELL((${faces.join(',')}))`)})`);
+  const bundle = levels ? `
+#70=IFCPROPERTYSINGLEVALUE('Levels',$,IFCTEXT('${JSON.stringify(levels)}'),$);
+#71=IFCPROPERTYSET('pset000000000000000001',$,'OEBF_Bundle',$,(#70));
+#72=IFCRELDEFINESBYPROPERTIES('rel0000000000000000001',$,$,$,(#1),#71);` : '';
+  return `ISO-10303-21;
+HEADER;
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('proj000000000000000000',$,'P',$,$,$,$,$,$);
+#10=IFCCARTESIANPOINT((0.,0.,0.));
+#11=IFCAXIS2PLACEMENT3D(#10,$,$);
+#12=IFCLOCALPLACEMENT($,#11);
+#19=IFCBUILDING('building00000000000000',$,'B',$,$,#12,$,$,.ELEMENT.,$,$,$);
+#20=IFCBUILDINGSTOREY('storey0000000000000000',$,'Ground',$,$,#12,$,$,.ELEMENT.,0.);
+#21=IFCRELAGGREGATES('agg0000000000000000000',$,$,$,#1,(#19));
+#30=IFCSPACE('spaceguid0000000000001',$,'G02',$,$,#12,#40,'Kitchen',.ELEMENT.,$,$);
+#31=IFCRELAGGREGATES('agg0000000000000000001',$,$,$,#19,(#20,#30));
+#40=IFCPRODUCTDEFINITIONSHAPE($,$,(#41));
+#41=IFCSHAPEREPRESENTATION($,'Body','Brep',(${brep}));
+#60=IFCCOLUMN('column0000000000000001',$,'C',$,$,#12,$,$,$);
+${lines.join('\n')}${bundle}
+ENDSEC;
+END-ISO-10303-21;`;
+}
+
+describe('browser IFC import of spaces with no upright extrusion (#339)', () => {
+  it('seeds a faceted room under a sloping roof on the widest chord of its floor', async () => {
+    const target = memoryAdapter();
+    await importIfcText(brepRoom(), target);
+    const { seed } = JSON.parse(target.store.get('spaces/space-kitchen.json'));
+    expect(seed).toEqual({ x: 3, y: 0.5 });
+  });
+
+  it('seedInTriangles depends on the union only, not on how it is cut', () => {
+    const rect = (x0, y0, x1, y1) => [[[x0, y0], [x1, y0], [x1, y1]], [[x0, y0], [x1, y1], [x0, y1]]];
+    const a = [...rect(0, 0, 1, 1), ...rect(1, 0, 6, 1), ...rect(0, 1, 1, 6)];
+    const b = [...rect(0, 0, 6, 1), ...rect(0, 1, 1, 6)];
+    expect(seedInTriangles(a)).toEqual(seedInTriangles(b));
+    expect(inTriangles(seedInTriangles(a), a)).toBe(true);
+    expect(inTriangles([2.5, 2.5], a)).toBe(false);
+    expect(inTriangles([1, 1], a)).toBe(false);   // the inner corner, on the outline
+  });
+});
+
+describe('the storey of a space and a product in no storey (#339)', () => {
+  const run = async (levels, files = {}) => {
+    const target = memoryAdapter(new Map([['model.json', '{}'], ...Object.entries(files)]));
+    const res = await importIfcText(brepRoom(levels), target);
+    const read = (p) => JSON.parse(target.store.get(p));
+    const nodes = [];
+    const walk = (node) => { if (node.type === 'Storey') nodes.push(node.id); (node.children ?? []).forEach((c) => typeof c === 'object' && walk(c)); };
+    walk(read('model.json').hierarchy);
+    return {
+      res, read, nodes, store: target.store,
+      storey: read('spaces/space-kitchen.json').storey_id,
+      column: read(`elements/${res.elementIds[0]}.json`).parent_group_id,
+      listed: res.storeys.map((s) => s.id),
+    };
+  };
+
+  it('is storey-imported when the file records no level', async () => {
+    const r = await run(null);
+    expect([r.storey, r.column]).toEqual(['storey-imported', 'storey-imported']);
+    expect(r.listed).toEqual(['storey-ground', 'storey-imported']);
+  });
+
+  it('is the first valid recorded level, its group written and listed once', async () => {
+    const r = await run([{ id: 'bad id', elevation: 0 }, { id: 'level-base', name: 'Base', elevation: -0.5 }, { id: 'level-up', elevation: 3 }]);
+    expect([r.storey, r.column]).toEqual(['level-base', 'level-base']);
+    expect(r.listed).toEqual(['level-base', 'storey-ground']);
+    expect([...r.nodes].sort()).toEqual(['level-base', 'storey-ground']);
+    expect(r.read('groups/level-base.json')).toMatchObject({ name: 'Base', z_m: -0.5, ifc_type: 'IfcBuildingStorey' });
+    expect(r.store.has('groups/storey-imported.json')).toBe(false);
+    expect(r.store.has('groups/level-up.json')).toBe(false);
+  });
+
+  it('is not listed twice when the level is one of the file\'s storeys', async () => {
+    const r = await run([{ id: 'level-g', name: 'Ground', elevation: 0 }]);
+    expect([r.storey, r.column]).toEqual(['level-g', 'level-g']);
+    expect(r.listed).toEqual(['level-g']);
+    expect(r.nodes).toEqual(['level-g']);
+  });
+
+  it('keeps a group the bundle already has', async () => {
+    const group = JSON.stringify({ id: 'level-base', type: 'Group', name: 'Mine', ifc_type: 'IfcBuildingStorey', z_m: 1 });
+    const r = await run([{ id: 'level-base', name: 'Base', elevation: 0.5 }], { 'groups/level-base.json': group });
+    expect(r.store.get('groups/level-base.json')).toBe(group);
+    expect(r.storey).toBe('level-base');
   });
 });
 

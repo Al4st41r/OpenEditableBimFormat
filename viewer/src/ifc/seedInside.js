@@ -56,3 +56,56 @@ export function seedInside(ring) {
   }
   return best ? best.point : null;
 }
+
+const MAX_SCAN_LEVELS = 100;   // seedInTriangles: scan at most this many bands between corner heights
+
+/**
+ * Whether a plan point is in the union of plan triangles [[[x, y] x3]], clear of its outline by 1 mm (tested at the
+ * point and 1 mm off each diagonal, so a point on an edge two triangles share is in), as spaces.in_triangles.
+ */
+export function inTriangles([x, y], triangles) {
+  const covered = (px, py) => triangles.some(([[ax, ay], [bx, by], [cx, cy]]) => {
+    const d = [(bx - ax) * (py - ay) - (by - ay) * (px - ax), (cx - bx) * (py - by) - (cy - by) * (px - bx),
+      (ax - cx) * (py - cy) - (ay - cy) * (px - cx)];
+    return Math.min(...d) >= -1e-12 || Math.max(...d) <= 1e-12;
+  });
+  return [[0, 0], [1e-3, 1e-3], [-1e-3, 1e-3], [1e-3, -1e-3], [-1e-3, -1e-3]].every(([dx, dy]) => covered(x + dx, y + dy));
+}
+
+/**
+ * A plan point inside the union of plan triangles: the middle of the widest horizontal chord through it (scan lines
+ * as seedInside's). It depends on the union only, not on how it is cut into triangles, so both importers agree; of
+ * equal chords the lowest, then the leftmost (as spaces.seed_in_triangles). null without one.
+ */
+export function seedInTriangles(triangles) {
+  const ys = [...new Set(triangles.flatMap((t) => t.map((p) => Math.round(p[1] * 1e6) / 1e6)))].sort((m, n) => m - n);
+  const step = Math.max(1, Math.ceil((ys.length - 1) / MAX_SCAN_LEVELS));
+  let best = null;
+  for (let k = 0; k + 1 < ys.length; k += step) {
+    const y0 = ys[k], y1 = ys[k + 1];
+    if (y1 - y0 < 1e-5) continue;
+    for (const f of [0.5, 0.25, 0.75]) {
+      const y = y0 + f * (y1 - y0);
+      const spans = [];
+      for (const t of triangles) {
+        const xs = [];
+        for (let i = 0; i < 3; i++) {
+          const [ax, ay] = t[i], [bx, by] = t[(i + 1) % 3];
+          if ((ay > y) !== (by > y)) xs.push(ax + ((y - ay) * (bx - ax)) / (by - ay));
+        }
+        if (xs.length === 2) spans.push([Math.min(...xs), Math.max(...xs)]);
+      }
+      spans.sort((m, n) => m[0] - n[0] || m[1] - n[1]);
+      const merged = [];
+      for (const [lo, hi] of spans) {
+        const last = merged.at(-1);
+        if (last && lo <= last[1] + 1e-6) last[1] = Math.max(last[1], hi);
+        else merged.push([lo, hi]);
+      }
+      for (const [lo, hi] of merged) {
+        if (best === null || hi - lo > best.width + 1e-6) best = { width: hi - lo, point: [(lo + hi) / 2, y] };
+      }
+    }
+  }
+  return best ? best.point : null;
+}

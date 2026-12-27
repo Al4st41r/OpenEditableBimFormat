@@ -1056,11 +1056,13 @@ export function meshPoints(reader, items) {
  * The plan outline [[x, y]] (anticlockwise) of the faces of a faceted body that lie at level `z0`: the edges used by
  * one such face only, joined into one loop. null when they do not make exactly one loop (no base, or a base with a
  * hole or in two pieces). Shared with ifcMesh.js, which reads a faceted slab's boundary the same way (#328).
+ * With `splitTees` an edge with another base corner on it (within `tol`) is split there, as ifc_shapes.base_loop.
  */
-export function baseRing(faces, z0, tol = 1e-6) {
+export function baseRing(faces, z0, tol = 1e-6, splitTees = false) {
   const key = (p) => `${Math.round(p[0] * 1e6) / 1e6},${Math.round(p[1] * 1e6) / 1e6}`;
   const xy = new Map();
   const count = new Map();
+  const edges = [];
   for (const f of faces) {
     if (f.some(p => Math.abs(p[2] - z0) > tol)) continue;
     for (let i = 0; i < f.length; i++) {
@@ -1068,7 +1070,24 @@ export function baseRing(faces, z0, tol = 1e-6) {
       if (ka === kb) continue;
       xy.set(ka, [f[i][0], f[i][1]]);
       xy.set(kb, [f[(i + 1) % f.length][0], f[(i + 1) % f.length][1]]);
-      const e = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      edges.push([ka, kb]);
+    }
+  }
+  for (const [ka, kb] of edges) {
+    const stops = [ka];
+    if (splitTees) {
+      const a = xy.get(ka), d = [xy.get(kb)[0] - a[0], xy.get(kb)[1] - a[1]], n2 = d[0] * d[0] + d[1] * d[1];
+      const on = [];
+      for (const [k, p] of xy) {
+        const t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / n2;
+        if (t > 1e-9 && t < 1 - 1e-9 && Math.abs((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0]) / Math.sqrt(n2) <= tol) on.push([t, k]);
+      }
+      stops.push(...on.sort((m, n) => m[0] - n[0]).map(o => o[1]));
+    }
+    stops.push(kb);
+    for (let i = 0; i + 1 < stops.length; i++) {
+      const [p, q] = [stops[i], stops[i + 1]];
+      const e = p < q ? `${p}|${q}` : `${q}|${p}`;
       count.set(e, (count.get(e) ?? 0) + 1);
     }
   }
@@ -1535,16 +1554,22 @@ export function uprightRing(reader, item, m) {
   return cleanRing(local.map(([x, y]) => apply(at, [x, y, 0]).slice(0, 2)));
 }
 
+/** The plan outline of the body's first upright extruded solid, else null (as ifc_importer._first_upright_ring). */
+export function firstUprightRing(reader, items) {
+  for (const { item, m } of items) {
+    const ring = uprightRing(reader, item, m);
+    if (ring) return ring;
+  }
+  return null;
+}
+
 /**
  * The plan outline (world metres) of an opening element cutting a slab (#258, as ifc_importer._opening_ring): its first
  * upright extruded solid, else the convex hull in plan of its body's points; null when neither can be read.
  */
 export function openingRing(reader, product) {
-  const items = bodyItems(reader, product);
-  for (const { item, m } of items) {
-    const ring = uprightRing(reader, item, m);
-    if (ring) return ring;
-  }
+  const upright = firstUprightRing(reader, bodyItems(reader, product));
+  if (upright) return upright;
   const pts = bodyPoints(reader, product);
   return pts ? cleanRing(hull(pts.map(p => [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6]))) : null;
 }

@@ -56,6 +56,7 @@ import { FloorTool } from './floorTool.js';
 import { SpaceTool } from './spaceTool.js';
 import { readSpaceInputs, deriveSpaces, SPACE_STATUS_TEXT } from '../spaces/bundleSpaces.js';
 import { buildSpaceOverlay, setSpaceSelected, applySpaceVisibility, disposeSpaceOverlay, spaceLabelText } from '../spaces/spaceOverlay.js';
+import { pickStack, nextPick, pickKey, isShown } from './pickStack.js';
 import { nextSpaceId, nextSpaceName, newSpace, withSpaceRegistered, withSpaceUnregistered, spaceFieldSpecs, spaceFieldView, applySpaceField } from '../spaces/spaceModel.js';
 import { DEFAULT_FRAME_PARAMS, uniquePrefix, buildFrame } from './frameGenerator.js';
 import { openFramePanel, describeCounts } from './framePanel.js';
@@ -1625,6 +1626,9 @@ document.getElementById('add-material-btn').addEventListener('click', async () =
 });
 
 // ── Canvas click — element pick + junction pick (Select / Path Edit mode) ─────
+/** The last pick in plan view, so a further click at the same place selects the thing below (#339). */
+let _pickState = null;
+
 canvas.addEventListener('click', (e) => {
   if (activeTool) return; // drawing tool active
 
@@ -1633,30 +1637,56 @@ canvas.addEventListener('click', (e) => {
     ((e.clientX - rect.left) / rect.width)  * 2 - 1,
     -((e.clientY - rect.top)  / rect.height) * 2 + 1,
   );
+  const camera = editorScene.getActiveCamera();
+  camera.updateMatrixWorld();
   const ray = new THREE.Raycaster();
-  ray.setFromCamera(mouse, editorScene.getActiveCamera());
+  ray.setFromCamera(mouse, camera);
 
-  // 1. Element mesh picking — select element and activate path edit
-  const meshCandidates = [];
-  editorScene.modelGroup.traverse(child => {
-    if (child.isMesh && child.userData?.elementId) meshCandidates.push(child);
-  });
-  const hits = ray.intersectObjects([...meshCandidates, ..._spacePickables()], false);
-  // a space (#302): its fill sits a little above the floor, so a click in the room picks it, a click on a wall the wall
-  if (hits[0]?.object.userData.spaceId) {
-    _selectSpace(hits[0].object.userData.spaceId);
+  // 1. A space's label is drawn over everything, so a click on it picks that space (#339)
+  const label = ray.intersectObjects(_spaceLabels(), false)[0];
+  if (label) {
+    _pickState = null;
+    _selectSpace(label.object.userData.spaceId);
     return;
   }
-  if (hits.length > 0) {
-    const elementId = hits[0].object.userData.elementId;
-    if (_elementRegistry.has(elementId)) {
-      _selectElement(elementId, { clickPoint: hits[0].point.clone() });   // the Junctions fold lists the nearest first (#129)
-      return;
-    }
+
+  // 2. Element mesh picking — select element and activate path edit
+  const meshCandidates = [];
+  editorScene.modelGroup.traverse(child => {
+    if (child.isMesh && child.userData?.elementId && isShown(child)) meshCandidates.push(child);
+  });
+  // a space (#302): its fill sits a little above the floor, so a click in the room picks it, a click on a wall the wall
+  const hits = ray.intersectObjects([...meshCandidates, ..._spacePickables()], false);
+  const stack = pickStack(hits, (id) => _elementRegistry.has(id));
+  const top = hits[0]?.object.userData;
+
+  // 3. Junction picking: nothing to select, or the nearest thing cannot be selected
+  if (!stack.length || (!top.spaceId && !_elementRegistry.has(top.elementId))) {
+    if (junctionEditor) junctionEditor.trySelectJunction(ray);
+    return;
   }
 
-  // 2. Junction picking (existing behaviour)
-  if (junctionEditor) junctionEditor.trySelectJunction(ray);
+  // in plan view a roof or floor covers what is below it: a further click at the same place goes down the stack
+  const plan = camera === editorScene.orthoCamera;
+  let index = 0;
+  if (plan) {
+    if (e.detail === 2) return;   // the second click of a double click keeps what the first selected
+    const next = nextPick(_pickState, stack, {
+      x: e.clientX, y: e.clientY,
+      view: [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, rect.width, rect.height].map((v) => v.toFixed(4)).join(),
+      selected: _selectedSpaceId ? pickKey('space', _selectedSpaceId) : _selectedElementId ? pickKey('element', _selectedElementId) : null,
+    });
+    index = next.index;
+    _pickState = next.state;
+  }
+  const { kind, id, point } = stack[index];
+  if (kind === 'space') _selectSpace(id);
+  else _selectElement(id, { clickPoint: point.clone() });   // the Junctions fold lists the nearest first (#129)
+  if (plan && stack.length > 1) {
+    const reg = _elementRegistry.get(id);
+    const name = kind === 'space' ? spaceLabelText(_spaces.get(id)) : elementLabel(id, reg.kind === 'slab' ? 'Slab' : 'Wall', reg.description);
+    statusBar.textContent = `${name} selected (${index + 1} of ${stack.length} here); click again for the ${index + 1 < stack.length ? 'one below' : 'top one'}.`;
+  }
 });
 
 // ── Element tree and properties ───────────────────────────────────────────────
@@ -4376,6 +4406,15 @@ function _spacePickables() {
   for (const g of _spaceOverlay?.children ?? []) {
     if (!g.visible) continue;
     for (const c of g.children) if (c.isMesh) out.push(c);
+  }
+  return out;
+}
+
+/** The labels of the spaces shown (#339). */
+function _spaceLabels() {
+  const out = [];
+  for (const g of _spaceOverlay?.children ?? []) {
+    if (g.visible) out.push(...g.children.filter((c) => c.name === 'space-label'));
   }
   return out;
 }

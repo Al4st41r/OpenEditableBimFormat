@@ -61,8 +61,8 @@ each element takes the storey that contains it as `parent_group_id`. Each `IfcSi
 `hierarchy` (`site-<name>`, `building-<name>`, `facility-<name>`, `facility-part-<name>`, with `name`,
 `ifc_type` and `global_id`), nested as in the file. An element contained directly in a site, building or
 facility takes that node's id as `parent_group_id`, and a container `Group` of the same id is written; an
-element under no spatial element goes to `storey-imported`. With the CLI, a storey an OEBF export
-recorded keeps its id,
+element under no spatial element goes to the first storey an OEBF export recorded in the file, else to
+`storey-imported`. A storey an OEBF export recorded keeps its id,
 and a slab with a polyline outline becomes a `Slab` with a closed boundary path.
 An `IfcOpeningElement` that voids an imported wall becomes an `Opening` (position, width, height and
 sill read from its box), and the `IfcDoor` or `IfcWindow` that fills it becomes an `Object` with a box

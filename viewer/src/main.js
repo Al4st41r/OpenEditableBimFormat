@@ -35,6 +35,7 @@ import { createLiveReload, formatLastUpdated } from './desktop/liveReload.js';
 import { isDesktop, initialBundle, openBundle, readBundleJson, onBundleChanged } from './desktop/tauriBridge.js';
 import { starterFor } from './editor/starters.js';
 import { buildSpaceOverlay } from './spaces/spaceOverlay.js';
+import { spacesShown, setSpacesShown, initSpacesShown } from './spaces/spacesSetting.js';
 
 renderIcons();
 
@@ -109,6 +110,20 @@ let currentDirHandle = null;
 /** Name of the served demo bundle while loaded (eg 'terraced-house.oebf'), or null. */
 let demoBundle = null;
 const editProfilesBtn = document.getElementById('edit-profiles-btn');
+
+// "Show spaces" (#339): only the overlay's visibility changes, so nothing is loaded again
+/** The space overlay of the scene on screen, or null when the model has no spaces. */
+let spaceOverlay = null;
+const spacesBtn = document.getElementById('spaces-btn');
+initSpacesShown();
+function _syncSpaces() {
+  if (spaceOverlay) spaceOverlay.visible = spacesShown();
+  spacesBtn.disabled = !spaceOverlay;
+  spacesBtn.classList.toggle('active', spacesShown());
+  spacesBtn.setAttribute('aria-pressed', String(spacesShown()));
+}
+_syncSpaces();
+spacesBtn.addEventListener('click', () => { setSpacesShown(!spacesShown()); _syncSpaces(); });
 
 function _clearScene() {
   if (!currentGroup) return;
@@ -212,7 +227,9 @@ function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], 
 
   // Spaces (#302): each room's outline and name on its storey, derived from the walls by the loader. Added after the
   // model is measured, so a label does not widen the framing.
-  if (spaces.length) currentGroup.add(buildSpaceOverlay(spaces));
+  spaceOverlay = spaces.length ? buildSpaceOverlay(spaces) : null;
+  if (spaceOverlay) currentGroup.add(spaceOverlay);
+  _syncSpaces();
   if (frame && !box.isEmpty()) {
     fitPerspective(camera, controls.target, box.getBoundingSphere(new THREE.Sphere()));
     controls.update();

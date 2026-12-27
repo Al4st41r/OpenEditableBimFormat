@@ -16,7 +16,7 @@ from . import archicad_import as archicad
 from . import ifc_reconstruct as rebuild
 from . import ifc_shapes as shapes
 from . import wall_top
-from .spaces import point_in_polygon, seed_inside
+from .spaces import in_triangles, point_in_polygon, seed_in_triangles, seed_inside
 from .ifc_import_report import ImportReport
 from .georeference import read_georeference
 from . import ifc_classifications as classif
@@ -1772,19 +1772,50 @@ def _space_names(entity):
     return name or "Space", None
 
 
+def _space_seed(entity):
+    """(seed, inside) for an IfcSpace (#339): a plan point in its footprint and a test of whether a point is in it;
+    None when neither can be read. The footprint is, in order: the ring of its first upright extruded solid; the one
+    outline of the body's base (a level floor under any top); else (a floor in pieces, a room round a courtyard) the
+    plan projection of the body's sloping and level faces, seeded as its hull when that is inside, else on its widest
+    chord. A body with no triangles keeps the hull."""
+    ring = _first_upright_ring(entity)
+    tri = None if ring else shapes.mesh_triangles(entity)
+    if tri is not None and len(tri[1]) > shapes.MESH_MAX_TRIANGLES:
+        tri = None
+    if tri is not None:
+        loop = shapes.base_loop(*tri, tol=shapes.MESH_TOL)
+        ring = _drop_collinear(_clean_ring(loop)) if loop else None
+    if ring is None:
+        hull = _opening_ring(entity)
+        seed = seed_inside(hull) if hull else None
+        if tri is not None:
+            verts, faces = tri
+            plan = [t for t in (tuple((float(verts[i, 0]), float(verts[i, 1])) for i in f) for f in faces)
+                    if abs(_ring_area(list(t))) > 1e-6]
+            inside = lambda p: in_triangles(p, plan)
+            if seed is None or not inside(seed):
+                seed = seed_in_triangles(plan)
+            if seed is not None:
+                return seed, inside
+            return None
+        ring = hull
+    seed = seed_inside(ring) if ring else None
+    return (seed, lambda p: point_in_polygon(p, ring)) if seed else None
+
+
 def _import_spaces(model, storeys, out_dir, used, groups, source_file) -> list:
     """Each IfcSpace as a Space (spaces/<id>.json): the room's name and number, the storey that aggregates (or
     contains) it, and a seed point inside its footprint. The boundary is not stored: readers derive it from the walls.
     A space whose footprint cannot be read is skipped. Returns the space ids written."""
     out = []
     for entity in model.by_type("IfcSpace"):
-        ring = _opening_ring(entity) if entity.Representation else None
-        seed = seed_inside(ring) if ring else None
-        if seed is None:
+        found = _space_seed(entity) if entity.Representation else None
+        if found is None:
             _skip(source_file, entity, "its footprint could not be read, so it has no seed point")
             continue
+        seed, inside = found
         sx, sy = round(seed[0], 4), round(seed[1], 4)
-        if not point_in_polygon((sx, sy), ring):   # rounding to 0.1 mm must not move it out
+        if not inside((sx, sy)):   # rounding to 0.1 mm must not move it out
             sx, sy = seed
         name, number = _space_names(entity)
         space_id = _fresh(_oebf_id(entity) or f"space-{_slugify(name) or _slugify(entity.GlobalId or str(uuid.uuid4()))}", used)
@@ -1913,18 +1944,26 @@ def _upright_ring(item, world, scale):
     return _clean_ring((at @ np.array([x, y, 0.0, 1.0]))[:2] for x, y in local)
 
 
-def _opening_ring(opening):
-    """The plan outline (world metres) of an opening element cutting a slab: its first upright extruded solid, else
-    the convex hull in plan of its body's points. None when neither can be read."""
+def _first_upright_ring(entity):
+    """The plan outline of the body's first upright extruded solid, else None."""
     try:
-        scale = rebuild.unit_scale(opening)
-        for item, m, _ in rebuild.body_items(opening):
+        scale = rebuild.unit_scale(entity)
+        for item, m, _ in rebuild.body_items(entity):
             if item.is_a("IfcExtrudedAreaSolid"):
                 ring = _upright_ring(item, m, scale)
                 if ring:
                     return ring
     except Exception:
         pass
+    return None
+
+
+def _opening_ring(opening):
+    """The plan outline (world metres) of an opening element cutting a slab: its first upright extruded solid, else
+    the convex hull in plan of its body's points. None when neither can be read."""
+    ring = _first_upright_ring(opening)
+    if ring:
+        return ring
     points = _points(opening)
     if points is None:
         return None

@@ -54,6 +54,11 @@ Buttons carry words, with an icon where one exists. Undo, Redo and Help are icon
 | Refresh | `refresh` | refresh-cw | | | |
 | Home | `home` | house | | | |
 
+## Selecting in the 3D editor
+
+- A click selects the nearest thing under the pointer. A click on a space's label selects that space, whatever is in front of it.
+- In plan view, a further click at the same place selects the next thing below, and after the lowest the topmost again, so a room under a floor and a roof can be reached (#339). The status bar gives the name and the position in the stack. Panning, zooming or selecting something else starts again at the top; the second click of a double click changes nothing.
+
 ## Controls
 
 Every app page links `viewer/src/ui/ui.css` after `fonts/barlow.css`. It gives buttons, selects and inputs the page font (Barlow, not the system sans-serif) and gives a button the page has not styled the plain dark look, with a wider padding in dialogs. Its rules sit in `:where()`, so a page's own rules always win.
