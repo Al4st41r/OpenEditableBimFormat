@@ -63,9 +63,9 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     slab_cuts = {}        # slab id -> plan rings (world metres) of the upright solids a boolean cut out of it (#258)
     report = ImportReport(str(source_file), model.schema)
     source_file.report = report
-    proxies = ([(p, archicad.proxy_type(p)) for p in model.by_type("IfcBuildingElementProxy")] if from_archicad else [])
+    proxies = ([(p, archicad.proxy_type(p)) for p in _by_number(model, "IfcBuildingElementProxy")] if from_archicad else [])
     proxies = [(p, t) for p, t in proxies if t]
-    groups_of_work = [(ifc_type, oebf_type, model.by_type(ifc_type)) for ifc_type, oebf_type in IFC_TO_OEBF.items()]
+    groups_of_work = [(ifc_type, oebf_type, _by_number(model, ifc_type)) for ifc_type, oebf_type in IFC_TO_OEBF.items()]
     groups_of_work += [("IfcBuildingElementProxy", oebf_type, [p for p, t in proxies if t == oebf_type])
                        for oebf_type in dict.fromkeys(t for _, t in proxies)]
     done = {e.id() for _, _, entities in groups_of_work for e in entities}
@@ -204,6 +204,12 @@ _OEBF_TYPE = {"IfcWallStandardCase": "IfcWall", "IfcWallElementedCase": "IfcWall
 _HANDLED_LATER = ("IfcDoor", "IfcWindow", "IfcOpeningElement")
 
 
+def _by_number(model, ifc_class) -> list:
+    """The products of a class in STEP number order, as the browser importer reads them (#346). by_type groups those of
+    a supertype by their own class. The first product read gets a property key or a profile id that several share."""
+    return sorted(model.by_type(ifc_class), key=lambda e: e.id())
+
+
 def _other_elements(model, done, report):
     """The elements of the classes IFC_TO_OEBF does not list that can be imported as an element of their own: not a
     door, window or opening (handled with the openings), nor a class skipped by design (reinforcement, a virtual
@@ -212,7 +218,7 @@ def _other_elements(model, done, report):
     part of an element that has a body (folded into it). One with no body at all is skipped."""
     from .ifc_import_report import skip_reason
     out = []
-    for entity in model.by_type("IfcElement"):
+    for entity in _by_number(model, "IfcElement"):
         if entity.id() in done or any(entity.is_a(c) for c in _HANDLED_LATER) or entity.is_a("IfcFeatureElementSubtraction"):
             continue
         reason = skip_reason(entity)
@@ -1112,9 +1118,11 @@ class Rebuilt:
         self.profiles = {}        # profile id -> (json, svg)
         self._by_signature = {}   # build-up signature -> profile id
         self.mapping = {}         # property key -> {pset, name}
+        self._key_of = {}         # (pset, name) -> the key it is mapped to
 
     def properties(self, entity) -> dict:
-        """The entity's property sets as OEBF properties. A key already mapped to another set gets its set in front."""
+        """The entity's property sets as OEBF properties. A property already mapped keeps its key, as in the browser
+        importer (#346); a key already mapped to another set gets its set in front."""
         values, mapping = rebuild.properties(entity)
         out = {}
         attrs = ifc_attributes.attributes(entity)
@@ -1126,9 +1134,14 @@ class Rebuilt:
             if key in ifc_attributes.KEYS:   # reserved for the IFC attributes (#323): never in the mapping
                 out[key] = value
                 continue
-            if key in self.mapping and self.mapping[key] != target:
+            source = (target["pset"], target["name"])
+            known = self._key_of.get(source)
+            if known is not None and (known not in values or mapping.get(known) is not None):   # not an OEBF_Properties key
+                key = known
+            elif key in self.mapping and self.mapping[key] != target:
                 key = f"{rebuild._key(target['pset'])}_{key}"
             self.mapping[key] = target
+            self._key_of.setdefault(source, key)
             out[key] = value
         # presentation layer and classification (#132): a property set value of the same name wins
         for key, value in archicad.extra_properties(entity).items():
@@ -2049,7 +2062,7 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
     host_id = {e.id(): eid for eid, e in imported.items()}
     openings, objects, symbols, placed_fillers = [], [], {}, set()
     used_ids = set(used_ids or ())   # ids taken already (free-standing objects, #316)
-    for rel in model.by_type("IfcRelVoidsElement"):
+    for rel in _by_number(model, "IfcRelVoidsElement"):
         free_id = (free_hosts or {}).get(rel.RelatingBuildingElement.id())
         if free_id is not None:   # a recess or sink hole in furniture (#316): the object is a box, so it holds the void
             if getattr(source_file, "report", None) is not None:

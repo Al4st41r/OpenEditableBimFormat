@@ -59,9 +59,9 @@ import { freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSla
 const IFC_TO_OEBF_TYPE = {
   IFCWALL:     'IfcWall',
   IFCSLAB:     'IfcSlab',
-  IFCROOF:     'IfcRoof',
   IFCBEAM:     'IfcBeam',
   IFCCOLUMN:   'IfcColumn',
+  IFCROOF:     'IfcRoof',
   IFCCOVERING: 'IfcCovering',   // a flat covering is a Slab (a MEMBRANE one a membrane slab, #281); others an IfcCovering element
 };
 
@@ -447,10 +447,20 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const assemblies = [];   // wholes with no body whose parts include an element: written as groups (#324)
   const isAssembly = (e, parts) => isA(e.type, 'IfcElement', schema) && !HANDLED_LATER.some(c => isA(e.type, c, schema))
     && parts.some(p => isA(p.type, 'IfcElement', schema));
-  for (const [, e] of entities) {
+  // Read class by class, then the classified proxies, each in STEP number order, as the Python importer does (#346): the
+  // first product read gets a property key two sets share and a profile id two build-ups share.
+  const byNumber = [...entities.values()].sort((a, b) => a.id - b.id);
+  const byKind = new Map(Object.keys(IFC_TO_OEBF_TYPE).map(k => [k, []]));   // kind -> products of the class
+  const proxies = new Map();                                                 // kind -> proxies classified as it
+  for (const e of byNumber) {
     const own = Object.keys(IFC_TO_OEBF_TYPE).find(k => isA(e.type, k, schema));
-    const kind = own ?? (fromArchicad && e.type === 'IFCBUILDINGELEMENTPROXY' ? extras.proxyType(e, e.id) : null);
+    if (own) { byKind.get(own).push(e); continue; }
+    const kind = fromArchicad ? extras.proxyType(e, e.id) : null;
     if (!IFC_TO_OEBF_TYPE[kind]) continue;
+    if (!proxies.has(kind)) proxies.set(kind, []);
+    proxies.get(kind).push(e);
+  }
+  for (const [kind, e] of [...byKind, ...proxies].flatMap(([k, es]) => es.map(x => [k, x]))) {
     done.add(e.id);
     const parts = partsOf.get(e.id) ?? [];
     if (!hasBody(e) && parts.length) {
@@ -466,7 +476,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   // class skipped by design, nor an aggregate with no body (folded into its parts), nor a part of an element that has
   // a body (folded into it). One with no body at all is skipped.
   const others = [];
-  for (const [, e] of entities) {
+  for (const e of byNumber) {
     if (done.has(e.id) || !isA(e.type, 'IfcElement', schema) || HANDLED_LATER.some(c => isA(e.type, c, schema))) continue;
     const reason = skipReason(e.type, schema);
     if (reason) { report.skipped(e, reason); continue; }
@@ -1272,7 +1282,8 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
     openingIds.push(id);
     if (product) report?.imported(product, 'opening', id);
   };
-  for (const [, e] of reader.entities) {
+  const byNumber = [...reader.entities.values()].sort((a, b) => a.id - b.id);   // as the Python importer reads them (#346)
+  for (const e of byNumber) {
     if (e.type !== 'IFCRELVOIDSELEMENT') continue;
     const voiding = reader.get(e.attrs[5]);
     let hostId = e.attrs[4]?.id;

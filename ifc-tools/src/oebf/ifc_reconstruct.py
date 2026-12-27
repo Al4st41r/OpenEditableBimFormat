@@ -76,6 +76,8 @@ def body_items(entity):
     def walk(item, m, cuts, depth=0):
         if depth > 20:
             return
+        if item.is_a("IfcBoundingBox"):   # Archicad's "Bounding Box: On" writes one beside the body (#346)
+            return
         if item.is_a("IfcMappedItem"):
             try:
                 t = ifcopenshell.util.placement.get_mappeditem_transformation(item)

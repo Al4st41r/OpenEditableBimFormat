@@ -101,8 +101,8 @@ function _parseValue(token) {
     if (inner.trim() === '') return [];
     return _splitTopLevel(inner).map(_parseValue);
   }
-  // Typed value: TYPE(...)
-  const typedMatch = token.match(/^([A-Z][A-Z0-9]*)\((.+)\)$/s);
+  // Typed value: TYPE(...); Archicad wraps long records, also between the type and its bracket (#346)
+  const typedMatch = token.match(/^([A-Z][A-Z0-9]*)\s*\((.+)\)$/s);
   if (typedMatch) {
     // Return the inner value (string, number, etc.) unwrapped; a list keeps its type name (IFCARCINDEX or
     // IFCLINEINDEX in an indexed poly curve, #181) as `typeName`

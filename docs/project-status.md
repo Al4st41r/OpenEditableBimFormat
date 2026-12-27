@@ -2,7 +2,19 @@
 
 **Date:** 2026-12-27
 **Branch:** main
-**Tests:** 4641 JS (Vitest, 295 test files) + 1482 Python (1458 ifc-tools, 2 of them skipped without the local-only IFC files; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+**Tests:** 4642 JS (Vitest, 295 test files) + 1492 Python (1468 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+
+**IFC import: both importers checked against files Archicad wrote (2026-12-27, #346).** Follow-up to #132 and #312. `ifc-tools/tests/test_archicad_real_346.py` imports each file with both importers and compares products, types, descriptions, properties and classifications. The committed fixture is an extract of the Schependomlaan model (Archicad 18, CC BY 4.0; `ifc-tools/tests/fixtures/archicad/`), whose geometry is compared too. Project files go in an ignored folder. The real files showed five faults that the synthetic ones did not:
+
+| Importer | Fault, now fixed |
+|---|---|
+| Python | An element with no body of its own, only `IfcBuildingElementPart`s with faceted bodies, became a 1 m placeholder at the origin. It is now read from its parts |
+| Python | With "Bounding Box: On", the `IfcBoundingBox` beside a faceted body counted as body, so the element was read as its bounding box |
+| Python | A property that had a key could get a second key on a later element. It now keeps the first |
+| Browser | A typed value broken over a line (`IFCLABEL`, new line, `('...')`) was kept as raw STEP text |
+| Both | Products were read in different orders, so property keys and profile ids shared by several differed. Both now read class by class in STEP number order |
+
+Follow-ups: #377 (irregular bodies approximated differently), #378 (Python import slow with many faceted bodies).
 
 **Junction markers: section junctions without a location (2026-12-27, #344).** Follow-up to #310. A stacked junction, wall on slab, slab on wall or slab edge at a wall with no `location` is now placed at the point `classifyPair` gives (lower wall top, slab top or slab underside), not from the path end points. `junctionPoint` takes the survey inputs as `ctx.survey`. The model editor passes them and moves these markers when a slab level, thickness, type or profile changes. The detail editor passes them to the location picker, suggestions and plan thumbnail, and now finds slabs when checking detail fit. `MEET_TOLERANCE_M` moved to `detail/meetTolerance.js` to avoid an import cycle. A junction with a `location` is placed as before.
 

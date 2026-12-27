@@ -1106,32 +1106,64 @@ def _operand_points(operand, m, scale):
 
 # ── anything else, through the geometry engine ───────────────────────────────
 
-def mesh_points(entity):
-    """World vertices (n x 3, metres) of the entity's body as the geometry engine builds it, or None."""
+def _is_body(item):
+    """Whether a representation item is (or maps) something other than a curve or a bounding box, as body_items counts it."""
+    if item.is_a("IfcMappedItem"):
+        return any(_is_body(i) for i in item.MappingSource.MappedRepresentation.Items)
+    return not (item.is_a("IfcCurve") or item.is_a("IfcBoundingBox"))
+
+
+def _shape_sources(entity):
+    """The entities whose shapes make up the body of this one: itself when it has a body of its own, else (as
+    body_items) those of the IfcBuildingElementParts aggregated under it, in order of entity number. Empty when it has
+    neither."""
+    representation = getattr(entity, "Representation", None)
+    if representation and any(_is_body(i) for rep in representation.Representations for i in rep.Items):
+        return [entity]
+    parts = [p for rel in getattr(entity, "IsDecomposedBy", None) or () for p in rel.RelatedObjects or ()
+             if p.is_a("IfcBuildingElementPart")]
+    return [source for part in sorted(parts, key=lambda p: p.id()) for source in _shape_sources(part)]
+
+
+def _world_shape(entity, **extra):
+    """(vertices n x 3 in world metres, triangles m x 3) of the entity's body as the geometry engine builds it, the
+    bodies of its parts merged when it has none of its own; None when it, or any one of the parts, cannot be built.
+    `extra` are further engine settings, their underscores read as hyphens."""
     try:
         import ifcopenshell.geom
         settings = ifcopenshell.geom.settings()
         settings.set("use-world-coords", True)
-        shape = ifcopenshell.geom.create_shape(settings, entity)
-        verts = np.array(shape.geometry.verts, dtype=float).reshape(-1, 3)
-        return verts if len(verts) >= 4 else None
+        for name, value in extra.items():
+            settings.set(name.replace("_", "-"), value)
+        verts, faces, n = [], [], 0
+        for source in _shape_sources(entity):
+            shape = ifcopenshell.geom.create_shape(settings, source)
+            v = np.array(shape.geometry.verts, dtype=float).reshape(-1, 3)
+            f = np.array(shape.geometry.faces, dtype=int).reshape(-1, 3)
+            if not len(v):
+                return None   # not a partial body
+            verts.append(v)
+            faces.append(f + n)
+            n += len(v)
     except Exception:
         return None
+    return (np.vstack(verts), np.vstack(faces)) if verts else None
+
+
+def mesh_points(entity):
+    """World vertices (n x 3, metres) of the entity's body as the geometry engine builds it, or None."""
+    got = _world_shape(entity)
+    return got[0] if got is not None and len(got[0]) >= 4 else None
 
 
 def mesh_axis(entity):
     """{segments, thickness, height} of a body the geometry engine builds (a BREP, say) that is a wall standing
     upright on a flat base: the outline of its downward faces at the lowest level, read as two parallel runs joined by
     straight ends (an L, several legs) and turned into a centreline. None when the base is not one such outline."""
-    try:
-        import ifcopenshell.geom
-        settings = ifcopenshell.geom.settings()
-        settings.set("use-world-coords", True)
-        shape = ifcopenshell.geom.create_shape(settings, entity)
-        verts = np.array(shape.geometry.verts, dtype=float).reshape(-1, 3)
-        faces = np.array(shape.geometry.faces, dtype=int).reshape(-1, 3)
-    except Exception:
+    got = _world_shape(entity)
+    if got is None:
         return None
+    verts, faces = got
     if len(verts) < 4 or len(faces) < 2:
         return None
     z0, z1 = float(verts[:, 2].min()), float(verts[:, 2].max())
@@ -1220,19 +1252,10 @@ MESH_MAX_TRIANGLES = 100_000  # a body of more triangles keeps the old approxima
 def mesh_triangles(entity):
     """(vertices n x 3, triangles m x 3) of the entity's body in world metres, as the geometry engine builds it with
     no openings subtracted (the openings are read on their own), or None."""
-    try:
-        import ifcopenshell.geom
-        settings = ifcopenshell.geom.settings()
-        settings.set("use-world-coords", True)
-        settings.set("disable-opening-subtractions", True)
-        shape = ifcopenshell.geom.create_shape(settings, entity)
-        verts = np.array(shape.geometry.verts, dtype=float).reshape(-1, 3)
-        faces = np.array(shape.geometry.faces, dtype=int).reshape(-1, 3)
-    except Exception:
+    got = _world_shape(entity, disable_opening_subtractions=True)
+    if got is None or len(got[0]) < 3 or len(got[1]) < 1:
         return None
-    if len(verts) < 3 or len(faces) < 1:
-        return None
-    return verts, faces
+    return got
 
 
 def _same_points(a, b, tol):

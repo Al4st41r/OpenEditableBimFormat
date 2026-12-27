@@ -163,3 +163,12 @@ describe('STEP strings: non-ASCII and escapes (#247)', () => {
     expect(encodeStepString('— é ü')).toMatch(/^[\x20-\x7e]*$/);
   });
 });
+
+describe('records wrapped over lines, as Archicad writes them (#346)', () => {
+  it('unwraps a typed value whose bracket is on the next line', () => {
+    const file = `ISO-10303-21;\nDATA;\n#1= IFCPROPERTYSINGLEVALUE('Finish',$,IFCLABEL\n('RAL 9001'),$);\n#2= IFCPROPERTYSINGLEVALUE('Angle',$,\nIFCPLANEANGLEMEASURE\n(3.),$);\nENDSEC;\n`;
+    const entities = parseStep(file);
+    expect(entities.get(1).attrs[2]).toBe('RAL 9001');
+    expect(entities.get(2).attrs[2]).toBe(3);
+  });
+});
