@@ -3,7 +3,7 @@
  */
 
 /** Signed area of a polygon of { x, y }: positive when counter-clockwise (own copy, so this file needs no three.js). */
-const signedArea = (pts) => pts.reduce((s, p, i) => {
+export const signedArea = (pts) => pts.reduce((s, p, i) => {
   const q = pts[(i + 1) % pts.length];
   return s + p.x * q.y - q.x * p.y;
 }, 0) / 2;

@@ -154,11 +154,73 @@ def test_opening_reaching_the_top_of_the_wall_is_allowed(bundle):
     assert find(bundle, "opening-too-tall") == []
 
 
-def test_opening_height_is_not_checked_on_a_wall_with_a_top(bundle):
-    edit(bundle / SOUTH_WALL, lambda e: e.update(top={"type": "plane", "height_at_start_m": 3.5, "height_at_end_m": 3.5}))
+def top_wall(bundle_dir, **wall):
+    edit(bundle_dir / SOUTH_WALL, lambda e: e.update(**wall))
+
+
+def level_plane(z, **extra):
+    return {"type": "plane", "point": {"x": 0, "y": 0, "z": z}, "normal": {"x": 0, "y": 0, "z": 1}, **extra}
+
+
+def too_tall(sill, height, top, wall, source):
+    return (f"sill_height_m ({sill}) + height_m ({height}) puts the top of the opening at {top} m, above the {wall} m "
+            f'height of host element "element-wall-south-gf" ({source})')
+
+
+DEFAULT_SOURCE = 'the default, as profile "profile-cavity-250" has no height_limit_m'
+
+
+def test_opening_above_the_low_end_of_a_sloping_top(bundle):
+    top_wall(bundle, top={"type": "plane", "height_at_start_m": 2.0, "height_at_end_m": 4.0})
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(path_position=0.2))
+    (p,) = find(bundle, "opening-too-tall")
+    assert p.path == SOUTH_OPENING and p.pointer == "/height_m"
+    assert p.message == too_tall(0, 2.1, 2.1, 2.0741, "its sloping or attached top, 0.2 m along the path")
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(path_position=4.3))
+    assert find(bundle, "opening-too-tall") == []
+
+
+def test_a_top_above_the_profile_height_raises_the_wall(bundle):
+    top_wall(bundle, top={"type": "plane", "height_at_start_m": 3.5, "height_at_end_m": 3.5})
     edit(bundle / SOUTH_OPENING, lambda o: o.update(height_m=3.2))
     assert find(bundle, "opening-too-tall") == []
 
+
+def test_opening_above_the_slab_the_wall_is_attached_to(bundle):
+    slab = load(bundle / "slabs" / "slab-gf.json")
+    slab.update(id="slab-low", thickness_m=0.2, elevation_m=2.2)
+    save(bundle / "slabs" / "slab-low.json", slab)
+    top_wall(bundle, top_attach="slab-low")
+    (p,) = find(bundle, "opening-too-tall")
+    assert p.message == too_tall(0, 2.1, 2.1, 2.0, "its sloping or attached top, 2.25 m along the path")
+
+
+def test_a_missing_attachment_falls_back_to_the_profile_height(bundle, capsys):
+    top_wall(bundle, top_attach="slab-missing")
+    assert find(bundle, "opening-too-tall") == []
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(height_m=3.0))
+    (p,) = find(bundle, "opening-too-tall")
+    assert p.message == too_tall(0, 3.0, 3.0, 2.7, DEFAULT_SOURCE)
+    assert capsys.readouterr().out == ""
+
+
+def test_the_middle_of_an_opening_is_sampled_and_uncovered_samples_use_the_profile(bundle):
+    middle = [{"x": x, "y": y} for x, y in ((2.6, -1), (2.8, -1), (2.8, 1), (2.6, 1))]
+    top_wall(bundle, top=[level_plane(2.0, boundary=middle)])
+    (p,) = find(bundle, "opening-too-tall")
+    assert p.message == too_tall(0, 2.1, 2.1, 2.0, "its sloping or attached top, 2.7 m along the path")
+    top_wall(bundle, top=[level_plane(3.5, boundary=middle)])
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(height_m=2.8))
+    (p,) = find(bundle, "opening-too-tall")
+    assert p.message == too_tall(0, 2.8, 2.8, 2.7, DEFAULT_SOURCE)
+
+
+def test_heights_on_a_sloping_path_are_measured_at_the_middle_of_the_opening(bundle):
+    edit(bundle / "paths" / "path-wall-south-gf.json", lambda p: p["segments"][0]["end"].update(z=1.0))
+    top_wall(bundle, top=level_plane(3.0))
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(height_m=2.6))
+    (p,) = find(bundle, "opening-too-tall")
+    assert p.message == too_tall(0, 2.6, 2.6, 2.5084, "its sloping or attached top, 2.25 m along the path")
 
 def second_opening(bundle_dir, **fields):
     d = load(bundle_dir / SOUTH_OPENING)

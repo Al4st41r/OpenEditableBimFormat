@@ -56,7 +56,7 @@
     "space-seed-in-wall":      { "severity": "warning", "hint": "Move the seed off the wall into the room it names." },
     "opening-too-wide":        { "severity": "error",   "tier": "rules", "hint": "Make width_m no more than the length of the host element's path, or host the opening in a longer wall." },
     "opening-outside-host":    { "severity": "error",   "tier": "rules", "hint": "Set path_position (metres from the path's start to the opening's near edge) so that path_position + width_m lies within the host's path." },
-    "opening-too-tall":        { "severity": "error",   "tier": "rules", "hint": "Lower sill_height_m or height_m so the opening's top is within the wall's height, or raise the host profile's height_limit_m." },
+    "opening-too-tall":        { "severity": "error",   "tier": "rules", "hint": "Lower sill_height_m or height_m so the opening's top is within the wall's height, or raise the wall (its profile's height_limit_m, its top or the element it is attached to)." },
     "opening-overlap":         { "severity": "warning", "tier": "rules", "hint": "Move one opening along the path (path_position) or up the wall (sill_height_m) so they no longer overlap, or merge them into one opening." },
     "opening-path-host":       { "severity": "warning", "tier": "rules", "hint": "Set the opening's path_id to the path_id of its host element." },
     "opening-outside-slab":    { "severity": "warning", "tier": "rules", "hint": "Move the opening's boundary path inside the outline of its host slab, or host the opening in the slab it lies in." },

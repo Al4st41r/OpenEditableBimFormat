@@ -52,8 +52,10 @@ same format; it exits 1 only on an error. The rules are:
   wall), `opening-outside-host` (`path_position` to `path_position + width_m`
   is not within the host wall) and `opening-too-tall` (`sill_height_m +
   height_m` is above the host profile's `height_limit_m`, or 2.7 m when it has
-  none; a wall with a `top` or `top_attach` is not checked yet). The host wall
-  runs along its path from `start_offset` to the path's length less
+  none). On a wall with a `top` or `top_attach` the height is instead the
+  lowest of its top at the opening's start, middle and end, measured from the
+  path at the opening's middle (the profile height where no plane applies). The
+  host wall runs along its path from `start_offset` to the path's length less
   `end_offset`; `path_position` is measured from the start of the path.
 - Warnings: `opening-path-host` (the opening's `path_id` is not the host's
   `path_id`), `opening-overlap` (two openings in one wall overlap both along

@@ -23,7 +23,7 @@
  * extent shows).
  */
 
-import { signedArea } from '../detail/regionGeometry.js';
+import { signedArea } from '../geometry/convexParts.js';
 import { bondedSpans, cutSpans, cutCells, endAt as endLineAt } from '../geometry/courseBond.js';
 
 /** A unit of a T's through layer (#201), or of a cross's, that ends at a gap is a closer: { bonded: 'closer' }, else nothing. */

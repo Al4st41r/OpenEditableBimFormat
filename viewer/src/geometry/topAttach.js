@@ -126,28 +126,26 @@ export function legUndersides(points, bottom) {
 export const topAttachId = (element) => (typeof element?.top_attach === 'string' && element.top_attach ? element.top_attach : null);
 
 /**
- * The underside of the entity an element's top is attached to: a plane, a list of planes, or null (with a warning).
- * `read(rel)` reads a bundle file as JSON, synchronously or as a promise, and throws (or rejects) when it is missing.
- * The id is looked up as a slab first, then as an element.
+ * The lookup behind attachedUnderside, shared by the async and sync forms: yields each bundle file it needs and is
+ * given its JSON back, or null when it cannot be read.
  */
-export async function attachedUnderside(element, read) {
+function* undersideSteps(element, warnWith) {
   const id = topAttachId(element);
   if (!id) return null;
-  const warn = (why) => { console.warn(`[OEBF] Element ${element.id}: top_attach "${id}" ${why}; its top is not attached`); return null; };
+  const warn = (why) => { warnWith(`[OEBF] Element ${element.id}: top_attach "${id}" ${why}; its top is not attached`); return null; };
   if (id === element.id) return warn('names the element itself');
-  const tryRead = async (rel) => { try { return await read(rel); } catch { return null; } };
-  const slab = await tryRead(`slabs/${id}.json`);
+  const slab = yield `slabs/${id}.json`;
   if (slab) {
     const level = slabUnderside(slab);
     if (!level) return warn('is a slab with no thickness_m');
     if (!hasEdgeSlopes(slab)) return level;
-    const { planes, error } = roofUnderside(slab, await tryRead(`paths/${slab.boundary_path_id}.json`));
+    const { planes, error } = roofUnderside(slab, yield `paths/${slab.boundary_path_id}.json`);
     return planes ?? warn(`has edge slopes that give no roof: ${error}`);
   }
-  const target = await tryRead(`elements/${id}.json`);
+  const target = yield `elements/${id}.json`;
   if (!target) return warn('is neither a slab nor an element of the bundle');
-  const pathData = await tryRead(`paths/${target.path_id}.json`);
-  const profile = await tryRead(`profiles/${target.profile_id}.json`);
+  const pathData = yield `paths/${target.path_id}.json`;
+  const profile = yield `profiles/${target.profile_id}.json`;
   if (!pathData || !profile) return warn('has no readable path or profile');
   let under;
   try {
@@ -157,6 +155,34 @@ export async function attachedUnderside(element, read) {
   return under ?? warn('has a path with a vertical part or that turns back on itself');
 }
 
+/**
+ * The underside of the entity an element's top is attached to: a plane, a list of planes, or null (with a warning).
+ * `read(rel)` reads a bundle file as JSON, synchronously or as a promise, and throws (or rejects) when it is missing.
+ * The id is looked up as a slab first, then as an element. `warn(message)` defaults to console.warn.
+ */
+export async function attachedUnderside(element, read, { warn = console.warn } = {}) {
+  const steps = undersideSteps(element, warn);
+  let step = steps.next();
+  while (!step.done) {
+    let data;
+    try { data = await read(step.value); } catch { data = null; }
+    step = steps.next(data);
+  }
+  return step.value;
+}
+
+/** attachedUnderside for a `read` that returns the JSON itself, not a promise (the design rules, aiRules.js). */
+export function attachedUndersideSync(element, read, { warn = console.warn } = {}) {
+  const steps = undersideSteps(element, warn);
+  let step = steps.next();
+  while (!step.done) {
+    let data;
+    try { data = read(step.value); } catch { data = null; }
+    step = steps.next(data);
+  }
+  return step.value;
+}
+
 /** `top` with one more plane, or a list of them: a single plane or a list becomes a list. */
 export function withTopPlane(top, extra) {
   if (!extra) return top;
@@ -164,12 +190,19 @@ export function withTopPlane(top, extra) {
   return [...(Array.isArray(top) ? top : [top]), ...(Array.isArray(extra) ? extra : [extra])];
 }
 
+const withUnderside = (element, under) => (under ? { ...element, top: withTopPlane(element.top, under) } : element);
+
 /**
  * The element with its attached underside added to its `top` (#305); the element itself when it has no top_attach or
  * the attachment gives no plane. The input is not changed.
  */
-export async function resolveTopAttach(element, read) {
+export async function resolveTopAttach(element, read, options) {
   if (!topAttachId(element)) return element;
-  const under = await attachedUnderside(element, read);
-  return under ? { ...element, top: withTopPlane(element.top, under) } : element;
+  return withUnderside(element, await attachedUnderside(element, read, options));
+}
+
+/** resolveTopAttach for a synchronous `read`. */
+export function resolveTopAttachSync(element, read, options) {
+  if (!topAttachId(element)) return element;
+  return withUnderside(element, attachedUndersideSync(element, read, options));
 }

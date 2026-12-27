@@ -3,7 +3,7 @@
  * ifc-tools/tests/test_rules.py: one minimal edit to a copy of the terraced-house example per case. Messages are the
  * Python output for the same edit, so the two tiers stay word for word alike.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -171,13 +171,6 @@ describe('openings', () => {
     expect(find(b, 'opening-too-tall')).toEqual([]);
   });
 
-  it('opening height is not checked on a wall with a top', () => {
-    const b = fresh();
-    b.elements[SOUTH_WALL].top = { type: 'plane', height_at_start_m: 3.5, height_at_end_m: 3.5 };
-    b.openings[SOUTH_OPENING].height_m = 3.2;
-    expect(find(b, 'opening-too-tall')).toEqual([]);
-  });
-
   it('openings overlapping along the wall and in height', () => {
     const b = fresh();
     secondOpening(b, { path_position: 2.85, width_m: 0.9, sill_height_m: 0.9, height_m: 1.2 });
@@ -219,6 +212,77 @@ describe('openings', () => {
     }
     const [p] = find(b, 'opening-outside-slab');
     expect(p.message).toContain('(the first at x 46, y 75)');
+  });
+});
+
+describe('openings under a sloping or attached top (#341)', () => {
+  // the south wall runs 5.4 m, level at z = 0; its profile has no height_limit_m, so 2.7 m
+  const wall = (fields, opening) => {
+    const b = fresh();
+    Object.assign(b.elements[SOUTH_WALL], fields);
+    Object.assign(b.openings[SOUTH_OPENING], { path_position: 0.5, width_m: 1, sill_height_m: 0, height_m: 2.5, ...opening });
+    return b;
+  };
+  const tall = (b) => find(b, 'opening-too-tall');
+  const slope = { top: { type: 'plane', height_at_start_m: 2.0, height_at_end_m: 4.0 } };
+  const said = (top, height, source) => `sill_height_m (0) + height_m (${top}) puts the top of the opening at ${top} m, `
+    + `above the ${height} m height of host element "${SOUTH_WALL}" (${source})`;
+  const fromTop = (s) => `its sloping or attached top, ${s} m along the path`;
+  const fromProfile = 'the default, as profile "profile-cavity-250" has no height_limit_m';
+
+  it('an opening taller than the top at the low end, not at the high end', () => {
+    expect(tall(wall(slope))).toEqual([{ code: 'opening-too-tall', path: OPENING_FILE, pointer: '/height_m',
+      message: said(2.5, '2.1852', fromTop('0.5')) }]);
+    expect(tall(wall(slope, { path_position: 3.9 }))).toEqual([]);
+  });
+
+  it('a top above the profile height allows a taller opening', () => {
+    const top = { type: 'plane', height_at_start_m: 3.5, height_at_end_m: 3.5 };
+    expect(tall(wall({ top }, { height_m: 3.2 }))).toEqual([]);
+  });
+
+  it('a top attached to a slab', () => {
+    const b = wall({ top_attach: 'slab-low' });
+    b.slabs['slab-low'] = { id: 'slab-low', type: 'Slab', thickness_m: 0.25, elevation_m: 2.45 };
+    expect(tall(b).map((p) => p.message)).toEqual([said(2.5, '2.2', fromTop('0.5'))]);
+  });
+
+  it('an attachment that is missing leaves the profile height, without output', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(tall(wall({ top_attach: 'slab-none' }))).toEqual([]);
+    expect(tall(wall({ top_attach: 'slab-none' }, { height_m: 2.8 })).map((p) => p.message))
+      .toEqual([said(2.8, '2.7', fromProfile)]);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  const bounded = (z) => ({ type: 'plane', point: { x: 0, y: 0, z }, normal: { x: 0, y: 0, z: 1 } });
+  /** A level plane at z over only 0.8 to 1.2 m along the wall. */
+  const middle = (b, z) => {
+    const s = b.paths['path-wall-south-gf'].segments[0];
+    const at = (d, side) => {
+      const ux = (s.end.x - s.start.x) / 5.4, uy = (s.end.y - s.start.y) / 5.4;
+      return { x: s.start.x + ux * d - uy * side, y: s.start.y + uy * d + ux * side };
+    };
+    b.elements[SOUTH_WALL].top = { ...bounded(z), boundary: [at(0.8, -1), at(1.2, -1), at(1.2, 1), at(0.8, 1)] };
+    return b;
+  };
+
+  it('a low plane over only the middle of the opening is found by the middle sample', () => {
+    expect(tall(middle(wall({}), 2.3)).map((p) => p.message)).toEqual([said(2.5, '2.3', fromTop('1'))]);
+  });
+
+  it('samples no plane covers have the profile height', () => {
+    expect(tall(middle(wall({}, { height_m: 2.8 }), 3.5)).map((p) => p.message)).toEqual([said(2.8, '2.7', fromProfile)]);
+  });
+
+  it('a sloping path measures from the path at the middle of the opening', () => {
+    const b = wall({ top: bounded(3) }, { path_position: 2, height_m: 2.6 });
+    const seg = b.paths['path-wall-south-gf'].segments[0];
+    seg.end.z = seg.start.z + 1.08;   // rises 0.2 m per metre of plan run
+    // 3D length per metre of run is sqrt(1.04); the middle is 2.5 m along it
+    const [p] = tall(b);
+    expect(p.message).toBe(said(2.6, '2.5097', fromTop('2')));
   });
 });
 
@@ -482,6 +546,21 @@ describe('robustness', () => {
     b.junctions[CORNER].priority = 5;         // set(5) throws in check_membrane_continuity
     b.openings[SOUTH_OPENING].width_m = 5.5;
     expect(run(b).map((p) => p.code)).toEqual(['opening-too-wide']);
+  });
+
+  it('imports no three.js, directly or indirectly', () => {
+    const seen = new Set();
+    const packages = [];
+    const walk = (file) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const [, from] of readFileSync(file, 'utf8').matchAll(/^(?:import|export)\b[^'\n]*from '([^']+)'/gm)) {
+        if (from.startsWith('.')) walk(join(dirname(file), from));
+        else packages.push(from);
+      }
+    };
+    walk(join(REPO, 'viewer', 'src', 'editor', 'aiRules.js'));
+    expect(packages.filter((p) => p.startsWith('three'))).toEqual([]);
   });
 
   it('every problem is recorded with a literal code', () => {

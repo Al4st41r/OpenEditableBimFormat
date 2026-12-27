@@ -14,8 +14,11 @@ A rule skips any entity whose data it cannot read; the first tier reports those.
 
 import json
 import math
+from bisect import bisect_left
 from pathlib import Path
 
+from . import wall_top
+from .top_attach import resolve
 from .validate import KIND_BY_IFC, Problem, _pointer
 from .wall_top import _area, _clip_half, _convex_parts
 
@@ -148,17 +151,40 @@ def _sill(o):
     return sill if _num(sill) else None
 
 
+def _reader(b):
+    """top_attach.resolve's read(rel) over the loaded bundle: KeyError when the entity is missing."""
+    def read(rel):
+        folder, name = rel.split("/", 1)
+        return b[folder][name.removesuffix(".json")]
+    return read
+
+
+def _along(pts, lengths, s):
+    """The point (x, y, z) at distance s along a polyline with cumulative `lengths`, clamped to its ends."""
+    s = max(0.0, min(s, lengths[-1]))
+    i = min(max(bisect_left(lengths, s), 1), len(pts) - 1)
+    t = (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1])
+    return tuple(a + (c - a) * t for a, c in zip(pts[i - 1], pts[i]))
+
+
 def check_opening_heights(b, add):
     """A wall opening's top (sill_height_m + height_m) must not be above the wall's height: the profile's
-    height_limit_m (2.7 m when absent or 0). A wall with a sloping `top` or a `top_attach` has no single height, so
-    its openings are not checked."""
+    height_limit_m (2.7 m when absent or 0). On a wall with a sloping `top` or a usable `top_attach` the height is
+    measured from the path at the middle of the opening to the top at its start, middle and end (the profile height
+    where no plane applies), and the lowest of the three counts."""
+    from .query import path_points   # late: only this rule needs the query module
     for oid, o in b["openings"].items():
         host = _wall_opening(b, o)
         sill, height = _sill(o), o.get("height_m")
         if host is None or sill is None or not _num(height):
             continue
-        if host.get("top") or host.get("top_attach"):
-            continue
+        top_of_host = resolve(host, _reader(b), warn=lambda _: None).get("top")
+        planes, pts = [], []
+        if top_of_host:
+            pts = path_points(b["paths"].get(host.get("path_id")))
+            if len(pts) < 2:
+                continue
+            planes = wall_top.planes(top_of_host, pts[0], pts[-1])
         pid = host.get("profile_id")
         profile = b["profiles"].get(pid)
         if profile is None:
@@ -168,6 +194,24 @@ def check_opening_heights(b, add):
             wall, source = limit, f'profile "{pid}" height_limit_m'
         else:
             wall, source = DEFAULT_WALL_HEIGHT, f'the default, as profile "{pid}" has no height_limit_m'
+        if planes:
+            pos, width = o.get("path_position"), o.get("width_m")
+            if not (_num(pos) and _num(width)):
+                continue
+            lengths = [0.0]
+            for p, q in zip(pts, pts[1:]):
+                lengths.append(lengths[-1] + math.dist(p, q))
+            datum = _along(pts, lengths, pos + width / 2)[2]
+            profile_height, profile_source, wall = wall, source, math.inf
+            for s in (pos, pos + width / 2, pos + width):
+                x, y, z = _along(pts, lengths, s)
+                t = wall_top.top_z(planes, x, y)
+                if math.isfinite(t):
+                    here, why = t - datum, f"its sloping or attached top, {_trim(s)} m along the path"
+                else:
+                    here, why = z + profile_height - datum, profile_source
+                if here < wall - 1e-9:
+                    wall, source = here, why
         top = sill + height
         if top > wall + TOL:
             add("opening-too-tall", f"openings/{oid}.json", f"sill_height_m ({sill}) + height_m ({height}) puts the top of the "

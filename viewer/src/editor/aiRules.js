@@ -11,6 +11,9 @@
  */
 
 import { convexParts } from '../geometry/convexParts.js';
+import { resolveTopAttachSync } from '../geometry/topAttach.js';
+import { topPlanes, topZ } from '../geometry/wallTop.js';
+import { parsePath } from '../loader/loadPath.js';
 
 const TOL = 1e-6;            // m: an opening may end this far past its wall's end
 const OVERLAP_AREA = 1e-8;   // m² (0.01 mm²): less than this is a shared edge, not an overlap
@@ -314,10 +317,71 @@ function sillOf(o) {
   return num(sill) ? sill : null;
 }
 
+/** The host with its `top_attach` resolved from the loaded bundle, silently; its own `top` when that gives nothing. */
+function attachedHost(b, host) {
+  const read = (rel) => {
+    const [, folder, id] = /^(slabs|elements|paths|profiles)\/(.*)\.json$/s.exec(rel);
+    return hasOwn(b[folder], id) ? b[folder][id] : null;
+  };
+  try {
+    return resolveTopAttachSync(host, read, { warn: () => {} });
+  } catch {
+    return host;   // malformed data the first tier reports
+  }
+}
+
+/**
+ * The host's path, tessellated, and the planes of its top (none for a wall with neither `top` nor a usable
+ * `top_attach`); null when a wall with a top has no path of two points or more.
+ */
+function hostTop(b, host) {
+  const { top } = attachedHost(b, host);
+  if (!truthy(top)) return { points: [], planes: [] };
+  try {
+    const path = lookup(b.paths, get(host, 'path_id'));
+    const points = truthy(path) ? parsePath(path).points.map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0 })) : [];
+    if (points.length < 2) return null;
+    return { points, planes: topPlanes(top, points) };
+  } catch {
+    return null;
+  }
+}
+
+/** The point `s` metres along a polyline by its 3D length, held to the ends. */
+function pointAlong(points, s) {
+  let run = 0;
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i - 1], q = points[i];
+    const d = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+    if (d > 0 && s <= run + d) {
+      const t = Math.max(0, s - run) / d;
+      return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t };
+    }
+    run += d;
+  }
+  return points[points.length - 1];
+}
+
+/**
+ * The lowest height of a wall with a sloping or attached top over an opening, sampled at its start, middle and end and
+ * measured from the path at its middle, where the viewer's cut puts the sill. A sample no plane covers has the
+ * profile height `limit` there. `s` is the sample's distance when the top gave the height, else null.
+ */
+function lowestHeight(points, planes, pos, width, limit) {
+  const datum = pointAlong(points, pos + width / 2).z;
+  let low = null;
+  for (const s of [pos, pos + width / 2, pos + width]) {
+    const p = pointAlong(points, s);
+    const t = topZ(planes, p.x, p.y);
+    const wall = Number.isFinite(t) ? t - datum : p.z + limit - datum;
+    if (low === null || wall < low.wall - 1e-9) low = { wall, s: Number.isFinite(t) ? s : null };
+  }
+  return low;
+}
+
 /**
  * A wall opening's top (sill_height_m + height_m) must not be above the wall's height: the profile's height_limit_m
- * (2.7 m when absent or 0). A wall with a sloping `top` or a `top_attach` has no single height, so its openings are
- * not checked.
+ * (2.7 m when absent or 0), or under a sloping `top` or a `top_attach` (#341) the lowest height over the opening.
  */
 function checkOpeningHeights(b, add) {
   for (const oid of ids(b.openings)) {
@@ -325,16 +389,24 @@ function checkOpeningHeights(b, add) {
     const host = wallOpening(b, o);
     const sill = sillOf(o), height = get(o, 'height_m');
     if (host === null || sill === null || !num(height)) continue;
-    if (truthy(get(host, 'top')) || truthy(get(host, 'top_attach'))) continue;
+    const shape = hostTop(b, host);
     const pid = get(host, 'profile_id');
     const profile = lookup(b.profiles, pid);
-    if (profile === undefined || profile === null) continue;
+    if (shape === null || profile === undefined || profile === null) continue;
     const limit = get(profile, 'height_limit_m');
     let wall, source, wallFloat;
     if (num(limit) && limit > 0) {
       wall = limit; wallFloat = isFloatJson(limit); source = `profile "${pyStr(pid)}" height_limit_m`;
     } else {
       wall = DEFAULT_WALL_HEIGHT; wallFloat = true; source = `the default, as profile "${pyStr(pid)}" has no height_limit_m`;
+    }
+    const { points, planes } = shape;
+    if (planes.length) {
+      const pos = get(o, 'path_position'), width = get(o, 'width_m');
+      if (!num(pos) || !num(width)) continue;
+      const low = lowestHeight(points, planes, pos, width, wall);
+      wall = low.wall; wallFloat = true;
+      if (low.s !== null) source = `its sloping or attached top, ${trim(low.s)} m along the path`;
     }
     const top = sill + height;
     if (top > wall + TOL) {
