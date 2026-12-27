@@ -6,6 +6,7 @@
       "topology": "UNDER",
       "elements": [
         "w-e",
+        "s-ff-finish",
         "s-ff"
       ],
       "priority": [
@@ -17,13 +18,14 @@
         "z": 2.7
       },
       "angle_deg": null,
-      "key": "UNDER:slab+wall:profile-ext-300>-:-"
+      "key": "UNDER:slab+slab+wall:profile-ext-300>-:-"
     },
     {
       "id": "junction-on-1",
       "topology": "ON",
       "elements": [
         "w-e-ff",
+        "s-ff-finish",
         "s-ff"
       ],
       "priority": [
@@ -35,13 +37,14 @@
         "z": 3
       },
       "angle_deg": null,
-      "key": "ON:slab+wall:profile-ext-300>-:-"
+      "key": "ON:slab+slab+wall:profile-ext-300>-:-"
     },
     {
       "id": "junction-under-2",
       "topology": "UNDER",
       "elements": [
         "w-n",
+        "s-ff-finish",
         "s-ff"
       ],
       "priority": [
@@ -53,13 +56,14 @@
         "z": 2.7
       },
       "angle_deg": null,
-      "key": "UNDER:slab+wall:profile-ext-300>-:-"
+      "key": "UNDER:slab+slab+wall:profile-ext-300>-:-"
     },
     {
       "id": "junction-on-2",
       "topology": "ON",
       "elements": [
         "w-n-ff",
+        "s-ff-finish",
         "s-ff"
       ],
       "priority": [
@@ -71,13 +75,14 @@
         "z": 3
       },
       "angle_deg": null,
-      "key": "ON:slab+wall:profile-ext-300>-:-"
+      "key": "ON:slab+slab+wall:profile-ext-300>-:-"
     },
     {
       "id": "junction-under-3",
       "topology": "UNDER",
       "elements": [
         "w-p1",
+        "s-ff-finish",
         "s-ff"
       ],
       "priority": [
@@ -89,13 +94,14 @@
         "z": 2.7
       },
       "angle_deg": null,
-      "key": "UNDER:slab+wall:profile-int-100>-:-"
+      "key": "UNDER:slab+slab+wall:profile-int-100>-:-"
     },
     {
       "id": "junction-under-4",
       "topology": "UNDER",
       "elements": [
         "w-s",
+        "s-ff-finish",
         "s-ff"
       ],
       "priority": [
@@ -107,14 +113,15 @@
         "z": 2.7
       },
       "angle_deg": null,
-      "key": "UNDER:slab+wall:profile-ext-300>-:-"
+      "key": "UNDER:slab+slab+wall:profile-ext-300>-:-"
     },
     {
       "id": "junction-on-3",
       "topology": "ON",
       "elements": [
         "w-s",
-        "s-gf"
+        "s-gf",
+        "s-gf-insulation"
       ],
       "priority": [
         "s-gf"
@@ -125,14 +132,15 @@
         "z": 0
       },
       "angle_deg": null,
-      "key": "ON:slab+wall:profile-ext-300>-:-"
+      "key": "ON:slab+slab+wall:profile-ext-300>-:-"
     },
     {
       "id": "junction-on-4",
       "topology": "ON",
       "elements": [
         "w-w",
-        "s-gf"
+        "s-gf",
+        "s-gf-insulation"
       ],
       "priority": [
         "s-gf"
@@ -143,13 +151,14 @@
         "z": 0
       },
       "angle_deg": null,
-      "key": "ON:slab+wall:profile-ext-300>-:-"
+      "key": "ON:slab+slab+wall:profile-ext-300>-:-"
     },
     {
       "id": "junction-edge-1",
       "topology": "EDGE",
       "elements": [
         "w-p1",
+        "s-landing-finish",
         "s-landing"
       ],
       "priority": [
@@ -158,16 +167,17 @@
       "point": {
         "x": 4,
         "y": 1.075,
-        "z": 1.5
+        "z": 1.52
       },
       "angle_deg": null,
-      "key": "EDGE:slab+wall:profile-int-100>profile-landing:-"
+      "key": "EDGE:slab+slab+wall:profile-int-100>profile-landing:-"
     },
     {
       "id": "junction-edge-2",
       "topology": "EDGE",
       "elements": [
         "w-s",
+        "s-landing-finish",
         "s-landing"
       ],
       "priority": [
@@ -176,10 +186,46 @@
       "point": {
         "x": 5.025,
         "y": 0,
-        "z": 1.5
+        "z": 1.52
       },
       "angle_deg": null,
-      "key": "EDGE:slab+wall:profile-ext-300>profile-landing:-"
+      "key": "EDGE:slab+slab+wall:profile-ext-300>profile-landing:-"
+    },
+    {
+      "id": "junction-edge-3",
+      "topology": "EDGE",
+      "elements": [
+        "w-p1",
+        "s-landing-ceiling"
+      ],
+      "priority": [
+        "w-p1"
+      ],
+      "point": {
+        "x": 4,
+        "y": 1.075,
+        "z": 1.1
+      },
+      "angle_deg": null,
+      "key": "EDGE:slab+wall:profile-int-100>-:-"
+    },
+    {
+      "id": "junction-edge-4",
+      "topology": "EDGE",
+      "elements": [
+        "w-s",
+        "s-landing-ceiling"
+      ],
+      "priority": [
+        "w-s"
+      ],
+      "point": {
+        "x": 5.025,
+        "y": 0,
+        "z": 1.1
+      },
+      "angle_deg": null,
+      "key": "EDGE:slab+wall:profile-ext-300>-:-"
     },
     {
       "id": "junction-s-1",
@@ -389,10 +435,11 @@
       ]
     },
     {
-      "key": "ON:slab+wall:profile-ext-300>-:-",
+      "key": "ON:slab+slab+wall:profile-ext-300>-:-",
       "topology": "ON",
       "plane": "section",
       "kinds": [
+        "slab",
         "slab",
         "wall"
       ],
@@ -432,10 +479,11 @@
       "detail_ids": []
     },
     {
-      "key": "UNDER:slab+wall:profile-ext-300>-:-",
+      "key": "UNDER:slab+slab+wall:profile-ext-300>-:-",
       "topology": "UNDER",
       "plane": "section",
       "kinds": [
+        "slab",
         "slab",
         "wall"
       ],
@@ -473,10 +521,11 @@
       "detail_ids": []
     },
     {
-      "key": "EDGE:slab+wall:profile-ext-300>profile-landing:-",
+      "key": "EDGE:slab+slab+wall:profile-ext-300>profile-landing:-",
       "topology": "EDGE",
       "plane": "section",
       "kinds": [
+        "slab",
         "slab",
         "wall"
       ],
@@ -492,10 +541,11 @@
       "detail_ids": []
     },
     {
-      "key": "EDGE:slab+wall:profile-int-100>profile-landing:-",
+      "key": "EDGE:slab+slab+wall:profile-int-100>profile-landing:-",
       "topology": "EDGE",
       "plane": "section",
       "kinds": [
+        "slab",
         "slab",
         "wall"
       ],
@@ -506,6 +556,44 @@
       "angle_deg": null,
       "junction_ids": [
         "junction-edge-1"
+      ],
+      "with_detail": 0,
+      "detail_ids": []
+    },
+    {
+      "key": "EDGE:slab+wall:profile-ext-300>-:-",
+      "topology": "EDGE",
+      "plane": "section",
+      "kinds": [
+        "slab",
+        "wall"
+      ],
+      "profiles": [
+        "profile-ext-300",
+        "-"
+      ],
+      "angle_deg": null,
+      "junction_ids": [
+        "junction-edge-4"
+      ],
+      "with_detail": 0,
+      "detail_ids": []
+    },
+    {
+      "key": "EDGE:slab+wall:profile-int-100>-:-",
+      "topology": "EDGE",
+      "plane": "section",
+      "kinds": [
+        "slab",
+        "wall"
+      ],
+      "profiles": [
+        "profile-int-100",
+        "-"
+      ],
+      "angle_deg": null,
+      "junction_ids": [
+        "junction-edge-3"
       ],
       "with_detail": 0,
       "detail_ids": []
@@ -530,10 +618,11 @@
       "detail_ids": []
     },
     {
-      "key": "UNDER:slab+wall:profile-int-100>-:-",
+      "key": "UNDER:slab+slab+wall:profile-int-100>-:-",
       "topology": "UNDER",
       "plane": "section",
       "kinds": [
+        "slab",
         "slab",
         "wall"
       ],

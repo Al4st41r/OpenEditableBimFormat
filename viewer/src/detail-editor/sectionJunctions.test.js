@@ -42,7 +42,7 @@ describe('section junctions without a location', () => {
   test('the context carries elements and slabs for the survey', async () => {
     const ctx = await twoStoreys();
     expect(ctx.warnings).toEqual([]);
-    expect(ctx.survey.elements.find((e) => e.id === 'slab-ff')).toMatchObject({ ifc_type: 'IfcSlab', elevation_m: 3, thickness_m: 0.2 });
+    expect(ctx.survey.elements.find((e) => e.id === 'slab-ff')).toMatchObject({ ifc_type: 'IfcSlab', elevation_m: 3, thickness_m: 0.2, boundary_path_id: 'path-slab-ff' });
     expect(ctx.survey.profiles['profile-cavity-250']).toEqual({ width: 0.29, height: 2.7 });
   });
 

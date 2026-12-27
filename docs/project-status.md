@@ -2,7 +2,17 @@
 
 **Date:** 2026-12-27
 **Branch:** main
-**Tests:** 4642 JS (Vitest, 295 test files) + 1493 Python (1469 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+**Tests:** 4651 JS (Vitest, 295 test files) + 1499 Python (1475 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+
+**Junction survey: one junction per wall and floor build-up (2026-12-27, #345).** Follow-up to #310. Slabs that share a `boundary_path_id` and stack without a gap (1 mm) count as one build-up, and a wall has one junction with it that lists all the layers, top first. The rules are in `fixtures/junction-survey/README.md`; both twins follow them and give identical results on the fixture and the three examples.
+
+| Topology | Rule for a build-up |
+|---|---|
+| `ON` | The wall stands on the layer whose top is nearest its base. That layer has priority, so a wall on the CLT with the finishes run up to it is on the CLT |
+| `UNDER` | The wall carries the layer whose underside is nearest its top, unless its top is nearer the top of the build-up |
+| `EDGE` | Every other wall along the edge, such as an external wall that runs past the floor to its finished level. The point is at the top of the build-up and the type key names the thickest layer |
+
+On `nmb-two-storey` 69 junctions are found in place of 118. A wall that already has a junction with any one layer is skipped. IFC imports give each slab its own path, so their layers are not grouped. The element panel's Junctions fold now labels section junctions correctly. Follow-up: #379 (detail suggestions and the fit check count every layer).
 
 **IFC import: both importers checked against files Archicad wrote (2026-12-27, #346).** Follow-up to #132 and #312. `ifc-tools/tests/test_archicad_real_346.py` imports each file with both importers and compares products, types, descriptions, properties and classifications. The committed fixture is an extract of the Schependomlaan model (Archicad 18, CC BY 4.0; `ifc-tools/tests/fixtures/archicad/`), whose geometry is compared too. Project files go in an ignored folder. The real files showed six faults that the synthetic ones did not:
 

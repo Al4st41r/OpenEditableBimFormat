@@ -5,7 +5,8 @@
  * one wall stands on another (stacked, #310) and where walls meet slabs (wall on
  * slab, slab on wall, slab edge at a wall; #310), gives every junction a type key
  * and groups the junctions by that key, so a detail can be modelled once and
- * applied to every matching location.
+ * applied to every matching location. Slabs sharing a boundary path and stacked
+ * without a gap are one floor build-up, with one junction per wall (#345).
  *
  * The rules are fixed by fixtures/junction-survey/README.md, which a Python twin
  * (ifc-tools/src/oebf/junction_survey.py) also follows: keep the two identical.
@@ -13,7 +14,8 @@
  *
  * Elements: `{ id, ifc_type, profile_id, points: [{x, y, z}] }`, where `points`
  * is the path's polyline of segment end points (see `pathPolyline`). A slab or
- * roof also has `elevation_m` (its top) and `thickness_m`; its points are its boundary.
+ * roof also has `elevation_m` (its top) and `thickness_m`; its points are its boundary,
+ * and `boundary_path_id` (optional) names that boundary's path.
  * Profiles: `{ [id]: { width, height } }`, height being the profile's height_limit_m.
  */
 
@@ -25,6 +27,8 @@ import { DEFAULT_WALL_HEIGHT_M } from '../loader/loadProfile.js';
 export const TOL = MEET_TOLERANCE_M;
 /** The largest gap between a lower element's top and an upper one's base for them to count as stacked (a floor zone). */
 export const STACK_GAP_M = 0.6;
+/** The largest gap between two layers on one boundary path for them to belong to one build-up (#345). */
+export const BUILDUP_GAP_M = 0.001;
 
 const STRAIGHT_DEG = 175;
 const PARALLEL_EPS = 1e-9;
@@ -289,23 +293,98 @@ function stacked(a, b, profiles) {
   return null;
 }
 
-function wallAndSlab(wall, slab, poly, profiles) {
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * Groups usable slab-like elements into build-ups (README "Floor build-ups"). A build-up is
+ * `{ id (its lowest), layers (highest first), poly (the first layer's), top, bottom, main (the thickest) }`.
+ */
+function buildUps(slabs) {
+  const byPath = new Map();
+  for (const s of slabs) {
+    const key = s.boundary_path_id || s;   // without a path id, a build-up of its own
+    if (!byPath.has(key)) byPath.set(key, []);
+    byPath.get(key).push(s);
+  }
+  const stacks = [];
+  for (const group of byPath.values()) {
+    group.sort((a, b) => slabTop(b) - slabTop(a) || byId(a, b));
+    let stack = null;
+    for (const s of group) {
+      if (stack && stack.bottom - slabTop(s) <= BUILDUP_GAP_M) {
+        stack.layers.push(s);
+        stack.bottom = Math.min(stack.bottom, slabBottom(s));
+      } else {
+        stack = { layers: [s], bottom: slabBottom(s) };
+        stacks.push(stack);
+      }
+    }
+  }
+  return stacks.map(({ layers, bottom }) => ({
+    id: layers.map((l) => l.id).sort()[0],
+    layers,
+    poly: slabBoundary(layers[0]),
+    top: slabTop(layers[0]),
+    bottom,
+    main: layers.reduce((m, l) => (l.thickness_m > m.thickness_m ? l : m)),
+  }));
+}
+
+/** A wall against a build-up: the junction and its named layer's id, or null. */
+function wallAndSlab(wall, { layers, poly, top: slabsTop, bottom: slabsBottom, main }, profiles) {
   const tol = TOL + halfWidth(wall, profiles);
   const base = baseLevel(wall), top = topLevel(wall, profiles);
-  const sTop = slabTop(slab), sBottom = slabBottom(slab);
-  const result = (topology, priority, p, z) => ({
-    topology, elements: [wall.id, slab.id], priority: [priority.id], point: point(p.x, p.y, z), angle_deg: null,
+  const result = (topology, priority, named, p, z) => ({
+    junction: {
+      topology, elements: [wall.id, ...layers.map((l) => l.id)], priority: [priority.id], point: point(p.x, p.y, z), angle_deg: null,
+    },
+    named: named.id,
   });
-  const onOrUnder = Math.abs(base - sTop) <= TOL || Math.abs(top - sBottom) <= TOL ? coverage(wall, poly, tol) : null;
-  if (Math.abs(base - sTop) <= TOL && onOrUnder.length > TOL) return result('ON', slab, onOrUnder.point, sTop);
-  if (Math.abs(top - sBottom) <= TOL && onOrUnder.length > TOL) return result('UNDER', slab, onOrUnder.point, sBottom);
-  if (sBottom <= top + TOL && sTop >= base - TOL) {
+  let over;
+  const covered = () => (over ??= coverage(wall, poly, tol));
+  const nearest = (level, of) => layers.reduce((m, l) => (Math.abs(of(l) - level) < Math.abs(of(m) - level) ? l : m));
+
+  // ON: standing on the bearing layer, and no nearer to the build-up's underside than to it
+  const on = nearest(base, slabTop);
+  const dOn = Math.abs(base - slabTop(on));
+  if (dOn <= TOL && dOn <= Math.abs(base - slabsBottom) && covered().length > TOL) {
+    return result('ON', on, on, covered().point, slabTop(on));
+  }
+  // UNDER: the bearing layer on the wall; a wall run up to the finished level is EDGE instead
+  const under = nearest(top, slabBottom);
+  const dUnder = Math.abs(top - slabBottom(under));
+  if (dUnder <= TOL && dUnder <= Math.abs(top - slabsTop) && covered().length > TOL) {
+    return result('UNDER', under, under, covered().point, slabBottom(under));
+  }
+  if (slabsBottom <= top + TOL && slabsTop >= base - TOL) {
     const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
     for (const u of segments(wall)) {
       for (const v of edges) {
         const m = sharedRun(u, v, tol);
-        if (m) return result('EDGE', wall, m, sTop);
+        if (m) return result('EDGE', wall, main, m, slabsTop);
       }
+    }
+  }
+  return null;
+}
+
+/** As `classifyPair`, for elements or build-ups: `{ junction, named }` (the named layer of a section junction) or null. */
+function meet(a, b, profiles) {
+  if (!a || !b) return null;
+  const plain = (junction) => junction && { junction };
+  if (isUpright(a) && isUpright(b)) {
+    const overlap = Math.min(topLevel(a, profiles), topLevel(b, profiles)) - Math.max(baseLevel(a), baseLevel(b));
+    if (overlap >= Math.min(height(a, profiles), height(b, profiles)) / 2) {
+      if (!isWall(a) || !isWall(b)) return null;   // plan junctions are between walls
+      const tol = TOL + Math.max(halfWidth(a, profiles), halfWidth(b, profiles));
+      return plain(endToEnd(a, b, tol) ?? endOnSegment(a, b, tol) ?? crossing(a, b));
+    }
+    return plain(stacked(a, b, profiles));
+  }
+  for (const [w, s] of [[a, b], [b, a]]) {
+    if (isWall(w) && usable(w)) {
+      const stack = s.layers ? s : slabBoundary(s) ? buildUps([s])[0] : null;
+      if (stack) return wallAndSlab(w, stack, profiles);
     }
   }
   return null;
@@ -313,31 +392,31 @@ function wallAndSlab(wall, slab, poly, profiles) {
 
 /**
  * Classifies how two elements meet (README "Classifying a pair"): plan junctions between walls
- * at the same level, stacked walls or columns, and walls meeting slabs. Null when they do not
- * meet. The "existing junction" skip is the caller's business.
+ * at the same level, stacked walls or columns, and walls meeting slabs (one slab being a build-up
+ * of one layer). Null when they do not meet. The "existing junction" skip is the caller's business.
  * @returns {{ topology: 'L'|'T'|'X'|'I'|'S'|'ON'|'UNDER'|'EDGE', elements: string[], priority: string[], point: {x, y, z}, angle_deg: number|null }|null}
  */
 export function classifyPair(a, b, profiles) {
-  if (!a || !b) return null;
-  if (isUpright(a) && isUpright(b)) {
-    const overlap = Math.min(topLevel(a, profiles), topLevel(b, profiles)) - Math.max(baseLevel(a), baseLevel(b));
-    if (overlap >= Math.min(height(a, profiles), height(b, profiles)) / 2) {
-      if (!isWall(a) || !isWall(b)) return null;   // plan junctions are between walls
-      const tol = TOL + Math.max(halfWidth(a, profiles), halfWidth(b, profiles));
-      return endToEnd(a, b, tol) ?? endOnSegment(a, b, tol) ?? crossing(a, b);
-    }
-    return stacked(a, b, profiles);
-  }
-  for (const [w, s] of [[a, b], [b, a]]) {
-    if (isWall(w) && usable(w)) {
-      const poly = slabBoundary(s);
-      if (poly) return wallAndSlab(w, s, poly, profiles);
-    }
-  }
-  return null;
+  return meet(a, b, profiles)?.junction ?? null;
 }
 
-const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+/** A junction's first two elements classified, a slab standing for its build-up among the slabs listed. */
+function meetListed(ids, els, profiles) {
+  const stacks = buildUps([...new Set(ids)].map((id) => els.get(id)).filter((e) => e && slabBoundary(e)));
+  const [a, b] = ids.slice(0, 2).map((id) => stacks.find((s) => s.layers.some((l) => l.id === id)) ?? els.get(id));
+  return meet(a, b, profiles);
+}
+
+/**
+ * `classifyPair` for a junction's elements (README "Type key"): the first two ids are classified, a
+ * slab-like one standing for its build-up among the slabs listed in `ids`.
+ * @param {string[]} ids
+ * @param {Map<string, object>|object[]} elementsById
+ */
+export function classifyJunction(ids, elementsById, profiles) {
+  return meetListed(ids ?? [], toMap(elementsById), profiles)?.junction ?? null;
+}
+
 const pairKey = (x, y) => (x < y ? `${x}\u0000${y}` : `${y}\u0000${x}`);
 const toMap = (elements) =>
   elements instanceof Map ? elements : new Map((elements ?? []).map((e) => [e.id, e]));
@@ -351,20 +430,17 @@ export function junctionKey(junction, ctx = {}) {
   const els = toMap(ctx.elementsById ?? ctx.elements);
   const ids = junction.elements ?? [];
   const members = ids.map((id) => els.get(id));
-  const [a, b] = members;
-
-  const c = classifyPair(a, b, ctx.profiles);   // the junction's own order; the level tests apply
+  const found = meetListed(ids, els, ctx.profiles);   // the junction's own order; the level tests apply
+  const c = found?.junction;
   const topology = c?.topology ?? '?';
   const angle = c && c.angle_deg != null ? String(c.angle_deg) : '-';
 
   const kinds = members.map((m) => elementKind(m)).sort().join('+');
 
-  let profiles;
-  if (ORDERED.has(c?.topology)) {
-    profiles = c.elements.map((id) => els.get(id)?.profile_id || '-').join('>');
-  } else {
-    profiles = [a, b].map((m) => m?.profile_id || '-').sort().join('+');
-  }
+  // the first two elements as classified, a build-up giving its named layer
+  const pair = found?.named ? [c.elements[0], found.named] : c?.elements ?? ids.slice(0, 2);
+  const names = [0, 1].map((i) => els.get(pair[i])?.profile_id || '-');
+  const profiles = ORDERED.has(c?.topology) ? names.join('>') : names.sort().join('+');
   return `${topology}:${kinds}:${profiles}:${angle}`;
 }
 
@@ -374,7 +450,9 @@ export function junctionKey(junction, ctx = {}) {
  * @returns {Array<{ id, topology, elements, priority, point, angle_deg, key, entity }>}
  */
 export function detectJunctions({ elements, profiles, junctions = [], usedIds = [] }) {
-  const candidates = (elements ?? []).filter((e) => isUpright(e) || slabBoundary(e)).slice().sort(byId);
+  const all = elements instanceof Map ? [...elements.values()] : elements ?? [];
+  const candidates = [...all.filter(isUpright), ...buildUps(all.filter(slabBoundary))].sort(byId);
+  const idsOf = (c) => (c.layers ? c.layers.map((l) => l.id) : [c.id]);
   const existing = new Set();
   for (const j of junctions) {
     const ids = j.elements ?? [];
@@ -399,15 +477,18 @@ export function detectJunctions({ elements, profiles, junctions = [], usedIds = 
   for (let i = 0; i < candidates.length; i++) {
     for (let k = i + 1; k < candidates.length; k++) {
       const a = candidates[i], b = candidates[k];
-      if (existing.has(pairKey(a.id, b.id))) continue;
-      const c = classifyPair(a, b, profiles);
-      if (!c) continue;
+      if (idsOf(a).some((x) => idsOf(b).some((y) => existing.has(pairKey(x, y))))) continue;
+      const found = meet(a, b, profiles);
+      if (!found) continue;
+      const c = found.junction;
+      const layers = c.elements.length - 1;
       const id = nextId(c.topology);
       const entity = {
         $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json',
         id,
         type: 'Junction',
-        description: `Detected ${TOPOLOGY_NAME[c.topology]} between ${c.elements[0]} and ${c.elements[1]}${SECTION.has(c.topology) ? ' (section detail)' : ''}`,
+        description: `Detected ${TOPOLOGY_NAME[c.topology]} between ${c.elements[0]} and ${found.named ?? c.elements[1]}`
+          + `${layers > 1 ? ` in a build-up of ${layers} slabs` : ''}${SECTION.has(c.topology) ? ' (section detail)' : ''}`,
         elements: [...c.elements],
         rule: 'butt',
         priority: [...c.priority],

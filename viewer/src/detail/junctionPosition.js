@@ -14,7 +14,7 @@
  *
  * A section junction (stacked walls, wall on slab, slab on wall, slab edge at
  * a wall; #310) with no usable location is instead placed where the survey's
- * `classifyPair` puts it: on the lower wall's top, the slab top or the slab
+ * `classifyJunction` puts it: on the lower wall's top, the slab top or the slab
  * underside. That needs `ctx.survey`, because path end points alone do not
  * carry wall heights or slab levels.
  *
@@ -22,7 +22,7 @@
  */
 
 import { resolveLocation } from './locationResolver.js';
-import { classifyPair, topologyPlane } from './junctionSurvey.js';
+import { classifyJunction, topologyPlane } from './junctionSurvey.js';
 import { MEET_TOLERANCE_M } from './meetTolerance.js';
 
 export { MEET_TOLERANCE_M };
@@ -75,13 +75,11 @@ function inferFromElements(junction, elementPaths) {
   return proj ?? ends;
 }
 
-/** The survey's point for a section junction between the first two elements, or null. */
+/** The survey's point for a section junction between the first two elements (a slab standing for its listed build-up), or null. */
 function sectionPoint(junction, survey) {
   const els = survey?.elements;
   if (!els) return null;
-  const byId = els instanceof Map ? els : new Map(els.map((e) => [e.id, e]));
-  const [a, b] = (junction.elements ?? []).map((id) => byId.get(id));
-  const c = classifyPair(a, b, survey.profiles);
+  const c = classifyJunction(junction.elements, els, survey.profiles);
   return c && topologyPlane(c.topology) === 'section' ? { ...c.point } : null;
 }
 
@@ -104,7 +102,7 @@ function meets(met, halfWidths) {
  * @param {object} junction
  * @param {{ model?: object, grids?: object[], elementPaths?: Map<string, Array<{x, y, z?}>>, followElements?: boolean, halfWidths?: Map<string, number>, survey?: { elements: object[]|Map<string, object>, profiles: object } }} ctx
  *   followElements: use the point where the elements meet, ahead of the grid location, when they do meet
- *   survey: elements and profiles as `classifyPair` takes them (see junctionSurvey.js), for section junctions
+ *   survey: elements and profiles as `classifyJunction` takes them (see junctionSurvey.js), for section junctions
  *   halfWidths: element id -> half its profile width, for the T allowance (default T_HALF_WIDTH_M)
  * @returns {{ x: number, y: number, z: number }|null}
  */

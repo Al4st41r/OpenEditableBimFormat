@@ -9,7 +9,7 @@
 
 ### Inputs
 
-- Elements: `{ id, ifc_type, profile_id, points: [{x, y, z}] }`, where `points` is the path's polyline of segment end points (an arc counts as its chord). A slab or roof also has `elevation_m` (its top; 0 when absent) and `thickness_m`, and `points` is its boundary.
+- Elements: `{ id, ifc_type, profile_id, points: [{x, y, z}] }`, where `points` is the path's polyline of segment end points (an arc counts as its chord). A slab or roof also has `elevation_m` (its top; 0 when absent) and `thickness_m`, and `points` is its boundary; it may have `boundary_path_id`, the id of its boundary path.
 - Profiles: `{ [id]: { width, height } }`. `height` is the profile's `height_limit_m`.
 - Kinds come from `ifc_type`: `wall` (IfcWall, IfcWallStandardCase), `slab` (IfcSlab), `beam`, `column`, `roof` (IfcRoof), `other`.
 
@@ -21,22 +21,32 @@
 - A slab's (or roof's) top is `elevation_m` (0 when absent) and its bottom is top minus `thickness_m`.
 - `halfWidth` is half the profile `width` (0 when unknown).
 
+### Floor build-ups (#345)
+
+A floor or roof is often modelled as several slabs, one per layer. A **build-up** is a set of slab-like elements that share a boundary path and stack without a gap; a wall has one junction with the whole build-up.
+
+- `BUILDUP_GAP` = 0.001 m.
+- Only slab-like candidates (rule 1 below) are grouped, `slab` and `roof` alike. One without a `boundary_path_id` is a build-up of its own. The path ids are compared, not the boundary points.
+- The slabs with the same `boundary_path_id` are sorted by top, highest first, then by id. Going down the list, a slab joins the current build-up when `low - top(slab) <= BUILDUP_GAP`, where `low` is the lowest bottom in the build-up so far (so overlapping slabs join); otherwise it starts a new build-up.
+- The **layers** are the slabs in that order. The top of the build-up is the first layer's top; its bottom is the lowest bottom of its layers. Its boundary is the first layer's.
+- The **main layer** is the thickest (the first in layer order on a tie).
+
 ### Candidates
 
 1. Upright elements: kind `wall` or `column` with at least two path points. Slab-like elements: kind `slab` or `roof` with a numeric `thickness_m` and at least three boundary points (a last point equal to the first is dropped; the boundary is closed).
-2. Candidates are sorted by id. Every pair (A, B) with A before B is tested once, in that order. Pairs of two slab-like elements, and pairs of a column and a slab-like element, are not tested.
-3. Skip the pair when an existing junction lists both elements.
+2. A build-up is one slab-like candidate, whose id is the lowest of its layers' ids. Candidates are sorted by id. Every pair (A, B) with A before B is tested once, in that order. Pairs of two slab-like elements, and pairs of a column and a slab-like element, are not tested.
+3. Skip the pair when an existing junction lists both elements; for a build-up, when an existing junction lists the wall and any of the layers.
 
 ### Classifying a pair
 
-`classify(A, B)` decides at most one junction per pair. The first rule that applies decides:
+`classify(A, B)` decides at most one junction per pair; B or A may be a build-up. The first rule that applies decides:
 
 - **Two upright elements at the same level (plan junctions).** Two upright elements are at the same level when the overlap of their height ranges `[base, top]` is at least half the smaller of their two heights. A pair at the same level that is not two walls does not meet. For two walls, `tol = TOL + max(halfWidth(A), halfWidth(B))` and the plan tests below apply, in order; when none matches, the pair does not meet.
 - **Stacked (S).** Two upright elements (walls or columns) not at the same level. The lower is the one with the lower base (A on a tie); the upper the other. The gap is `base(upper) - top(lower)`; it must be from `-TOL` to `STACK_GAP` = 0.6 m (a floor zone may sit between them). They must share a run (below) with `tol = TOL + max(halfWidth(lower), halfWidth(upper))`, testing each segment of the lower against each segment of the upper; the first hit decides. Elements `[lower, upper]`, priority `[lower]`, the point the run's point with `z` = top(lower).
-- **Wall and slab (section junctions).** A wall and a slab-like element, in either order. `tol = TOL + halfWidth(wall)`. Elements are always `[wall, slab]`. In order:
-  - **ON, wall on slab.** `|base(wall) - top(slab)| <= TOL` and the wall's length over the slab (below) is more than `TOL`. Priority `[slab]`; the point is the middle covered sample, `z` = top(slab).
-  - **UNDER, slab on wall** (a floor or roof bearing on the wall). `|top(wall) - bottom(slab)| <= TOL` and the wall's length under the slab is more than `TOL`. Priority `[slab]`; the point is the middle covered sample, `z` = bottom(slab).
-  - **EDGE, slab edge at a wall.** The slab's height range touches or overlaps the wall's: `bottom(slab) <= top(wall) + TOL` and `top(slab) >= base(wall) - TOL`. A slab boundary edge shares a run with a wall segment (each wall segment in path order, then each boundary edge in boundary order; the first hit decides). Priority `[wall]`; the point is the run's point with `z` = top(slab).
+- **Wall and slab (section junctions).** A wall and a build-up (a single slab is a build-up of one layer), in either order. `tol = TOL + halfWidth(wall)`. Elements are always `[wall, ...layers]`, all the layers in layer order. The junction also has a **named layer**, used in the description and the type key. In order:
+  - **ON, wall on slab.** The bearing layer is the one whose top is nearest to base(wall) (the first in layer order on a tie). `d = |base(wall) - top(bearing)|` is at most `TOL` and at most `|base(wall) - bottom(build-up)|`, and the wall's length over the boundary (below) is more than `TOL`. Priority `[bearing]`; the named layer is the bearing layer; the point is the middle covered sample, `z` = top(bearing). So a wall standing on the structure, with the screed and finish run up to it, is ON the structure.
+  - **UNDER, slab on wall** (a floor or roof bearing on the wall). The bearing layer is the one whose bottom is nearest to top(wall) (the first in layer order on a tie). `d = |top(wall) - bottom(bearing)|` is at most `TOL` and at most `|top(wall) - top(build-up)|`, and the wall's length under the boundary is more than `TOL`. Priority `[bearing]`; the named layer is the bearing layer; the point is the middle covered sample, `z` = bottom(bearing). The second limit keeps a wall that runs past the floor to its finished level out of UNDER: it is EDGE.
+  - **EDGE, slab edge at a wall.** The build-up's height range touches or overlaps the wall's: `bottom(build-up) <= top(wall) + TOL` and `top(build-up) >= base(wall) - TOL`. A boundary edge shares a run with a wall segment (each wall segment in path order, then each boundary edge in boundary order; the first hit decides). Priority `[wall]`; the named layer is the main layer; the point is the run's point with `z` = top(build-up).
 - Anything else does not meet.
 
 A detected junction may list a slab among its elements; `oebf validate` accepts slab ids there. Plan junctions are between walls; stacked junctions between walls or columns; section junctions (`S`, `ON`, `UNDER`, `EDGE`) are candidates for section details, plan junctions (`L`, `T`, `X`, `I`) for plan details.
@@ -76,15 +86,15 @@ Each wall segment of length `len` is split into `n = max(1, ceil(len / 0.1))` eq
 3. Ids: `junction-<topology in lower case>-<n>`, n counting from 1 per topology in detection order, skipping ids already in use.
 4. A detected junction entity is:
    `{ "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json", "id", "type": "Junction", "description", "elements", "rule": "butt", "priority", "trim_method": "none" }`.
-   The description is `Detected <name> between <elements[0]> and <elements[1]>`, with ` (section detail)` added for section junctions. Names: `L` L corner, `T` T junction, `X` crossing, `I` straight joint, `S` stacked junction, `ON` wall on slab, `UNDER` slab on wall, `EDGE` slab edge at wall.
+   The description is `Detected <name> between <elements[0]> and <elements[1]>`, with ` (section detail)` added for section junctions. For a build-up of more than one layer the second element is the named layer, followed by ` in a build-up of <n> slabs` (before ` (section detail)`). Names: `L` L corner, `T` T junction, `X` crossing, `I` straight joint, `S` stacked junction, `ON` wall on slab, `UNDER` slab on wall, `EDGE` slab edge at wall.
 
 ### Type key
 
 `<topology>:<kinds>:<profiles>:<angle>` for any junction (existing or detected):
 
-- topology and angle come from classifying the junction's first two elements with the rules above, without the "existing junction" skip. When they do not meet, topology is `?`. The angle is `-` when `angle_deg` is null or the elements do not meet.
+- topology and angle come from classifying the junction's first two elements with the rules above, without the "existing junction" skip. When one of the two is slab-like, it stands for its build-up, made only of the slabs the junction lists: a junction that lists a wall and one layer is classified against that layer alone. When they do not meet, topology is `?` and the profiles are those of the two elements themselves. The angle is `-` when `angle_deg` is null or the elements do not meet.
 - kinds: the kind of every element of the junction, sorted, joined with `+`.
-- profiles: the profile ids of the first two elements (`-` when missing). Ordered topologies (`T`, `S`, `ON`, `UNDER`, `EDGE`) use the classified elements' order joined with `>` (through>branch, lower>upper, wall>slab); the others are sorted and joined with `+`.
+- profiles: the profile ids of the first two elements (`-` when missing), a build-up giving its named layer's. Ordered topologies (`T`, `S`, `ON`, `UNDER`, `EDGE`) use the classified elements' order joined with `>` (through>branch, lower>upper, wall>named layer); the others are sorted and joined with `+`.
 
 ### Survey
 

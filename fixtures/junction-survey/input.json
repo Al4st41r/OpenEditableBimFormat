@@ -1,5 +1,5 @@
 {
-  "description": "Shared input for junction detection and survey (#129, #310). Used by viewer/src/detail/junctionSurvey.test.js and ifc-tools/tests/test_junction_survey.py.",
+  "description": "Shared input for junction detection and survey (#129, #310, #345). Used by viewer/src/detail/junctionSurvey.test.js and ifc-tools/tests/test_junction_survey.py.",
   "profiles": {
     "profile-ext-300": {
       "width": 0.3,
@@ -178,7 +178,8 @@
           "y": 0,
           "z": 0
         }
-      ]
+      ],
+      "boundary_path_id": "path-s-gf"
     },
     {
       "id": "s-ff",
@@ -207,7 +208,8 @@
           "y": 6,
           "z": 0
         }
-      ]
+      ],
+      "boundary_path_id": "path-s-ff"
     },
     {
       "id": "s-landing",
@@ -215,6 +217,132 @@
       "profile_id": "profile-landing",
       "elevation_m": 1.5,
       "thickness_m": 0.2,
+      "points": [
+        {
+          "x": 4.05,
+          "y": 0.15,
+          "z": 0
+        },
+        {
+          "x": 6,
+          "y": 0.15,
+          "z": 0
+        },
+        {
+          "x": 6,
+          "y": 2,
+          "z": 0
+        },
+        {
+          "x": 4.05,
+          "y": 2,
+          "z": 0
+        }
+      ],
+      "boundary_path_id": "path-s-landing"
+    },
+    {
+      "id": "s-gf-insulation",
+      "ifc_type": "IfcSlab",
+      "profile_id": null,
+      "boundary_path_id": "path-s-gf",
+      "elevation_m": -0.15,
+      "thickness_m": 0.1,
+      "points": [
+        {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 3,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 3,
+          "y": 2.5,
+          "z": 0
+        },
+        {
+          "x": 0,
+          "y": 2.5,
+          "z": 0
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "s-ff-finish",
+      "ifc_type": "IfcSlab",
+      "profile_id": null,
+      "boundary_path_id": "path-s-ff",
+      "elevation_m": 3.08,
+      "thickness_m": 0.08,
+      "points": [
+        {
+          "x": 4,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 8,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 8,
+          "y": 6,
+          "z": 0
+        },
+        {
+          "x": 4,
+          "y": 6,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "s-landing-finish",
+      "ifc_type": "IfcSlab",
+      "profile_id": null,
+      "boundary_path_id": "path-s-landing",
+      "elevation_m": 1.52,
+      "thickness_m": 0.02,
+      "points": [
+        {
+          "x": 4.05,
+          "y": 0.15,
+          "z": 0
+        },
+        {
+          "x": 6,
+          "y": 0.15,
+          "z": 0
+        },
+        {
+          "x": 6,
+          "y": 2,
+          "z": 0
+        },
+        {
+          "x": 4.05,
+          "y": 2,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "id": "s-landing-ceiling",
+      "ifc_type": "IfcSlab",
+      "profile_id": null,
+      "boundary_path_id": "path-s-landing",
+      "elevation_m": 1.1,
+      "thickness_m": 0.05,
       "points": [
         {
           "x": 4.05,

@@ -177,6 +177,12 @@ describe('junctionPoint: section junctions without a location', () => {
     close(at([wall('a', 0), slab('s', 1.5)])(['a', 's']).z, 1.5);
   });
 
+  test('a wall and a floor build-up: the point of the build-up, not of the first layer listed (#345)', () => {
+    const layer = (id, elevation_m, thickness_m) => ({ ...slab(id, elevation_m), thickness_m, boundary_path_id: 'p' });
+    const p = at([wall('a', 3.0), layer('fin', 3.05, 0.02), layer('scr', 3.03, 0.03), layer('str', 3.0, 0.2)]);
+    close(p(['a', 'fin', 'scr', 'str']).z, 3.0);   // on the structure
+  });
+
   test('followElements and an unresolvable location use it too', () => {
     const p = at([wall('lower', 0), wall('upper', 3)]);
     close(p(['lower', 'upper'], { ctx: { followElements: true } }).z, 2.7);

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  detectJunctions, classifyPair, junctionKey, surveyJunctions, typeLabel, assignDetailToGroup, pathPolyline, topologyPlane,
+  detectJunctions, classifyPair, classifyJunction, junctionKey, surveyJunctions, typeLabel, assignDetailToGroup, pathPolyline, topologyPlane,
 } from './junctionSurvey.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -43,7 +43,7 @@ describe('shared fixture (fixtures/junction-survey)', () => {
     });
     expect(detected.find((d) => d.topology === 'T').entity.description).toBe('Detected T junction between w-n and w-p1');
     expect(detected.find((d) => d.topology === 'S').entity.description).toBe('Detected stacked junction between w-e and w-e-ff (section detail)');
-    expect(detected.find((d) => d.topology === 'ON').entity.description).toBe('Detected wall on slab between w-e-ff and s-ff (section detail)');
+    expect(detected.find((d) => d.topology === 'ON').entity.description).toBe('Detected wall on slab between w-e-ff and s-ff in a build-up of 2 slabs (section detail)');
   });
 
   test('inputs are not mutated', () => {
@@ -162,6 +162,92 @@ describe('walls and slabs', () => {
     expect(classifyPair(column('c', [[1, 1, 0], [1.3, 1, 0]]), floor(), P)).toBeNull();
     expect(classifyPair(floor(), slab('t', [[0, 0], [6, 0], [6, 4]]), P)).toBeNull();
     expect(classifyPair(wall('w', [[1, 2, 0], [5, 2, 0]]), { ...floor(), thickness_m: undefined }, P)).toBeNull();
+  });
+});
+
+describe('floor build-ups (#345)', () => {
+  const PTS = [[0, 0], [6, 0], [6, 4], [0, 4]];
+  const layer = (id, top, thickness, opts = {}) => ({ ...slab(id, PTS, { top, thickness, profile_id: `${id}-p`, ...opts }), boundary_path_id: opts.path ?? 'b' });
+  // finish 0.15..0.13, screed 0.13..0.065, structure 0.065..-0.135
+  const floor = [layer('fin', 0.15, 0.02), layer('scr', 0.13, 0.065), layer('str', 0.065, 0.2)];
+  const P3 = { p: { width: 0.2, height: 2.7 } };
+  const detect = (w, slabs = floor, junctions = []) => detectJunctions({ elements: [w, ...slabs], profiles: P3, junctions });
+  const inner = (z) => wall('w', [[1, 2, z], [5, 2, z]]);
+  const along = wall('w', [[0, 0, 0.15], [6, 0, 0.15]]);
+
+  test('ON an inner layer: one junction, priority the bearing layer, all layers listed', () => {
+    const d = detect(inner(0.065));
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ id: 'junction-on-1', topology: 'ON', elements: ['w', 'fin', 'scr', 'str'], priority: ['str'], point: { z: 0.065 }, key: 'ON:slab+slab+slab+wall:p>str-p:-' });
+    expect(d[0].entity.description).toBe('Detected wall on slab between w and str in a build-up of 3 slabs (section detail)');
+    expect(d[0]).not.toHaveProperty('named');
+  });
+
+  test('UNDER: the bearing layer is the one whose underside the wall meets', () => {
+    const d = detect(inner(-2.835));
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ topology: 'UNDER', priority: ['str'], point: { z: -0.135 } });
+  });
+
+  test('a wall running past the floor to its finished level is EDGE, at the top, named by the main layer', () => {
+    const d = detect(wall('w', [[0, 0, -2.55], [6, 0, -2.55]]));   // top 0.15
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ topology: 'EDGE', priority: ['w'], point: { z: 0.15 }, key: 'EDGE:slab+slab+slab+wall:p>str-p:-' });
+  });
+
+  test('a gap over 1 mm, or another or no boundary path, separates build-ups', () => {
+    const top = layer('a', 0.2, 0.1);
+    const w = wall('w', [[0, 0, 0], [6, 0, 0]]);
+    const count = (other) => detect(w, [top, other]).length;
+    expect(count(layer('b', 0.0995, 0.1))).toBe(1);
+    expect(count(layer('b', 0.098, 0.1))).toBe(2);
+    expect(count(layer('b', 0.1, 0.1, { path: 'c' }))).toBe(2);
+    expect(count({ ...layer('b', 0.1, 0.1), boundary_path_id: undefined })).toBe(2);
+    expect(detect(w, [top, layer('b', 0.1, 0.1)].map(({ boundary_path_id, ...s }) => s))).toHaveLength(2);
+  });
+
+  test('roofs and slabs mix, and overlapping layers join', () => {
+    const d = detect(along, [layer('roof', 0.15, 0.1, { ifc_type: 'IfcRoof' }), layer('deck', 0.1, 0.1)]);
+    expect(d.map((x) => x.elements)).toEqual([['w', 'roof', 'deck']]);
+  });
+
+  test('an existing junction listing the wall and any layer suppresses the build-up', () => {
+    expect(detect(along, floor, [{ id: 'j', elements: ['scr', 'w'] }])).toEqual([]);
+  });
+
+  test('a junction listing one layer is classified on that layer alone', () => {
+    const ctx = { elementsById: [inner(0.065), ...floor], profiles: P3 };
+    expect(junctionKey({ elements: ['w', 'str'] }, ctx)).toBe('ON:slab+wall:p>str-p:-');
+    expect(classifyJunction(['w', 'fin'], ctx.elementsById, P3)).toBeNull();
+    expect(classifyJunction(['w', 'fin', 'scr', 'str'], ctx.elementsById, P3).priority).toEqual(['str']);
+  });
+
+  test('nmb-two-storey: no wall has two found junctions with slabs of one build-up', () => {
+    const B = 'example/nmb-two-storey.oebf';
+    const model = readJson(`${B}/model.json`);
+    const read = (dir, id) => readJson(`${B}/${dir}/${id}.json`);
+    const item = (e, pathId) => ({ ...e, profile_id: e.profile_id ?? null, points: pathPolyline(read('paths', pathId)) });
+    const elements = [
+      ...model.elements.map((id) => read('elements', id)).map((e) => item(e, e.path_id)),
+      ...model.slabs.map((id) => read('slabs', id)).map((s) => item(s, s.boundary_path_id)),
+    ];
+    const profiles = Object.fromEntries(elements.filter((e) => e.profile_id).map((e) => {
+      const p = read('profiles', e.profile_id);
+      return [e.profile_id, { width: p.width, height: p.height_limit_m }];
+    }));
+    const byElement = new Map(elements.map((e) => [e.id, e]));
+    const found = detectJunctions({ elements, profiles });
+    // all the floors share one boundary path: two junctions of a wall must be with build-ups that are apart
+    const ranges = new Map();   // wall and boundary path -> [bottom, top] of each build-up found
+    for (const d of found.filter((x) => ['ON', 'UNDER', 'EDGE'].includes(x.topology))) {
+      const layers = d.elements.slice(1).map((id) => byElement.get(id));
+      expect(new Set(layers.map((l) => l.boundary_path_id)).size).toBe(1);
+      const range = [Math.min(...layers.map((l) => l.elevation_m - l.thickness_m)), Math.max(...layers.map((l) => l.elevation_m))];
+      const key = `${d.elements[0]} ${layers[0].boundary_path_id}`;
+      for (const [bottom, top] of ranges.get(key) ?? []) expect(range[0] - top > 0.001 || bottom - range[1] > 0.001).toBe(true);
+      ranges.set(key, [...(ranges.get(key) ?? []), range]);
+    }
+    expect(ranges.size).toBeGreaterThan(0);
   });
 });
 

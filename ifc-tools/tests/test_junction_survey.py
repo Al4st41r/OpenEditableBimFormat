@@ -8,7 +8,8 @@ from click.testing import CliRunner
 
 from oebf.cli import cli
 from oebf.junction_survey import (
-    assign_detail, classify_pair, detect_junctions, junction_key, load_bundle_inputs, survey_junctions, type_label,
+    assign_detail, classify_junction, classify_pair, detect_junctions, junction_key, load_bundle_inputs,
+    survey_junctions, type_label,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -185,6 +186,89 @@ def test_assign_detail():
     assert "detail_id" not in js[1]  # inputs are not mutated
 
 
+def layer(sid, elevation, thickness, path="pb", ifc="IfcSlab", profile=None, rect=(0, 0, 4, 4)):
+    return {**slab(sid, rect, elevation, thickness, ifc, profile), "boundary_path_id": path}
+
+
+# A floor: finish 0.02 and screed 0.08 over a 0.2 structural layer whose top is at z = 0.
+FLOOR = [layer("fin", 0.1, 0.02, profile="pfin"), layer("scr", 0.08, 0.08, profile="pscr"),
+         layer("str", 0.0, 0.2, profile="pstr")]
+
+
+def one(w, slabs, junctions=()):
+    return detect_junctions([w, *slabs], PROFILES, list(junctions))
+
+
+def test_buildup_on_structural_layer():
+    [f] = one(wall("w", [(1, 1, 0), (3, 1, 0)], "ps"), FLOOR)
+    assert f["topology"] == "ON" and f["elements"] == ["w", "fin", "scr", "str"] and f["priority"] == ["str"]
+    assert f["point"]["z"] == 0 and f["key"] == "ON:slab+slab+slab+wall:ps>pstr:-"
+    assert f["entity"]["description"] == \
+        "Detected wall on slab between w and str in a build-up of 3 slabs (section detail)"
+    assert set(f) == {"id", "topology", "elements", "priority", "point", "angle_deg", "key", "entity"}
+
+
+def test_buildup_under_and_edge():
+    under = wall("w", [(1, 1, -2.9), (3, 1, -2.9)], "ps")  # top -0.2: the underside of the structure
+    [f] = one(under, FLOOR)
+    assert f["topology"] == "UNDER" and f["priority"] == ["str"] and f["point"]["z"] == -0.2
+    # Running past the floor to the finished level: not UNDER, but an edge at the top of the build-up.
+    past = wall("w", [(0, 0, -2.6), (4, 0, -2.6)], "ps")
+    [f] = one(past, FLOOR)
+    assert f["topology"] == "EDGE" and f["priority"] == ["w"] and f["point"]["z"] == 0.1
+    assert f["key"].split(":")[2] == "ps>pstr"  # the main (thickest) layer
+
+
+def test_buildup_gap_and_boundary_path():
+    w = wall("w", [(1, 1, 0.2), (3, 1, 0.2)], "ps")
+    top = layer("t", 0.2, 0.1)
+    assert [f["elements"] for f in one(w, [top, layer("u", 0.0995, 0.1)])] == [["w", "t", "u"]]
+    edge = wall("w", [(0, 0, 0), (4, 0, 0)], "ps")
+    split = [
+        [top, layer("u", 0.098, 0.1)],                        # gap of 2 mm
+        [top, layer("u", 0.1, 0.1, path="other")],            # another boundary path
+        [layer("t", 0.2, 0.1, path=None), layer("u", 0.1, 0.1, path=None)],
+    ]
+    for slabs in split:
+        assert [f["elements"] for f in one(edge, slabs)] == [["w", "t"], ["w", "u"]]
+
+
+def test_buildup_roof_and_overlap():
+    w = wall("w", [(1, 1, -2.7), (3, 1, -2.7)], "ps")  # top 0
+    [f] = one(w, [layer("deck", 0.2, 0.2), layer("cover", 0.25, 0.1, ifc="IfcRoof")])  # overlapping
+    assert f["topology"] == "UNDER" and f["elements"] == ["w", "cover", "deck"] and f["priority"] == ["deck"]
+
+
+def test_buildup_existing_junctions():
+    w = wall("w", [(1, 1, 0), (3, 1, 0)], "ps")
+    assert one(w, FLOOR, [{"id": "j", "elements": ["w", "fin"]}]) == []
+    els = {e["id"]: e for e in [w, *FLOOR]}
+    # A junction listing one layer is classified on that layer alone.
+    c = classify_junction(["w", "fin"], els, PROFILES)
+    assert c is None
+    c = classify_junction(["w", "str"], els, PROFILES)
+    assert c["topology"] == "ON" and c["elements"] == ["w", "str"]
+    assert junction_key({"elements": ["w", "fin"]}, els, PROFILES) == "?:slab+wall:pfin+ps:-"
+    assert junction_key({"elements": ["w", "fin", "scr", "str"]}, els, PROFILES) == \
+        "ON:slab+slab+slab+wall:ps>pstr:-"
+
+
+def test_nmb_one_junction_per_wall_and_buildup():
+    els, profs, js = load_bundle_inputs(ROOT / "example" / "nmb-two-storey.oebf")
+    slabs = [e for e in els if "thickness_m" in e]
+    stack_of = {}
+    for path in {e["boundary_path_id"] for e in slabs}:
+        low, n = None, 0
+        for e in sorted((s for s in slabs if s["boundary_path_id"] == path), key=lambda s: -s["elevation_m"]):
+            if low is None or low - e["elevation_m"] > 0.001:
+                n, low = n + 1, e["elevation_m"]
+            low = min(low, e["elevation_m"] - e["thickness_m"])
+            stack_of[e["id"]] = (path, n)
+    pairs = [(f["elements"][0], stack_of[f["elements"][1]])
+             for f in detect_junctions(els, profs, js) if f["topology"] in ("ON", "UNDER", "EDGE")]
+    assert pairs and len(pairs) == len(set(pairs))
+
+
 def run(*args):
     return CliRunner().invoke(cli, [str(a) for a in args])
 
@@ -242,11 +326,12 @@ def test_cli_write_from_fixture_bundle(tmp_path):
     for e in inp["elements"]:
         pts = e["points"]
         segs = [{"type": "line", "start": pts[i], "end": pts[i + 1]} for i in range(len(pts) - 1)]
-        (b / "paths" / f"path-{e['id']}.json").write_text(json.dumps({"segments": segs}))
+        path_id = e.get("boundary_path_id") or f"path-{e['id']}"
+        (b / "paths" / f"{path_id}.json").write_text(json.dumps({"segments": segs}))
         if "thickness_m" in e:
             slabs.append(e["id"])
             (b / "slabs" / f"{e['id']}.json").write_text(json.dumps(
-                {"id": e["id"], "ifc_type": e["ifc_type"], "boundary_path_id": f"path-{e['id']}",
+                {"id": e["id"], "ifc_type": e["ifc_type"], "boundary_path_id": path_id,
                  "elevation_m": e.get("elevation_m", 0), "thickness_m": e["thickness_m"]}))
         else:
             walls.append(e["id"])

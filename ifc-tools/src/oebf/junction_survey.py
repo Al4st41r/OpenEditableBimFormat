@@ -10,6 +10,7 @@ from pathlib import Path
 
 TOL = 0.05
 STACK_GAP = 0.6
+BUILDUP_GAP = 0.001
 DEFAULT_HEIGHT = 2.7
 WALL_TYPES = ("IfcWall", "IfcWallStandardCase")
 _KINDS = {
@@ -85,6 +86,39 @@ def _slab_top(el):
 
 def _slab_bottom(el):
     return _slab_top(el) - el["thickness_m"]
+
+
+def _buildups(elements):
+    """Floor build-ups (#345): the slab-like candidates that share a boundary path and stack without a gap.
+
+    Each is {"id": lowest layer id, "layers": slabs, highest top first}.
+    """
+    by_path, stacks = {}, []
+    for el in elements:
+        if _boundary(el) is None:
+            continue
+        path = el.get("boundary_path_id")
+        if path:
+            by_path.setdefault(path, []).append(el)
+        else:
+            stacks.append([el])
+    for slabs in by_path.values():
+        low = None
+        for el in sorted(slabs, key=lambda e: (-_slab_top(e), e["id"])):
+            if low is not None and low - _slab_top(el) <= BUILDUP_GAP:
+                stacks[-1].append(el)
+                low = min(low, _slab_bottom(el))
+            else:
+                stacks.append([el])
+                low = _slab_bottom(el)
+    return [{"id": min(e["id"] for e in layers), "layers": layers} for layers in stacks]
+
+
+def _as_buildup(x):
+    """x as a build-up: a build-up itself, a slab as one layer, else None."""
+    if x and "layers" in x:
+        return x
+    return {"id": x["id"], "layers": [x]} if _boundary(x) is not None else None
 
 
 def _length(el):
@@ -279,42 +313,80 @@ def _classify_stacked(a, b, profiles):
     return None
 
 
-def _classify_wall_slab(wall, slab, boundary, profiles):
+def _classify_wall_slab(wall, buildup, profiles):
+    """(section junction, named layer) of a wall and a floor or roof build-up, or None."""
     tol = TOL + _half_width(wall, profiles)
-    ids = [wall["id"], slab["id"]]
+    layers = buildup["layers"]
+    boundary = _boundary(layers[0])
+    ids = [wall["id"]] + [e["id"] for e in layers]
     wbase, wtop = _base(wall), _top(wall, profiles)
-    stop, sbot = _slab_top(slab), _slab_bottom(slab)
-    length, samples = None, None
-    if abs(wbase - stop) <= TOL or abs(wtop - sbot) <= TOL:
+    stop, sbot = _slab_top(layers[0]), min(_slab_bottom(e) for e in layers)
+    # min and max return the first in layer order on a tie
+    on = min(layers, key=lambda e: abs(wbase - _slab_top(e)))
+    d = abs(wbase - _slab_top(on))
+    if d <= TOL and d <= abs(wbase - sbot):
         length, samples = _coverage(wall, boundary, tol)
-    if abs(wbase - stop) <= TOL and length > TOL:
-        m = samples[len(samples) // 2]
-        return _result("ON", ids, [slab["id"]], (m[0], m[1], stop), None)
-    if abs(wtop - sbot) <= TOL and length > TOL:
-        m = samples[len(samples) // 2]
-        return _result("UNDER", ids, [slab["id"]], (m[0], m[1], sbot), None)
+        if length > TOL:
+            m = samples[len(samples) // 2]
+            return _result("ON", ids, [on["id"]], (m[0], m[1], _slab_top(on)), None), on
+    under = min(layers, key=lambda e: abs(wtop - _slab_bottom(e)))
+    d = abs(wtop - _slab_bottom(under))
+    if d <= TOL and d <= abs(wtop - stop):
+        length, samples = _coverage(wall, boundary, tol)
+        if length > TOL:
+            m = samples[len(samples) // 2]
+            return _result("UNDER", ids, [under["id"]], (m[0], m[1], _slab_bottom(under)), None), under
     if sbot <= wtop + TOL and stop >= wbase - TOL:
         pts = wall["points"]
         for i in range(len(pts) - 1):
             for e in range(len(boundary)):
                 m = _shared_run(pts[i], pts[i + 1], boundary[e], boundary[(e + 1) % len(boundary)], tol)
                 if m:
-                    return _result("EDGE", ids, [wall["id"]], (m[0], m[1], stop), None)
+                    main = max(layers, key=lambda s: s["thickness_m"])
+                    return _result("EDGE", ids, [wall["id"]], (m[0], m[1], stop), None), main
+    return None
+
+
+def _classify(a, b, profiles):
+    """(junction, named layer or None) of two candidates, or None."""
+    if _is_upright(a) and _is_upright(b):
+        overlap = min(_top(a, profiles), _top(b, profiles)) - max(_base(a), _base(b))
+        smaller = min(_height(a, profiles), _height(b, profiles))
+        if overlap >= smaller / 2:
+            cls = _classify_plan(a, b, profiles) if _is_wall(a) and _is_wall(b) else None
+        else:
+            cls = _classify_stacked(a, b, profiles)
+        return (cls, None) if cls else None
+    for wall, slab in ((a, b), (b, a)):
+        buildup = _as_buildup(slab)
+        if _is_wall(wall) and buildup:
+            return _classify_wall_slab(wall, buildup, profiles)
     return None
 
 
 def classify_pair(a, b, profiles):
     """Classify how a and b meet, or return None. Applies every rule except the existing-junction skip."""
-    if _is_upright(a) and _is_upright(b):
-        overlap = min(_top(a, profiles), _top(b, profiles)) - max(_base(a), _base(b))
-        smaller = min(_height(a, profiles), _height(b, profiles))
-        if overlap >= smaller / 2:
-            return _classify_plan(a, b, profiles) if _is_wall(a) and _is_wall(b) else None
-        return _classify_stacked(a, b, profiles)
-    for wall, slab in ((a, b), (b, a)):
-        if _is_wall(wall) and _boundary(slab) is not None:
-            return _classify_wall_slab(wall, slab, _boundary(slab), profiles)
-    return None
+    found = _classify(a, b, profiles)
+    return found[0] if found else None
+
+
+def _classify_ids(ids, elements_by_id, profiles):
+    """_classify for a junction's first two elements; a slab stands for its build-up among the listed slabs."""
+    if len(ids) < 2:
+        return None
+    listed = [elements_by_id[i] for i in ids if elements_by_id.get(i)]
+    buildups = _buildups(listed)
+
+    def candidate(i):
+        return next((u for u in buildups if any(e["id"] == i for e in u["layers"])), elements_by_id.get(i))
+
+    return _classify(candidate(ids[0]), candidate(ids[1]), profiles)
+
+
+def classify_junction(ids, elements_by_id, profiles):
+    """Classify the junction listing these element ids, or return None."""
+    found = _classify_ids(ids, elements_by_id, profiles)
+    return found[0] if found else None
 
 
 def _angle_text(angle):
@@ -326,15 +398,15 @@ def junction_key(junction, elements_by_id, profiles):
     ids = list(junction.get("elements") or [])
     els = [elements_by_id.get(i) for i in ids]
     kinds = "+".join(sorted(_kind(e) for e in els))
-    first = els[:2]
-    cls = None
-    if len(first) == 2:
-        cls = classify_pair(first[0], first[1], profiles)
-    if cls:
+    found = _classify_ids(ids, elements_by_id, profiles)
+    if found:
+        cls, named = found
         topology, angle = cls["topology"], cls["angle_deg"]
         order = [elements_by_id[i] for i in cls["elements"]]
+        if named:
+            order = [order[0], named]
     else:
-        topology, angle, order = "?", None, first
+        topology, angle, order = "?", None, els[:2]
     pids = [(e or {}).get("profile_id") or "-" for e in order]
     while len(pids) < 2:
         pids.append("-")
@@ -350,19 +422,23 @@ def _parse_key(key):
 
 def detect_junctions(elements, profiles, junctions):
     """Find the plan and section junctions that no existing junction covers."""
-    walls = sorted((e for e in elements if _is_upright(e) or _boundary(e) is not None), key=lambda e: e["id"])
+    candidates = sorted([e for e in elements if _is_upright(e)] + _buildups(elements), key=lambda c: c["id"])
+    by_id = {e["id"]: e for e in elements}
     used = {j.get("id") for j in junctions}
     covered = [set(j.get("elements") or []) for j in junctions]
     counters, found = {}, []
-    for i, a in enumerate(walls):
-        for b in walls[i + 1:]:
-            if _boundary(a) is not None and _boundary(b) is not None:
+    for i, a in enumerate(candidates):
+        for b in candidates[i + 1:]:
+            if "layers" in a and "layers" in b:
                 continue
-            if any(a["id"] in c and b["id"] in c for c in covered):
+            # A build-up is covered when a junction lists the wall and any of its layers
+            ia, ib = ({e["id"] for e in c.get("layers", [c])} for c in (a, b))
+            if any(ia & c and ib & c for c in covered):
                 continue
-            cls = classify_pair(a, b, profiles)
-            if not cls:
+            pair = _classify(a, b, profiles)
+            if not pair:
                 continue
+            cls, named = pair
             top = cls["topology"]
             n = counters.get(top, 0)
             while True:
@@ -372,13 +448,15 @@ def detect_junctions(elements, profiles, junctions):
                     break
             counters[top] = n
             used.add(jid)
+            second = cls["elements"][1]
+            if named and len(cls["elements"]) > 2:
+                second = f"{named['id']} in a build-up of {len(cls['elements']) - 1} slabs"
             entity = {
                 "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/junction.schema.json", "id": jid, "type": "Junction",
-                "description": (f"Detected {_DESCRIPTIONS[top]} between {cls['elements'][0]} and {cls['elements'][1]}"
+                "description": (f"Detected {_DESCRIPTIONS[top]} between {cls['elements'][0]} and {second}"
                                 + (" (section detail)" if top in _SECTION else "")),
                 "elements": cls["elements"], "rule": "butt", "priority": cls["priority"], "trim_method": "none",
             }
-            by_id = {e["id"]: e for e in (a, b)}
             found.append({
                 "id": jid, "topology": top, "elements": cls["elements"], "priority": cls["priority"],
                 "point": cls["point"], "angle_deg": cls["angle_deg"],
@@ -505,6 +583,7 @@ def load_bundle_inputs(bundle_dir):
         _load_profile(root, profiles, pid)
         elements.append({"id": sid, "ifc_type": e.get("ifc_type") or "IfcSlab", "profile_id": pid,
                          "points": _polyline(root, e.get("boundary_path_id")),
+                         "boundary_path_id": e.get("boundary_path_id"),
                          "elevation_m": e.get("elevation_m", 0), "thickness_m": e.get("thickness_m")})
     for jid in model.get("junctions", []):
         f = root / "junctions" / f"{jid}.json"

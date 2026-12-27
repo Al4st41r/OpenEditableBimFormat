@@ -31,7 +31,7 @@ import {
 import { ensureDetailMaterials } from '../detail/detailMaterials.js';
 import { loadDetails, detailContext } from '../detail/loadDetails.js';
 import { junctionPoint } from '../detail/junctionPosition.js';
-import { detectJunctions, surveyJunctions, junctionKey, typeLabel, assignDetailToGroup, pathPolyline } from '../detail/junctionSurvey.js';
+import { detectJunctions, surveyJunctions, typeLabel, assignDetailToGroup, pathPolyline } from '../detail/junctionSurvey.js';
 import { surveySummary, addFoundLabel, distinctLevels, junctionsOfElement, formatDistance, createCycler } from './junctionSurveyView.js';
 import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
@@ -3308,7 +3308,7 @@ async function _createJunctionNow(id, spec) {
 
 /**
  * The survey's inputs: every element and slab as a polyline of its path's segment ends with its IFC type and profile
- * (slabs with their elevation and thickness, #310), the profile widths and heights, and the bundle's junctions.
+ * (slabs with their elevation, thickness and boundary path, #310, #345), the profile widths and heights, and the bundle's junctions.
  * Entities are read once per load (an edit here drops its entry); profiles every time, as a library import can
  * overwrite one without a reload.
  */
@@ -3320,7 +3320,7 @@ async function _surveyInputs() {
     if (!cache.ifcTypes.has(id)) {
       const entity = await readEntity(adapter, reg.kind === 'slab' ? `slabs/${id}.json` : `elements/${id}.json`).catch(() => null);
       cache.ifcTypes.set(id, entity?.ifc_type ?? (reg.kind === 'slab' ? 'IfcSlab' : null));
-      if (reg.kind === 'slab') cache.slabLevels.set(id, { elevation_m: entity?.elevation_m, thickness_m: entity?.thickness_m });
+      if (reg.kind === 'slab') cache.slabLevels.set(id, { elevation_m: entity?.elevation_m, thickness_m: entity?.thickness_m, boundary_path_id: entity?.boundary_path_id });
     }
     const el = { id, ifc_type: cache.ifcTypes.get(id), profile_id: reg.profileId ?? null, points: pathPolyline(reg.pathData) };
     elements.push(reg.kind === 'slab' ? { ...el, ...cache.slabLevels.get(id) } : el);
@@ -3508,12 +3508,10 @@ async function _addJunctionRows(view, id, gen) {
     fold.append(empty);
     return;
   }
-  const ctx = { elementsById: inputs.elements, profiles: inputs.profiles };
   rows.forEach(({ junction: j, distance }, i) => {
     const row = mk('div', { className: 'ej-row' }, 'padding:4px 0;border-bottom:1px solid #333');
     row.dataset.junctionId = j.id;
-    const [topology, kinds, profs, angle] = junctionKey(j, ctx).split(':');
-    const label = typeLabel({ topology, kinds: kinds.split('+'), profiles: profs.split(topology === 'T' ? '>' : '+'), angle_deg: angle === '-' ? null : Number(angle) });
+    const label = typeLabel(surveyJunctions([j], inputs)[0]);   // a group of one: its profiles split as the key joins them
     row.append(mk('div', { textContent: j.id }, 'font-weight:bold'));
     row.append(mk('div', { className: 'ej-type', textContent: label }, 'opacity:0.8'));
     row.append(mk('div', { className: 'ej-detail', textContent: j.detail_id ?? 'no detail' }, j.detail_id ? '' : 'opacity:0.6'));

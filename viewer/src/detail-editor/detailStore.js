@@ -94,7 +94,7 @@ export async function loadDetailContext(adapter) {
   for (const s of slabs) {
     try {
       const path = await adapter.readJson(`paths/${s.boundary_path_id}.json`);
-      surveyElements.push({ ...surveyed(s, path), ifc_type: s.ifc_type ?? 'IfcSlab', elevation_m: s.elevation_m, thickness_m: s.thickness_m });
+      surveyElements.push({ ...surveyed(s, path), ifc_type: s.ifc_type ?? 'IfcSlab', elevation_m: s.elevation_m, thickness_m: s.thickness_m, boundary_path_id: s.boundary_path_id });
     } catch (err) { warnings.push(`Boundary of slab "${s.id}" could not be read: ${err.message}`); }
   }
   const surveyProfiles = Object.fromEntries(Object.entries(profiles).map(([id, p]) => [id, { width: p?.width, height: p?.height_limit_m }]));
