@@ -4,6 +4,8 @@
 **Branch:** main
 **Tests:** 4837 JS (Vitest, 305 test files) + 1639 Python (1615 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
 
+**e2e on the Pi: Chromium's shared memory moved out of `/tmp` (2026-12-29, #364).** The handed-over detail test in `detail-game.spec.js` failed because the browser ran out of shared memory, not because of the game. Playwright starts Chromium with `--disable-dev-shm-usage`, which puts about 130 MB per page load in `/tmp`; on the Pi that is a 2 GB tmpfs, and it was nearly full. Modules then failed with `net::ERR_INSUFFICIENT_RESOURCES`, `game.js` never ran, and the page showed its static HTML, where "Terraced house" is the first option in the menu. `playwright.local.config.js` now drops that flag, so `/dev/shm` is used. Most of `/tmp` was output kept from this project's pytest runs (about 825 MB for each full run, three runs kept), so `ifc-tools/pyproject.toml` now keeps only the folders of failed tests. No test added; the counts are unchanged.
+
 **NMB ground floor column: lining and upstand as the source drawing (2026-12-29, #363).** `detail-nmb-gs-glulam-column-section` drew 66 mm of lining each side of the 300 mm glulam. Page 65 of NMB Details v1.0 (measured from the PDF vectors) shows two 15 mm boards each side, as in `profile-nmb-glulam-column`. The detail now draws these (360 mm overall) down to the bracket foot, passing outside the upstand to the slab. Acoustic strips and floor layers move in to meet them, and the brackets are recessed into the glulam and upstand face. `profile-nmb-upstand-col` and the four column upstand paths are now 300 mm, giving 300 mm square upstands. The detail's column member uses `profile-nmb-glulam-column-gf`, based at 0.030 m. Model column elements still start at 0.030 m; only the placed detail draws boards below that. Tests: `viewer/src/detail/nmbOverlaps279.test.js`.
 
 **NMB example: generator retired (2026-12-29, #362).** `example/nmb-two-storey.oebf` is now the source and is edited directly. `scripts/nmb-example/` is removed: its output differed from the bundle in all 31 details, 6 junctions, one element and the material library, and it did not write `profile-nmb-glulam-column-ew`, so a run would have undone later edits. Nothing found only in its output was worth keeping. The detail coordinates, setting out and key levels that were recorded only in the scripts are in `docs/plans/2026-10-20-nmb-detail-coverage.md`, sections 5 and 6. The scripts stay in git history at `d2fc7c1`. The bundle is unchanged.
@@ -492,7 +494,7 @@ GitHub milestones are the plan: `gh issue list --state open --milestone "<title>
 | Limitation | Notes |
 |---|---|
 | Undo in the 3D editor redraws only for path edits; other steps (and the first edit after opening, which normalises `model.json`) reload the scene | Correct but slower on a large model |
-| Playwright's pinned Chromium is not installed on the Pi; run with `PW_CHROMIUM=<headless_shell> npx playwright test -c playwright.local.config.js` | |
+| Playwright's pinned Chromium is not installed on the Pi; run with `PW_CHROMIUM=<headless_shell> npx playwright test -c playwright.local.config.js` | That config also puts Chromium's shared memory in `/dev/shm`, as `/tmp` on the Pi is a small tmpfs (#364) |
 
 ---
 
