@@ -1492,7 +1492,9 @@ def _export_spaces(ifc, oebf_dir, model_data, storeys, default, body_context, ma
     from the walls of the storey (spaces.py), never read from the bundle: the body is the net boundary extruded from
     the storey's elevation to the next storey (else 2.7 m), with Qto_SpaceBaseQuantities. Name is the space name and
     LongName its properties.number; the other properties go into property sets as an element's do. A space the walls
-    do not enclose, or whose seed is in a wall, is written with no body or quantities, and a warning."""
+    do not enclose, or whose seed is in a wall (or whose boundary is otherwise not derived), is written with no body or
+    quantities, and a warning; its placement is then at the seed and OEBF_Element.SeedAtPlacement is true, so that an
+    import keeps it (#358). A seed that is not two numbers is placed at the origin with no marker."""
     if not model_data.get("spaces"):
         return []
     bw = oebf_spaces.BundleWalls(oebf_dir, model_data)
@@ -1516,7 +1518,14 @@ def _export_spaces(ifc, oebf_dir, model_data, storeys, default, body_context, ma
         if space.get("description"):
             entity.Description = space["description"]
         entity.CompositionType = "ELEMENT"
-        _set_pset(ifc, entity, "OEBF_Element", {"OebfId": space_id})
+        x = y = 0.0
+        marks = {"OebfId": space_id}
+        seed = [space["seed"].get(k) for k in ("x", "y")]
+        if result.get("status") != "ok" and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in seed):
+            x, y = float(seed[0]), float(seed[1])
+            marks["SeedAtPlacement"] = True
+        _set_pset(ifc, entity, "OEBF_Element", marks)
         target = storeys.get(storey_id)
         if target is None:
             print(f"  Warning: space {space_id}: storey {storey_id!r} is not exported; the space is placed in the lowest storey")
@@ -1524,7 +1533,7 @@ def _export_spaces(ifc, oebf_dir, model_data, storeys, default, body_context, ma
         ifcopenshell.api.aggregate.assign_object(ifc, relating_object=target, products=[entity])
         elevation = bw.levels.get(storey_id) or 0.0
         ifcopenshell.api.geometry.edit_object_placement(
-            ifc, product=entity, matrix=[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, float(elevation)]])
+            ifc, product=entity, matrix=[[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, float(elevation)]])
         if result.get("status") == "ok":
             height = oebf_spaces.storey_height(bw.levels, storey_id)
             pts = [ifc.create_entity("IfcCartesianPoint", Coordinates=(float(p["x"]), float(p["y"]))) for p in result["boundary"]]

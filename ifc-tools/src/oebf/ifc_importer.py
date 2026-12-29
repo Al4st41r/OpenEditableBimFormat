@@ -1835,20 +1835,38 @@ def _space_seed(entity):
     return (seed, lambda p: point_in_polygon(p, ring)) if seed else None
 
 
+def _placement_seed(entity):
+    """The seed an OEBF export recorded as the placement of a space it wrote with no body (#358): the placement's
+    world plan position in metres, when OEBF_Element.SeedAtPlacement is true; else None."""
+    if (_psets(entity).get("OEBF_Element") or {}).get("SeedAtPlacement") is not True or entity.ObjectPlacement is None:
+        return None
+    try:
+        m = ifcopenshell.util.placement.get_local_placement(entity.ObjectPlacement)
+        scale = rebuild.unit_scale(entity)
+        x, y = (round(float(m[i][3]) * scale, 6) + 0.0 for i in (0, 1))
+    except Exception:
+        return None
+    return (x, y) if math.isfinite(x) and math.isfinite(y) else None
+
+
 def _import_spaces(model, storeys, out_dir, used, groups, source_file) -> list:
     """Each IfcSpace as a Space (spaces/<id>.json): the room's name and number, the storey that aggregates (or
     contains) it, and a seed point inside its footprint. The boundary is not stored: readers derive it from the walls.
-    A space whose footprint cannot be read is skipped. Returns the space ids written."""
+    A readable footprint always gives the seed; without one, a space an OEBF export marked SeedAtPlacement takes its
+    placement as the seed (#358), and any other is skipped. Returns the space ids written."""
     out = []
     for entity in model.by_type("IfcSpace"):
         found = _space_seed(entity) if entity.Representation else None
-        if found is None:
+        if found is not None:
+            seed, inside = found
+            sx, sy = round(seed[0], 4), round(seed[1], 4)
+            if not inside((sx, sy)):   # rounding to 0.1 mm must not move it out
+                sx, sy = seed
+        elif (at := _placement_seed(entity)) is not None:
+            sx, sy = at
+        else:
             _skip(source_file, entity, "its footprint could not be read, so it has no seed point")
             continue
-        seed, inside = found
-        sx, sy = round(seed[0], 4), round(seed[1], 4)
-        if not inside((sx, sy)):   # rounding to 0.1 mm must not move it out
-            sx, sy = seed
         name, number = _space_names(entity)
         space_id = _fresh(_oebf_id(entity) or f"space-{_slugify(name) or _slugify(entity.GlobalId or str(uuid.uuid4()))}", used)
         storey_id = storeys.storey_of(entity)   # a space in a site or building goes to the default storey (#326)

@@ -93,7 +93,7 @@ describe('browser IFC export of spaces (#302)', () => {
     expect(q.GrossFloorArea).toEqual({ type: 'IFCQUANTITYAREA', value: 45.9 });
     expect(q.NetPerimeter).toEqual({ type: 'IFCQUANTITYLENGTH', value: 26.64 });
     // identity, and the number kept out of the property sets
-    expect(setOn(f, sp.id, 'OEBF_Element').OebfId).toBe('space-living-gf');
+    expect(setOn(f, sp.id, 'OEBF_Element')).toEqual({ OebfId: 'space-living-gf' });   // no SeedAtPlacement
     const props = setOn(f, sp.id, 'OEBF_Properties');
     expect(props.occupancy).toBe('Living');
     expect(props).not.toHaveProperty('number');
@@ -120,17 +120,80 @@ describe('browser IFC export of spaces (#302)', () => {
   it('writes a space the walls do not enclose with no body or quantities, and warns', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const adapter = bundleAdapter((s) => editJson(s, SPACE, (d) => { d.seed = { x: 20, y: 4.25 }; }));
-    const f = step(await exportBundleToIfc(adapter));
+    const text = await exportBundleToIfc(adapter);
+    const f = step(text);
     const [sp] = f.all('IFCSPACE');
     expect(sp.attrs[6]).toBeNull();
+    // the seed is its placement, marked (#358)
+    const place = f.byId.get(f.byId.get(sp.attrs[5].id).attrs[1].id);
+    expect(f.byId.get(place.attrs[0].id).attrs[0]).toEqual([20, 4.25, 0]);
+    expect(setOn(f, sp.id, 'OEBF_Element')).toEqual({ OebfId: 'space-living-gf', SeedAtPlacement: { type: 'enum', value: 'T' } });
+    expect(text).toContain("'SeedAtPlacement',$,IFCBOOLEAN(.T.)");
     expect(setOn(f, sp.id, 'Qto_SpaceBaseQuantities')).toBeNull();
     expect(f.all('IFCRELAGGREGATES').some((r) => r.attrs[5].some((x) => x.id === sp.id))).toBe(true);
     expect(warn.mock.calls.flat().join('\n')).toContain('space space-living-gf is exported with no body or quantities: the walls of its storey do not enclose its seed');
   });
 
+  it('writes a space with a seed that is not finite at the origin, unmarked', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const text = await exportBundleToIfc(bundleAdapter((s) => editJson(s, SPACE, (d) => { d.seed = { x: null, y: 4.25 }; })));
+    const f = step(text);
+    const [sp] = f.all('IFCSPACE');
+    const place = f.byId.get(f.byId.get(sp.attrs[5].id).attrs[1].id);
+    expect(f.byId.get(place.attrs[0].id).attrs[0]).toEqual([0, 0, 0]);
+    expect(setOn(f, sp.id, 'OEBF_Element')).toEqual({ OebfId: 'space-living-gf' });
+    expect(text).not.toContain('NaN');
+  });
+
   it('writes no IfcSpace for a bundle with no spaces', async () => {
     const adapter = bundleAdapter((s) => editJson(s, 'model.json', (m) => { delete m.spaces; }));
     expect(step(await exportBundleToIfc(adapter)).all('IFCSPACE')).toEqual([]);
+  });
+});
+
+describe('browser IFC round trip of a space with no body (#358)', () => {
+  const cases = [
+    ['not enclosed', { x: 20.123456, y: -4.25 }, 'do not enclose its seed'],
+    ['with its seed in a wall', { x: 0, y: 4.25 }, 'its seed lies inside a wall'],
+  ];
+  const exported = async (seed) => exportBundleToIfc(bundleAdapter((s) => editJson(s, SPACE, (d) => {
+    d.seed = seed;
+    d.properties.occupancy = 'Living';
+  })));
+  const reimported = async (text) => {
+    const target = memoryAdapter();
+    const res = await importIfcText(text, target, { sourceFile: 'rt.ifc' });
+    return { res, space: target.store.has(SPACE) ? JSON.parse(target.store.get(SPACE)) : null };
+  };
+
+  it.each(cases)('keeps a space %s', async (_, seed, reason) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const text = await exported(seed);
+    expect(warn.mock.calls.flat().join('\n')).toContain(reason);
+    const { res, space } = await reimported(text);
+    expect(res.spaceIds).toEqual(['space-living-gf']);
+    expect(space).toMatchObject({ id: 'space-living-gf', name: 'Living Room', storey_id: 'storey-gf', seed });
+    expect(space.properties).toEqual({ number: 'G01', occupancy: 'Living' });
+  });
+
+  it('skips a bodyless space without the marker', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const text = (await exported(cases[0][1])).replace("'SeedAtPlacement'", "'SomethingElse'");
+    const { res } = await reimported(text);
+    expect(res.spaceIds).toEqual([]);
+    expect(res.warnings.join('\n')).toContain('its footprint could not be read, so it has no seed point');
+  });
+
+  it('reads the placement of a file in millimetres as metres', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const text = await exported({ x: 20, y: 4.25 });
+    const f = step(text);
+    const place = f.byId.get(f.byId.get(f.all('IFCSPACE')[0].attrs[5].id).attrs[1].id);
+    const point = new RegExp(`#${place.attrs[0].id}\\s*=\\s*IFCCARTESIANPOINT\\([^;]*;`);
+    const mm = text.replace(point, `#${place.attrs[0].id}=IFCCARTESIANPOINT((20000.,4250.,0.));`)
+      .replace('.LENGTHUNIT.,$,.METRE.', '.LENGTHUNIT.,.MILLI.,.METRE.');
+    const { space } = await reimported(mm);
+    expect(space.seed).toEqual({ x: 20, y: 4.25 });
   });
 });
 

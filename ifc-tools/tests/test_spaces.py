@@ -182,6 +182,8 @@ def test_seed_inside_a_ring_with_no_area_is_none():
 
 import ifcopenshell
 import ifcopenshell.util.element as E
+import ifcopenshell.util.placement
+import ifcopenshell.util.unit
 
 from oebf.ifc_exporter import export_ifc
 from oebf.ifc_importer import import_ifc
@@ -236,6 +238,72 @@ def test_export_space_that_is_not_enclosed_has_no_body(bundle, tmp_path, capsys)
     assert "Qto_SpaceBaseQuantities" not in E.get_psets(space)
     assert E.get_aggregate(space).is_a("IfcBuildingStorey")
     assert "Warning: space space-living-gf is exported with no body or quantities" in capsys.readouterr().out
+
+
+def test_export_space_with_a_boundary_has_no_seed_marker(bundle, tmp_path):
+    (space,) = _export(bundle, tmp_path).by_type("IfcSpace")
+    assert "SeedAtPlacement" not in E.get_psets(space)["OEBF_Element"]
+    assert tuple(space.ObjectPlacement.RelativePlacement.Location.Coordinates)[:2] == (0.0, 0.0)
+
+
+def test_export_space_with_a_seed_that_is_not_a_number_is_not_marked(bundle, tmp_path):
+    _edit_space(bundle, lambda s: s.update(seed={"x": "east", "y": 4.25}))
+    (space,) = _export(bundle, tmp_path).by_type("IfcSpace")
+    assert space.Representation is None
+    assert "SeedAtPlacement" not in E.get_psets(space)["OEBF_Element"]
+
+
+# seeds no boundary is derived from: outside the walls, and on the centreline of one
+_BODYLESS_SEEDS = {"not-enclosed": {"x": 20.0, "y": 4.25}, "seed-in-wall": {"x": 0.0, "y": 4.25}}
+
+
+@pytest.mark.parametrize("status", sorted(_BODYLESS_SEEDS))
+def test_round_trip_keeps_a_space_with_no_boundary(bundle, tmp_path, status):
+    seed = _BODYLESS_SEEDS[status]
+    _edit_space(bundle, lambda s: (s.update(seed=seed), s["properties"].update(occupancy="Living")))
+    assert derive_bundle_spaces(bundle)["space-living-gf"]["status"] == status
+    first = json.loads((bundle / SPACE).read_text())
+    f = _export(bundle, tmp_path)
+    (space,) = f.by_type("IfcSpace")
+    assert space.Representation is None
+    assert E.get_psets(space)["OEBF_Element"]["SeedAtPlacement"] is True
+    pset = next(r.RelatingPropertyDefinition for r in space.IsDefinedBy
+                if r.RelatingPropertyDefinition.Name == "OEBF_Element")
+    marker = next(p for p in pset.HasProperties if p.Name == "SeedAtPlacement")
+    assert marker.NominalValue.is_a("IfcBoolean")
+    out = tmp_path / "rt.oebf"
+    import_ifc(tmp_path / "out.ifc", out)
+    assert json.loads((out / "model.json").read_text())["spaces"] == ["space-living-gf"]
+    again = json.loads((out / SPACE).read_text())
+    for key in ("id", "name", "storey_id", "seed"):
+        assert again[key] == first[key]
+    assert again["properties"] == first["properties"]
+    assert [p for p in validate_bundle(out) if p.severity == "error"] == []
+
+
+def test_import_skips_a_bodyless_space_without_the_marker(bundle, tmp_path):
+    _edit_space(bundle, lambda s: s.update(seed=_BODYLESS_SEEDS["not-enclosed"]))
+    f = _export(bundle, tmp_path)
+    (space,) = f.by_type("IfcSpace")
+    pset = f.by_id(E.get_psets(space)["OEBF_Element"]["id"])
+    pset.HasProperties = [p for p in pset.HasProperties if p.Name != "SeedAtPlacement"]
+    f.write(str(tmp_path / "old.ifc"))
+    out = tmp_path / "old.oebf"
+    report = import_ifc(tmp_path / "old.ifc", out).to_dict()
+    assert not json.loads((out / "model.json").read_text()).get("spaces")
+    entry = next(p for p in report["products"] if p["ifc_class"] == "IfcSpace")
+    assert entry["outcome"] == "skipped"
+
+
+def test_import_reads_the_placement_seed_in_metres_from_a_millimetre_file(bundle, tmp_path):
+    _edit_space(bundle, lambda s: s.update(seed=_BODYLESS_SEEDS["not-enclosed"]))
+    mm = ifcopenshell.util.unit.convert_file_length_units(_export(bundle, tmp_path), "MILLIMETER")
+    (space,) = mm.by_type("IfcSpace")
+    assert ifcopenshell.util.placement.get_local_placement(space.ObjectPlacement)[0][3] == pytest.approx(20000.0)
+    mm.write(str(tmp_path / "mm.ifc"))
+    out = tmp_path / "mm.oebf"
+    import_ifc(tmp_path / "mm.ifc", out)
+    assert json.loads((out / SPACE).read_text())["seed"] == _BODYLESS_SEEDS["not-enclosed"]
 
 
 def test_export_without_spaces_writes_none(bundle, tmp_path):

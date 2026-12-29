@@ -1080,8 +1080,9 @@ export function spaceNames(e, oebfId) {
  * Each IfcSpace as a Space (#302, as ifc_importer._import_spaces): spaces/<id>.json with the room's name and number,
  * the storey that aggregates (or contains) it, and a seed point inside its footprint (seedInside.js). The boundary is
  * not stored: readers derive it from the walls. The id is the recorded OEBF id, else `space-<name>`, made unique in
- * this import and against the bundle's spaces. A space whose footprint cannot be read is skipped with a warning. A
- * space whose nearest node is not a storey goes to the default storey (#326; `storeyIdOf`). Returns the space ids written.
+ * this import and against the bundle's spaces. A space whose footprint cannot be read takes its seed from the world XY
+ * of its placement when an OEBF export marked it so (OEBF_Element.SeedAtPlacement true, #358), else is skipped with a
+ * warning. A space whose nearest node is not a storey goes to the default storey (#326; `storeyIdOf`). Returns the space ids written.
  */
 async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, report, keptOf, dropDuplicate }) {
   const skip = (e, label, reason) => (report ? report.skipped(e, reason) : warnings.push(`skipped ${label}: ${reason}`));
@@ -1095,13 +1096,18 @@ async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, use
     const [name, number] = spaceNames(e, oebfId);
     const label = `IfcSpace ${typeof e.attrs[2] === 'string' && e.attrs[2] ? e.attrs[2] : `#${e.id}`}`;
     let found = null;
-    try { found = e.attrs[6] ? spaceSeed(reader, e) : null; } catch { /* skipped below */ }
-    if (!found) {
+    try { found = e.attrs[6] ? spaceSeed(reader, e) : null; } catch { /* no footprint */ }
+    let sx, sy;
+    if (found) {
+      [sx, sy] = [_r4(found.seed[0]), _r4(found.seed[1])];
+      if (!found.inside([sx, sy])) [sx, sy] = found.seed;   // rounding to 0.1 mm must not move it out
+    } else if (sets?.OEBF_Element?.SeedAtPlacement === true && reader.get(e.attrs[5])?.type === 'IFCLOCALPLACEMENT') {
+      const m = placementMatrix(reader, e.attrs[5]);
+      [sx, sy] = [_r6(m[0][3]), _r6(m[1][3])];
+    } else {
       skip(e, label, 'its footprint could not be read, so it has no seed point');
       continue;
     }
-    let [sx, sy] = [_r4(found.seed[0]), _r4(found.seed[1])];
-    if (!found.inside([sx, sy])) [sx, sy] = found.seed;   // rounding to 0.1 mm must not move it out
     const storeyId = storeyIdOf(e);
     const base = oebfId ?? `space-${_slugify(name) || _slugify(typeof e.attrs[0] === 'string' ? e.attrs[0] : _makeId())}`;
     let id = base;

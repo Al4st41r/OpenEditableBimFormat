@@ -433,6 +433,8 @@ missing wall or move the seed. The editor draws each space's outline and name on
 the viewer shows them too (Show spaces turns them off), the Quantities panel lists a room
 schedule, and both IFC exporters write an `IfcSpace` from the derived boundary (read back as a
 Space with a seed point inside its footprint, also when the room is a BRep of any shape).
+A space the walls do not enclose is written with no body: its placement holds the seed point, so it
+is read back too.
 
 ---
 

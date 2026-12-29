@@ -177,13 +177,8 @@ describe.each(SHARED.cases)('$file', (c) => {
     const { adapter, res } = await imported(text, c.file);
     const first = groupsByGlobalId(adapter);
     const { adapter: again, res: res2 } = await imported(await exportBundleToIfc(adapter), 'again.ifc');
-    // The zone's two spaces stand in no walls, so they are exported with no body and the re-import skips them (#302),
-    // as in ifc-tools/tests/test_ifc_groups.py; every other member comes back, in order
-    const reimported = new Set([...byIdOf(again).values()].map(d => d.provenance?.global_id).filter(Boolean));
-    const lost = new Set(Object.values(first).flatMap(g => g.children).filter(ch => !reimported.has(ch)));
-    expect([...lost].sort()).toEqual(['1aHall0000000000000000', '1aLiving00000000000000']);
-    const kept = Object.fromEntries(Object.entries(first).map(([gid, g]) => [gid, { ...g, children: g.children.filter(ch => reimported.has(ch)) }]));
-    expect(groupsByGlobalId(again)).toEqual(kept);
+    // the zone's two spaces stand in no walls: exported with no body, their seeds come back from the placement (#358)
+    expect(groupsByGlobalId(again)).toEqual(first);
     expect(res2.groupIds).toEqual(res.groupIds);
     expect(Object.keys(first)).toHaveLength(3);
   });
@@ -243,5 +238,15 @@ describe('the buildingSMART Building files', () => {
     if (cls === 'IfcZone') for (const ch of groups[0].children) expect(byId.get(ch).type).toBe('Space');
     expect(res.groupIds).toContain(groups[0].id);
     expect(res.report.groups.find(g => g.id === groups[0].id)).toMatchObject({ outcome: 'imported', as: 'group', note: `${n} of ${n} members kept` });
+  });
+
+  it.each(cases.filter(([file]) => file.includes('Architecture')))('%s keeps both zone members through export and re-import', async (file) => {
+    if (!existsSync(`${BSI}${file}`)) return;
+    const { adapter } = await imported(readFileSync(`${BSI}${file}`, 'utf8'), file);
+    const zones = (a) => Object.fromEntries(Object.entries(groupsByGlobalId(a)).filter(([, g]) => g.ifc_type === 'IfcZone'));
+    const first = zones(adapter);
+    const { adapter: again } = await imported(await exportBundleToIfc(adapter), 'again.ifc');
+    expect(Object.values(first).map(g => g.children.length)).toEqual([2]);
+    expect(zones(again)).toEqual(first);
   });
 });

@@ -588,7 +588,9 @@ const round6 = v => Math.round(v * 1e6) / 1e6;
  * (the next storey's elevation, else 2.7 m), with Qto_SpaceBaseQuantities (NetFloorArea, NetPerimeter, and
  * GrossFloorArea when there is a gross boundary). Name is the space name and LongName its properties.number; the other
  * properties go into property sets as an element's do, after its OEBF_Element identity set. A space the walls do not
- * enclose, or whose seed is in a wall, is written with no body or quantities, and a warning. Returns the IFC ids.
+ * enclose, or whose seed is in a wall (or whose boundary was not derived), is written with no body or quantities, and a
+ * warning; it is placed at (seed.x, seed.y, elevation) with OEBF_Element.SeedAtPlacement true, so that an import can
+ * recover the seed (#358). A seed that is not two finite numbers is left at the origin, unmarked. Returns the IFC ids.
  */
 async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping, exported }) {
   if (!Array.isArray(model.spaces) || !model.spaces.length) return [];
@@ -614,12 +616,15 @@ async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctx
       console.warn(`IFC export: space ${spaceId}: storey "${space.storey_id}" is not exported; the space is placed in the lowest storey`);
       storey = defaultStorey;
     }
+    const { x, y } = space.seed;
+    const seed = d.status !== 'ok' && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
     const id = gen.space(space, {
       name: space.name || spaceId,
       longName: number === undefined || number === null ? null : String(number),
       elevation: d.elevation_m ?? 0,
       boundary: d.status === 'ok' ? d.boundary : null,
       height: d.height_m,
+      seed,
       ctxId,
     });
     gen.aggregate(storey, [id]);
@@ -630,7 +635,7 @@ async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctx
     } else {
       console.warn(`IFC export: space ${spaceId} is exported with no body or quantities: ${SPACE_PROBLEM[d.status] ?? d.status}`);
     }
-    gen.entityPsets(id, 'IfcSpace', spaceId, gen.ifcAttributes(id, props), mapping);
+    gen.entityPsets(id, 'IfcSpace', spaceId, gen.ifcAttributes(id, props), mapping, seed ? { SeedAtPlacement: true } : {});
     gen.classify(id, space.classifications);
     exported?.set(spaceId, id);   // for the zones that list it (#325)
     out.push(id);
@@ -1854,12 +1859,13 @@ class IfcGen {
   }
 
   /**
-   * An IFCSPACE (#302) for bundle space `doc`, placed at (0, 0, elevation), its GlobalId from the space's provenance
-   * (#295). With a `boundary` ([{x, y}], the net boundary, anticlockwise) its body is that outline extruded up by
-   * `height`; without, it has no representation. CompositionType ELEMENT, as IfcOpenShell writes it.
+   * An IFCSPACE (#302) for bundle space `doc`, its GlobalId from the space's provenance (#295), placed at
+   * (0, 0, elevation), or at (seed.x, seed.y, elevation) when `seed` is given (a space with no body, #358). With a
+   * `boundary` ([{x, y}], the net boundary, anticlockwise) its body is that outline extruded up by `height`; without,
+   * it has no representation. CompositionType ELEMENT, as IfcOpenShell writes it.
    */
-  space(doc, { name, longName = null, elevation = 0, boundary = null, height = 0, ctxId }) {
-    const lp = this.localPlace(this.axis2place3d(this.pt3(0, 0, elevation)));
+  space(doc, { name, longName = null, elevation = 0, boundary = null, height = 0, seed = null, ctxId }) {
+    const lp = this.localPlace(this.axis2place3d(this.pt3(seed?.x ?? 0, seed?.y ?? 0, elevation)));
     let shape = null;
     if (boundary?.length >= 3) {
       const ids = boundary.map(p => this.pt2(p.x, p.y));
@@ -2017,7 +2023,7 @@ class IfcGen {
 
   /**
    * The OEBF_Element identity set, then the entity's properties as ifcPsets.propertySets places them (#248).
-   * `identity` adds to OEBF_Element (the Instance of an arrayed object).
+   * `identity` adds to OEBF_Element (the Instance of an arrayed object, the SeedAtPlacement of a space).
    */
   entityPsets(productId, ifcClass, oebfId, properties, mapping, identity = {}) {
     this.propertySet(productId, 'OEBF_Element', { OebfId: oebfId, ...identity });

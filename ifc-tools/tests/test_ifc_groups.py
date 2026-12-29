@@ -140,16 +140,31 @@ def test_round_trip_keeps_groups_and_members(case, exporter, imported, tmp_path)
     import_ifc(ifc_path, again)
     first, second = _groups(bundle), _groups(again)
     assert set(second) == set(first)
-    reimported = {_gid(doc) for _, doc in _docs(again).values()}
     for gid in first:
         assert second[gid]["doc"]["ifc_type"] == first[gid]["doc"]["ifc_type"]
         assert second[gid]["doc"]["id"] == first[gid]["doc"]["id"]
         assert second[gid]["doc"].get("ifc_predefined_type") == first[gid]["doc"].get("ifc_predefined_type")
-        # The two spaces of the zone stand in no walls, so they are exported with no body and the re-import skips
-        # them (#302); every other member comes back, in order.
-        assert second[gid]["children"] == [c for c in first[gid]["children"] if c in reimported]
-    lost = {c for g in first.values() for c in g["children"]} - reimported
-    assert lost == {"1aLiving00000000000000", "1aHall0000000000000000"}
+        # every member comes back, in order, the two spaces of the zone that stand in no walls included (#358)
+        assert second[gid]["children"] == first[gid]["children"]
+    assert _errors(again) == []
+
+
+@pytest.mark.parametrize("schema", SCHEMAS)
+def test_round_trip_keeps_both_zone_members_of_the_buildingsmart_house(schema, tmp_path):
+    """The spaces stand in no walls that enclose them; they keep their seed through the export (#358)."""
+    bundle, ifc_path, again = tmp_path / "first.oebf", tmp_path / "round.ifc", tmp_path / "again.oebf"
+    import_ifc(BSDL / f"{schema}-Building-Architecture.ifc", bundle)
+    # the export is IFC4, which has no IfcEarthworksFill (the ifc4x3 house's sand bedding): leave that object out
+    model = json.loads((bundle / "model.json").read_text())
+    model["objects"] = [o for o in model.get("objects", [])
+                        if json.loads((bundle / "objects" / f"{o}.json").read_text()).get("ifc_type") != "IfcEarthworksFill"]
+    (bundle / "model.json").write_text(json.dumps(model))
+    export_ifc(bundle, ifc_path)
+    import_ifc(ifc_path, again)
+    first, second = _groups(bundle), _groups(again)
+    zone = "2Cv3e8z_D5hxYOcR$bfTHG"
+    assert len(first[zone]["children"]) == 2
+    assert second[zone]["children"] == first[zone]["children"]
     assert _errors(again) == []
 
 
