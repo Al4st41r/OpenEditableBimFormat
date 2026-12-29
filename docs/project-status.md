@@ -2,7 +2,17 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4733 JS (Vitest, 299 test files) + 1568 Python (1544 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 126 Playwright e2e (run in CI)
+**Tests:** 4745 JS (Vitest, 300 test files) + 1580 Python (1556 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 126 Playwright e2e (run in CI)
+
+**IFC: properties of openings (2026-12-29, #355).** Follow-up to #323. Rules: `docs/plans/2026-12-29-ifc-opening-properties.md`. An `Opening` now has an optional `properties` object, in the schema and in both importers and both exporters.
+
+| Part | Change |
+|---|---|
+| Import | Wall and slab openings keep the property sets, source quantities and `ifc_` attributes of their `IfcOpeningElement`. `properties` is left out when the IFC gives none, and for an opening cut by a boolean |
+| Export | Attributes, mapped sets and quantities go back to where they came from, the rest to `OEBF_Properties`. `ifc_type_name` goes there too, since IFC4 has no type class for an opening |
+| Restored slab openings | Python keeps the record's properties, keyed for the bundle's mapping, with the IFC attributes over them. The browser rebuilds them from the IFC |
+
+Shared fixtures: `fixtures/ifc/opening-properties-ifc4.ifc` and `opening-properties-ifc2x3.ifc`, in `fixtures/ifc/attributes.json`. Follow-ups: #383 (show an opening's properties in the editor), #384 (a slab extruded from a rectangle profile is imported as an element).
 
 **IFC import: classifications on materials, the project and each site or building; the system's edition and URI (2026-12-29, #354).** Follow-up to #322. Rules: `docs/plans/2026-12-29-ifc-classifications-354.md`. Both importers and both exporters follow them, checked against `fixtures/ifc/classifications.json`.
 

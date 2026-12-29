@@ -239,7 +239,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // As ifc_openings.export_openings_and_objects: a slab opening (#258) is its boundary path extruded through the slab,
   // recorded in OEBF_Bundle so an OEBF import restores the outline as written; a wall opening is a box as wide and
   // high as the opening and as thick as its wall, centred on the wall, read back from its box. Neither is contained
-  // in a storey: an opening belongs to the element it voids.
+  // in a storey: an opening belongs to the element it voids. Its properties are written as an element's are (#355).
   const openingIds = new Map();   // OEBF opening id -> IFC opening id, for the objects that fill them
   for (const openingId of (model.openings ?? [])) {
     const op = await readOptional(adapter, `openings/${openingId}.json`);
@@ -281,7 +281,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
         [c[3], c[4]], across, symbolParts({ parameters: { width_m: op.width_m, depth_m: thickness, height_m: op.height_m } }), ctxId, null, op);
       gen.voids(hostId, id);
     }
-    gen.propertySet(id, 'OEBF_Element', { OebfId: openingId });
+    gen.entityPsets(id, 'IfcOpeningElement', openingId, gen.ifcAttributes(id, op.properties) ?? {}, mapping);
     archicad(id, 'IfcOpeningElement', op.properties, op);
     openingIds.set(openingId, id);
     exported.set(openingId, id);

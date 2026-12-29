@@ -1244,6 +1244,11 @@ attributes, and give the products that share an `ifc_type_name` one type object 
 The properties of an IFC type object's property sets are on each of its products, where a
 product's own value wins.
 
+An `Opening` read from an `IfcOpeningElement` keeps that element's property sets, source
+quantities and attributes in `properties`, keyed as an element's are, and the exporters write
+them back. It has no `properties` when the IFC gives none. An opening cut by a boolean has no IFC
+product to read them from.
+
 ### Assemblies (optional)
 
 An IFC product made of other products, with no body of its own (an `IfcElementAssembly`, or an

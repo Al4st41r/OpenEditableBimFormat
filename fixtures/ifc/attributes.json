@@ -1,5 +1,5 @@
 {
-  "description": "Expected IFC attributes and type property sets for imported products, shared by the Python importer (ifc-tools/tests/test_ifc_attributes.py) and the browser importer (viewer/src/ifc/ifcAttributes.test.js). `entities` is keyed by the IFC GlobalId of the product (provenance.global_id); `properties` is the entity's properties with imported_from_ifc left out, compared exactly; `mapping` is the ifc/mapping.json property_sets entries for those keys, compared exactly. Paths are relative to the repository root. Rules: docs/plans/2026-12-19-ifc-attributes.md.",
+  "description": "Expected IFC attributes and type property sets for imported products, shared by the Python importer (ifc-tools/tests/test_ifc_attributes.py) and the browser importer (viewer/src/ifc/ifcAttributes.test.js). `entities` is keyed by the IFC GlobalId of the product (provenance.global_id); `properties` is the entity's properties with imported_from_ifc left out, compared exactly; `mapping` is the ifc/mapping.json property_sets entries for those keys, compared exactly. Paths are relative to the repository root. Rules: docs/plans/2026-12-19-ifc-attributes.md, and docs/plans/2026-12-29-ifc-opening-properties.md for openings (#355).",
   "cases": [
     {
       "file": "fixtures/ifc/attributes-ifc4.ifc",
@@ -55,6 +55,88 @@
         "combustible": {"pset": "Pset_SlabCommon", "name": "Combustible"},
         "surface_spread_of_flame": {"pset": "Pset_SlabCommon", "name": "SurfaceSpreadOfFlame"},
         "load_bearing": {"pset": "Pset_SlabCommon", "name": "LoadBearing"}
+      }
+    },
+    {
+      "file": "fixtures/ifc/opening-properties-ifc4.ifc",
+      "note": "IFC4 (#355): the wall and slab of attributes-ifc4.ifc (the slab drawn as an outline, so both importers read a Slab), each with an IfcOpeningElement. Wall opening: Description, ObjectType, Tag, Pset_OpeningElementCommon, a custom set and a source quantity. Slab opening: ObjectType and Pset_OpeningElementCommon.",
+      "entities": {
+        "18a5wkkgD1HvggCfKqoAmV": {
+          "properties": {
+            "fire_rating": "REI90", "acoustic_rating": "Rw 45", "is_external": true, "width": 0.3,
+            "ifc_description": "A solid outer wall, forming the right front side of the house.",
+            "ifc_object_type": "solidwall", "ifc_tag": "W-01", "ifc_type_name": "Cavity wall type"
+          }
+        },
+        "1lB_B5N1Z0_8ijDudgE47B": {
+          "properties": {
+            "combustible": false, "surface_spread_of_flame": "Class 1", "load_bearing": true,
+            "ifc_tag": "S-01", "ifc_type_name": "house - groundfloor"
+          }
+        },
+        "2Op3n1ngWa110000000355": {
+          "properties": {
+            "purpose": "Window", "fire_exit": false, "lintel_mark": "L-07", "acme_opening_quantities_reveal_area_m2": 1.32,
+            "ifc_description": "Structural opening for W1", "ifc_object_type": "structural opening", "ifc_tag": "O-01"
+          }
+        },
+        "2Op3n1ngS1ab0000000355": {
+          "properties": {"purpose": "Services", "ifc_object_type": "service riser"}
+        }
+      },
+      "mapping": {
+        "fire_rating": {"pset": "Pset_WallCommon", "name": "FireRating"},
+        "acoustic_rating": {"pset": "Pset_WallCommon", "name": "AcousticRating"},
+        "is_external": {"pset": "Pset_WallCommon", "name": "IsExternal"},
+        "width": {"pset": "Acme_Sizes", "name": "Width"},
+        "combustible": {"pset": "Pset_SlabCommon", "name": "Combustible"},
+        "surface_spread_of_flame": {"pset": "Pset_SlabCommon", "name": "SurfaceSpreadOfFlame"},
+        "load_bearing": {"pset": "Pset_SlabCommon", "name": "LoadBearing"},
+        "purpose": {"pset": "Pset_OpeningElementCommon", "name": "Purpose"},
+        "fire_exit": {"pset": "Pset_OpeningElementCommon", "name": "FireExit"},
+        "lintel_mark": {"pset": "Acme_Opening", "name": "LintelMark"},
+        "acme_opening_quantities_reveal_area_m2": {"pset": "Acme_OpeningQuantities", "name": "RevealArea", "quantity": "area", "unit": "m2"}
+      }
+    },
+    {
+      "file": "fixtures/ifc/opening-properties-ifc2x3.ifc",
+      "note": "IFC2X3 (#355): the wall and slab of attributes-ifc2x3.ifc (the slab drawn as an outline, so both importers read a Slab), each with an IfcOpeningElement. Wall opening: Description, ObjectType, Tag, Pset_OpeningElementCommon, a custom set and a source quantity. Slab opening: ObjectType and Pset_OpeningElementCommon.",
+      "entities": {
+        "18a5wkkgD1HvggCfKqoAmV": {
+          "properties": {
+            "fire_rating": "REI90", "acoustic_rating": "Rw 45", "is_external": true, "width": 0.3,
+            "ifc_description": "A solid outer wall, forming the right front side of the house.",
+            "ifc_object_type": "solidwall", "ifc_tag": "W-01", "ifc_type_name": "Cavity wall type"
+          }
+        },
+        "1lB_B5N1Z0_8ijDudgE47B": {
+          "properties": {
+            "combustible": false, "surface_spread_of_flame": "Class 1", "load_bearing": true,
+            "ifc_tag": "S-01", "ifc_type_name": "house - groundfloor"
+          }
+        },
+        "2Op3n1ngWa110000000355": {
+          "properties": {
+            "purpose": "Window", "fire_exit": false, "lintel_mark": "L-07", "acme_opening_quantities_reveal_area_m2": 1.32,
+            "ifc_description": "Structural opening for W1", "ifc_object_type": "structural opening", "ifc_tag": "O-01"
+          }
+        },
+        "2Op3n1ngS1ab0000000355": {
+          "properties": {"purpose": "Services", "ifc_object_type": "service riser"}
+        }
+      },
+      "mapping": {
+        "fire_rating": {"pset": "Pset_WallCommon", "name": "FireRating"},
+        "acoustic_rating": {"pset": "Pset_WallCommon", "name": "AcousticRating"},
+        "is_external": {"pset": "Pset_WallCommon", "name": "IsExternal"},
+        "width": {"pset": "Acme_Sizes", "name": "Width"},
+        "combustible": {"pset": "Pset_SlabCommon", "name": "Combustible"},
+        "surface_spread_of_flame": {"pset": "Pset_SlabCommon", "name": "SurfaceSpreadOfFlame"},
+        "load_bearing": {"pset": "Pset_SlabCommon", "name": "LoadBearing"},
+        "purpose": {"pset": "Pset_OpeningElementCommon", "name": "Purpose"},
+        "fire_exit": {"pset": "Pset_OpeningElementCommon", "name": "FireExit"},
+        "lintel_mark": {"pset": "Acme_Opening", "name": "LintelMark"},
+        "acme_opening_quantities_reveal_area_m2": {"pset": "Acme_OpeningQuantities", "name": "RevealArea", "quantity": "area", "unit": "m2"}
       }
     }
   ]

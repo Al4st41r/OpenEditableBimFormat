@@ -194,12 +194,12 @@ def product_guid(doc, used: set, take: bool = True) -> str:
 SLAB_CUT_MARGIN = 0.01   # m
 
 
-def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, body_context, used: set):
+def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, body_context, used: set, mapping=None):
     """A slab opening (#258): an IfcOpeningElement (OPENING) voiding the host slab's product (IfcSlab, IfcRoof or an
     IfcCovering MEMBRANE), its body the boundary path extruded straight down through the slab's depth (from
-    the highest ridge of a roof slab), plus SLAB_CUT_MARGIN above and below. Returns the entity, or None (with a
-    warning) when it cannot be written."""
-    from .ifc_exporter import _curve, _plan_pieces   # ifc_exporter imports this module
+    the highest ridge of a roof slab), plus SLAB_CUT_MARGIN above and below. Its properties are written as an
+    element's are (#355). Returns the entity, or None (with a warning) when it cannot be written."""
+    from .ifc_exporter import _assign_property_set, _curve, _plan_pieces   # ifc_exporter imports this module
     slab = _read(oebf_dir / "slabs" / f"{op.get('host_element_id')}.json")
     path = _read(oebf_dir / "paths" / f"{op['boundary_path_id']}.json")
     pieces = _plan_pieces(path) if path else []
@@ -229,6 +229,7 @@ def _export_slab_opening(ifc, oebf_dir: Path, opening_id: str, op: dict, host, b
                             RepresentationType="SweptSolid", Items=[solid])
     entity.Representation = ifc.create_entity("IfcProductDefinitionShape", Representations=[rep])
     _set_pset(ifc, entity, "OEBF_Element", {"OebfId": opening_id})
+    _assign_property_set(ifc, entity, op.get("properties") or {}, mapping)
     ifcopenshell.api.feature.add_feature(ifc, feature=entity, element=host)
     return entity
 
@@ -246,7 +247,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
         op = _read(oebf_dir / "openings" / f"{opening_id}.json")
         host = exported.get(op.get("host_element_id")) if op else None
         if op and "boundary_path_id" in op:
-            entity = _export_slab_opening(ifc, oebf_dir, opening_id, op, host, body_context, used)
+            entity = _export_slab_opening(ifc, oebf_dir, opening_id, op, host, body_context, used, mapping)
             if entity is not None:
                 openings[opening_id] = entity
                 exported[opening_id] = entity
@@ -265,6 +266,7 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
         _box(ifc, entity, body_context, (centre[0], centre[1], centre[2] + op.get("sill_height_m", 0.0)),
              (centre[3], centre[4]), op["width_m"], thickness, op["height_m"], across)
         _set_pset(ifc, entity, "OEBF_Element", {"OebfId": opening_id})
+        _assign_property_set(ifc, entity, op.get("properties") or {}, mapping)
         ifcopenshell.api.feature.add_feature(ifc, feature=entity, element=host)
         openings[opening_id] = entity
         exported[opening_id] = entity

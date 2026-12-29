@@ -169,7 +169,8 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
     junctions = _restore_junctions(imported, out_dir)
     openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file,
                                          bundle, slab_cuts, used_ids=set(free_objects), free_hosts=free_hosts,
-                                         mesh_ids=mesh_objects, storeys=storeys)
+                                         mesh_ids=mesh_objects, storeys=storeys,
+                                         file_mapping=file_mapping)
     objects = free_objects + objects
 
     part_ids = {entity.id(): eid for eid, entity in imported.items()}
@@ -1911,7 +1912,8 @@ def _fresh(oebf_id, used):
     return chosen
 
 
-def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=None, provenance=None, classifications=None):
+def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=None, provenance=None, classifications=None,
+                   properties=None):
     doc = {
         "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json", "id": opening_id, "type": "Opening",
         "description": name or "Opening",
@@ -1923,6 +1925,8 @@ def _write_opening(out_dir, opening_id, name, wall_id, wall, placed, ifc_type=No
         doc["ifc_type"] = ifc_type
     if classifications:
         doc["classifications"] = classifications
+    if properties:
+        doc["properties"] = properties
     if provenance:
         doc["provenance"] = provenance
     (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
@@ -2001,7 +2005,8 @@ def _opening_ring(opening):
     return _clean_ring(shapes._hull([(round(float(p[0]), 6), round(float(p[1]), 6)) for p in points]))
 
 
-def _write_slab_opening(out_dir, opening_id, name, slab_id, ring, ifc_type=None, provenance=None, classifications=None):
+def _write_slab_opening(out_dir, opening_id, name, slab_id, ring, ifc_type=None, provenance=None, classifications=None,
+                        properties=None):
     """A slab opening and its closed boundary path (`ring` in world plan metres, anticlockwise)."""
     if _ring_area(ring) < 0:
         ring = ring[::-1]
@@ -2021,15 +2026,19 @@ def _write_slab_opening(out_dir, opening_id, name, slab_id, ring, ifc_type=None,
         doc["ifc_type"] = ifc_type
     if classifications:
         doc["classifications"] = classifications
+    if properties:
+        doc["properties"] = properties
     if provenance:
         doc["provenance"] = provenance
     (out_dir / "paths" / f"{path_id}.json").write_text(json.dumps(path, indent=2))
     (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
 
 
-def _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance=None, classifications=None) -> bool:
+def _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance=None, classifications=None,
+                          opening=None, rebuilt=None, file_mapping=None) -> bool:
     """Write the slab opening (and its boundary path) an OEBF export recorded in OEBF_Bundle, when it is there for
-    this slab. False when it is not, so the opening is read from its shape instead."""
+    this slab. False when it is not, so the opening is read from its shape instead. The record's properties take the
+    keys this bundle's mapping uses, and the IFC attributes of `opening` replace theirs (#355), as _restore_entity."""
     doc = ((bundle or {}).get("Openings") or {}).get(opening_id)
     if not isinstance(doc, dict) or doc.get("id") != opening_id or doc.get("host_element_id") != slab_id:
         return False
@@ -2039,12 +2048,19 @@ def _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance=None,
     if provenance:
         doc = {**doc, "provenance": provenance}
     doc = _replace_classifications(doc, classifications)
+    props = doc.get("properties")
+    if rebuilt is not None and isinstance(props, dict):
+        props = rebuilt.restored_properties(opening, props, file_mapping)
+    attributes = ifc_attributes.attributes(opening) if opening is not None else {}
+    if attributes:
+        props = {**(props or {}), **attributes}
+    doc = {k: v for k, v in doc.items() if k != "properties"} | ({"properties": props} if props else {})
     (out_dir / "paths" / f"{path['id']}.json").write_text(json.dumps(path, indent=2))
     (out_dir / "openings" / f"{opening_id}.json").write_text(json.dumps(doc, indent=2))
     return True
 
 
-def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file):
+def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file, rebuilt=None, file_mapping=None):
     """An IfcRelVoidsElement whose host was imported as a Slab: the opening id, or None (with a warning)."""
     opening = rel.RelatedOpeningElement
     opening_id = _unused_id(_oebf_id(opening), f"opening-{_slugify(opening.GlobalId or str(uuid.uuid4()))}", used_ids, opening)
@@ -2053,7 +2069,7 @@ def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file):
     for filler in fillers:
         _skip(source_file, filler, "it fills an opening in a slab; doors and windows in slabs are not imported yet", f"slab {slab_id}")
     if _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance,
-                              _cls(opening).get("classifications")):
+                              _cls(opening).get("classifications"), opening, rebuilt, file_mapping):
         _record(source_file, opening, "opening", opening_id)
         return opening_id
     ring = _opening_ring(opening)
@@ -2061,13 +2077,14 @@ def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file):
         _skip(source_file, opening, "its plan outline in the slab cannot be read", f"slab {slab_id}")
         return None
     _write_slab_opening(out_dir, opening_id, opening.Name, slab_id, ring, fillers[0].is_a() if fillers else None, provenance,
-                       _cls(opening).get("classifications"))
+                       _cls(opening).get("classifications"), rebuilt.properties(opening) if rebuilt else None)
     _record(source_file, opening, "opening", opening_id)
     return opening_id
 
 
 def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None, source_file=None,
-                     bundle=None, slab_cuts=None, used_ids=None, free_hosts=None, mesh_ids=None, storeys=None):
+                     bundle=None, slab_cuts=None, used_ids=None, free_hosts=None, mesh_ids=None, storeys=None,
+                     file_mapping=None):
     """Openings cut in imported walls and slabs become Opening entities; the doors and windows that fill wall openings
     become Objects.
 
@@ -2100,7 +2117,7 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
             _skip(source_file, rel.RelatedOpeningElement, "the element it cuts was not imported", _label(rel.RelatingBuildingElement))
             continue
         if _read_slab(out_dir, wall_id) is not None:
-            opening_id = _import_slab_void(rel, wall_id, out_dir, used_ids, bundle, source_file)
+            opening_id = _import_slab_void(rel, wall_id, out_dir, used_ids, bundle, source_file, rebuilt, file_mapping)
             if opening_id:
                 openings.append(opening_id)
                 placed_fillers.update(f.RelatedBuildingElement.id() for f in (getattr(rel.RelatedOpeningElement, "HasFillings", None) or []))
@@ -2118,7 +2135,8 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
         fillers = [f.RelatedBuildingElement for f in (getattr(opening, "HasFillings", None) or []) if f.RelatedBuildingElement.is_a() in _FILLERS]
         opening_id = _unused_id(_oebf_id(opening), f"opening-{_slugify(opening.GlobalId or str(uuid.uuid4()))}", used_ids, opening)
         _write_opening(out_dir, opening_id, opening.Name, wall_id, wall, placed, fillers[0].is_a() if fillers else None,
-                       _provenance(opening, source_file) if source_file else None, _cls(opening).get("classifications"))
+                       _provenance(opening, source_file) if source_file else None, _cls(opening).get("classifications"),
+                       rebuilt.properties(opening) if rebuilt else None)
         openings.append(opening_id)
         _record(source_file, opening, "opening", opening_id)
         for filler in fillers:

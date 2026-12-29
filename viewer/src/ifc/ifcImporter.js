@@ -21,7 +21,8 @@
  * the material of its profile set entry. A slab extruded from an outline becomes a Slab with a closed boundary; an
  * opening voiding an imported wall (IfcRelVoidsElement), or a box a boolean cuts out of it, becomes an Opening; one
  * voiding an imported slab, or an upright solid a boolean cuts out of it, a slab opening with a closed plan outline
- * (#258), restored as written from OEBF_Bundle.Openings when an OEBF export recorded it. It is
+ * (#258), restored as written from OEBF_Bundle.Openings when an OEBF export recorded it (its properties and
+ * classifications rebuilt from the IFC). An opening keeps its property sets, quantities and attributes (#355). It is
  * tested against the IFC fixtures it shares with the Python importer (fixtures/ifc/, sharedFixtures.test.js). An
  * element whose shape cannot be read keeps the old fallback: a path from its first extrusion (else a 1 m stub) and the
  * placeholder profile; a slab or roof among these keeps its material in a 0.2 m band profile (#330). A door or window
@@ -1280,7 +1281,8 @@ async function _writeStoreys(adapter, storeys, recorded = [], classes = null, mo
 
 /**
  * Openings: each IfcRelVoidsElement whose wall was imported, placed along the wall's path from the opening's box
- * (the filler's class, a door or window, is kept as its ifc_type), and each box a boolean cut out of a wall.
+ * (the filler's class, a door or window, is kept as its ifc_type) with the IfcOpeningElement's properties (#355), and
+ * each box a boolean cut out of a wall (no product, so no properties).
  */
 async function _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds = [], symbolIds = [], ctx) {
   const report = ctx.report;
@@ -1305,7 +1307,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
     };
     if (ifcType) doc.ifc_type = ifcType;
     doc.provenance = _provenance(ctx.sourceFile, product);
-    Object.assign(doc, classificationsDoc(ctx.sourceFile.classes, product));
+    Object.assign(doc, _openingProperties(ctx, product), classificationsDoc(ctx.sourceFile.classes, product));
     await adapter.writeJson(`openings/${id}.json`, doc);
     openingIds.push(id);
     if (product) report?.imported(product, 'opening', id);
@@ -1416,6 +1418,16 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
 
 /**
+ * { properties } of an opening's IFC product (#355): what an object has, less imported_from_ifc (its provenance says
+ * so); {} when there is no product or nothing is left. Call it only for an opening being written: it adds mapping entries.
+ */
+function _openingProperties(ctx, product) {
+  if (!product) return {};
+  const { imported_from_ifc: _, ...properties } = ctx.properties(product);
+  return Object.keys(properties).length ? { properties } : {};
+}
+
+/**
  * The project's OEBF_Bundle set decoded (#106): { key: parsed JSON } for the keys the browser reads (Openings and
  * Paths, #258; Mapping, #353); a key that is not valid JSON is left out with a warning.
  */
@@ -1432,8 +1444,9 @@ function _bundleProps(entities, psets, warnings) {
 
 /**
  * An IfcRelVoidsElement whose host was imported as a Slab (#258, as ifc_importer._import_slab_void): the slab opening
- * an OEBF export recorded in OEBF_Bundle when it is there for this slab, else one read from the opening's shape (its
- * first upright extruded solid, else the plan hull of its body). Skipped with a warning when neither can be read.
+ * an OEBF export recorded in OEBF_Bundle when it is there for this slab, with the IFC's properties in place of the
+ * record's (#355), else one read from the opening's shape (its first upright extruded solid, else the plan hull of its
+ * body). Skipped with a warning when neither can be read.
  */
 async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, openingIds, warnings, ctx) {
   const label = typeof opening.attrs[2] === 'string' ? opening.attrs[2] : null;
@@ -1447,10 +1460,9 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
   const path = doc && ctx.bundle?.Paths?.[doc.boundary_path_id];
   if (doc?.id === id && doc.host_element_id === slab.slabId && path && SLUG.test(String(path.id ?? '')) && path.id === doc.boundary_path_id) {
     await adapter.writeJson(`paths/${path.id}.json`, path);
-    // the IFC's attribute values replace the record's (#323), as its classifications do (#322)
-    const attrs = ctx.sourceFile.attributes?.of(opening) ?? {};
-    const restored = Object.keys(attrs).length ? { ...doc, properties: { ...(doc.properties ?? {}), ...attrs } } : doc;
-    await adapter.writeJson(`openings/${id}.json`, { ...restored, provenance, ...classified });
+    // the properties rebuilt from the IFC replace the record's (#355), as its classifications do (#322)
+    const { properties: _, ...record } = doc;
+    await adapter.writeJson(`openings/${id}.json`, { ...record, ..._openingProperties(ctx, opening), provenance, ...classified });
     openingIds.push(id);
     ctx.report?.imported(opening, 'opening', id);
     return;
@@ -1462,13 +1474,13 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
     else warnings.push(`skipped opening ${label ?? opening.attrs[0]} in slab ${slab.slabId}: its plan outline cannot be read`);
     return;
   }
-  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance, classified, ctx.usedIds);
+  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance, { ..._openingProperties(ctx, opening), ...classified }, ctx.usedIds);
   openingIds.push(id);
   ctx.report?.imported(opening, 'opening', id);
 }
 
 /** A slab opening and its closed boundary path, `ring` in world plan metres, written anticlockwise (as ifc_importer._write_slab_opening). */
-async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, provenance, classified = {}, usedIds = null) {
+async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, provenance, extra = {}, usedIds = null) {
   if (area(ring) < 0) ring = [...ring].reverse();
   // never a path of the bundle's (#327)
   const pathId = usedIds ? await _freePathId(adapter, `path-${id}`.slice(0, 120), usedIds) : `path-${id}`.slice(0, 128);
@@ -1480,7 +1492,7 @@ async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, prove
   const doc = { $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id, type: 'Opening', description: name || 'Opening', host_element_id: slabId, boundary_path_id: pathId };
   if (ifcType) doc.ifc_type = ifcType;
   if (provenance) doc.provenance = provenance;
-  Object.assign(doc, classified);
+  Object.assign(doc, extra);
   await adapter.writeJson(`openings/${id}.json`, doc);
 }
 
