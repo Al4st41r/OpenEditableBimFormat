@@ -4,10 +4,10 @@
   "type": "Profile",
   "description": "Masonry upstand under a ground floor glulam column: DPC on top",
   "svg_file": "profiles/profile-nmb-upstand-col.svg",
-  "width": 0.36,
+  "width": 0.3,
   "height": null,
   "origin": {
-    "x": 0.18,
+    "x": 0.15,
     "y": 0.0
   },
   "alignment": "center",
@@ -18,7 +18,7 @@
       "layer": 1,
       "name": "Masonry upstand",
       "material_id": "mat-nmb-upstand-masonry",
-      "thickness": 0.36,
+      "thickness": 0.3,
       "function": "structure"
     }
   ]

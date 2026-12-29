@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4835 JS (Vitest, 305 test files) + 1639 Python (1615 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+**Tests:** 4837 JS (Vitest, 305 test files) + 1639 Python (1615 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+
+**NMB ground floor column: lining and upstand as the source drawing (2026-12-29, #363).** `detail-nmb-gs-glulam-column-section` drew 66 mm of lining each side of the 300 mm glulam. Page 65 of NMB Details v1.0 (measured from the PDF vectors) shows two 15 mm boards each side, as in `profile-nmb-glulam-column`. The detail now draws these (360 mm overall) down to the bracket foot, passing outside the upstand to the slab. Acoustic strips and floor layers move in to meet them, and the brackets are recessed into the glulam and upstand face. `profile-nmb-upstand-col` and the four column upstand paths are now 300 mm, giving 300 mm square upstands. The detail's column member uses `profile-nmb-glulam-column-gf`, based at 0.030 m. Model column elements still start at 0.030 m; only the placed detail draws boards below that. Tests: `viewer/src/detail/nmbOverlaps279.test.js`.
 
 **NMB example: generator retired (2026-12-29, #362).** `example/nmb-two-storey.oebf` is now the source and is edited directly. `scripts/nmb-example/` is removed: its output differed from the bundle in all 31 details, 6 junctions, one element and the material library, and it did not write `profile-nmb-glulam-column-ew`, so a run would have undone later edits. Nothing found only in its output was worth keeping. The detail coordinates, setting out and key levels that were recorded only in the scripts are in `docs/plans/2026-10-20-nmb-detail-coverage.md`, sections 5 and 6. The scripts stay in git history at `d2fc7c1`. The bundle is unchanged.
 

@@ -139,6 +139,10 @@ Units are metres.
 - East and west walls run through the corners (end offsets -0.291 m). North and south walls stop at their inner faces (end offsets +0.291 m). Upstands and parapets follow the same rule.
 - Columns against the facade have their centre 436 mm from the external wall centre line (half the wall plus 145 mm).
 
+### Glulam columns
+
+Glulam columns are 300 mm square, lined with two 15 mm boards on each face (360 mm overall). The ground floor upstand is 300 mm square, and the boards pass outside it down to the slab.
+
 ### Key levels
 
 Levels are in metres above the ground floor finished floor level. They are stored as plain numbers in paths, slabs, profile heights (`height_limit_m`), grid elevations and storeys, so a change to one level must be carried through by hand.

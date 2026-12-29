@@ -153,4 +153,27 @@ describe('NMB sections: a column is drawn once (#289)', () => {
     const glulam = d.geometry.regions.find((r) => r.material_id === 'mat-nmb-glulam');
     expect(Math.min(...glulam.vertices.map((p) => p.y))).toBeCloseTo(0.03);
   });
+
+  const gsColumn = () => sections.find((x) => x.id === 'detail-nmb-gs-glulam-column-section');
+  const xRange = (pts) => [Math.min(...pts.map((p) => p.x)), Math.max(...pts.map((p) => p.x))];
+  const regionsOf = (material) => gsColumn().geometry.regions.filter((r) => r.material_id === material);
+
+  test('the gs-glulam lining boards match the ground floor column profile (#363)', () => {
+    const col = gsColumn().members.find((x) => x.kind === 'column');
+    expect(col.profile_id).toBe(readJson('elements/element-column-int-gf.json').profile_id);
+    const boards = (list) => list.map(xRange).sort((a, b) => a[0] - b[0]);
+    const layers = boards(shapesOf(col).filter((s) => s.materialId === 'mat-nmb-wall-lining-board').map((s) => s.points));
+    const drawn = boards(regionsOf('mat-nmb-wall-lining-board').map((r) => r.vertices));
+    expect(drawn.length).toBe(layers.length);
+    drawn.forEach((range, i) => range.forEach((x, j) => expect(x).toBeCloseTo(layers[i][j], 6)));
+  });
+
+  test('the gs-glulam upstand is no wider than the glulam and clear of the lining (#363)', () => {
+    const [upstand] = regionsOf('mat-nmb-upstand-masonry');
+    const [x0, x1] = xRange(upstand.vertices);
+    const [g0, g1] = xRange(regionsOf('mat-nmb-glulam')[0].vertices);
+    expect(x1 - x0).toBeCloseTo(profiles['profile-nmb-upstand-col'].width, 6);
+    expect(x1 - x0).toBeLessThanOrEqual(g1 - g0 + 1e-6);
+    for (const r of regionsOf('mat-nmb-wall-lining-board')) expect(overlapArea(r.vertices, upstand.vertices)).toBeLessThan(1e-6);
+  });
 });
