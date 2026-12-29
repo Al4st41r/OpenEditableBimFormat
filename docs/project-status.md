@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 5619 JS (Vitest, 313 test files) + 1701 Python (1677 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+**Tests:** 5619 JS (Vitest, 312 test files) + 1701 Python (1677 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
 
 **Pitched roof slabs: IFC read-back, junction survey, rising arcs, boundary edits (2026-12-29, #371, #390).** Follow-up to #338.
 
