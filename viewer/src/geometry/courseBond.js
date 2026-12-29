@@ -347,6 +347,41 @@ export function teeGap(buttRange, buttBinormal, throughTangent, joint, throughAc
   return [Math.min(a, b) - j, Math.max(a, b) + j, Math.abs(m) < 1e-12 ? 0 : -m / k];
 }
 
+/**
+ * Crosses (#335, #366): two leaves that both run on past the crossing. A pair of the same material with the same courses
+ * whose corner bond is 'bonded' interlocks: the first wall runs through on even courses, the second on odd ones
+ * (runsThrough). Any other pair of coursed layers (brick over block where two cavity walls cross, different course
+ * heights, or a 'butt' setting) cannot interlock, so it meets straight: the first wall's layer runs through whole and
+ * the second's units stop a joint clear of it either side, on every course beside it. Both cuts are teeGap's.
+ *
+ * Whether a course of the second layer, its units from y0 to y1, stands beside the first layer, whose courses fill
+ * p0 to p1 (bottom of the first unit to top of the last). Above or below it the second layer runs on.
+ */
+export const besideLayer = (y0, y1, p0, p1) => y0 < p1 - 1e-6 && y1 > p0 + 1e-6;
+
+/**
+ * Whether an entry of a wall's `tees` (sweep.js, TeeBond) cuts course r: `cut` 'odd' (the default: a T's toothed courses,
+ * and the first wall of a cross), 'even' or 'all', from course `from` (default 0) up to, not including, course `rows`.
+ * @param {{rows: number, cut?: 'odd'|'even'|'all', from?: number}} entry
+ * @param {number} r
+ */
+export const cutsCourse = ({ rows, cut = 'odd', from = 0 }, r) => (
+  r >= from && r < rows && (cut === 'all' || teeToothed(r) === (cut === 'odd')));
+
+/*
+ * Bends (#366). A gap [a, b, slope] is laid out along one straight segment. Where either wall bends so close to the T or
+ * cross that the gap reaches past the segment's end, the footprint of the other wall's layer is used instead: a list of
+ * convex plan regions, one per segment of that wall near the junction, each a list of lines [nx, ny, c] with the inside
+ * where nx * x + ny * y + c >= 0. junctionBonds.js finds them; sweep.js puts each in the frame of the segment it cuts
+ * (lineOnSegment) and takes it out of the plan cells of that segment's units (cutCells).
+ */
+
+/** A region's line [nx, ny, c] in plan as [nu, nx, c] on a segment: inside where nu * u + nx * x + c >= 0. */
+export const lineOnSegment = ([nx, ny, c], origin, tangent, binormal, u0) => {
+  const nu = nx * tangent.x + ny * tangent.y;
+  return [nu, nx * binormal.x + ny * binormal.y, c + nx * origin.x + ny * origin.y - nu * u0];
+};
+
 /** The part of a convex polygon [{u, x}] where f (linear in u and x) is not negative. */
 function clipCell(cell, f) {
   const out = [];
@@ -363,6 +398,21 @@ function clipCell(cell, f) {
   return out;
 }
 
+/**
+ * Whether two convex plan regions (lists of lines [nx, ny, c], "Bends" above) share any area within 100 m of `at`.
+ * @param {Array<[number, number, number]>} a
+ * @param {Array<[number, number, number]>} b
+ * @param {{x: number, y: number}} at
+ */
+export function regionsMeet(a, b, at) {
+  let cell = [[-100, -100], [100, -100], [100, 100], [-100, 100]].map(([u, x]) => ({ u, x }));   // plan x and y from `at`
+  for (const [nx, ny, c] of [...a, ...b]) {
+    cell = clipCell(cell, p => nx * (p.u + at.x) + ny * (p.x + at.y) + c);
+    if (cell.length < 3) return false;
+  }
+  return cellArea(cell) > 1e-9;
+}
+
 const cellArea = (c) => Math.abs(c.reduce((s, p, i) => { const q = c[(i + 1) % c.length]; return s + p.u * q.x - q.u * p.x; }, 0)) / 2;
 
 /**
@@ -372,9 +422,11 @@ const cellArea = (c) => Math.abs(c.reduce((s, p, i) => { const q = c[(i + 1) % c
  * @param {Array<{u: number, x: number}>} cell - convex; u along the run, x across the layer
  * @param {Array<[number, number, number?]>} gaps - as teeGap gives them, in the same u and x
  * @param {number} [minPiece]
+ * @param {Array<Array<[number, number, number]>>} [regions] - convex regions to take out as well (#366), each as its
+ *   lines on this segment (lineOnSegment)
  * @returns {Array<{points: Array<{u: number, x: number}>, cut: boolean}>} in the cell's winding; cut: a gap took part of it
  */
-export function cutCells(cell, gaps, minPiece = 1e-4) {
+export function cutCells(cell, gaps, minPiece = 1e-4, regions = []) {
   const xs = cell.map(p => p.x);
   const least = minPiece * (Math.max(...xs) - Math.min(...xs));
   let out = [{ points: cell, cut: false }];
@@ -385,6 +437,20 @@ export function cutCells(cell, gaps, minPiece = 1e-4) {
       const whole = cellArea(piece.points);
       return [before, after].filter(c => c.length >= 3 && cellArea(c) > least)
         .map(c => (cellArea(c) > whole - 1e-12 ? piece : { points: c, cut: true }));
+    });
+  }
+  for (const lines of regions) {
+    out = out.flatMap((piece) => {
+      // each line in turn splits off what lies outside it; what is left at the end is inside them all, and goes
+      const kept = [];
+      let rest = piece.points;
+      for (const [nu, nx, c] of lines) {
+        const beyond = clipCell(rest, p => -(nu * p.u + nx * p.x + c));
+        rest = clipCell(rest, p => nu * p.u + nx * p.x + c);
+        if (rest.length < 3 || !(cellArea(rest) > 1e-12)) return [piece];     // the region misses the piece
+        if (beyond.length >= 3 && cellArea(beyond) > least) kept.push({ points: beyond, cut: true });
+      }
+      return kept;
     });
   }
   return out;

@@ -190,12 +190,13 @@ describe('a cross of two centred members (#335)', () => {
     expect(bonds.get('wall-a').get(1).gaps(0)).toHaveLength(1);
   });
 
-  test('cavity walls: brick interlocks with brick and block with block; unlike layers are left as drawn', () => {
+  test('cavity walls: brick interlocks with brick and block with block; unlike layers meet straight', () => {
     for (const angle of [90, 60]) {
       const d = detail(member('wall-a', cavity, 'centred', 0), member('wall-b', cavity, 'centred', angle));
       const bonds = detailCornerBonds(d, profileOf);
       expect([...bonds.get('wall-a').keys()]).toEqual([1, 3]);
       expect(bonds.get('wall-a').get(1).partners.map((p) => p.layer)).toEqual([1]);
+      expect(bonds.get('wall-b').get(1).partners.filter((p) => !p.unlike).map((p) => p.layer)).toEqual([1]);
       for (const [material, x0, x1] of [['mat-brick', 0, T], ['mat-block', 0.15, 0.25]]) {
         const S = common(ccw(strip(d.members[0], x0, x1)), strip(d.members[1], x0, x1));
         for (const [, list] of courses(d, material)) checkCourse(list, S, Math.sin((angle * Math.PI) / 180));
@@ -251,13 +252,14 @@ describe('a cross of two centred members (#335)', () => {
     expect(pm.header.bondedPairs).toBe(2);
   });
 
-  test('a butt setting, 20 degrees, unlike materials or lines that do not cross within the walls: not interlocked', () => {
+  test('a butt setting or unlike materials: straight; 20 degrees or lines that do not cross within the walls: nothing', () => {
     const size = (b, extra = {}) => detailCornerBonds({ ...detail(member('wall-a', leaf, 'centred', 0), b), ...extra }, profileOf).size;
     expect(size(member('wall-b', leaf, 'centred', 60))).toBe(2);
-    expect(size(member('wall-b', leaf, 'centred', 60, { layer_bonds: [{ layer: 1, corner_bond: 'butt' }] }))).toBe(0);
-    expect(size(member('wall-b', leaf, 'centred', 60), { corner_bond: 'butt' })).toBe(0);
+    // straight: only the second wall's layer is cut (#366)
+    expect(size(member('wall-b', leaf, 'centred', 60, { layer_bonds: [{ layer: 1, corner_bond: 'butt' }] }))).toBe(1);
+    expect(size(member('wall-b', leaf, 'centred', 60), { corner_bond: 'butt' })).toBe(1);
     expect(size(member('wall-b', leaf, 'centred', 20))).toBe(0);
-    expect(size(member('wall-b', blockLeaf, 'centred', 60))).toBe(0);
+    expect(size(member('wall-b', blockLeaf, 'centred', 60))).toBe(1);
     const away = member('wall-b', leaf, 'centred', 90, { length_m: 1 });
     away.placement.offset_y_m = 0.8;
     expect(size(away)).toBe(0);

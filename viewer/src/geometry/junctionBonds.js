@@ -26,6 +26,26 @@
  * the butting layer's ends to the through layer's faces, the through layer's units along the butting layer's faces. The butting wall's other layers keep their trim plane.
  * A junction whose detail has corner_bond 'butt' is not toothed. A path end that makes a corner is not also a T.
  *
+ * Crosses (#366). A butt junction of two walls that is neither a corner nor a T, whose paths cross in mid-run at an angle
+ * between 30 and 150 degrees (junctionCrosses; bent walls may cross more than once), bonds every pair of coursed layers,
+ * one from each wall, as courseBond.js ("Crosses") sets out. A pair of the same material and courses interlocks: the
+ * first wall (priority[0], else elements[0]) runs through on even courses and the second on odd ones, the other's units
+ * cut round it a joint clear. Any other pair, and every pair when the junction's detail has corner_bond 'butt', meets
+ * straight: the first wall's layer is whole and the second's is cut on every course beside it. The cuts are entries in
+ * both walls' `tees`, like those of a T's through wall, so a wall's Ts and crosses add up; no path end is bonded. Where
+ * both layers have a bed of joint material (bandUnits' bed, or the joint core, sweep.js jointShape) one bed is cut back
+ * to the other, so the crossing is bedded once: the first wall's bed is whole, unless the second's layer is the higher.
+ * Layers that are not coursed run through each other as before. A CSG junction (trim_method 'csg') has no cross.
+ *
+ * Bends (#366). The gap of a T or cross is laid out along the straight segment it is on. Where either wall bends so close
+ * that the gap reaches the bend (_clearOfBends), or the segment beyond a near bend meets the other wall (_meetsBeyond), the other wall's footprint near the junction is used in its place, one
+ * convex region per segment (_regions), and each cuts only the segments near the junction. At a T the butting wall is
+ * then cut too: on the courses where it stops, round the through wall's next segment when that turns towards it; on
+ * toothed courses its tooth is trimmed to the outer face of that segment. Limits: where the through wall bends away from
+ * the butting wall the tooth does not follow the bent far face. It stays on the line of the segment the T is on, and the
+ * through units past that line stop a joint clear of it; on the other courses the butting layer likewise stops on the line
+ * of the T's segment, which leaves a wedge open to the bent near face. A T's beds are not cut, bent or not.
+ *
  * The same corner is what the outer-corner patch (#199) needs: paths end on the centreline, so the square outside the
  * corner is part of neither wall. `extend` on a bond tells a wall to carry its layers that are not bonded on over that
  * square (sweep.js, _cornerPatch): the wall that runs through on a butt; both walls of a mitre, which the trim planes
@@ -53,8 +73,8 @@
  * carry that set. The partner's `shapes` in each bond are the partner's shapes as swept, units included, so that the
  * two walls pair their layers and count their courses on the same shapes.
  */
-import { offsetPolyline } from './sweep.js';
-import { isRightAngle, isBondableAngle, pairLayer, bandUnits, teePartner, teeGap, lateralRange, courseRows, cornerEndLine } from './courseBond.js';
+import { offsetPolyline, isClosedPath, jointShape } from './sweep.js';
+import { isRightAngle, isBondableAngle, pairLayer, sameCourses, bandUnits, teePartner, teeGap, besideLayer, regionsMeet, lateralRange, courseRows, cornerEndLine } from './courseBond.js';
 import { cornerLayerEnds, detailPlanMap } from './cornerLayers.js';
 import { cornerBondOf, layerCornerBond } from '../detail-editor/cornerBond.js';
 
@@ -136,6 +156,7 @@ export function junctionTee(A, B, j) {
     let total = 0;
     const lens = [];
     for (let i = 0; i < pts.length - 1; i++) { lens.push(Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)); total += lens[i]; }
+    if (isClosedPath(offsetPolyline(butt.points, butt.options?.startOffset ?? 0, butt.options?.endOffset ?? 0))) continue;   // a ring has no end to butt
     for (const end of ['start', 'end']) {
       const arm = _arm(butt, end);
       if (!arm) continue;
@@ -164,6 +185,307 @@ export function junctionTee(A, B, j) {
   return tee;
 }
 
+const dot2 = (a, b) => a.x * b.x + a.y * b.y;
+const cross2 = (a, b) => a.x * b.y - a.y * b.x;
+
+/**
+ * Whether two paths pass through each other at a point: the ways b runs, back and on, lie on either side of a. `a` and
+ * `b` are each [the direction back along the path, the direction on].
+ */
+function _passThrough(a, b) {
+  const turn = (d) => { const t = Math.atan2(cross2(a[0], d), dot2(a[0], d)); return t < 0 ? t + 2 * Math.PI : t; };
+  const on = turn(a[1]);
+  return (turn(b[0]) < on) !== (turn(b[1]) < on);
+}
+
+/**
+ * Where two walls on a butt junction cross in mid-run (#366): both swept perpendicular, both segments horizontal there, at
+ * one level, at a bondable angle, and the crossing not at a free end of either path. Bent and closed paths can cross more
+ * than once; a crossing on a path vertex is given once, and paths that only touch at a vertex do not cross. Empty when the
+ * junction is a corner (junctionCorner) or a T (junctionTee), is cut by CSG, or has another rule.
+ * @returns {Array<{point: {x,y,z}, first: CrossArm, second: CrossArm}>} the first wall is the one named first in priority,
+ *   else the junction's first element. A CrossArm is { item, tangent, binormal }: the wall and its segment's direction and
+ *   binormal in plan at the crossing
+ */
+export function junctionCrosses(A, B, j) {
+  if (!j || j.rule !== 'butt' || j.trim_method === 'csg' || !A || !B || A === B) return [];
+  if ((A.options?.sweepMode ?? 'perpendicular') !== 'perpendicular' || (B.options?.sweepMode ?? 'perpendicular') !== 'perpendicular') return [];
+  if (junctionCorner(A, B, j) || junctionTee(A, B, j)) return [];
+  const [F, S] = j.priority?.[0] === B.id ? [B, A] : [A, B];
+  const segments = (item) => {
+    const pts = offsetPolyline(item.points, item.options?.startOffset ?? 0, item.options?.endOffset ?? 0);
+    const list = [];
+    let s = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (!(len > 1e-9)) continue;
+      const t = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+      list.push({ a, len, s, t, n: { x: t.y, y: -t.x }, level: Math.abs(b.z - a.z) <= 1e-6 * Math.max(1, len) });
+      s += len;
+    }
+    return { list, total: s, closed: isClosedPath(pts) };
+  };
+  const f = segments(F), g = segments(S);
+  const TOL = 1e-6;
+  // the directions back and on at u along segment i of a path
+  const ways = (path, i, u) => {
+    const { list, closed } = path, n = list.length, seg = list[i];
+    const before = u < TOL ? (i > 0 ? list[i - 1] : closed ? list[n - 1] : seg) : seg;
+    const after = u > seg.len - TOL ? (i < n - 1 ? list[i + 1] : closed ? list[0] : seg) : seg;
+    return [{ x: -before.t.x, y: -before.t.y }, after.t];
+  };
+  const inRun = (path, s) => path.closed || (s > CORNER_TOLERANCE && s < path.total - CORNER_TOLERANCE);
+  const same = (path, s0, s1) => { const d = Math.abs(s0 - s1); return d < 4 * TOL || (path.closed && path.total - d < 4 * TOL); };
+  const found = [];
+  f.list.forEach((p, i) => g.list.forEach((q, k) => {
+    if (!p.level || !q.level || Math.abs(p.a.z - q.a.z) > CORNER_TOLERANCE || !isBondableAngle(p.t, q.t)) return;
+    const rel = { x: q.a.x - p.a.x, y: q.a.y - p.a.y };
+    const det = cross2(p.t, q.t);
+    const u = cross2(rel, q.t) / det, v = cross2(rel, p.t) / det;
+    if (u < -TOL || u > p.len + TOL || v < -TOL || v > q.len + TOL) return;
+    if (!inRun(f, p.s + u) || !inRun(g, q.s + v)) return;
+    if (found.some(c => same(f, c.sf, p.s + u) && same(g, c.sg, q.s + v))) return;
+    if (!_passThrough(ways(f, i, u), ways(g, k, v))) return;
+    found.push({
+      sf: p.s + u, sg: q.s + v,
+      point: { x: p.a.x + p.t.x * u, y: p.a.y + p.t.y * u, z: p.a.z },
+      first: { item: F, tangent: p.t, binormal: p.n }, second: { item: S, tangent: q.t, binormal: q.n },
+    });
+  }));
+  return found.map(({ sf, sg, ...c }) => c);
+}
+
+// ─── Bends near a T or cross (#366) ──────────────────────────────────────────
+
+/**
+ * A wall's path as straight runs in plan, a vertex the path runs straight on through left out: each {a, t, b, len, s0, s1},
+ * its start, direction, binormal, plan length and path distances. `loose` says at which free ends the layers may run past
+ * the path end (a bonded or an angled end).
+ */
+function _runs(item, bond) {
+  const o = item.options ?? {};
+  const pts = offsetPolyline(item.points, o.startOffset ?? 0, o.endOffset ?? 0);
+  const runs = [];
+  let s = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p = pts[i], q = pts[i + 1];
+    const len = Math.hypot(q.x - p.x, q.y - p.y), rise = q.z - p.z, s0 = s;
+    s += Math.hypot(len, rise);
+    if (!(len > 1e-9)) continue;
+    const t = { x: (q.x - p.x) / len, y: (q.y - p.y) / len };
+    const last = runs[runs.length - 1];
+    if (last && last.s1 === s0 && dot2(last.t, t) > 0 && Math.abs(cross2(last.t, t)) < 1e-6 && Math.abs(last.rise - rise / len) < 1e-6) {
+      last.len += len; last.s1 = s;
+    } else runs.push({ a: { x: p.x, y: p.y }, t, b: { x: t.y, y: -t.x }, len, s0, s1: s, rise: rise / len });
+  }
+  return { runs, total: s, closed: isClosedPath(pts), loose: { start: !!bond?.start || o.capStart === 'angled', end: !!bond?.end || o.capEnd === 'angled' } };
+}
+
+/** The run after (step 1) or before (step -1) run i, round the closing vertex of a closed path; null at a free end. */
+function _nextRun(path, i, step) {
+  const n = path.runs.length, k = i + step;
+  if (k >= 0 && k < n) return k;
+  return path.closed && n > 1 ? (k + n) % n : null;
+}
+
+/** Which way the path turns between run i and the run `step` from it: 1 to the left (-x), -1 to the right (+x), 0 straight on or back. */
+function _turn(path, i, k, step) {
+  const c = step > 0 ? cross2(path.runs[i].t, path.runs[k].t) : cross2(path.runs[k].t, path.runs[i].t);
+  return Math.abs(c) < 1e-6 ? 0 : Math.sign(c);
+}
+
+/** The run that a point of the path lies on with the direction `t`, and the point's plan distance along it. */
+function _locate(path, point, t) {
+  let best = null;
+  path.runs.forEach((r, i) => {
+    if (dot2(r.t, t) < 1 - 1e-9) return;
+    const rel = { x: point.x - r.a.x, y: point.y - r.a.y };
+    const u = dot2(rel, r.t);
+    const d = Math.abs(dot2(rel, r.b)) + Math.max(0, -u, u - r.len);
+    if (!best || d < best.d) best = { d, i, u };
+  });
+  return best;
+}
+
+/**
+ * How far from its end (step 1) or start (step -1) a run's layer, over the profile x of `range`, may meet the next run's:
+ * as far as the corner square where their units are bonded, or the mitre at a bend too slight for that. The next run's
+ * units may also run on past the vertex, over path distances that are this run's, so a gap kept clear of those too can be
+ * given as path distances. -Infinity at a free end, where there is nothing to meet.
+ */
+function _bendReach(path, i, step, range) {
+  const k = _nextRun(path, i, step);
+  if (k === null) return -Infinity;
+  if (!_turn(path, i, k, step)) return 0;
+  const own = path.runs[i], other = path.runs[k];
+  const cos = dot2(own.t, other.t), sin = Math.abs(cross2(own.t, other.t));
+  if (cos > 0 && !isBondableAngle(own.t, other.t)) return Math.max(...range.map(Math.abs)) * sin / (1 + cos);
+  const along = step * -dot2(other.b, own.t), across = dot2(other.b, own.b);
+  // both ways about: the corner is the same seen from either run, but a layer off the path lies short of it or past it
+  return Math.max(0, ...range.flatMap(x => range.map(p => Math.abs((p - x * across) / along))));
+}
+
+/** The extent [from, to] along the run of a gap [a, b, slope] over a layer's profile x range. */
+const _extent = ([a, b, slope], range) => [Math.min(...range.map(x => a + slope * x)), Math.max(...range.map(x => b + slope * x))];
+
+/** Whether a gap, laid out from `at` ({i, u}, _locate), keeps clear of the bends at either end of its run. */
+function _clearOfBends(path, at, gap, range) {
+  const [from, to] = _extent(gap, range);
+  return at.u + from >= _bendReach(path, at.i, -1, range) - 1e-9
+    && at.u + to <= path.runs[at.i].len - _bendReach(path, at.i, 1, range) + 1e-9;
+}
+
+/**
+ * Whether the walls meet away from the straight runs that the junction is on: the footprint of a near run of one, other
+ * than its run at the junction, over a near run of the other.
+ */
+function _meetsBeyond(pathA, atA, reachA, rangeA, pathB, atB, reachB, rangeB, margin) {
+  const b = _nearRuns(pathB, atB, reachB).map(i => ({ main: i === atB.i, lines: _region(pathB, i, rangeB, margin) }));
+  return _nearRuns(pathA, atA, reachA).some((i) => {
+    const lines = _region(pathA, i, rangeA, 0);
+    return b.some(o => !(o.main && i === atA.i) && regionsMeet(lines, o.lines, pathA.runs[atA.i].a));
+  });
+}
+
+/**
+ * How far along the path either side of the junction a gap near a bend can matter: the gap itself, and a corner as sharp
+ * as 30 degrees, whose inner faces meet 3.7 (1 / tan 15) times the layer's distance from the path short of the vertex.
+ */
+function _reachOf(gap, range) {
+  const [from, to] = _extent(gap, range);
+  return Math.max(Math.abs(from), Math.abs(to)) + 4 * Math.max(...range.map(Math.abs));
+}
+
+/** The runs within `reach` of the junction along the path, round the closing vertex of a closed path too. */
+function _nearRuns(path, at, reach) {
+  const s = path.runs[at.i].s0 + at.u;
+  const turns = path.closed ? [-path.total, 0, path.total] : [0];
+  return path.runs.map((_, i) => i).filter(i => i === at.i
+    || turns.some(turn => path.runs[i].s0 < s + turn + reach && path.runs[i].s1 > s + turn - reach));
+}
+
+/** The side of a run's profile line x = `x` (as a plan line [nx, ny, c], courseBond.js) where sign * profile x is the greater. */
+const _face = (run, x, sign) => [sign * run.b.x, sign * run.b.y, sign * (-dot2(run.b, run.a) - x)];
+
+/** How far past a loose path end a layer's footprint is taken: farther than any unit runs on over a corner. */
+const LOOSE_END_M = 1;
+
+/**
+ * The footprint of a layer (its profile x `range`) on run i, as a convex region: between its two faces, on past a bend to
+ * the next run's outer face, so that the regions of the runs together cover the corner whichever way its units are laid;
+ * to the path end at a free end. Every line is moved out by `margin`.
+ */
+function _region(path, i, range, margin) {
+  const run = path.runs[i], [lo, hi] = range;
+  const lines = [_face(run, lo, 1), _face(run, hi, -1)];
+  for (const step of [-1, 1]) {
+    const k = _nextRun(path, i, step);
+    const turn = k === null ? 0 : _turn(path, i, k, step);
+    if (turn) { lines.push(turn > 0 ? _face(path.runs[k], hi, -1) : _face(path.runs[k], lo, 1)); continue; }
+    const past = k === null && path.loose[step > 0 ? 'end' : 'start'] ? LOOSE_END_M : 0;
+    const u = step > 0 ? run.len + past : -past;                 // step * (u - own distance) >= 0
+    lines.push([-step * run.t.x, -step * run.t.y, step * (u + dot2(run.t, run.a))]);
+  }
+  return lines.map(([nx, ny, c]) => [nx, ny, c + margin]);
+}
+
+/** The footprint of a layer near the junction: _region of each run within `reach`. */
+const _regions = (path, at, reach, range, margin) => _nearRuns(path, at, reach).map(i => _region(path, i, range, margin));
+
+/**
+ * What a T's layers are cut by where either wall bends near it (#366; see the top of this file), or null when the gap is
+ * clear of the bends and holds as it is.
+ * @param {object} tee - junctionTee
+ * @param {object} T - the through wall's path (_runs)
+ * @param {object} B - the butting wall's
+ * @param {[number, number]} rt - the through layer's lateralRange
+ * @param {[number, number]} rb - the butting layer's
+ * @param {[number, number, number]} gap - teeGap, along the through wall from the foot
+ * @param {{t: number, b: number}} joint - of the through layer, and of the butting layer
+ * @returns {{through: object, stop: object, tooth: object|null}|null} the regions and reach of the through layer's entry
+ *   (toothed courses), and of the butting layer's on the courses it stops and on toothed ones (TeeLayer)
+ */
+function _bentTee(tee, T, B, rt, rb, gap, joint) {
+  const at = _locate(T, tee.foot, tee.tangent);
+  const i = tee.end === 'start' ? 0 : B.runs.length - 1;
+  const own = B.runs[i];
+  const end = { i, u: tee.end === 'start' ? 0 : own.len };
+  const rel = { x: tee.foot.x - tee.arm.point.x, y: tee.foot.y - tee.arm.point.y };
+  const across = teeGap(rt, tee.binormal, own.t, joint.b, own.b, rel);
+  const reachT = _reachOf(gap, rt), reachB = _reachOf(across, rb);
+  if (_clearOfBends(T, at, gap, rt) && _clearOfBends(B, end, across, rb)
+    && !_meetsBeyond(T, at, reachT, rt, B, end, reachB, rb, Math.max(joint.t, joint.b))) return null;
+  const [lo, hi] = rt, run = T.runs[at.i];
+  // the butting layer as far as the through leaf's far face on the T's segment: a through unit beyond keeps a joint clear
+  const farLine = tee.side > 0 ? _face(run, lo - joint.t, 1) : _face(run, hi + joint.t, -1);
+  const through = { regions: _regions(B, end, reachB, rb, joint.t).map(lines => [...lines, farLine]), reach: reachT };
+  const stop = { regions: _regions(T, at, reachT, rt, joint.b), reach: reachB };
+  // where the through wall turns towards the butting wall, the tooth ends on the outer face of the segments beyond
+  const near = _nearRuns(T, at, reachT), trims = [];
+  for (const step of [-1, 1]) {
+    for (let k = at.i, n = _nextRun(T, k, step); n !== null && n !== at.i && near.includes(n); k = n, n = _nextRun(T, k, step)) {
+      if (_turn(T, k, n, step) !== -tee.side || dot2(T.runs[n].b, run.b) < -0.9) break;
+      const outer = tee.side > 0 ? _face(T.runs[n], lo, -1) : _face(T.runs[n], hi, 1);
+      trims.push([_face(run, lo, 1), _face(run, hi, -1), outer]);
+    }
+  }
+  return { through, stop, tooth: trims.length ? { regions: trims, reach: reachB } : null };
+}
+
+/**
+ * The entries (TeeLayer) that one crossing adds to each wall's `tees` (#366; see the top of this file).
+ * @param {object} c - a crossing (junctionCrosses)
+ * @param {Array} shapesF - the first wall's shapes as swept
+ * @param {Array} shapesS - the second's
+ * @param {object} pathF - the first wall's path (_runs)
+ * @param {object} pathS - the second's
+ * @param {boolean} butt - the junction's detail has corner_bond 'butt': no pair interlocks
+ * @returns {{first: object[], second: object[]}}
+ */
+function _crossLayers(c, shapesF, shapesS, pathF, pathS, butt) {
+  const out = { first: [], second: [] };
+  const coursed = (s) => s?.repeat?.alongRun && s.repeat.up;
+  const jointOf = (s) => Math.max(0, s.repeat.pitchRun - s.repeat.depth);
+  const F = { ...c.first, path: pathF, at: _locate(pathF, c.point, c.first.tangent) };
+  const S = { ...c.second, path: pathS, at: _locate(pathS, c.point, c.second.tangent) };
+  const clear = 1 / Math.abs(cross2(F.tangent, S.tangent));
+  const gapOn = (own, other, range, joint = 0) => teeGap(range, other.binormal, own.tangent, joint, own.binormal);
+  const ys = (s) => s.points.map(p => p.y);
+  shapesF.forEach((sf, i) => shapesS.forEach((ss, k) => {
+    if (!coursed(sf) || !coursed(ss)) return;
+    const rf = lateralRange(sf), rs = lateralRange(ss);
+    const rowsF = courseRows(sf), rowsS = courseRows(ss);
+    const gapF = gapOn(F, S, rs, jointOf(sf)), gapS = gapOn(S, F, rf, jointOf(ss));
+    const reachF = _reachOf(gapF, rf), reachS = _reachOf(gapS, rs);
+    const bent = !_clearOfBends(F.path, F.at, gapF, rf) || !_clearOfBends(S.path, S.at, gapS, rs)
+      || _meetsBeyond(F.path, F.at, reachF, rf, S.path, S.at, reachS, rs, Math.max(jointOf(sf), jointOf(ss)));
+    // the first (or second) wall's layer cut by the other's over its profile x range
+    const cutF = (range) => ({ index: i, gap: gapOn(F, S, range), ...(bent ? { regions: _regions(S.path, S.at, reachS, range, 0), reach: reachF } : {}) });
+    const cutS = (range) => ({ index: k, gap: gapOn(S, F, range), ...(bent ? { regions: _regions(F.path, F.at, reachF, range, 0), reach: reachS } : {}) });
+
+    const interlock = !butt && sf.materialId === ss.materialId && sameCourses(sf, ss);
+    if (interlock) {
+      out.first.push({ ...cutF(rs), clear, cut: 'odd', rows: rowsS.length });
+      out.second.push({ ...cutS(rf), clear, cut: 'even', rows: rowsF.length });
+    } else {
+      const p0 = Math.min(...ys(sf)) + rowsF[0], p1 = Math.max(...ys(sf)) + rowsF[rowsF.length - 1];
+      const beside = rowsS.map((dy) => besideLayer(Math.min(...ys(ss)) + dy, Math.max(...ys(ss)) + dy, p0, p1));
+      const from = beside.indexOf(true);
+      if (from < 0) return;                                          // one stands wholly above the other
+      out.second.push({ ...cutS(rf), clear, cut: 'all', from, rows: beside.lastIndexOf(true) + 1 });
+    }
+
+    // one bed of joint material over the crossing: that of the higher layer, the first's when they are the same
+    const bf = sf.bed ?? jointShape(sf), bs = ss.bed ?? jointShape(ss);
+    if (!bf || !bs) return;
+    const bed = { bed: true, cut: 'all', rows: 1 };
+    const second = interlock ? rowsS.length > rowsF.length : Math.max(...ys(bs)) > Math.max(...ys(bf)) + 1e-6;
+    if (second) out.first.push({ ...cutF(lateralRange(bs)), ...bed });
+    else out.second.push({ ...cutS(lateralRange(bf)), ...bed });
+  }));
+  return out;
+}
+
 /**
  * @param {Array<{id: string, points: Array<{x,y,z}>, shapes: Array, options?: object, profile?: object}>} items
  *   the swept elements: path points as parsed, profile shapes (buildProfileShape), sweep options (sweepOptionsFromElement)
@@ -172,7 +494,7 @@ export function junctionTee(A, B, j) {
  * @param {{details?: Map<string, object>|Array<object>, profiles?: Map<string, object>, courses?: boolean}} [ctx] - detail entities, for
  *   junctions with a detail_id, and the profiles their members use (the items' own profiles are added); `courses: false`
  *   builds no band as units (the building 3D view draws plain layers, #201)
- * @returns {Map<string, {start?: object, end?: object, tees?: Array<object>}>} element id -> the `bonds` option for sweepProfile
+ * @returns {Map<string, {start?: object, end?: object, tees?: Array<object>}>} (tees: sweep.js TeeBond) element id -> the `bonds` option for sweepProfile
  */
 export function junctionBonds(items, junctions, ctx = {}) {
   const byId = new Map(items.map(i => [i.id, i]));
@@ -260,6 +582,7 @@ export function junctionBonds(items, junctions, ctx = {}) {
 
   // T junctions (#201): the butting wall's coursed layers tooth into the through wall's leaf on alternate courses; the
   // through wall's layer is cut round them on those courses (its bond's `tees`)
+  const teed = [];                                            // for the bends, once every wall's bonded ends are known
   for (const j of junctions ?? []) {
     if (!j || !Array.isArray(j.elements) || j.elements.length !== 2) continue;
     const [A, B] = j.elements.map(id => byId.get(id));
@@ -278,13 +601,57 @@ export function junctionBonds(items, junctions, ctx = {}) {
       const p = partners[i];
       if (p < 0) return;
       const rep = throughShapes[p].repeat;
-      layers.push({ index: p, gap: teeGap(lateralRange(s), tee.arm.binormal, tee.tangent, rep.pitchRun - rep.depth, tee.binormal, rel), rows: courseRows(s).length });
+      const layer = { index: p, gap: teeGap(lateralRange(s), tee.arm.binormal, tee.tangent, rep.pitchRun - rep.depth, tee.binormal, rel), rows: courseRows(s).length };
+      layers.push(layer);
+      teed.push({ tee, i, butt: s, through: throughShapes[p], layer });
     });
     if (!out.has(tee.butt.id)) out.set(tee.butt.id, {});
     if (!out.has(tee.through.id)) out.set(tee.through.id, {});
     out.get(tee.butt.id)[tee.end] = { dir: tee.tangent, binormal: tee.binormal, shapes: throughShapes, throughFirst: false, tee: { offset: tee.offset, partners } };
     const tb = out.get(tee.through.id);
     (tb.tees ??= []).push({ point: tee.foot, tangent: tee.tangent, layers });
+  }
+
+  // crosses (#366): both walls run on, and each is cut round the other. One junction per pair of walls
+  const crossed = [], pairs = new Set();
+  for (const j of junctions ?? []) {
+    if (!j || !Array.isArray(j.elements) || j.elements.length !== 2) continue;
+    const [A, B] = j.elements.map(id => byId.get(id));
+    const crosses = junctionCrosses(A, B, j);
+    const pair = [...j.elements].sort().join('|');
+    if (!crosses.length || pairs.has(pair)) continue;
+    pairs.add(pair);
+    const detail = j.detail_id ? details.get(j.detail_id) : undefined;
+    for (const c of crosses) crossed.push({ c, butt: !!detail && cornerBondOf(detail) === 'butt' });
+  }
+
+  const paths = new Map();
+  const pathOf = (item) => {
+    if (!paths.has(item.id)) paths.set(item.id, _runs(item, out.get(item.id)));
+    return paths.get(item.id);
+  };
+  const addTees = (id, tee) => {
+    if (!tee.layers.length) return;
+    if (!out.has(id)) out.set(id, {});
+    (out.get(id).tees ??= []).push(tee);
+  };
+  // a T near a bend (#366)
+  for (const { tee, i, butt, through, layer } of teed) {
+    const joint = (s) => Math.max(0, s.repeat.pitchRun - s.repeat.depth);
+    const bent = _bentTee(tee, pathOf(tee.through), pathOf(tee.butt), lateralRange(through), lateralRange(butt), layer.gap, { t: joint(through), b: joint(butt) });
+    if (!bent) continue;
+    Object.assign(layer, bent.through);
+    const rows = courseRows(through).length;
+    addTees(tee.butt.id, {
+      point: tee.arm.point, tangent: tee.arm.dir,
+      layers: [{ index: i, ...bent.stop, cut: 'even', rows }, ...(bent.tooth ? [{ index: i, ...bent.tooth, cut: 'odd', rows }] : [])],
+    });
+  }
+  for (const { c, butt } of crossed) {
+    const { first: f, second: s } = c;
+    const layers = _crossLayers(c, shapesOf(f.item), shapesOf(s.item), pathOf(f.item), pathOf(s.item), butt);
+    addTees(f.item.id, { point: c.point, tangent: f.tangent, layers: layers.first });
+    addTees(s.item.id, { point: c.point, tangent: s.tangent, layers: layers.second });
   }
   return out;
 }

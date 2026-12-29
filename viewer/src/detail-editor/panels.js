@@ -212,7 +212,7 @@ function detailTab(pm, bundle, a) {
       ]))) : []),
     hd.plane === 'plan' ? h('div', { class: 'note', id: 'corner-bond-note' }, hd.bondPairs.length > 0
       ? `${hd.bondPairs.length} pair${hd.bondPairs.length === 1 ? '' : 's'} of coursed layers meet at a corner, T or cross: ${hd.bondedPairs} bond${hd.bondedPairs === 1 ? 's' : ''} (alternate courses run through, or tooth in at a T), ${hd.straightPairs} end${hd.straightPairs === 1 ? 's' : ''} straight. A pair bonds only when both layers are bonded.`
-      : 'No coursed layers meet at a corner, T or cross. To bond two leaves, select each member and draw the leaf as brick or block units (Properties).') : null,
+      : 'No coursed layers that can bond meet at a corner, T or cross. To bond two leaves, select each member and draw the leaf as brick or block units (Properties).') : null,
     ...referenceEditor(pm, a), ...clipEditor(pm, a),
     h('h3', {}, 'Parameters'),
     ...(pm.parameters.length === 0 ? [h('div', { class: 'note' }, 'None. Add one, then bind a vertex coordinate to it.')] : []),

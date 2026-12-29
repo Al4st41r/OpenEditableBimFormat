@@ -349,8 +349,8 @@ export function startFromPoint(frame, point) {
  *   'stop'). At a corner other than a right angle (#290) odd courses are cut on the bisector (bonded: 'mitre'), and the
  *   corner unit of every course has its corner end cut on the bond's endLine; such a unit is marked cut: true, so it can
  *   be counted as a cut unit. The bed of joint material ends on the bond's bedLine. The butting layer of a
- *   T (#201) is laid the same way; the through layer of a T and both layers of a cross (centred members, a bond with
- *   gaps) have their units cut away over each gap on the courses that have one, and the pieces next to a gap are marked
+ *   T (#201) is laid the same way; the through layer of a T and the cut layers of a cross (centred members, a bond with
+ *   gaps: both where they interlock, else the second, #366) have their units cut away over each gap on the courses that have one, and the pieces next to a gap are marked
  *   bonded: 'closer' (and cut: true where they are cut at an angle, #335). A cross's bed is cut at the bond's bedGaps.
  *   cutHeightM (the 2D plan only, not with opts.courses): the detail's cut height. A coursed layer is drawn as the
  *   course the cut passes through (the one below when the cut is in a bed joint), not the first course.

@@ -56,14 +56,18 @@
  * through layer may have several butting partners (one each side, or two Ts); their gaps accumulate. A layer already
  * bonded at an L corner is not toothed.
  *
- * Crosses (#335): two centred members at a bondable angle whose lines cross within both their lengths (lengthOf). Every
- * pair of coursed layers, one from each member, of the same material with the same course height and base interlocks
- * where the two strips cross: on even courses the first member (as at a corner: the role that names the through wall,
- * else the first in the detail) runs through and the second's units are cut round it, a joint clear either side; on odd
- * courses the reverse. A layer is cut only on the courses the other layer reaches. Both layers carry gaps, as a T's
- * through layer does, which add to those of its Ts. The settings are per pair, as at a T. The bed of joint material
- * covers the crossing once: the layer with more courses (on a tie the first) keeps its bed whole. Where layers of
- * different materials or courses cross, both are drawn whole, one over the other.
+ * Crosses (#335, #366): two centred members at a bondable angle whose lines cross within both their lengths
+ * (lengthOf). Every pair of coursed layers, one from each member, meets where the two strips cross; the first member is,
+ * as at a corner, the one whose role names the through wall, else the first in the detail. A pair of the same material
+ * with the same course height and base, both 'bonded', interlocks: on even courses the first runs through and the
+ * second's units are cut round it, a joint clear either side; on odd courses the reverse. A layer is cut only on the
+ * courses the other layer reaches. The bed of joint material covers the crossing once: the layer with more courses (on
+ * a tie the first) keeps its bed whole. Any other pair (different material, different course height or base, or a
+ * 'butt' setting) cannot interlock and meets straight: the first member's layer runs through whole and the second's
+ * units are cut round it (its own joint clear) on every one of its courses that stands beside the first (besideLayer).
+ * The second's bed is then cut over the crossing, unless its layer reaches higher than the first's, when the first's
+ * bed is cut instead if both have one. The cut layers carry gaps, as a T's through layer does, which add to those of
+ * its Ts and of its other crossings.
  *
  * Still out of scope: a butting member whose foot is off the through member's line, a butting member meeting more than
  * one through member, curved members, and section details.
@@ -75,7 +79,7 @@
 
 import { describeLayers, effectiveOriginX, layerRepeat, isStackedSlab } from './memberShapes.js';
 import { resolveMember } from './referenceOps.js';
-import { isRightAngle, isBondableAngle, cornerEnd, cornerEndLine, cornerCourse, endAt, runsThrough, teeToothed, teeEndLine, teeGap } from '../geometry/courseBond.js';
+import { isRightAngle, isBondableAngle, cornerEnd, cornerEndLine, cornerCourse, endAt, runsThrough, teeToothed, teeEndLine, teeGap, besideLayer } from '../geometry/courseBond.js';
 
 /** The detail's corner bond setting: 'bonded' (default) or 'butt' (straight ends, eg at a movement joint). */
 export const CORNER_BONDS = ['bonded', 'butt'];
@@ -157,6 +161,9 @@ export function coursesUnder(layer, top) {
   return Math.max(1, Math.floor((top - layer.base - layer.height) / layer.course + 1e-9) + 1);
 }
 
+/** The top of the last unit of a coursed layer of so many courses (Infinity: not limited). */
+const topOfCourses = (layer, courses) => layer.base + (courses - 1) * layer.course + layer.height;
+
 /**
  * The top a plan member stands to where no sloping top applies, as the detail's 3D view builds it: the element's top
  * (memberTops heightM) when there is one, else the profile's height_limit_m within the detail's extrusion_m, else
@@ -227,12 +234,15 @@ function squareAt(arm, range, partner) {
  *   to b + slope * local y): the footprint of each layer that runs in or through there, a joint clear either side
  * @property {Array<{gap: [number, number, number], on: (course: number) => boolean}>} cuts - every gap and its courses
  * @property {Array<[number, number, number]>} bedGaps - where its bed of joint material is cut away, at a cross whose
- *   other layer's bed covers the crossing
- * @property {string} partnerRole                  - the first partner's member
+ *   other layer covers the crossing
+ * @property {string} partnerRole                  - the first partner's member; a partner it can bond with comes before
+ *   one it cannot (unlike)
  * @property {number} partnerLayer
  * @property {number} partnerCourses
- * @property {Array<{role: string, layer: number, courses: number, setting: 'bonded'|'butt'}>} partners - every layer
- *   that toothes into it or crosses it
+ * @property {Array<{role: string, layer: number, courses: number, setting: 'bonded'|'butt', unlike?: true}>} partners -
+ *   every layer that toothes into it or crosses it; unlike: a crossing layer of another material or other courses, which
+ *   cannot interlock whatever the settings (#366), with setting 'butt'. The first layer of a straight crossing has a
+ *   bond only when its bed is cut (no gaps), or when it has other partners.
  * @property {'bonded'|'butt'} setting             - 'bonded' when any partner bonds
  */
 
@@ -334,9 +344,9 @@ const pairSetting = (detail, X, lx, Y, ly) => (
 
 /**
  * Adds a gap to the bond of layer `lt` of the centred member T, for layer `lb` of member B; `on` says on which courses
- * it is cut. Returns the bond.
+ * it is cut. With no gap, only the partner is recorded (a cross whose bed alone is cut, #366). Returns the bond.
  */
-function addGap(out, T, lt, B, lb, gap, on, setting) {
+function addGap(out, T, lt, B, lb, gap, on, setting, unlike = false) {
   const layers = bondOut(out, T.m.role);
   const courses = coursesUnder(lb, B.top);
   let bond = layers.get(lt.key);
@@ -348,8 +358,10 @@ function addGap(out, T, lt, B, lb, gap, on, setting) {
     };
     layers.set(lt.key, bond);
   }
-  bond.cuts.push({ gap, on });
-  bond.partners.push({ role: B.m.role, layer: lb.key, courses, setting });
+  if (gap) bond.cuts.push({ gap, on });
+  bond.partners.push({ role: B.m.role, layer: lb.key, courses, setting, ...(unlike ? { unlike: true } : {}) });
+  const lead = bond.partners.find((p) => !p.unlike) ?? bond.partners[0];
+  Object.assign(bond, { partnerRole: lead.role, partnerLayer: lead.layer, partnerCourses: lead.courses });
   if (setting === 'bonded') bond.setting = 'bonded';
   return bond;
 }
@@ -404,7 +416,7 @@ function lengthOf(detail, x) {
   return ext > 0 ? ext : Infinity;
 }
 
-/** Crosses of two centred members (#335): adds the gaps of each pair of layers that interlock to `out`. */
+/** Crosses of two centred members (#335, #366): adds the gaps of each pair of layers that meet to `out`. */
 function crossBonds(detail, all, out, opts) {
   const centred = all.map((x) => ({ ...x, line: lineOf(x.m) })).filter((x) => x.line)
     .sort((p, q) => throughRank(p) - throughRank(q) || p.index - q.index);
@@ -420,17 +432,26 @@ function crossBonds(detail, all, out, opts) {
       if (Math.abs(alongA) > lengthOf(detail, A) / 2 + EPS || Math.abs(alongB) > lengthOf(detail, B) / 2 + EPS) continue;
       for (const la of A.layers) {
         for (const lb of B.layers) {
-          if (la.materialId !== lb.materialId || !sameCourses(la, lb)) continue;
-          const setting = pairSetting(detail, A, la, B, lb);
-          if (setting === 'butt' && !opts.ignoreSettings) continue;
+          const unlike = la.materialId !== lb.materialId || !sameCourses(la, lb);
+          const setting = unlike ? 'butt' : pairSetting(detail, A, la, B, lb);
           const coursesA = coursesUnder(la, A.top), coursesB = coursesUnder(lb, B.top);
           const gapA = (joint) => teeGap(lb.across, B.line.across, A.line.dir, joint, A.line.across, rel);
           const gapB = (joint) => teeGap(la.across, A.line.across, B.line.dir, joint, B.line.across, back);
-          const bondA = addGap(out, A, la, B, lb, gapA(la.pitch - la.depth), (c) => !runsThrough(c, true) && c < coursesB, setting);
-          const bondB = addGap(out, B, lb, A, la, gapB(lb.pitch - lb.depth), (c) => runsThrough(c, true) && c < coursesA, setting);
-          if (setting === 'bonded' && la.bed && lb.bed) {
-            if (coursesB > coursesA) bondA.bedGaps.push(gapA(0)); else bondB.bedGaps.push(gapB(0));
+          if (!unlike && (setting === 'bonded' || opts.ignoreSettings)) {
+            const bondA = addGap(out, A, la, B, lb, gapA(la.pitch - la.depth), (c) => !runsThrough(c, true) && c < coursesB, setting);
+            const bondB = addGap(out, B, lb, A, la, gapB(lb.pitch - lb.depth), (c) => runsThrough(c, true) && c < coursesA, setting);
+            if (setting === 'bonded' && la.bed && lb.bed) {
+              if (coursesB > coursesA) bondA.bedGaps.push(gapA(0)); else bondB.bedGaps.push(gapB(0));
+            }
+            continue;
           }
+          // straight (#366): A's layer runs through whole, B's stops either side of it wherever it stands beside it
+          const topA = topOfCourses(la, coursesA);
+          const beside = (c) => besideLayer(lb.base + c * lb.course, lb.base + c * lb.course + lb.height, la.base, topA);
+          const bondB = addGap(out, B, lb, A, la, gapB(lb.pitch - lb.depth), beside, setting, unlike);
+          if (!lb.bed) continue;
+          if (!(topOfCourses(lb, coursesB) > topA + EPS)) bondB.bedGaps.push(gapB(0));
+          else if (la.bed) addGap(out, A, la, B, lb, null, null, setting, unlike).bedGaps.push(gapA(0));
         }
       }
     }

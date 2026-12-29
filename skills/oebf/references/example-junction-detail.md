@@ -236,8 +236,13 @@ Detail fields:
   the corner's bisector. At a T, where a member ends on the line of a `centred`
   member (30 to 150 degrees), the ending leaf runs into the other on odd
   courses and stops a joint short on even ones. Where two `centred` members
-  cross, they take turns to run through. At an angle these units are cut to
-  the other leaf's faces. The quantities count the cut units. The member whose
+  cross, they take turns to run through; two coursed layers that cross but cannot
+  interlock (another material or course height, or `butt`) meet straight: the
+  first member's layer runs through and the other stops a joint clear of it on
+  each side. In the model, two walls that cross in mid-run do the same when a
+  `butt` junction names both; the wall first in its `priority` is the first. At
+  an angle these units are cut to the other leaf's faces. The quantities count
+  the cut units. The member whose
   `role` names the through wall, else the first, runs through on the first
   course. `butt` ends every layer straight at its
   own end (a movement joint, a cavity barrier). A member's `layer_bonds` can

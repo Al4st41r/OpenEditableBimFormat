@@ -35,7 +35,7 @@
  */
 import { polygonTriangles } from './polygonTriangles.js';
 import { repeatRunSpans } from '../detail-editor/memberShapes.js';
-import { courseRows, lateralRange, pairLayer, isRightAngle, isBondableAngle, cornerEndLine, cornerCourse, endAt, bondedSpans, bandUnits, teeEndLine, teeToothed, cutSpans, cutCells } from './courseBond.js';
+import { courseRows, lateralRange, pairLayer, isRightAngle, isBondableAngle, cornerEndLine, cornerCourse, endAt, bondedSpans, bandUnits, teeEndLine, teeToothed, cutSpans, cutCells, cutsCourse, lineOnSegment } from './courseBond.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeightAt } from './wallTop.js';
 
 /**
@@ -60,21 +60,39 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  * @property {number} [twistPerMetre=0] - degrees per metre, twisted mode only
  * @property {object|object[]} [top] - the element's sloping top (#187, wallTop.js): one plane or a list, the lowest wins
  * @property {{start?: JunctionBond, end?: JunctionBond, tees?: Array<TeeBond>}} [bonds] - the other wall at a corner
- *   or T junction at either end of the path, and the walls that butt into this one at a T on its run, for bonding
- *   coursed layers there (junctionBonds in junctionBonds.js builds it, #191, #201)
+ *   or T junction at either end of the path, and the walls that butt into this one at a T on its run or cross it, for
+ *   bonding coursed layers there (junctionBonds in junctionBonds.js builds it, #191, #201, #366)
  * @property {boolean} [joints=true] - false: no joint mesh for a coursed layer with a joint material (jointShape)
  */
 
 /**
- * A wall that butts into this one at a T on its run (#201): on toothed courses (courseBond.teeToothed) each listed
- * layer of this wall has its units cut away over the gap, where the butting wall's layer runs into it.
+ * A wall that butts into this one at a T on its run (#201), or crosses it (#366): each listed layer of this wall has its
+ * units cut away over the gap, where the other wall's layer runs, on the courses the entry names. By default those are
+ * the toothed courses of a T (courseBond.teeToothed). A butting wall has such an entry of its own only where one of the
+ * two walls bends close to the T.
  *
  * @typedef {object} TeeBond
- * @property {{x:number,y:number,z:number}} point - the foot of the butting wall's path end on this wall's path
+ * @property {{x:number,y:number,z:number}} point - the foot of the butting wall's path end on this wall's path, or where
+ *   the two paths cross
  * @property {{x:number,y:number}} tangent        - this wall's direction there, which the gaps are measured along
- * @property {Array<{index:number, gap:[number,number,number], rows:number}>} layers - this wall's layer (index into its
- *   shapes), the gap [a, b, slope] from the foot along `tangent` (courseBond.teeGap: its sides slope across the layer
- *   at a T that is not a right angle, #335) and how many courses the butting layer has
+ * @property {Array<TeeLayer>} layers
+ *
+ * @typedef {object} TeeLayer
+ * @property {number} index                       - this wall's layer (index into its shapes)
+ * @property {[number,number,number]} [gap]       - [a, b, slope] from the point along `tangent` (courseBond.teeGap: its
+ *   sides slope across the layer at an angle that is not a right angle, #335). Not given on an entry with only `regions`
+ * @property {number} rows                        - the courses cut are below this one: how many the other layer has
+ * @property {'odd'|'even'|'all'} [cut='odd']     - which courses are cut (courseBond.cutsCourse)
+ * @property {number} [from=0]                    - the first course that may be cut
+ * @property {number} [clear]                     - at a cross: the gap and regions are the other layer's bare footprint,
+ *   and the joint of the layer as swept is left clear on either side, `clear` (1 / sin of the angle) times it along the
+ *   run. A T's gap has the joint in it already
+ * @property {Array<Array<[number,number,number]>>} [regions] - used instead of `gap` where a wall bends near the junction
+ *   (#366): the other layer's footprint, segment by segment, as convex plan regions (courseBond.js, "Bends")
+ * @property {number} [reach]                     - with regions: how far along this wall's path either side of the point
+ *   the segments lie that they may cut, so that a remote part of a U-shaped or closed path is left alone
+ * @property {boolean} [bed]                      - the entry cuts the layer's bed of joint material (bandUnits' `bed`, or
+ *   the joint core, jointShape), not its units
  */
 
 /**
@@ -284,8 +302,11 @@ function _sweepProfile(pathPoints, profileShapes, options) {
   const coursedSweep = (pts, frs, shape, index, bondsFor, endCuts) => (shape.repeat && sweepMode === 'perpendicular'
     ? _sweepCourses(pts, frs, shape, caps, { index, bonds: bondsFor, angled, endCuts })
     : null);
+  // a plain layer, swept whole; a bed of joint material is cut where the bed of a wall that crosses covers it (#366)
+  const plainSweep = (pts, frs, shape, index, isBed) => (isBed && _sweepCutBed(pts, frs, shape, bonds.tees, index))
+    || _sweepShape(frs, shape.points, shape.materialId, caps);
   // the layer function travels with the mesh, so the renderer can tell a membrane (#127)
-  const sweepLayer = (shape, index) => {
+  const sweepLayer = (shape, index, isBed = false) => {
     // each layer meets its own layer at a corner junction (#206): the ends that get their own cut here
     const cuts = {};
     for (const end of ['start', 'end']) {
@@ -307,11 +328,11 @@ function _sweepProfile(pathPoints, profileShapes, options) {
         // units are laid on a path with square ends and cut to a skewed end line one by one (#336)
         const laid = shape.repeat ? cutLayer(true) : cut;
         swept = coursedSweep(laid.points, laid.frames, shape, index, rest, laid.endCuts)
-          ?? { ..._sweepShape(cut.frames, shape.points, shape.materialId, caps), ...(shape.repeat ? { whole: true } : {}) };
+          ?? { ...plainSweep(cut.points, cut.frames, shape, index, isBed), ...(shape.repeat ? { whole: true } : {}) };
       }
     }
     // a coursed layer drawn whole (a vertical path, too many units) has no joints to show
-    swept ??= { ..._sweepShape(frames, shape.points, shape.materialId, caps), ...(shape.repeat ? { whole: true } : {}) };
+    swept ??= { ...plainSweep(points, frames, shape, index, isBed), ...(shape.repeat ? { whole: true } : {}) };
     // outer corner of a butt or mitre (#199), for a layer that has no matching layer in the other wall: the layers not
     // bonded or cut at an end get the outer square filled
     for (const end of ['start', 'end']) {
@@ -328,9 +349,9 @@ function _sweepProfile(pathPoints, profileShapes, options) {
   // gets its joints the same way: the core of the courses, recessed from the faces (jointShape), as its `bed`
   return profileShapes.map((shape, index) => {
     const { whole, ...swept } = sweepLayer(shape, index);
-    if (shape.bed) return { ...swept, bed: sweepLayer(shape.bed, index) };
+    if (shape.bed) return { ...swept, bed: sweepLayer(shape.bed, index, true) };
     const joints = options.joints !== false && shape.repeat && sweepMode === 'perpendicular' && !whole ? jointShape(shape) : null;
-    return joints ? { ...swept, bed: { ...sweepLayer(joints, index), joints: true, layer: shape.layer } } : swept;
+    return joints ? { ...swept, bed: { ...sweepLayer(joints, index, true), joints: true, layer: shape.layer } } : swept;
   });
 }
 
@@ -641,6 +662,8 @@ const EPS = 1e-9;
  * ctx.endCuts ({start, end}, _cutLayerEnds) are skewed lines the layer ends on at a corner (#336): the path reaches past
  * them, and the units are cut along them as they are along the sloping sides of a T's gap.
  *
+ * ctx.bonds.tees (TeeBond) are the walls that butt into this one or cross it: the units are cut round them (_teeGaps).
+ *
  * @returns {object|null} mesh data, or null to sweep the layer whole (a vertical path, or too many units)
  */
 function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {}, angled: {} }) {
@@ -679,38 +702,32 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
 
   const out = { positions: [], normals: [], indices: [] };
   const tris = polygonTriangles(shape.points);
-  // where a butting wall toothes into this layer at a T (#201), on the courses it does
-  const gapsOf = rep.alongRun ? _teeGaps(points, dist, ctx.bonds?.tees, ctx.index) : () => [];
+  // where a butting wall toothes into this layer at a T (#201), or a wall crosses it (#366), on the courses it does
+  const gapsOf = _teeGaps(points, dist, seg, rep.alongRun ? ctx.bonds?.tees : [], ctx.index, { joint: Math.max(0, rep.pitchRun - rep.depth) });
   // a skewed end cut (#336) takes everything past its line, on every course
   const endGaps = [];
   if (ctx.endCuts?.start) endGaps.push([-FAR, ctx.endCuts.start.d, ctx.endCuts.start.skew]);
   if (ctx.endCuts?.end) endGaps.push([L - ctx.endCuts.end.d, FAR, -ctx.endCuts.end.skew]);
-  // the gaps of a row: square ones shorten the spans; when a T's side slopes (#335) they are all cut from the units' plan cells
+  // the gaps of a row: square ones shorten the spans; when a T's side slopes (#335) they are all cut from the units' plan
+  // cells, as the regions near a bend always are (#366)
   const rowGaps = (r) => {
-    const gaps = gapsOf(r);
-    return gaps.some(g => g[2]) ? { square: [], sloped: [...gaps, ...endGaps] } : { square: gaps, sloped: endGaps };
+    const { gaps, regions } = gapsOf(r);
+    return gaps.some(g => g[2]) ? { square: [], sloped: { gaps: [...gaps, ...endGaps], regions } } : { square: gaps, sloped: { gaps: endGaps, regions } };
   };
   const [cellLo, cellHi] = lateralRange(shape);
   /**
-   * Append one unit, swept through frames fs, the first pair of which is on segment j0. Where a sloped gap touches it
-   * (#335) its plan cell on each segment (u: path distance, x: profile x, between the lines its frames cut) is cut, and
-   * each piece is extruded on its own.
+   * Append one unit, swept through frames fs, the first pair of which is on segment j0. Where a sloped gap or a region
+   * touches it (#335, #366) its plan cell on each segment is cut, and each piece is extruded on its own.
    */
   const append = (fs, j0, pts, unitCaps, sloped) => {
-    if (sloped.length) {
+    if (sloped.gaps.length || sloped.regions.length) {
       const cells = [];
       for (let i = 0; i < fs.length - 1; i++) {
-        const j = j0 + i, { tangent } = seg[j], o = points[j];
-        const uAt = (f, x) => {
-          const [px, py, pz] = _place(f, { x, y: 0 });
-          return dist[j] + (px - o.x) * tangent.x + (py - o.y) * tangent.y + (pz - o.z) * tangent.z;
-        };
-        const side = (x) => { const b = uAt(fs[i + 1], x); return [Math.min(uAt(fs[i], x), b), b]; };
-        const [a0, b0] = side(cellLo), [a1, b1] = side(cellHi);
-        const cell = [{ u: a0, x: cellLo }, { u: b0, x: cellLo }, { u: b1, x: cellHi }, { u: a1, x: cellHi }];
-        cells.push({ j, pieces: cutCells(cell, sloped) });
+        const j = j0 + i, regions = regionsOn(sloped.regions, j);
+        const { cell, folded } = _planCell(fs[i], fs[i + 1], points[j], seg[j].tangent, dist[j], cellLo, cellHi, regions.length > 0);
+        cells.push({ j, folded, pieces: cell.length ? cutCells(cell, sloped.gaps, undefined, regions) : [] });
       }
-      if (cells.some(c => c.pieces.length !== 1 || c.pieces[0].cut)) {
+      if (cells.some(c => c.folded || c.pieces.length !== 1 || c.pieces[0].cut)) {
         for (const { j, pieces } of cells) for (const p of pieces) _appendCell(out, { ...seg[j], origin: points[j] }, dist[j], pts, p.points);
         return;
       }
@@ -893,16 +910,53 @@ function _cornerBonds(points, seg, shape, ctx) {
 }
 
 /**
- * The stretches of a coursed layer's run taken by butting walls that tooth into it at T junctions (#201; bonds.tees from
- * junctionBonds.js): for course r, the gaps as path distances [a, b]. Each tee is placed by projecting its foot onto
- * the path (the layer's own, which may have been cut at an end), so the gaps follow the path as this layer has it.
- * A gap [a, b, slope] runs from a + slope * x to b + slope * x at profile x (#335).
- * @returns {(r: number) => Array<[number, number, number]>}
+ * The plan cell of a sweep between two frames on one segment: u the path distance (u0 at the segment's start), x the
+ * profile x from lo to hi, between the lines the frames cut. A piece shorter than its end cuts are skewed has them cross
+ * within its width, and its sweep folds through itself. With `unfold` (near a bend, #366, where the fold would stand in
+ * the other wall) such a piece is `folded` and its cell is the part between the lines only, empty when there is none.
+ * @returns {{cell: Array<{u: number, x: number}>, folded: boolean}}
  */
-function _teeGaps(points, dist, tees, index) {
+function _planCell(f0, f1, origin, tangent, u0, lo, hi, unfold = false) {
+  const uAt = (f, x) => {
+    const [px, py, pz] = _place(f, { x, y: 0 });
+    return u0 + (px - origin.x) * tangent.x + (py - origin.y) * tangent.y + (pz - origin.z) * tangent.z;
+  };
+  if (unfold) {
+    const a0 = uAt(f0, lo), a1 = uAt(f0, hi), b0 = uAt(f1, lo), b1 = uAt(f1, hi);
+    const l0 = b0 - a0, l1 = b1 - a1;                             // the piece's length at either face
+    if (Math.min(l0, l1) < -EPS) {
+      if (Math.max(l0, l1) <= EPS) return { cell: [], folded: true };
+      const k = l0 / (l0 - l1), tip = { u: a0 + (a1 - a0) * k, x: lo + (hi - lo) * k };
+      return { cell: l0 > 0 ? [{ u: a0, x: lo }, { u: b0, x: lo }, tip] : [tip, { u: b1, x: hi }, { u: a1, x: hi }], folded: true };
+    }
+  }
+  const side = (x) => { const b = uAt(f1, x); return [Math.min(uAt(f0, x), b), b]; };
+  const [a0, b0] = side(lo), [a1, b1] = side(hi);
+  return { cell: [{ u: a0, x: lo }, { u: b0, x: lo }, { u: b1, x: hi }, { u: a1, x: hi }], folded: false };
+}
+
+/** The regions of a row (_teeGaps) that may cut segment j, each as its lines on that segment. */
+const regionsOn = (regions, j) => regions.flatMap(bySeg => bySeg[j] ?? []);
+
+/**
+ * The stretches of a layer's run taken by butting walls that tooth into it at T junctions (#201) and by walls that cross
+ * it (#366), bonds.tees from junctionBonds.js: for course r, the gaps as path distances. Each tee is placed by projecting
+ * its point onto the path (the layer's own, which may have been cut at an end), so the gaps follow the path as this layer
+ * has it. A gap [a, b, slope] runs from a + slope * x to b + slope * x at profile x (#335).
+ *
+ * An entry with regions (a bend near the junction, #366) gives those instead: for each segment that lies within its
+ * reach of the point along the path (on a closed path, past the closing vertex too), the regions' lines on that segment.
+ * @param {{joint?: number, bed?: boolean}} opts - joint: the swept layer's own, for entries with `clear`; bed: take the
+ *   entries for the layer's bed, not its units
+ * @returns {(r: number) => {gaps: Array<[number, number, number]>, regions: Array<Array<Array|undefined>>}} regions: per
+ *   entry, by segment
+ */
+function _teeGaps(points, dist, seg, tees, index, { joint = 0, bed = false } = {}) {
   const found = [];
+  const L = dist[dist.length - 1];
+  const turns = isClosedPath(points) ? [-L, 0, L] : [0];
   for (const tee of tees ?? []) {
-    const layers = (tee.layers ?? []).filter(l => l.index === index);
+    const layers = (tee.layers ?? []).filter(l => l.index === index && !!l.bed === bed);
     if (!layers.length) continue;
     let best = null;
     for (let j = 0; j < points.length - 1; j++) {
@@ -916,13 +970,52 @@ function _teeGaps(points, dist, tees, index) {
     }
     if (!best || best.d > 0.05) continue;
     for (const l of layers) {
-      const g = [best.s + best.sign * l.gap[0], best.s + best.sign * l.gap[1]];
+      if (l.regions) {
+        const wider = l.clear ? joint : 0;
+        const bySeg = seg.map(({ tangent, binormal }, j) => (
+          turns.some(turn => dist[j] < best.s + turn + l.reach && dist[j + 1] > best.s + turn - l.reach)
+            ? l.regions.map(lines => lines.map(([nx, ny, c]) => lineOnSegment([nx, ny, c + wider], points[j], tangent, binormal, dist[j])))
+            : undefined));
+        found.push({ bySeg, entry: l });
+        continue;
+      }
+      const j = (l.clear ?? 0) * joint;
+      const g = [best.s + best.sign * (l.gap[0] - j), best.s + best.sign * (l.gap[1] + j)];
       // measured the other way round, both the run and x turn, so the slope stays
-      found.push({ gap: [Math.min(...g), Math.max(...g), l.gap[2] ?? 0], rows: l.rows });
+      found.push({ gap: [Math.min(...g), Math.max(...g), l.gap[2] ?? 0], entry: l });
     }
   }
-  if (!found.length) return () => [];
-  return (r) => (teeToothed(r) ? found.filter(f => r < f.rows).map(f => f.gap) : []);
+  return (r) => {
+    const on = found.filter(f => cutsCourse(f.entry, r));
+    return { gaps: on.filter(f => f.gap).map(f => f.gap), regions: on.filter(f => f.bySeg).map(f => f.bySeg) };
+  };
+}
+
+/**
+ * A layer's bed of joint material, a plain layer, with the crossing taken out where the bed of the wall that crosses it
+ * covers it (#366; TeeLayer `bed`). Each piece of each segment is a closed solid (_appendCell). Null when nothing is cut:
+ * the bed is then swept like any plain layer.
+ */
+function _sweepCutBed(points, frames, shape, tees, index) {
+  if (!tees?.length || frames.some(f => f.up)) return null;
+  const dist = [0], seg = [];
+  for (let j = 0; j < points.length - 1; j++) {
+    const d = _sub(points[j + 1], points[j]);
+    const tangent = _normalize(d), binormal = _normalize(_cross(tangent, { x: 0, y: 0, z: 1 }));
+    if (_len(binormal) < 1e-6) return null;
+    dist.push(dist[j] + _len(d));
+    seg.push({ tangent, binormal });
+  }
+  const { gaps, regions } = _teeGaps(points, dist, seg, tees, index, { bed: true })(0);
+  if (!gaps.length && !regions.length) return null;
+  const [lo, hi] = lateralRange(shape);
+  const cells = seg.map(({ tangent }, j) => cutCells(_planCell(frames[j], frames[j + 1], points[j], tangent, dist[j], lo, hi).cell, gaps, undefined, regionsOn(regions, j)));
+  if (!cells.some(c => c.length !== 1 || c[0].cut)) return null;
+  const out = { positions: [], normals: [], indices: [] };
+  cells.forEach((pieces, j) => {
+    for (const p of pieces) _appendCell(out, { ...seg[j], origin: points[j] }, dist[j], shape.points, p.points);
+  });
+  return _meshOf(out, shape.materialId);
 }
 
 /** True when two segment directions run the same way in plan: the vertex between them is no corner (#222). */

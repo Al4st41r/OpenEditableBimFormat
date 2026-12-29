@@ -173,7 +173,7 @@ export function buildPanelModel({ doc, selection, validation, dirty, canUndo, ca
   };
 }
 
-/** The coursed-layer pairs that meet at a plan detail's corner, T or cross, whatever the settings: [{ a, b: { role, layer, corner_bond }, bonds }]. */
+/** The coursed-layer pairs that can bond at a plan detail's corner, T or cross, whatever the settings: [{ a, b: { role, layer, corner_bond }, bonds }]. */
 function cornerBondPairs(doc, profiles) {
   const found = detailCornerBonds(doc, (id) => profiles[id], { ignoreSettings: true });
   const memberOf = (role) => (doc.members ?? []).find((m) => m.role === role);
@@ -183,6 +183,7 @@ function cornerBondPairs(doc, profiles) {
     for (const [layer, bond] of layers) {
       // a layer with gaps (a T's through layer, a cross, #335) can have several partners
       for (const p of bond.partners ?? [{ role: bond.partnerRole, layer: bond.partnerLayer }]) {
+        if (p.unlike) continue;   // crossing layers that can never interlock (#366): their settings do nothing
         const k = [`${role}:${layer}`, `${p.role}:${p.layer}`].sort().join('|');
         if (seen.has(k)) continue;
         seen.add(k);
