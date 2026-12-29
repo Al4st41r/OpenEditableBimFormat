@@ -6,17 +6,33 @@ import { test, expect } from '@playwright/test';
 
 test.describe.configure({ timeout: 90_000 });
 
-async function openDemo(page) {
+/** Record what can stop the editor's script: thrown errors, and scripts or files that do not arrive. */
+function watchPage(page) {
+  const seen = { errors: [], requests: [] };
+  page.on('pageerror', (e) => seen.errors.push(e.message));
+  page.on('requestfailed', (r) => seen.requests.push(`${r.url()}: ${r.failure()?.errorText}`));
+  page.on('response', (r) => { if (r.status() >= 400) seen.requests.push(`${r.url()}: HTTP ${r.status()}`); });
+  return seen;
+}
+
+/** Open the demo and wait for it. A page left on the start screen (#351) fails with the reason, not only a timeout. */
+async function openDemo(page, seen) {
   await page.goto('editor.html?demo=1');
-  await page.waitForFunction(() => window.__editor?.junctions().length > 0 && window.__editor.xray().inWalls > 0, null, { timeout: 60_000 });
+  try {
+    await page.waitForFunction(() => window.__editor?.junctions().length > 0 && window.__editor.xray().inWalls > 0, null, { timeout: 60_000 });
+  } catch (e) {
+    const state = await page.evaluate(() => ({
+      url: location.href,
+      scriptFinished: document.querySelectorAll('.welcome-starter').length > 0,   // added at the end of editor.js
+      status: document.getElementById('status-bar')?.textContent,
+    })).catch((err) => `page did not answer: ${err.message}`);
+    throw new Error(`The demo did not load: ${JSON.stringify({ state, ...seen }, null, 2)}`, { cause: e });
+  }
 }
 
 test('X-ray is off by default, shows objects inside walls through them, and is remembered (#172)', async ({ page }) => {
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('editor.html');
-  await page.evaluate(() => localStorage.removeItem('oebf-xray'));
-  await openDemo(page);
+  const seen = watchPage(page);
+  await openDemo(page, seen);   // each test has its own browser context, so no X-ray choice is stored yet
   const btn = page.locator('#xray-toggle');
   await expect(btn).toBeVisible();
   await expect(btn).toHaveAttribute('aria-pressed', 'false');
@@ -35,12 +51,12 @@ test('X-ray is off by default, shows objects inside walls through them, and is r
     expect(state.throughWalls).toBe(state.inWalls);
   }
 
-  await openDemo(page);   // reload: remembered
+  await openDemo(page, seen);   // reload: remembered
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
   state = await page.evaluate(() => window.__editor.xray());
   expect(state.throughWalls).toBe(state.inWalls);
 
   await btn.click();
   expect(await page.evaluate(() => window.__editor.xray())).toMatchObject({ on: false, throughWalls: 0 });
-  expect(errors).toEqual([]);
+  expect(seen.errors).toEqual([]);
 });
