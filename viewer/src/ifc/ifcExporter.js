@@ -24,6 +24,7 @@ import { isSlabOpening } from '../loader/loadOpening.js';
 import { resolveTopAttach } from '../geometry/topAttach.js';
 import { readSpaceInputs, deriveSpaces } from '../spaces/bundleSpaces.js';
 import { CONTAINER_TYPES, isContainerIfcType } from './ifcSpatial.js';
+import { predefinedTypes } from './predefinedTypes.js';
 
 const WALL_HEIGHT = 2.7; // default wall height (metres)
 // A slab opening's solid reaches this far above the slab's top and below its bottom, so that it cuts cleanly through
@@ -405,19 +406,6 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   return gen.toString(manifest.project_name || 'model');
 }
 
-// The IFC4 enumerations of PredefinedType of the classes an assembly is likely to be written as (IFC4 IfcRoofTypeEnum,
-// IfcElementAssemblyTypeEnum, IfcStairTypeEnum, IfcRampTypeEnum); another class takes no PredefinedType
-const IFC4_PREDEFINED = {
-  IfcRoof: ['FREEFORM', 'FLAT_ROOF', 'SHED_ROOF', 'GABLE_ROOF', 'HIP_ROOF', 'HIPPED_GABLE_ROOF', 'GAMBREL_ROOF', 'MANSARD_ROOF',
-    'BARREL_ROOF', 'RAINBOW_ROOF', 'BUTTERFLY_ROOF', 'PAVILION_ROOF', 'DOME_ROOF'],
-  IfcElementAssembly: ['ACCESSORY_ASSEMBLY', 'ARCH', 'BEAM_GRID', 'BRACED_FRAME', 'GIRDER', 'REINFORCEMENT_UNIT', 'RIGID_FRAME',
-    'SLAB_FIELD', 'TRUSS'],
-  IfcStair: ['STRAIGHT_RUN_STAIR', 'TWO_STRAIGHT_RUN_STAIR', 'QUARTER_WINDING_STAIR', 'QUARTER_TURN_STAIR', 'HALF_WINDING_STAIR',
-    'HALF_TURN_STAIR', 'TWO_QUARTER_WINDING_STAIR', 'TWO_QUARTER_TURN_STAIR', 'THREE_QUARTER_WINDING_STAIR',
-    'THREE_QUARTER_TURN_STAIR', 'SPIRAL_STAIR', 'DOUBLE_RETURN_STAIR', 'CURVED_RUN_STAIR', 'TWO_CURVED_RUN_STAIR'],
-  IfcRamp: ['STRAIGHT_RUN_RAMP', 'TWO_STRAIGHT_RUN_RAMP', 'QUARTER_TURN_RAMP', 'TWO_QUARTER_TURN_RAMP', 'HALF_TURN_RAMP', 'SPIRAL_RAMP'],
-};
-
 /**
  * One IFC product per group of model.json `groups` that is not a storey (#324, docs/plans/2026-12-19-ifc-assemblies.md):
  * of the group's ifc_type when that is an IfcElement class, else an IfcElementAssembly; no shape; in the group's
@@ -437,8 +425,8 @@ async function exportAssemblies(adapter, model, gen, { exported, contained, stor
   const products = new Map();   // group id -> IFC product id
   for (const [groupId, doc] of docs) {
     const cls = productAttributes(doc.ifc_type) && isElement(doc.ifc_type) ? productAttributes(doc.ifc_type).name : 'IfcElementAssembly';
-    const predefined = IFC4_PREDEFINED[productAttributes(cls).name]?.includes(String(doc.ifc_predefined_type).toUpperCase())
-      ? String(doc.ifc_predefined_type).toUpperCase() : null;
+    const value = String(doc.ifc_predefined_type ?? '').toUpperCase();
+    const predefined = predefinedTypes(cls).includes(value) ? value : null;
     const id = gen.assembly(cls, doc.name, predefined, doc);
     gen.entityPsets(id, cls, groupId, gen.ifcAttributes(id, doc.properties), mapping);
     archicad(id, cls, doc.properties, doc);

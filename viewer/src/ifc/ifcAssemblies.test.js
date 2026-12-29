@@ -14,6 +14,7 @@ import { exportBundleToIfc } from './ifcExporter.js';
 import { validateBundle } from '../editor/aiValidate.js';
 import { buildFrame, DEFAULT_FRAME_PARAMS } from '../editor/frameGenerator.js';
 import { NotFoundError } from '../editor/storageAdapter.js';
+import { productAttributes } from './ifcPsets.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SHARED = JSON.parse(readFileSync(`${ROOT}fixtures/ifc/assemblies.json`, 'utf8'));
@@ -186,6 +187,25 @@ describe('model.json groups', () => {
     const res = await importIfcText(readFileSync(`${ROOT}${SHARED.cases[0].file}`, 'utf8'), adapter);
     const model = JSON.parse(adapter.store.get('model.json'));
     expect(model.groups).toEqual(['group-frame', ...res.groupIds]);
+  });
+
+  it('writes the PredefinedType of any element class and leaves out a value outside its enumeration (#357)', async () => {
+    const group = (id, ifc_type, ifc_predefined_type) => ({ id, type: 'Group', ifc_type, ifc_predefined_type, name: id, children: [] });
+    const adapter = memoryAdapter({
+      'manifest.json': { project_name: 'A' },
+      'model.json': { elements: [], groups: ['g-rail', 'g-pile', 'g-bad'] },
+      'groups/g-rail.json': group('g-rail', 'IfcRailing', 'handrail'),
+      'groups/g-pile.json': group('g-pile', 'IfcPile', 'BORED'),
+      'groups/g-bad.json': group('g-bad', 'IfcRailing', 'BORED'),
+    });
+    const products = [...parseStep(await exportBundleToIfc(adapter)).values()];
+    const predefined = (name) => {
+      const e = products.find(p => p.attrs[2] === name && (p.type === 'IFCRAILING' || p.type === 'IFCPILE'));
+      return e.attrs[productAttributes(e.type).predefined]?.value ?? null;
+    };
+    expect(predefined('g-rail')).toBe('HANDRAIL');
+    expect(predefined('g-pile')).toBe('BORED');
+    expect(predefined('g-bad')).toBeNull();
   });
 
   it('exports a group with no ifc_type class as an IfcElementAssembly and skips a storey group and a missing file', async () => {

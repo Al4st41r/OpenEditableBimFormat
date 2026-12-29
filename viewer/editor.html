@@ -174,6 +174,8 @@
     .tree-item-eye:hover { color: #ddd; }
     .tree-item-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tree-item-meta { margin-left: 2px; color: #aaa; }
+    .tree-item-twist { background: none; border: none; color: #aaa; cursor: pointer; font-size: 11px; width: 14px; margin-left: -4px; padding: 0; }
+    .tree-item-twist:hover { color: #fff; }
 
     #viewport { flex: 1; position: relative; overflow: hidden; }
 
@@ -468,6 +470,12 @@
           <button class="tree-section-add" id="add-free-object-btn" disabled title="Place a symbol with no host wall, eg a stair or furniture" aria-label="Place a free-standing object"><i data-icon="add" data-size="14"></i></button>
         </div>
         <div class="tree-items" id="free-objects-list" data-empty="None yet. Objects on a wall are listed in the wall's panel; use + for one with no host."></div>
+
+        <div class="tree-section-header">
+          Assemblies
+          <button class="tree-section-add" id="add-assembly-btn" disabled title="Make an assembly of the selected parts, eg a roof or a truss. Ctrl+click picks several." aria-label="Make an assembly of the selected parts"><i data-icon="add" data-size="14"></i></button>
+        </div>
+        <div class="tree-items" id="assemblies-list" data-empty="None yet. Ctrl+click the parts, then use +."></div>
 
         <div class="tree-section-header">
           Junctions

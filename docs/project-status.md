@@ -2,7 +2,21 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4745 JS (Vitest, 300 test files) + 1580 Python (1556 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 127 Playwright e2e (run in CI)
+**Tests:** 4779 JS (Vitest, 304 test files) + 1582 Python (1558 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 130 Playwright e2e (run in CI)
+
+**Editor: assemblies in the scene tree (2026-12-29, #357).** Follow-up to #324. The scene tree has an Assemblies section: each assembly group (`IfcRoof`, `IfcElementAssembly` and other element classes) is a node that opens to its parts, with nested assemblies inside it. The parts stay in the Elements and Free-standing objects lists too.
+
+| Action | How |
+|---|---|
+| Select the whole | Click its node. Every part is highlighted, nested ones too, and the panel shows name, description, IFC type, predefined type and storey, all editable |
+| Pick several parts | Ctrl+click in the view or the scene tree |
+| Make an assembly | + beside Assemblies, or the panel's button. Parts that share an assembly make a nested one. Parts from different assemblies are refused, with the reason |
+| Change the parts | Put in assembly (panel, with parts picked), or Take out of the assembly (right-click a part) |
+| Dissolve | The panel's button or right-click. The parts take its place in the assembly, system or zone that listed it |
+
+Each edit is one undo step. Removing an object now also takes it out of any assembly, system or zone that lists it. Pure parts: `assemblyModel.js`, `assemblyTree.js`, `assemblyFields.js`. e2e: `assemblies.spec.js`.
+
+The browser exporter now writes `PredefinedType` for an assembly of any IFC4 element class that has one, not only roofs, element assemblies, stairs and ramps. The values are in `viewer/src/ifc/predefinedTypes.js`, generated from IfcOpenShell's schema by `ifc-tools/scripts/gen_predefined_types.py`; a pytest checks that the two agree.
 
 **Editor: e2e test of the grouped properties panel (2026-12-29, #356).** Follow-up to #323. `ifc-properties.spec.js` imports `fixtures/ifc/attributes-ifc4.ifc` in the editor, selects the wall and checks the headings (IFC attributes, Pset_WallCommon, Acme_Sizes) and the values under each.
 

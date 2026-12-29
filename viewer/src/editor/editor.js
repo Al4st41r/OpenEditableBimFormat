@@ -80,6 +80,13 @@ import { cutOpenings, openingFaces } from '../geometry/openingCut.js';
 import { nextObjectId, newObject, normaliseArray, placementProblems, instanceCount, withObjectRegistered, withObjectUnregistered, nextFreeObjectId, newFreeObject, freeObjectFieldSpecs, freeObjectFieldView, applyFreeObjectField, withFreePlacement, withObjectReparented, hierarchyHasNode } from './objectModel.js';
 import { ObjectMoveTool } from './objectMoveTool.js';
 import {
+  assembliesOf, parentAssembly, assemblyTree, leafParts, createProblem, addProblem, newAssembly, nextAssemblyId,
+  withAssemblyCreated, withPartsAdded, withPartRemoved, withIdUnlisted, withAssemblyDissolved, withAssemblyField,
+} from './assemblyModel.js';
+import { renderAssemblyTree } from './assemblyTree.js';
+import { ASSEMBLY_CLASSES, NONE, assemblyFieldSpecs, assemblyFieldView } from './assemblyFields.js';
+import { predefinedTypes } from '../ifc/predefinedTypes.js';
+import {
   openingFieldSpecs, slabOpeningFieldSpecs, nextOpeningId, newOpening, openingProblems, openingsOf, overlappingOpenings,
   withOpeningRegistered, withOpeningUnregistered,
   nextSlabOpeningId, newSlabOpening, closedOutlinePath, slabOpeningProblems,
@@ -289,6 +296,8 @@ let pathEditTool = null;
 let _pendingGuideName = null;
 /** The element id currently selected in the elements tree. */
 let _selectedElementId = null;
+let _selectedAssemblyId = null;     // an assembly picked in the scene tree (#357)
+const _picked = new Set();          // parts picked together with Ctrl+click, for an assembly (#357)
 let _selectedFreeObjectId = null;   // a free-standing object picked in the scene tree or the view (#316, #350)
 /** Prevents _onPathNodeSelected from firing during programmatic pathEditTool.deactivate(). */
 let _suppressNodeSelectedCallback = false;
@@ -506,6 +515,7 @@ viewPlanBtn.addEventListener('click', () => {
 function _setRenderMode(mode) {
   editorScene.setRenderMode(mode);
   if (_selectedElementId) _setElementEdgeHighlight(_selectedElementId, true);
+  _syncGroupHighlight();
   renderSolidBtn     .classList.toggle('active', mode === 'solid');
   renderLinesBtn     .classList.toggle('active', mode === 'lines');
   renderSolidEdgesBtn.classList.toggle('active', mode === 'solid+edges');
@@ -1000,6 +1010,8 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   _clearObjects();
   if (!keepView) _selectedSpaceId = null;   // an undo or a remote edit keeps the space selected
   if (!keepView) _selectedFreeObjectId = null;   // and the free-standing object (#350)
+  if (!keepView) { _selectedAssemblyId = null; _openAssemblies.clear(); }   // and the assembly (#357)
+  _picked.clear();
   resetDepthBias();   // ranks by order of appearance in this bundle, the same on every load
   _modelState.elements.length  = 0;
   _modelState.slabs.length     = 0;
@@ -1173,6 +1185,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   await _loadOpenings(model);
   _cutOpenings();
   await _loadObjects(model);
+  await _loadAssemblies(model);
   await _redrawSpaces();
   _populateJunctionList();
 
@@ -1408,6 +1421,7 @@ function _enableEditorTools() {
   document.getElementById('workspace-btn').disabled = false;
   document.getElementById('add-junction-btn').disabled = false;
   document.getElementById('add-free-object-btn').disabled = false;
+  document.getElementById('add-assembly-btn').disabled = false;
   document.getElementById('survey-junctions-btn').disabled = false;
   document.getElementById('add-subassembly-btn').disabled = false;
   document.getElementById('add-material-btn').disabled = false;
@@ -1531,6 +1545,7 @@ function _clearProfileShown() {
  */
 function _showProfileInModel(id) {
   _clearProfileShown();
+  _deselectGroup();
   if (_selectedElementId) { _setElementEdgeHighlight(_selectedElementId, false); _selectedElementId = null; }
   const ids = [..._elementRegistry].filter(([, reg]) => reg.profileId === id).map(([eid]) => eid);
   _profileShown = { id, elementIds: ids };
@@ -1689,6 +1704,13 @@ canvas.addEventListener('click', (e) => {
     return;
   }
 
+  // Ctrl+click picks several things, for an assembly (#357)
+  if (e.ctrlKey || e.metaKey) {
+    const part = stack.find((s) => s.kind !== 'space');
+    if (part) _togglePick(part.id);
+    return;
+  }
+
   // in plan view a roof or floor covers what is below it: a further click at the same place goes down the stack
   const plan = camera === editorScene.orthoCamera;
   let index = 0;
@@ -1731,7 +1753,7 @@ function _addElementToTree(id, label) {
   span.textContent = name;
   span.title = el.title;
   el.appendChild(span);
-  el.addEventListener('click', () => _selectElement(id));
+  el.addEventListener('click', (e) => (e.ctrlKey || e.metaKey ? _togglePick(id) : _selectElement(id)));
   el.addEventListener('contextmenu', (e) => _showElementMenu(e, id));
   document.getElementById('elements-list').appendChild(el);
 }
@@ -1750,7 +1772,11 @@ function _showElementMenu(e, id) {
     },
   };
   const items = elementMenuItems({ kind: reg.kind, hasProfile: !!reg.profileId, hasPath: !!reg.pathData?.id });
-  showTreeMenu(e, items.map(({ label, action }) => ({ label, action: actions[action] })));
+  const whole = parentAssembly(_assemblies, id);
+  showTreeMenu(e, [
+    ...items.map(({ label, action }) => ({ label, action: actions[action] })),
+    ...(whole ? [{ label: 'Select assembly', action: () => _selectAssembly(whole) }] : []),
+  ]);
 }
 
 // A name cut off in any tree row shows in full as a tooltip on the name (issue #165).
@@ -1770,6 +1796,7 @@ let _clickPoint = null;   // { elementId, point: { x, y, z } }
 function _selectElement(id, { clickPoint = null } = {}) {
   _deselectSpace();
   _deselectFreeObject();
+  _deselectGroup();
   _clickPoint = clickPoint ? { elementId: id, point: { x: clickPoint.x, y: clickPoint.y, z: clickPoint.z } } : null;
   _clearProfileShown();
   // Clear edge highlight on previously selected element
@@ -1789,6 +1816,7 @@ function _selectElement(id, { clickPoint = null } = {}) {
     _suppressNodeSelectedCallback = false;
   }
   _setElementEdgeHighlight(id, true);
+  _markAssemblyRows();
   _showElementProps(id);
   // Keep toolbar showing the select button as active
   document.querySelectorAll('#toolbar button[id^="tool-"]').forEach(b => b.classList.remove('active'));   // tools only: the view and render buttons show their own state
@@ -1987,6 +2015,7 @@ async function _reRenderElement(elementId, updatedPathData, { neighbours = true 
     _cutOpenings([elementId]);   // a wall's doors and windows, a slab's openings (#258)
     editorScene.setRenderMode(editorScene.getRenderMode());
     if (elementId === _selectedElementId) _setElementEdgeHighlight(elementId, true);
+    _syncGroupHighlight();
     // the walls it meets are bonded to it, so they are drawn again (once: they do not pass it on)
     for (const id of bondedNeighbours) {
       const r = _elementRegistry.get(id);
@@ -2357,6 +2386,7 @@ async function _setMaterialOpacity(id, percent, { reshowMaterial = false } = {})
 /** A material from the scene tree (#269): its id, name and colour, and its opacity, which can be changed. */
 function _showMaterialProps(id) {
   _clearProfileShown();
+  _deselectGroup();
   if (_selectedElementId) { _setElementEdgeHighlight(_selectedElementId, false); _selectedElementId = null; }
   document.querySelectorAll('#elements-list .tree-item').forEach((item) => item.classList.remove('active'));
   document.querySelectorAll('#materials-list .tree-item').forEach((item) => item.classList.toggle('active', item.dataset.id === id));
@@ -2647,6 +2677,7 @@ async function _undoRedo(kind) {
     if (selected && _elementRegistry.has(selected)) _selectElement(selected);
     else if (_selectedSpaceId && _spaces.has(_selectedSpaceId)) _selectSpace(_selectedSpaceId);
     else if (_selectedFreeObjectId) _showFreeObjectProps(_selectedFreeObjectId);   // highlight and handle came with the objects (#350)
+    else if (_selectedAssemblyId) _selectAssembly(_selectedAssemblyId);
     else props.empty('Select an element to see properties.');
     statusBar.textContent = done;
   } catch (e) {
@@ -2993,6 +3024,7 @@ async function _reloadKeepingView() {
   if (selected && _elementRegistry.has(selected)) _selectElement(selected);
   else if (_selectedSpaceId && _spaces.has(_selectedSpaceId)) _selectSpace(_selectedSpaceId);
   else if (_selectedFreeObjectId) _showFreeObjectProps(_selectedFreeObjectId);   // (#350)
+  else if (_selectedAssemblyId) _selectAssembly(_selectedAssemblyId);
   else props.empty('Select an element to see properties.');
 }
 // ── Demo mode and a read-only hook for headless checks ────────────────────────
@@ -3038,6 +3070,15 @@ window.__editor = {
   selectedSpaceId: () => _selectedSpaceId,
   freeObjects: () => [..._objects.values()].filter(isFreeObject),   // for headless checks (#350)
   selectedFreeObjectId: () => _selectedFreeObjectId,
+  /** Assemblies (#357), for headless checks: the group files, the selection, and the parts drawn highlighted. */
+  assemblies: () => [..._assemblies.values()],
+  selectedAssemblyId: () => _selectedAssemblyId,
+  pickedIds: () => [..._picked],
+  highlighted: () => {
+    const ids = new Set();
+    for (const g of [editorScene.modelGroup, _objectGroup]) g.traverse((c) => { if (c.isMesh && c.material.emissive?.getHex()) ids.add(_partOfMesh(c)); });
+    return [...ids].filter(Boolean).sort();
+  },
   objectHandle: () => objectMoveTool.handleWorldPosition(),
   /** X-ray state (#172): how many object parts and outlines sit inside walls, and how many draw through them. */
   xray: () => {
@@ -3730,7 +3771,9 @@ async function _loadObjects(model) {
   }
   editorScene.setRenderMode(editorScene.getRenderMode());   // new objects take the current mode
   _syncFreeObjectSelection();
+  _syncGroupHighlight();
   _renderFreeObjectTree();
+  _renderAssemblyTree();
 }
 
 async function _loadOpenings(model) {
@@ -4050,7 +4093,8 @@ async function _removeObjectNow(id, hostId) {
   const wasSelected = _selectedFreeObjectId === id;
   await _unlistFromGroupFile(_objects.get(id)?.parent_group_id, id);   // a storey file may list it (#350)
   await adapter.deleteFile(`objects/${id}.json`);
-  await _updateModelJson((m) => withObjectUnregistered(m, id));
+  // an assembly, a system or a zone may list it too (#357)
+  await _changeGroups((model, groups) => ({ model: withObjectUnregistered(model, id), changed: withIdUnlisted(groups, id) }));
   await _reloadObjects();
   statusBar.textContent = `Removed ${id}`;
   if (hostId) await _reshowElementProps(hostId);
@@ -4069,7 +4113,7 @@ function _renderFreeObjectTree() {
     if (!isFreeObject(o)) continue;
     const n = instanceCount(o.array);
     const item = document.createElement('div');
-    item.className = 'tree-item' + (o.id === _selectedFreeObjectId ? ' active' : '');
+    item.className = 'tree-item' + (o.id === _selectedFreeObjectId || _picked.has(o.id) ? ' active' : '');
     item.dataset.objectId = o.id;
     const span = document.createElement('span');
     span.className = 'tree-item-name';
@@ -4077,7 +4121,7 @@ function _renderFreeObjectTree() {
     item.title = `${span.textContent}\n${o.id}`;
     span.title = item.title;
     item.appendChild(span);
-    item.addEventListener('click', () => _selectFreeObject(o.id));
+    item.addEventListener('click', (e) => (e.ctrlKey || e.metaKey ? _togglePick(o.id) : _selectFreeObject(o.id)));
     item.addEventListener('contextmenu', (e) => showTreeMenu(e, [
       { label: 'Select', action: () => _selectFreeObject(o.id) },
       { label: 'Remove…', action: () => _removeObject(o.id, null) },
@@ -4092,6 +4136,7 @@ function _deselectFreeObject() {
   _setFreeObjectHighlight(_selectedFreeObjectId, false);
   objectMoveTool.detach();
   _selectedFreeObjectId = null;
+  _markAssemblyRows();
   document.querySelectorAll('#free-objects-list .tree-item').forEach((i) => i.classList.remove('active'));
 }
 
@@ -4099,6 +4144,7 @@ function _selectFreeObject(id) {
   if (!isFreeObject(_objects.get(id))) return;
   _deselectSpace();
   _deselectFreeObject();
+  _deselectGroup();
   if (_selectedElementId) {
     _setElementEdgeHighlight(_selectedElementId, false);
     _selectedElementId = null;
@@ -4114,6 +4160,7 @@ function _selectFreeObject(id) {
   _selectedFreeObjectId = id;
   _syncFreeObjectSelection();
   document.querySelectorAll('#free-objects-list .tree-item').forEach((i) => i.classList.toggle('active', i.dataset.objectId === id));
+  _markAssemblyRows();
   _showFreeObjectProps(id);
   document.querySelectorAll('#toolbar button[id^="tool-"]').forEach((b) => b.classList.remove('active'));
   document.getElementById('tool-select')?.classList.add('active');
@@ -4185,6 +4232,348 @@ function _reparentObject(id, groupId) {
     if (group) await writeEntity(adapter, `groups/${groupId}.json`, { ...group, children: [...new Set([...(group.children ?? []), id])] });
   });
 }
+
+// ─── Assemblies (#357): groups of parts kept as one IFC product (IfcRoof, IfcElementAssembly, …; #324) ──
+
+/** Every group file model.json lists, by id and in that order: assemblies, and the IFC groups that may list one. */
+let _groups = new Map();
+/** The assemblies among them (assembliesOf). */
+let _assemblies = new Map();
+/** The assemblies whose parts are shown in the tree. */
+const _openAssemblies = new Set();
+
+/** The group files `model` lists. A missing one is left out; any other failure is thrown, so no edit is made on part of them. */
+async function _readGroups(model) {
+  const docs = await readJsonSkippingMissing(adapter, (model.groups ?? []).map((id) => `groups/${id}.json`));
+  return new Map(docs.map((d) => [d.id, d]));
+}
+
+/** Ids of the objects (project, site, building, storeys) of the hierarchy: a group with one of them is no assembly. */
+function _hierarchyIds(node, out = new Set()) {
+  if (!node || typeof node !== 'object') return out;
+  if (node.id) out.add(node.id);
+  for (const c of node.children ?? []) _hierarchyIds(c, out);
+  return out;
+}
+
+async function _loadAssemblies(model) {
+  try { _groups = await _readGroups(model); }
+  catch (err) { _groups = new Map(); console.warn('[OEBF] assemblies not shown:', err.message); }
+  _assemblies = assembliesOf(_groups, _hierarchyIds(model.hierarchy));
+  if (_selectedAssemblyId && !_assemblies.has(_selectedAssemblyId)) {
+    _deselectGroup();
+    props.empty('Select an element to see properties.');
+  }
+  _renderAssemblyTree();
+}
+
+/**
+ * Change model.json and group files together: one undo step. `fn(model, groups)` gives what to write:
+ * `{ model?, changed?: Map id -> group file, removed?: string[] }`. The assemblies are read again after.
+ */
+function _changeGroups(fn) {
+  return journal.track((async () => {
+    const next = await _editModelJson(async () => {
+      const model = await readEntity(adapter, 'model.json');
+      const { model: after = model, changed = new Map(), removed = [] } = fn(model, await _readGroups(model));
+      for (const [id, doc] of changed) await writeEntity(adapter, `groups/${id}.json`, doc);
+      if (after !== model) await writeEntity(adapter, 'model.json', after);   // before the files it no longer lists go
+      for (const id of removed) await adapter.deleteFile(`groups/${id}.json`);
+      return after;
+    });
+    await _loadAssemblies(next);
+  })());
+}
+
+/** What a part or an assembly is called in the tree and the panel. */
+function _partLabel(id) {
+  const group = _assemblies.get(id);
+  if (group) return group.name || group.description || id;
+  const reg = _elementRegistry.get(id);
+  if (reg) return elementLabel(id, reg.kind === 'slab' ? 'Slab' : 'Wall', reg.description);
+  return _objects.get(id)?.description || id;
+}
+
+function _renderAssemblyTree() {
+  renderAssemblyTree(document.getElementById('assemblies-list'), assemblyTree(_assemblies), {
+    labelOf: _partLabel,
+    open: _openAssemblies,
+    isActive: _isPartActive,
+    onToggle: (id) => {
+      if (!_openAssemblies.delete(id)) _openAssemblies.add(id);
+      const focused = document.activeElement?.closest?.('#assemblies-list .tree-item')?.dataset.partId;
+      _renderAssemblyTree();
+      if (focused) document.querySelector(`#assemblies-list .tree-item[data-part-id="${CSS.escape(focused)}"]`)?.focus();
+    },
+    onSelect: (id, _node, e) => (e.ctrlKey || e.metaKey ? _togglePick(id) : _selectPart(id)),
+    onMenu: (e, id, _node, parentId) => showTreeMenu(e, [
+      { label: 'Select', action: () => _selectPart(id) },
+      ...(parentId ? [{ label: 'Take out of the assembly', action: () => _takeOutOfAssembly(id) }] : []),
+      ...(_assemblies.has(id) ? [{ label: 'Dissolve…', action: () => _dissolveAssembly(id) }] : []),
+    ]),
+  });
+}
+
+const _isPartActive = (id) => id === _selectedAssemblyId || id === _selectedElementId || id === _selectedFreeObjectId || _picked.has(id);
+
+/** Show the selection on the rows of the Assemblies list. */
+function _markAssemblyRows() {
+  document.querySelectorAll('#assemblies-list .tree-item').forEach((i) => i.classList.toggle('active', _isPartActive(i.dataset.partId)));
+}
+
+/** Select a row of the Assemblies list. An object on a wall has no panel of its own: its wall is selected. */
+function _selectPart(id) {
+  if (_assemblies.has(id)) { _selectAssembly(id); return; }
+  if (_elementRegistry.has(id)) { _selectElement(id); return; }
+  const object = _objects.get(id);
+  if (isFreeObject(object)) _selectFreeObject(id);
+  else if (_elementRegistry.has(object?.host_element_id)) {
+    _selectElement(object.host_element_id);
+    statusBar.textContent = `${_partLabel(id)} is on ${_partLabel(object.host_element_id)}, selected here; it is listed in the wall's panel.`;
+  } else statusBar.textContent = `${id} is not drawn, so it cannot be selected.`;
+}
+
+/** The entity a mesh draws a part of: an element, a slab or an object. */
+function _partOfMesh(mesh) {
+  if (mesh.userData.elementId) return mesh.userData.elementId;
+  for (let o = mesh; o; o = o.parent) if (o.userData.objectId) return o.userData.objectId;
+  return null;
+}
+
+/** Highlight every part of the selected assembly, or the parts picked together. */
+function _syncGroupHighlight() {
+  if (!_selectedAssemblyId && !_picked.size) return;
+  const ids = new Set([...(_selectedAssemblyId ? [_selectedAssemblyId] : []), ..._picked]
+    .flatMap((id) => (_assemblies.has(id) ? leafParts(_assemblies, id) : [id])));
+  for (const group of [editorScene.modelGroup, _objectGroup]) {
+    group.traverse((c) => {
+      if (!c.isMesh || !ids.has(_partOfMesh(c))) return;
+      c.material.emissive?.set(0x245a8f);
+      const edges = c.getObjectByName('edges');
+      if (edges && !edges.userData.joints) { edges.visible = true; edges.material.color.setHex(0x6fc0ff); }
+    });
+  }
+  editorScene.requestRender();
+}
+
+function _clearGroupHighlight() {
+  for (const group of [editorScene.modelGroup, _objectGroup]) group.traverse((c) => { if (c.isMesh) c.material.emissive?.set(0x000000); });
+  editorScene.setRenderMode(editorScene.getRenderMode());   // edge colour and visibility back to the mode's
+}
+
+/** Clear the assembly and the parts picked together (another thing has been selected). */
+function _deselectGroup() {
+  if (!_selectedAssemblyId && !_picked.size) return;
+  _selectedAssemblyId = null;
+  _picked.clear();
+  _clearGroupHighlight();
+  document.querySelectorAll('#elements-list .tree-item, #free-objects-list .tree-item, #assemblies-list .tree-item').forEach((i) => i.classList.remove('active'));
+}
+
+/** Clear whatever single thing is selected, before an assembly or several parts are. */
+function _deselectSingle() {
+  _deselectSpace();
+  _deselectFreeObject();
+  _clearProfileShown();
+  if (_selectedElementId) {
+    _setElementEdgeHighlight(_selectedElementId, false);
+    _selectedElementId = null;
+    document.querySelectorAll('#elements-list .tree-item').forEach((i) => i.classList.remove('active'));
+  }
+  _clickPoint = null;
+  if (pathEditTool) {
+    _suppressNodeSelectedCallback = true;
+    pathEditTool.deactivate();
+    _suppressNodeSelectedCallback = false;
+  }
+  if (activeTool === 'path-edit') _setActiveTool(null, document.getElementById('tool-select'));
+}
+
+/** Select a whole assembly: its parts, nested ones too, are highlighted and its fields shown. */
+function _selectAssembly(id) {
+  if (!_assemblies.has(id)) return;
+  _deselectSingle();
+  _deselectGroup();
+  _selectedAssemblyId = id;
+  _syncGroupHighlight();
+  _markAssemblyRows();
+  _showAssemblyProps(id);
+}
+
+/** Ctrl+click: add a part to the parts picked together, or take it out. What was selected alone is the first of them. */
+function _togglePick(id) {
+  if (!_picked.size) {
+    const first = _selectedElementId ?? _selectedFreeObjectId ?? _selectedAssemblyId;
+    if (first) _picked.add(first);
+  }
+  const ids = new Set(_picked);
+  if (!ids.delete(id)) ids.add(id);
+  _deselectSingle();
+  _deselectGroup();
+  for (const x of ids) _picked.add(x);
+  _syncGroupHighlight();
+  document.querySelectorAll('#elements-list .tree-item').forEach((i) => i.classList.toggle('active', _picked.has(i.dataset.elementId)));
+  document.querySelectorAll('#free-objects-list .tree-item').forEach((i) => i.classList.toggle('active', _picked.has(i.dataset.objectId)));
+  _markAssemblyRows();
+  ++_propsGen;
+  if (_picked.size) _showPickedProps(); else props.empty('Select an element to see properties.');
+  statusBar.textContent = `${_picked.size} picked. Ctrl+click adds or takes out; + beside Assemblies makes an assembly of them.`;
+}
+
+function _panelButton(panel, id, text, action, danger = false) {
+  const b = document.createElement('button');
+  b.id = id;
+  b.textContent = text;
+  b.style.cssText = `padding:4px 10px;cursor:pointer;background:${danger ? '#4a2a2a;color:#f88' : '#2a2a2a;color:#ddd'};border:1px solid #555;border-radius:3px;font-size:12px;margin:8px 0 0;width:100%`;
+  b.addEventListener('click', action);
+  panel.appendChild(b);
+}
+
+/** The parts picked together: their names, and making an assembly of them or putting them in one. */
+function _showPickedProps() {
+  const ids = [..._picked];
+  const panel = props.begin(`${ids.length} picked`).fold('properties', 'picked.main', 'Parts', { open: true });
+  for (const id of ids.slice(0, 30)) {
+    const row = document.createElement('div');
+    row.className = 'picked-part';
+    row.style.cssText = 'font-size:12px;padding:1px 0';
+    row.textContent = _partLabel(id);
+    row.title = id;
+    panel.appendChild(row);
+  }
+  if (ids.length > 30) _propRow(panel, 'And', `${ids.length - 30} more`, true);
+  _panelButton(panel, 'create-assembly-btn', 'Make an assembly…', () => _createAssembly());
+  const targets = [..._assemblies.keys()].filter((id) => !_picked.has(id) && !addProblem(_assemblies, id, ids));
+  if (!targets.length) return;
+  const sel = document.createElement('select');
+  sel.id = 'add-to-assembly';
+  sel.style.cssText = FIELD_CSS;
+  sel.append(new Option('Choose…', ''), ...targets.map((id) => new Option(_partLabel(id), id)));
+  sel.addEventListener('change', () => { if (sel.value) _addToAssembly(sel.value, ids); });
+  _propRowWidget(panel, 'Put in assembly', sel);
+}
+
+/** An assembly's fields, its parts and Dissolve. */
+function _showAssemblyProps(id) {
+  ++_propsGen;   // an element panel still being built must not replace this one
+  const doc = _assemblies.get(id);
+  if (!doc) { props.empty('Assembly not found.'); return; }
+  const view = props.begin('Assembly');
+  const panel = view.fold('properties', 'assembly.main', 'General', { open: true });
+  _propRow(panel, 'ID', id, true);
+  const storeys = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name }));
+  _fieldRows(panel, assemblyFieldSpecs(doc, storeys), assemblyFieldView(doc), (key, value) => _commitAssemblyField(id, key, value), 'assembly-');
+  const whole = parentAssembly(_assemblies, id);
+  if (whole) _propRow(panel, 'Part of', _partLabel(whole), true);
+  _propRow(panel, 'Parts', String(leafParts(_assemblies, id).length), true);
+  _panelButton(panel, 'dissolve-assembly-btn', 'Dissolve assembly', () => _dissolveAssembly(id), true);
+  _addPropertyGroups(view, 'assembly', doc.properties);
+}
+
+/** Run an assembly edit; a failure is told in the status bar. True when it was written. */
+async function _assemblyEdit(fn) {
+  try { await _changeGroups(fn); return true; }
+  catch (e) { statusBar.textContent = `Not saved: ${e.message}`; return false; }
+}
+
+async function _commitAssemblyField(id, key, value) {
+  const v = value === NONE ? '' : value;
+  const saved = await _assemblyEdit((_model, groups) => {
+    const doc = groups.get(id);
+    if (!doc) throw new Error(`${id} is no longer in the bundle`);
+    return { changed: new Map([[id, withAssemblyField(doc, key, v, predefinedTypes(key === 'ifc_type' ? v : doc.ifc_type))]]) };
+  });
+  if (_selectedAssemblyId === id) {
+    const focused = document.activeElement?.id;   // tabbing on to the next field survives the rebuild
+    _showAssemblyProps(id);
+    if (focused) document.getElementById(focused)?.focus();
+  }
+  if (saved) statusBar.textContent = `${_partLabel(id)} saved`;
+}
+
+/** The storey of the first of these parts that is on one the editor knows, or null. */
+async function _storeyOfParts(ids) {
+  const known = new Set(storeyManager.getAll().map((s) => s.id));
+  for (const id of ids) {
+    const reg = _elementRegistry.get(id);
+    const doc = _assemblies.get(id) ?? _objects.get(id)
+      ?? (reg ? await readEntity(adapter, `${reg.kind === 'slab' ? 'slabs' : 'elements'}/${id}.json`).catch(() => null) : null);
+    if (known.has(doc?.parent_group_id)) return doc.parent_group_id;
+  }
+  return null;
+}
+
+/** Make an assembly of the parts picked, or of the one thing selected: asks its name and IFC type. One undo step. */
+async function _createAssembly() {
+  if (!adapter) return;
+  const ids = _picked.size ? [..._picked] : [_selectedElementId ?? _selectedFreeObjectId ?? _selectedAssemblyId].filter(Boolean);
+  if (!ids.length) { statusBar.textContent = 'Select the parts first: click one, then Ctrl+click the others, in the view or the scene tree.'; return; }
+  const problem = createProblem(_assemblies, ids);
+  if (problem) { statusBar.textContent = problem; return; }
+  const v = await askForm({
+    title: `Assembly of ${ids.length} part${ids.length === 1 ? '' : 's'}`,
+    ok: 'Make',
+    fields: [
+      { name: 'name', label: 'Name', value: 'Assembly', required: true },
+      { name: 'ifc_type', label: 'IFC type', type: 'select', value: ASSEMBLY_CLASSES[0], options: ASSEMBLY_CLASSES.map((c) => ({ value: c, label: c })) },
+    ],
+  });
+  if (!v) return;
+  let id;
+  const saved = await journal.track((async () => {
+    try {
+      id = nextAssemblyId([...await _bundleIds()], v.name);
+      const doc = newAssembly({ id, name: v.name, ifcType: v.ifc_type, storeyId: await _storeyOfParts(ids), children: ids });
+      await _changeGroups((model, groups) => {
+        const now = createProblem(assembliesOf(groups), ids);   // another window may have changed them meanwhile
+        if (now) throw new Error(now);
+        return withAssemblyCreated(model, groups, doc);
+      });
+      return true;
+    } catch (e) { statusBar.textContent = `Not saved: ${e.message}`; return false; }
+  })());
+  if (!saved) return;
+  for (let up = id; up; up = parentAssembly(_assemblies, up)) { if (up !== id && _openAssemblies.has(up)) break; _openAssemblies.add(up); }
+  _renderAssemblyTree();
+  _selectAssembly(id);
+  statusBar.textContent = `Made ${v.name} of ${ids.length} part${ids.length === 1 ? '' : 's'}`;
+}
+
+/** Put parts in an assembly; one that is in another assembly leaves it. */
+async function _addToAssembly(groupId, ids) {
+  const saved = await _assemblyEdit((model, groups) => {
+    const problem = addProblem(assembliesOf(groups), groupId, ids);
+    if (problem) throw new Error(problem);
+    return withPartsAdded(model, groups, groupId, ids);
+  });
+  if (!saved) return;
+  _openAssemblies.add(groupId);
+  _renderAssemblyTree();
+  _selectAssembly(groupId);
+  statusBar.textContent = `${ids.length} part${ids.length === 1 ? '' : 's'} put in ${_partLabel(groupId)}`;
+}
+
+async function _takeOutOfAssembly(id) {
+  const from = parentAssembly(_assemblies, id);
+  if (!await _assemblyEdit((_model, groups) => ({ changed: withPartRemoved(groups, id) }))) return;
+  if (_selectedAssemblyId) _selectAssembly(_selectedAssemblyId);   // its highlight and part count
+  statusBar.textContent = `${_partLabel(id)} taken out of ${_partLabel(from)}; it stays in the model`;
+}
+
+/** Dissolve an assembly: the group goes, its parts stay, in the assembly it was nested in when there is one. */
+async function _dissolveAssembly(id) {
+  const doc = _assemblies.get(id);
+  if (!adapter || !doc) return;
+  const name = _partLabel(id);
+  if (!await confirmDialog(`Dissolve ${name}? Its parts stay in the model.`, { ok: 'Dissolve', danger: true })) return;
+  if (!await _assemblyEdit((model, groups) => ({ ...withAssemblyDissolved(model, groups, id), removed: [id] }))) return;
+  _openAssemblies.delete(id);
+  if (_picked.has(id)) { _deselectGroup(); props.empty('Select an element to see properties.'); }
+  else if (_selectedAssemblyId) _selectAssembly(_selectedAssemblyId);
+  statusBar.textContent = `Dissolved ${name}`;
+}
+document.getElementById('add-assembly-btn').addEventListener('click', () => _createAssembly());
+
 
 /** Place a free-standing object: a symbol at X, Y, Z on the active storey, turned about Z, alone or in a grid. */
 async function _openPlaceFreeObject() {
@@ -4388,7 +4777,7 @@ async function _commitEntityField(id, reg, entityPath, key, value) {
       if (['material_id', 'thickness_m', 'elevation_m'].includes(key)) await _reRenderElement(id, reg.pathData);
     } else {
       reg.sweep = sweepOptionsFromElement(entity);
-      if (key === 'description') reg.description = value;
+      if (key === 'description') { reg.description = value; _renderAssemblyTree(); }
       if (['sweep_mode', 'cap_start', 'cap_end', 'start_offset', 'end_offset', 'twist_per_metre', TOP_START, TOP_END].includes(key)) {
         await _reRenderElement(id, reg.pathData);
       }
@@ -4616,6 +5005,7 @@ function _deselectSpace() {
 function _selectSpace(id, { keepTool = false } = {}) {
   if (!_spaces.has(id)) return;
   _deselectFreeObject();
+  _deselectGroup();
   if (_selectedElementId) {
     _setElementEdgeHighlight(_selectedElementId, false);
     _selectedElementId = null;
