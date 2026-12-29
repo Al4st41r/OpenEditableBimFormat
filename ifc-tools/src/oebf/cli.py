@@ -29,6 +29,7 @@ def ifc_import(ifc_files, output, into, as_json):
     import tempfile
     from .ifc_importer import import_ifc
     from .ifc_merge import merge_bundle
+    from .ifc_mapping import read_document
     if bool(output) == bool(into):
         raise click.UsageError("give either --output/-o (a new bundle) or --into (an existing bundle), not both")
     if into and not (Path(into) / "model.json").is_file():
@@ -53,7 +54,9 @@ def ifc_import(ifc_files, output, into, as_json):
                 line = f"Imported {ifc_file} → {target}"
             else:
                 with tempfile.TemporaryDirectory(prefix="oebf-import-") as tmp:
-                    report = import_ifc(Path(ifc_file), Path(tmp) / "import.oebf")
+                    # the target's property keys are reused, so both agree before the merge (#353)
+                    report = import_ifc(Path(ifc_file), Path(tmp) / "import.oebf",
+                                        mapping=read_document(target / "ifc" / "mapping.json")[0])
                     result = merge_bundle(Path(tmp) / "import.oebf", target)
                 for key in merge:
                     merge[key] += result[key]

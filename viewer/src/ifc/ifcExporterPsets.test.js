@@ -201,7 +201,9 @@ describe('round trip through the browser importer', () => {
   });
 
   it('records a property from a common set the bundle does not map', async () => {
-    const text = await exportBundleToIfc(bundle({ wallProps: { fire_rating: 'REI 60' } }));
+    // a file that carries no OEBF_Bundle.Mapping (#353), as another tool's
+    const text = (await exportBundleToIfc(bundle({ wallProps: { fire_rating: 'REI 60' } })))
+      .replace("'Mapping',$,IFCTEXT", "'Unread',$,IFCTEXT");
     const target = memoryAdapter({});
     await importIfcText(text, target);
     expect(JSON.parse(target.store.get('elements/w1.json')).properties.fire_rating).toBe('REI 60');

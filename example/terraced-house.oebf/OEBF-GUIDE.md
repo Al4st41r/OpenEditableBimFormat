@@ -1138,7 +1138,7 @@ that other IFC tools ignore and an OEBF import restores:
 |--------------|----|------------|
 | `OEBF_Element` | every exported element and slab | `OebfId` |
 | `OEBF_Junction_<id>` | each member element of a junction | `JunctionId` `Rule` `Priority` `Elements` `DetailId` `GridId` `AxisA` `AxisB` `LevelId` `LevelOffsetM` `Mirrored` `Override_<parameter>` |
-| `OEBF_Bundle` | the project | `Details` `Grids` `Levels` `Elements` `Slabs` `Openings` (slab openings) `Paths` `Profiles` `Materials` (JSON text) |
+| `OEBF_Bundle` | the project | `Details` `Grids` `Levels` `Elements` `Slabs` `Openings` (slab openings) `Paths` `Profiles` `Materials` `Mapping` (JSON text) |
 
 Importing an IFC file written by OEBF restores element ids, junctions with their
 `detail_id`, `location`, overrides and mirror flag, and the detail, grid and
@@ -1384,6 +1384,7 @@ and the `IfcSite` reference point:
 - `classes` changes the IFC class written for an `ifc_type`.
 - `property_sets` moves a property (by its OEBF name) into the named IFC property set and property. A property that is not listed stays in `OEBF_Properties`.
 - A `property_sets` entry with `quantity` (`length`, `area`, `volume`, `count`, `weight` or `time`) and `unit` (`m`, `m2`, `m3`, `kg` or `s`; none for a count) is a quantity the IFC importer read from an `IfcElementQuantity`, for example `"qto_wall_base_quantities_length_m": { "pset": "Qto_WallBaseQuantities", "name": "Length", "quantity": "length", "unit": "m" }`. The property holds the value in that unit, and export writes it back into a quantity set of that name. It is the source file's figure: do not take it as a quantity OEBF derived from the geometry, and do not edit it to match the geometry.
+- An import into a bundle that already has a mapping keeps its entries and uses their keys: a property the mapping sends to a set and name comes back under that key. An OEBF export carries the mapping in `OEBF_Bundle`, and an import of that file restores it; where the two differ, the bundle's own entry wins.
 - `materials` sets the IFC material name for a material id. Each id must be in the materials library, which `oebf validate` checks. It comes before the library entry's `ifc_material_name`, which comes before its `name`.
 
 ---

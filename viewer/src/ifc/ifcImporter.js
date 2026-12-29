@@ -46,7 +46,7 @@ import {
 } from './ifcShapes.js';
 import { IfcClassifications, classificationsDoc } from './ifcClassifications.js';
 import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
-import { productAttributes, loadMapping, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
+import { productAttributes, loadMapping, readMappingDocument, cleanMapping, mergeMapping, mappingDocument, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { IfcAttributes, withTypePropertySets } from './ifcAttributes.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
 import { materialColours } from './ifcColours.js';
@@ -168,8 +168,10 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   // the type object's property sets under the product's own, as get_psets (#323)
   const psets = withTypePropertySets(entities, readPropertySets(entities), attributes.typeOf, (p) => readPropertySet(entities, p));
   const qtos = readQuantitySets(entities, unitScales(entities));
-  const mapping = await loadMapping(adapter);
-  const rebuilt = new PropertyRebuilder(mapping);
+  // the mapping an OEBF export carried (#353) fills in what the bundle's own does not have
+  const bundle = _bundleProps(entities, psets, warnings);
+  const fileMapping = cleanMapping(bundle.Mapping);
+  const rebuilt = new PropertyRebuilder(mergeMapping(await loadMapping(adapter), fileMapping));
   const usedIds = new Set();
   // an Archicad file's proxies classified Wall, Slab, Beam, Column or Roof are read as that class (#312)
   const fromArchicad = isArchicad(entities, psets);
@@ -198,7 +200,6 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   // storeys (#299): groups/<id>.json for each; the sites, buildings and facilities (#326) as hierarchy nodes; and the
   // node each product is in: a storey, a container group named after a site, building or facility, else the default
   const schema = fileSchema(text);
-  const bundle = _bundleProps(entities, psets, warnings);
   const spatial = storeyContainment(reader, schema);
   let existingModel = null;
   try { existingModel = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
@@ -557,10 +558,9 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   if (dropped.merged) warnings.push(`${dropped.merged} group${dropped.merged === 1 ? ' was' : 's were'} already in the bundle from an earlier import (same GlobalId); the first is kept and takes this file's members`);
   report.setMaterialColours(materials.filter(m => m.id !== PLACEHOLDER_MATERIAL && colours.has(m.name))
     .map(m => ({ material: m.name, ...colours.get(m.name) })));
-  // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json)
-  if (Object.keys(rebuilt.added).length) {
-    await adapter.writeJson('ifc/mapping.json', { ...mapping, property_sets: { ...mapping.property_sets, ...rebuilt.added } });
-  }
+  // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json),
+  // with what an OEBF export's own mapping adds (#353)
+  await _writeMapping(adapter, fileMapping, rebuilt.added, materials, warnings);
   // georeferencing (map conversion, projected CRS, site reference) goes into model.json when the file has any
   const georeference = readGeoreference(entities, reader.scale);
   // classifications of the IfcSite and the IfcBuilding (#322): model.json site / building, one of each
@@ -610,6 +610,23 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, groupIds, containerIds, hierarchy,
     storeys: storeyList, materials, warnings, georeference, site, building, report: report.toDict(),
   };
+}
+
+/**
+ * Add the imported mapping entries to ifc/mapping.json (#353), keeping all that is in it. A file that is there but
+ * cannot be read is left as it is.
+ */
+async function _writeMapping(adapter, fileMapping, added, materials, warnings) {
+  const { doc, unreadable } = await readMappingDocument(adapter);
+  if (unreadable) {
+    warnings.push('ifc/mapping.json cannot be read as a JSON object; it was left as it is and no mapping entries were added');
+    return;
+  }
+  let library = null;
+  try { library = await adapter.readJson('materials/library.json'); } catch { /* the caller writes it */ }
+  const materialIds = new Set([...(Array.isArray(library?.materials) ? library.materials : []), ...materials].map(m => m?.id));
+  const next = mappingDocument(doc, fileMapping, added, materialIds);
+  if (next) await adapter.writeJson('ifc/mapping.json', next);
 }
 
 /**
@@ -1390,13 +1407,13 @@ const SLUG = /^[a-z0-9][a-z0-9-]*$/;
 
 /**
  * The project's OEBF_Bundle set decoded (#106): { key: parsed JSON } for the keys the browser reads (Openings and
- * Paths, #258); a key that is not valid JSON is left out with a warning.
+ * Paths, #258; Mapping, #353); a key that is not valid JSON is left out with a warning.
  */
 function _bundleProps(entities, psets, warnings) {
   const project = [...entities.values()].find(e => e.type === 'IFCPROJECT');
   const props = (project && psets.get(project.id)?.OEBF_Bundle) ?? {};
   const out = {};
-  for (const key of ['Openings', 'Paths', 'Levels', 'Elements']) {
+  for (const key of ['Openings', 'Paths', 'Levels', 'Elements', 'Mapping']) {
     if (typeof props[key] !== 'string' || !props[key]) continue;
     try { out[key] = JSON.parse(props[key]); } catch { warnings.push(`OEBF_Bundle.${key} is not valid JSON; ignored`); }
   }

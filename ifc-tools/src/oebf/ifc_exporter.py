@@ -1762,7 +1762,7 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
 
     An OEBF import restores a complete bundle from these (issue #106): the element, slab, slab opening (#258) and
     path files, the profiles (with their SVG) that elements and details use
-    (members and regions' stands_for), and the materials."""
+    (members and regions' stands_for), the materials and ifc/mapping.json (#353)."""
     details = {}
     for detail_id in model_data.get("details", []):
         d = _read_json(oebf_dir / "details" / f"{detail_id}.json")
@@ -1805,10 +1805,12 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
             svg_path = oebf_dir / "profiles" / f"{profile_id}.svg"
             profiles[profile_id] = {"json": profile, "svg": svg_path.read_text() if svg_path.is_file() else None}
     materials = (_read_json(oebf_dir / "materials" / "library.json") or {}).get("materials", [])
+    mapping = ifc_mapping.read_document(oebf_dir / "ifc" / "mapping.json")[0]
 
     props = {}
     for key, value in (("Details", details), ("Grids", grids), ("Levels", levels), ("Elements", elements), ("Slabs", slabs),
-                       ("Openings", openings), ("Paths", paths), ("Profiles", profiles), ("Materials", materials)):
+                       ("Openings", openings), ("Paths", paths), ("Profiles", profiles), ("Materials", materials),
+                       ("Mapping", mapping if ifc_mapping.has_entries(mapping) else None)):
         if value:
             props[key] = ifc.create_entity("IfcText", wrappedValue=json.dumps(value, ensure_ascii=False))
     if props:

@@ -15,6 +15,7 @@
  */
 
 import { PSET_TEMPLATES } from './psetTemplates.js';
+import { isNotFound } from '../editor/storageAdapter.js';
 
 const { kinds: KINDS, supertypes: SUPERTYPES, psets: TEMPLATES, attributes: ATTRIBUTES } = PSET_TEMPLATES;
 
@@ -30,6 +31,87 @@ export async function loadMapping(adapter) {
   try { raw = await adapter.readJson('ifc/mapping.json'); } catch { return EMPTY_MAPPING; }
   if (!raw || typeof raw !== 'object') return EMPTY_MAPPING;
   return Object.fromEntries(Object.keys(EMPTY_MAPPING).map(k => [k, { ...(raw[k] || {}) }]));
+}
+
+const SECTIONS = Object.keys(EMPTY_MAPPING);
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** True when `doc` is a mapping document with at least one entry: what an export carries in OEBF_Bundle.Mapping (#353). */
+export function hasMappingEntries(doc) {
+  return isObject(doc) && SECTIONS.some(k => isObject(doc[k]) && Object.keys(doc[k]).length > 0);
+}
+
+/**
+ * ifc/mapping.json as it is on disk (#353): { doc } (null when there is none), or { unreadable: true } when the file is
+ * there but is not a JSON object, so an import leaves it alone.
+ */
+export async function readMappingDocument(adapter) {
+  try {
+    const doc = await adapter.readJson('ifc/mapping.json');
+    return isObject(doc) ? { doc } : { unreadable: true };
+  } catch (err) {
+    if (err instanceof SyntaxError) return { unreadable: true };
+    if (isNotFound(err) || !adapter.readRaw) return { doc: null };
+    try { await adapter.readRaw('ifc/mapping.json'); return { unreadable: true }; } catch { return { doc: null }; }
+  }
+}
+
+/**
+ * A file's OEBF_Bundle.Mapping (#353) with only what the schema allows: the IFC is untrusted. An entry of the wrong
+ * shape is dropped; so is a reserved IFC attribute key, `__proto__` and a number as a property key (an object lists
+ * numbers first, ahead of the bundle's own keys).
+ */
+export function cleanMapping(raw) {
+  const source = isObject(raw) ? raw : {};
+  const section = (name, keep) => Object.fromEntries(Object.entries(isObject(source[name]) ? source[name] : {})
+    .filter(([k]) => k !== '__proto__')
+    .map(([k, v]) => [k, keep(v, k)])
+    .filter(([, v]) => v !== undefined));
+  const allowed = (v, list) => v === undefined || list.includes(v);
+  return {
+    ...(typeof source.description === 'string' ? { description: source.description } : {}),
+    classes: section('classes', v => (typeof v === 'string' && /^Ifc[A-Za-z0-9]+$/.test(v) ? v : undefined)),
+    property_sets: section('property_sets', (v, k) => {
+      if (RESERVED_KEYS.includes(k) || /^\d+$/.test(k) || !isObject(v) || typeof v.pset !== 'string' || typeof v.name !== 'string'
+        || !allowed(v.quantity, QUANTITY_KINDS) || !allowed(v.unit, QUANTITY_UNITS)) return undefined;
+      return { pset: v.pset, name: v.name, ...(v.quantity ? { quantity: v.quantity } : {}), ...(v.unit ? { unit: v.unit } : {}) };
+    }),
+    materials: section('materials', v => (typeof v === 'string' && v ? v : undefined)),
+  };
+}
+
+/** The entries of `extra` whose key `have` does not already hold: the bundle's own entry always wins (#353). */
+function newEntries(have, extra) {
+  return Object.fromEntries(Object.entries(extra ?? {}).filter(([k]) => !Object.hasOwn(have ?? {}, k)));
+}
+
+/** The bundle's mapping, then the file's entries for keys it does not have, in that order (#353). */
+export function mergeMapping(mapping, file) {
+  return Object.fromEntries(SECTIONS.map(k => [k, { ...mapping[k], ...newEntries(mapping[k], file[k]) }]));
+}
+
+const SCHEMA_URL = 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/ifc-mapping.schema.json';
+
+/**
+ * ifc/mapping.json after an import (#353): `doc` (the file on disk, or null) with the entries of the imported file's
+ * mapping and of the property rebuilder added, or null when there is nothing to add. A file material name is kept only
+ * for a material in `materialIds`, the library after the import.
+ */
+export function mappingDocument(doc, file, added, materialIds) {
+  const extra = {
+    classes: file.classes,
+    property_sets: { ...file.property_sets, ...added },
+    materials: Object.fromEntries(Object.entries(file.materials).filter(([id]) => materialIds.has(id))),
+  };
+  const sections = {};
+  for (const k of SECTIONS) {
+    const more = newEntries(doc?.[k], extra[k]);
+    if (Object.keys(more).length) sections[k] = { ...doc?.[k], ...more };
+  }
+  if (!Object.keys(sections).length) return null;
+  const description = doc ? {}
+    : { description: file.description ?? 'Property sets read from the imported IFC, so they are written back to the same sets on export' };
+  return { $schema: SCHEMA_URL, type: 'IfcMapping', ...description, ...doc, ...sections };
 }
 
 /** The IFC class an ifc_type is written as: the mapping's, else the ifc_type itself (ifc_mapping.ifc_class). */
@@ -92,6 +174,7 @@ export function splitProperties(mapping, properties) {
 }
 
 const QUANTITY_KINDS = ['length', 'area', 'volume', 'count', 'weight', 'time'];
+const QUANTITY_UNITS = ['m', 'm2', 'm3', 'kg', 's'];
 const isQuantityKey = (mapping, key) => QUANTITY_KINDS.includes(mapping?.property_sets?.[key]?.quantity);
 
 /** The properties that are not source quantities (a mapping entry with `quantity`): those are written by quantitySets. */
@@ -361,7 +444,8 @@ export class PropertyRebuilder {
   constructor(mapping = EMPTY_MAPPING) {
     this.mapping = { ...(mapping?.property_sets ?? {}) };   // key -> { pset, name }
     this.added = {};
-    this.reverse = new Map(Object.entries(this.mapping).map(([k, t]) => [`${t.pset}\u0000${t.name}`, k]));
+    // two keys for one target: the first (the bundle's own, before an imported file's, #353) takes it
+    this.reverse = new Map(Object.entries(this.mapping).reverse().map(([k, t]) => [`${t.pset}\u0000${t.name}`, k]));
     // a property mapped to one common set that export moved to the entity's own (fitCommonPsets): name -> key
     this.commonByName = new Map();
     for (const [k, t] of Object.entries(this.mapping)) {

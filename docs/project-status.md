@@ -2,7 +2,19 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4651 JS (Vitest, 295 test files) + 1500 Python (1476 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 124 Playwright e2e (run in CI)
+**Tests:** 4700 JS (Vitest, 297 test files) + 1540 Python (1516 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 124 Playwright e2e (run in CI)
+
+**IFC mapping kept on re-import (2026-12-29, #353).** Follow-up to #321.
+
+| Part | Change |
+|---|---|
+| Export | Both exporters write the bundle's `ifc/mapping.json` to `OEBF_Bundle` as `Mapping` |
+| Import of an OEBF export | Both importers restore the mapping, so mapped properties and source quantities go back to the same sets on the next export. Where the file and the bundle differ, the bundle's entry wins |
+| Python importer | It reads the bundle's mapping and reuses its keys, also with `--into` and with several files. It no longer replaces the classes, materials and description in the file |
+| Older OEBF exports | The Python importer recovers the mapping of restored elements and slabs from their own property sets, by key and value. The browser importer rebuilds keys from the IFC names, as before |
+| Browser importer | It dropped `$schema`, `type` and `description` when it added to a mapping, which made the file invalid. It now keeps them |
+
+An unreadable `ifc/mapping.json` is left as it is, with a warning. Tests: `ifc-tools/tests/test_ifc_mapping_353.py`, `viewer/src/ifc/ifcMapping353.test.js`.
 
 **X-ray e2e spec: one load before the demo, and the reason when it does not load (2026-12-29, #351).** On 2026-12-18 `editor-xray.spec.js` timed out four times on the Pi with the page on the start screen. The page snapshot from then is the static HTML of `editor.html`, so on the second load `editor.js` did not run to its end; the navigation was not ignored and the `?demo` load was not skipped. The cause of that is not known: the spec now passes at HEAD and at 7cd8a89, with a warm, an empty and a stale Vite dependency cache, and with the processor throttled. The spec no longer loads `editor.html` first (each test has its own browser context, so there was no stored choice to clear), and a demo that does not load now fails with the page's errors, the failed requests and whether the script finished. Two forced faults, no WebGL context and a module answered with 504, both give the reported symptom and are named in the failure. No test added; the e2e count is unchanged.
 

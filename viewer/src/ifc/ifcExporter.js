@@ -11,7 +11,7 @@ import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, ru
 import { offsetPath } from './ifcOffsetPath.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
-import { loadMapping, mappedClass, propertySets, quantitySets, typedValue, materialName, productAttributes, isA as isAInPsets } from './ifcPsets.js';
+import { loadMapping, hasMappingEntries, mappedClass, propertySets, quantitySets, typedValue, materialName, productAttributes, isA as isAInPsets } from './ifcPsets.js';
 import { exportAttributes, typeClassFor } from './ifcAttributes.js';
 import { isGroupFamily, ifc4GroupClass } from './ifcGroups.js';
 import { georeferenceEntities, siteReference } from './ifcGeoreference.js';
@@ -683,7 +683,7 @@ export function junctionProperties(junction) {
 /**
  * The project's OEBF_Bundle values, as ifc_exporter._export_bundle_extensions: the details, grids and storeys, the
  * exported elements, slabs and slab openings with their paths, the profiles (with their SVG) that elements, slabs and
- * details use (members and regions' stands_for), and the materials. Each key only when it has something in it. `bundled` holds what the export wrote.
+ * details use (members and regions' stands_for), and the materials, then ifc/mapping.json (#353). Each key only when it has something in it. `bundled` holds what the export wrote.
  */
 export async function bundleExtensions(adapter, model, bundled) {
   const details = {};
@@ -718,6 +718,9 @@ export async function bundleExtensions(adapter, model, bundled) {
     ['Materials', materials]]) {
     if (Array.isArray(value) ? value.length : Object.keys(value).length) out[key] = value;
   }
+  // the mapping as it is on disk, so a re-import can send each property back to the same place (#353)
+  const mapping = await readOptional(adapter, 'ifc/mapping.json');
+  if (hasMappingEntries(mapping)) out.Mapping = mapping;
   return out;
 }
 

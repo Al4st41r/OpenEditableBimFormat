@@ -26,6 +26,8 @@ import json
 import shutil
 from pathlib import Path
 
+from .ifc_mapping import read_document
+
 # Folders that hold single files merged by key, not entities
 _NOT_ENTITIES = {"schema", "ifc", "materials"}
 ELEVATION_TOLERANCE_M = 0.001
@@ -363,7 +365,10 @@ def _merge_mapping(src: Path, dest: Path) -> None:
         d.parent.mkdir(exist_ok=True)
         shutil.copyfile(s, d)
         return
-    sdoc, ddoc = _read(s), _read(d)
+    sdoc, ddoc = _read(s), read_document(d)[0]
+    if ddoc is None:
+        print("  Warning: ifc/mapping.json is not a readable JSON object; it is left as it is")
+        return
     for key, value in sdoc.items():
         if isinstance(value, dict) and isinstance(ddoc.get(key), dict):
             for k, v in value.items():

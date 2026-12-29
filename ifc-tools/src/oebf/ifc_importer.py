@@ -21,6 +21,7 @@ from .ifc_import_report import ImportReport
 from .georeference import read_georeference
 from . import ifc_classifications as classif
 from . import ifc_attributes
+from . import ifc_mapping
 
 
 IFC_TO_OEBF = {
@@ -34,7 +35,9 @@ IFC_TO_OEBF = {
 }
 
 
-def import_ifc(ifc_path: Path, out_dir: Path) -> None:
+def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> ImportReport:
+    """Import an IFC file into the bundle at `out_dir`. `mapping` is the ifc/mapping.json document whose property
+    keys are reused (#353); by default the one already in `out_dir`."""
     model = ifcopenshell.open(str(ifc_path))
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -50,6 +53,11 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     source_file.application = archicad.authoring_application(model)
     from_archicad = archicad.is_archicad(model)
     bundle = _bundle_props(project)
+    on_disk, broken_mapping = ifc_mapping.read_document(out_dir / "ifc" / "mapping.json")
+    if broken_mapping:
+        print("  Warning: ifc/mapping.json is not a readable JSON object; it is left as it is")
+    existing_mapping = mapping if mapping is not None else on_disk
+    file_mapping = ifc_mapping.sanitise(bundle.get("Mapping"))
     details, grids, levels = _restore_bundle_extensions(bundle, out_dir)
     storeys = Storeys(model, levels)
     group_id = storeys.default
@@ -58,7 +66,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     groups = {}     # group id -> ids of the entities it holds
     imported = {}   # element id -> entity, for restoring junctions
     placeholder_used = False
-    rebuilt = Rebuilt()   # profiles and property mappings rebuilt from IFC made by other tools
+    # profiles and property mappings rebuilt from IFC made by other tools
+    rebuilt = Rebuilt(ifc_mapping.PropertyKeys(existing_mapping, file_mapping))
     cut_boxes = {}        # element id -> world points of the solids a boolean cut out of it
     slab_cuts = {}        # slab id -> plan rings (world metres) of the upright solids a boolean cut out of it (#258)
     report = ImportReport(str(source_file), model.schema)
@@ -94,7 +103,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
             oebf_type = group_type or _OEBF_TYPE.get(entity.is_a(), entity.is_a())
             element_id = _fresh(_oebf_id(entity) or _slugify(entity.GlobalId or str(uuid.uuid4())), used_element_ids)
             restored = _restore_entity(bundle, element_id, out_dir, _provenance(entity, source_file),
-                                       _cls(entity).get("classifications"), ifc_attributes.attributes(entity))
+                                       _cls(entity).get("classifications"), ifc_attributes.attributes(entity),
+                                       remap=lambda props: rebuilt.restored_properties(entity, props, file_mapping))
             # a mesh object an OEBF export wrote (#328): a faceted body under an OEBF id comes back as a mesh object
             oebf_mesh = not restored and _oebf_id(entity) is not None and _faceted(entity)
             got = None
@@ -186,6 +196,8 @@ def import_ifc(ifc_path: Path, out_dir: Path) -> None:
     if placeholder_used:
         _write_placeholder_profile(out_dir)
     rebuilt.write(out_dir)
+    if not broken_mapping:
+        ifc_mapping.write_document(out_dir, existing_mapping, file_mapping, rebuilt.keys.mapping)
     for entity in imported.values():
         # the parts of an imported element (a wall written as parts, #202) are in it
         for rel in getattr(entity, "IsDecomposedBy", None) or ():
@@ -997,19 +1009,21 @@ def _bundle_props(project) -> dict:
     """The OEBF_Bundle property set decoded: each key holds JSON text (empty when absent or unreadable)."""
     props = _psets(project).get("OEBF_Bundle", {}) if project else {}
     out = {}
-    for key in ("Details", "Grids", "Levels", "Elements", "Slabs", "Openings", "Paths", "Profiles", "Materials"):
+    for key in ("Details", "Grids", "Levels", "Elements", "Slabs", "Openings", "Paths", "Profiles", "Materials", "Mapping"):
         if not props.get(key):
             continue
         try:
             out[key] = json.loads(props[key])
-        except json.JSONDecodeError:
+        except (ValueError, TypeError, RecursionError):
             print(f"  Warning: OEBF_Bundle.{key} is not valid JSON; ignored")
     return out
 
 
-def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None, classifications=None, attributes=None):
+def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None, classifications=None, attributes=None,
+                    remap=None):
     """Write the element or slab (and its path) an OEBF export recorded. Returns (kind, parent group) or None.
-    The IFC attributes (#323) in the IFC replace those of the record, as classifications do."""
+    The IFC attributes (#323) in the IFC replace those of the record, as classifications do. `remap` gives the
+    record's properties the keys this bundle's mapping uses (#353)."""
     for key, folder, kind, path_key in (("Elements", "elements", "element", "path_id"), ("Slabs", "slabs", "slab", "boundary_path_id")):
         doc = (bundle.get(key) or {}).get(entity_id)
         if not isinstance(doc, dict):
@@ -1024,6 +1038,8 @@ def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None
         if provenance:
             doc = {**doc, "provenance": provenance}   # the record may come from an earlier import
         doc = _replace_classifications(doc, classifications)
+        if remap and isinstance(doc.get("properties"), dict):
+            doc = {**doc, "properties": remap(doc["properties"])}
         if attributes:
             doc = {**doc, "properties": {**(doc.get("properties") or {}), **attributes}}
         (out_dir / folder / f"{entity_id}.json").write_text(json.dumps(doc, indent=2))
@@ -1112,44 +1128,30 @@ def _restore_bundle_extensions(bundle: dict, out_dir: Path):
 class Rebuilt:
     """What is rebuilt from IFC written by other tools: profiles from layer sets, and the property mapping."""
 
-    def __init__(self):
+    def __init__(self, keys=None):
         self.placeholder_used = False
         self.placeholder_material_used = False
         self.colour_materials = {}   # material id -> Material of the colour a mesh body is drawn in (#328)
         self.profiles = {}        # profile id -> (json, svg)
         self._by_signature = {}   # build-up signature -> profile id
-        self.mapping = {}         # property key -> {pset, name}
-        self._key_of = {}         # (pset, name) -> the key it is mapped to
+        self.keys = keys or ifc_mapping.PropertyKeys()   # the property mapping (#353)
 
     def properties(self, entity) -> dict:
         """The entity's property sets as OEBF properties. A property already mapped keeps its key, as in the browser
-        importer (#346); a key already mapped to another set gets its set in front."""
-        values, mapping = rebuild.properties(entity)
-        out = {}
-        attrs = ifc_attributes.attributes(entity)
-        for key, value in values.items():
-            target = mapping.get(key)
-            if target is None:   # from OEBF_Properties: kept verbatim, not part of the mapping
-                out[key] = value
-                continue
-            if key in ifc_attributes.KEYS:   # reserved for the IFC attributes (#323): never in the mapping
-                out[key] = value
-                continue
-            source = (target["pset"], target["name"])
-            known = self._key_of.get(source)
-            if known is not None and (known not in values or mapping.get(known) is not None):   # not an OEBF_Properties key
-                key = known
-            elif key in self.mapping and self.mapping[key] != target:
-                key = f"{rebuild._key(target['pset'])}_{key}"
-            self.mapping[key] = target
-            self._key_of.setdefault(source, key)
-            out[key] = value
+        importer (#346, #353); a key already mapped to another set gets its set in front."""
+        out = self.keys.assign(*rebuild.properties(entity))
         # presentation layer and classification (#132): a property set value of the same name wins
         for key, value in archicad.extra_properties(entity).items():
             out.setdefault(key, value)
         # Description, ObjectType, Tag and type name (#323): they win over a property set key of the same name
-        out.update(attrs)
+        out.update(ifc_attributes.attributes(entity))
         return out
+
+    def restored_properties(self, entity, properties: dict, file_mapping: dict | None) -> dict:
+        """The properties of a record an OEBF export carried, keyed for this bundle (#353)."""
+        targets = (file_mapping["property_sets"] if file_mapping is not None
+                   else ifc_mapping.recover_targets(entity, properties))
+        return self.keys.restore(properties, targets)
 
     def profile_for(self, entity, thickness=None, height=None, centred=False) -> str:
         """The id of a profile for this entity: its layer set, else one layer of its material, else the placeholder.
@@ -1211,13 +1213,6 @@ class Rebuilt:
         for pid, (doc, svg) in self.profiles.items():
             (out_dir / "profiles" / f"{pid}.json").write_text(json.dumps(doc, indent=2))
             (out_dir / "profiles" / f"{pid}.svg").write_text(svg)
-        if self.mapping:
-            (out_dir / "ifc").mkdir(exist_ok=True)
-            (out_dir / "ifc" / "mapping.json").write_text(json.dumps({
-                "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/ifc-mapping.schema.json", "type": "IfcMapping",
-                "description": "Property sets read from the imported IFC, so they are written back to the same sets on export",
-                "classes": {}, "property_sets": self.mapping, "materials": {},
-            }, indent=2))
 
 
 _GREYS = ("#8a8a8a", "#b4b4b4", "#6e6e6e", "#c8c8c8")
