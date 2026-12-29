@@ -1499,23 +1499,31 @@ function trimEnd(segments, point, removed, angles, inside, thickness, height) {
 
 /**
  * {points: [[x, y]], thickness, elevation} of a slab extruded from a closed outline (lines; arcs as chords), in
- * world metres, the elevation that of its placement (as the Python importer's _slab_outline); else null.
+ * world metres, as the Python importer's _slab_outline; else null. The outline is that of the largest level solid running
+ * straight up or down; the thickness and the elevation (of the top face) come from all the body's extruded solids.
  */
-export function slabOutline(reader, product, items) {
-  const world = placementMatrix(reader, product.attrs[5]);
+export function slabOutline(reader, items) {
+  let best = null, zLo = Infinity, zHi = -Infinity;
   for (const { item, m } of items) {
     if (item.type !== 'IFCEXTRUDEDAREASOLID') continue;
     const profile = reader.get(item.attrs[0]);
     if (!/^IFCARBITRARY/.test(profile?.type ?? '')) continue;
     const segs = curveSegments(reader, reader.get(profile.attrs[2]));
     const pts = segs ? polygonOf(segs) : [];
-    if (pts.length < 3) continue;
-    const { solid, depth } = solidFrame(reader, item, m);
-    if (Math.abs(solid[2][2]) < 1 - 1e-6) continue;   // drawn in a tilted plane (a roof pitch, #338): not a level slab
+    if (!pts.length) continue;
+    const { solid, d, depth } = solidFrame(reader, item, m);
     const at = matMul(solid, axis2Matrix(reader, positionOf(profile)));
-    return { points: pts.map(([x, y]) => apply(at, [x, y, 0]).slice(0, 2)), thickness: depth, elevation: world[2][3] };
+    const base = pts.map(([x, y]) => apply(at, [x, y, 0]));
+    for (const p of base) {
+      for (const z of [p[2], p[2] + d[2] * depth]) { zLo = Math.min(zLo, z); zHi = Math.max(zHi, z); }
+    }
+    // no plan outline from a solid running across or at a slope, or drawn in a tilted plane (a roof pitch, #338)
+    if (Math.hypot(d[0], d[1]) > 1e-6 || Math.abs(solid[2][2]) < 1 - 1e-6 || base.length < 3) continue;
+    const points = base.map(p => p.slice(0, 2));
+    const size = Math.abs(area(points));
+    if (!best || size > best.size) best = { size, points };
   }
-  return null;
+  return best && { points: best.points, thickness: zHi - zLo, elevation: zHi };
 }
 
 /** A plan ring rounded to 0.1 mm, repeated points dropped: at least three corners with some area, else null (as ifc_importer._clean_ring). */

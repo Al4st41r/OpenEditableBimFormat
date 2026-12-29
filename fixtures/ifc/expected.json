@@ -884,6 +884,80 @@
         }
       ]
     },
+    "slab-upward.ifc": {
+      "description": "An L-shaped slab 250 mm thick, its outline a closed polyline, placed at 3 m and extruded upwards: its top, which is its elevation, is at 3.25 m (#361).",
+      "elements": [],
+      "slabs": [
+        {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              6,
+              0
+            ],
+            [
+              6,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              5
+            ],
+            [
+              0,
+              5
+            ]
+          ],
+          "thickness_m": 0.25,
+          "elevation_m": 3.25,
+          "material_id": "mat-concrete"
+        }
+      ]
+    },
+    "slab-bands.ifc": {
+      "description": "A slab placed at 3 m whose body is two upright solids at different heights: first a smaller rectangular band 50 mm thick, extruded upwards from 3.2 m, then the whole L-shaped outline 200 mm thick, extruded downwards from 3.2 m. It is read as the L-shaped outline, 250 mm thick, with its top at 3.25 m (#361).",
+      "elements": [],
+      "slabs": [
+        {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              6,
+              0
+            ],
+            [
+              6,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              5
+            ],
+            [
+              0,
+              5
+            ]
+          ],
+          "thickness_m": 0.25,
+          "elevation_m": 3.25,
+          "material_id": "mat-concrete"
+        }
+      ]
+    },
     "wall-opening.ifc": {
       "description": "A 5 m x 0.3 m wall, 3 m high, with an IfcOpeningElement (IfcRelVoidsElement): a box 1 m wide and 1.2 m high through the wall, from 2 m along it and 0.9 m up.",
       "elements": [

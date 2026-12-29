@@ -63,6 +63,39 @@ describe('a slab whose shape cannot be read is an element, not a slab on a place
   });
 });
 
+describe('the level and thickness of an extruded slab come from its solids (#361)', () => {
+  const up = SLAB.replace('#31=IFCDIRECTION((0.,0.,-1.));', '#31=IFCDIRECTION((0.,0.,1.));');
+  const raised = SLAB.replace('#29=IFCCARTESIANPOINT((0.,0.,0.));', '#29=IFCCARTESIANPOINT((0.,0.,0.5));');
+  // a second, smaller solid listed first, lying on the first: its top is 0.1 m above the placement
+  const two = SLAB.replace("'SweptSolid',(#32));", `'SweptSolid',(#90,#32));
+#81=IFCCARTESIANPOINT((0.,0.));
+#82=IFCCARTESIANPOINT((2.,0.));
+#83=IFCCARTESIANPOINT((2.,2.));
+#84=IFCCARTESIANPOINT((0.,2.));
+#85=IFCPOLYLINE((#81,#82,#83,#84,#81));
+#86=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#85);
+#87=IFCCARTESIANPOINT((0.,0.,0.1));
+#88=IFCAXIS2PLACEMENT3D(#87,$,$);
+#90=IFCEXTRUDEDAREASOLID(#86,#88,#31,0.1);`);
+  const outline = [[0, 0], [6, 0], [6, 3], [3, 3], [3, 5], [0, 5]];
+  const cases = [
+    ['extruded downwards', SLAB, 3, 0.25],
+    ['extruded upwards', up, 3.25, 0.25],
+    ['with its own Position raised', raised, 3.5, 0.25],
+    ['as two solids, one on the other', two, 3.1, 0.35],
+  ];
+  for (const [title, text, elevation, thickness] of cases) {
+    it(`${title}: elevation_m is the top face`, async () => {
+      const { slabIds, doc } = await run(text);
+      expect(slabIds).toHaveLength(1);
+      const slab = doc(`slabs/${slabIds[0]}.json`);
+      expect(slab.elevation_m).toBeCloseTo(elevation, 6);
+      expect(slab.thickness_m).toBeCloseTo(thickness, 6);
+      expect(sameRing(doc(`paths/${slab.boundary_path_id}.json`).segments.map(g => [g.start.x, g.start.y]), outline)).toBe(true);
+    });
+  }
+});
+
 /** Two closed outlines are the same: equal points from some start, one way round or the other. */
 function sameRing(got, want) {
   if (got.length !== want.length) return false;

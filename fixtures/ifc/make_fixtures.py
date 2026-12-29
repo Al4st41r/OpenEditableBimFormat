@@ -391,6 +391,30 @@ def slab_outline():
     return ifc, [], [{"points": [[x, y] for x, y in outline], "thickness_m": 0.25, "elevation_m": 3.0, "material_id": "mat-concrete"}]
 
 
+def slab_upward():
+    """An L-shaped slab 250 mm thick, its outline a closed polyline, placed at 3 m and extruded upwards: its top, which
+    is its elevation, is at 3.25 m (#361)."""
+    ifc, body, _, storey = _file()
+    outline = [(0, 0), (6, 0), (6, 3), (3, 3), (3, 5), (0, 5)]
+    slab = _product(ifc, storey, body, "IfcSlab", [_extrusion(ifc, _poly_profile(ifc, outline), 0.25)], "Upward floor", at=(0, 0, 3))
+    _material(ifc, slab, "Concrete")
+    return ifc, [], [{"points": [[x, y] for x, y in outline], "thickness_m": 0.25, "elevation_m": 3.25, "material_id": "mat-concrete"}]
+
+
+def slab_bands():
+    """A slab placed at 3 m whose body is two upright solids at different heights: first a smaller rectangular band
+    50 mm thick, extruded upwards from 3.2 m, then the whole L-shaped outline 200 mm thick, extruded downwards from
+    3.2 m. It is read as the L-shaped outline, 250 mm thick, with its top at 3.25 m (#361)."""
+    ifc, body, _, storey = _file()
+    outline = [(0, 0), (6, 0), (6, 3), (3, 3), (3, 5), (0, 5)]
+    band = [(1, 1), (2, 1), (2, 2), (1, 2)]
+    solids = [_extrusion(ifc, _poly_profile(ifc, band), 0.05, _place(ifc, (0, 0, 0.2))),
+              _extrusion(ifc, _poly_profile(ifc, outline), 0.2, _place(ifc, (0, 0, 0.2)), direction=(0, 0, -1))]
+    slab = _product(ifc, storey, body, "IfcSlab", solids, "Banded floor", at=(0, 0, 3))
+    _material(ifc, slab, "Concrete")
+    return ifc, [], [{"points": [[x, y] for x, y in outline], "thickness_m": 0.25, "elevation_m": 3.25, "material_id": "mat-concrete"}]
+
+
 def wall_opening():
     """A 5 m x 0.3 m wall, 3 m high, with an IfcOpeningElement (IfcRelVoidsElement): a box 1 m wide and 1.2 m high
     through the wall, from 2 m along it and 0.9 m up."""
@@ -752,6 +776,8 @@ FIXTURES = {
     "wall-bounded-clip.ifc": wall_bounded_clip,
     "wall-brep.ifc": wall_brep,
     "slab-outline.ifc": slab_outline,
+    "slab-upward.ifc": slab_upward,
+    "slab-bands.ifc": slab_bands,
     "wall-opening.ifc": wall_opening,
     "wall-legs-no-axis.ifc": wall_legs_no_axis,
     "wall-sloping-l-no-axis.ifc": wall_sloping_l_no_axis,

@@ -345,7 +345,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     if (SLAB_TYPES.has(kind)) {
       try {
         items = bodyItems(reader, e);
-        outline = slabOutline(reader, e, items);
+        outline = slabOutline(reader, items);
         rings = outline ? slabCutRings(reader, items) : [];
         // a faceted body (#328, #330): a horizontal upright prism with one outline loop is a Slab of that boundary;
         // any other faceted slab (sloping, irregular) is kept as a mesh

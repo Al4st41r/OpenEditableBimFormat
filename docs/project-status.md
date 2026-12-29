@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4829 JS (Vitest, 305 test files) + 1637 Python (1613 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+**Tests:** 4835 JS (Vitest, 305 test files) + 1639 Python (1615 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+
+**Browser IFC import: top level of an extruded slab (2026-12-29, #361).** Follow-up to #330. The browser importer took a slab's `elevation_m` from its placement and its thickness from the first solid, so a slab extruded upwards got its underside level. It now takes both from all the body's extruded solids, and the outline from the largest level one, as the Python importer does. Shared fixtures: `slab-upward.ifc` and `slab-bands.ifc`. Follow-up: #390 (the Python importer reads a pitched face extruded vertically as a level slab).
 
 **IFC merge: a later file moved into the first file's frame (2026-12-29, #360).** Follow-up to #327 and #352. Rules: `docs/plans/2026-12-29-ifc-merge-map-conversion.md`. When a file is imported into a bundle with a different map conversion, both importers move its coordinates by the relative shift, height, turn and scale. The bundle's georeference is kept.
 
