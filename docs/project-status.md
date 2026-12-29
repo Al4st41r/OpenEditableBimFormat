@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 5326 JS (Vitest, 308 test files) + 1660 Python (1636 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+**Tests:** 5556 JS (Vitest, 309 test files) + 1660 Python (1636 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+
+**Coursed layers fill the outer corner (2026-12-29, #368).** At a corner, a coursed layer with no matching layer in the other wall now fills the outer corner on every course, not only the first. Its units carry on at their pitch, joints show, and they count in the quantities. Layers cut straight (`corner_bond` or `layer_bonds` `butt`) are no longer left room, so the corner has no hole. See `_cornerFill` (`geometry/sweep.js`) and `otherButtLayers` (`geometry/junctionBonds.js`). Single-row layers (studs) keep the solid patch.
 
 **Quantities: units counted whole and cut (2026-12-29, #367).** The Quantities panel, its CSV and `oebf query` (`net_quantities`: `whole_units`, `cut_units`) count the pieces of coursed wall layers by material. `sweepProfile` with `units: true` reports each piece it lays (`SweptUnit` in `geometry/sweep.js`), and `computeQuantities` measures again those that a trim plane, an opening or a crossing wall reaches.
 

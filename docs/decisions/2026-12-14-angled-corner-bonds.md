@@ -46,7 +46,7 @@ The cross rule applies to the detail editor and the detail's 3D view. Two walls 
 [Issue #336](https://github.com/Al4st41r/OpenEditableBimFormat/issues/336) builds the rest of a butt or mitre corner between 30 and 150 degrees as at a right angle.
 
 - **Layers that are not coursed:** each layer meets the matching layer of the other wall. At a butt, each end is cut along the other layer's face, in the same nested L shapes as at a right angle. At a mitre, each pair is cut on the diagonal between its own inner and outer corners.
-- **Layers with no match in the other wall:** the through wall fills the outer corner up to the other wall's outer face. At a mitre, both walls fill it and the trim planes cut them.
+- **Layers with no match in the other wall:** the through wall fills the outer corner up to the other wall's outer face. At a mitre, both walls fill it and the trim planes cut them. A coursed layer does so on every course (#368).
 - **Plan details:** a detail is placed on the walls when its members meet at the walls' angle (within 0.02 radians) and its layers lie where the walls' layers lie. Its `layer_ends`, `layer_bonds` and `layer_units` then apply in the model. A detail drawn at another angle is not placed.
 - **`layer_ends` stay square:** the detail drawing cuts a layer square at `near_m`, so the model does too. At an angle, square ends cannot meet along a face. Leave `layer_ends` out to have the layers meet.
 - **Beds and joint cores:** the bed under a bonded layer ends on the bisector, as in the detail drawing, so the corner is bedded once.

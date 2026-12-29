@@ -120,6 +120,8 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  * @property {number[]} [buttLayers]        - layer numbers (shape.layer, the layer's number in the profile) of this
  *   wall's coursed layers that are not bonded at this end but cut straight at their layer ends (#273): the layer's own
  *   corner bond, or its partner's in the other wall, is 'butt' in the junction's plan detail (junctionBonds.js)
+ * @property {number[]} [otherButtLayers]   - the same for the other wall's layers (its own bond's buttLayers): cut straight,
+ *   they do not run into the outer corner, so the fill of `extend` does not leave them out (#368)
  * @property {Array<object|null>} [bandUnits] - per layer of this wall (by index), the detail's layer_units entry that
  *   builds that band layer as coursed units (#273; courseBond.bandUnits), or null to keep the layer as it is. Both
  *   bonds of a wall carry the same list; sweepProfile applies it (bondedShapes) before it sweeps. A band so built has a
@@ -342,8 +344,8 @@ function _sweepProfile(pathPoints, profileShapes, options) {
   // a T on the run (#201) is no path end, so a ring keeps its tees
   const bonds = ring ? (options.bonds?.tees ? { tees: options.bonds.tees } : {}) : (options.bonds ?? {});
   const angled = ring ? { start: false, end: false } : { start: capStart === 'angled', end: capEnd === 'angled' };
-  const coursedSweep = (pts, frs, shape, index, bondsFor, endCuts) => (shape.repeat && sweepMode === 'perpendicular'
-    ? _sweepCourses(pts, frs, shape, caps, { index, bonds: bondsFor, angled, endCuts, units: options.units })
+  const coursedSweep = (pts, frs, shape, index, bondsFor, endCuts, fills) => (shape.repeat && sweepMode === 'perpendicular'
+    ? _sweepCourses(pts, frs, shape, caps, { index, bonds: bondsFor, angled, endCuts, fills, units: options.units })
     : null);
   // a plain layer, swept whole; a bed of joint material is cut where the bed of a wall that crosses covers it (#366)
   const plainSweep = (pts, frs, shape, index, isBed) => (isBed && _sweepCutBed(pts, frs, shape, bonds.tees, index))
@@ -357,6 +359,7 @@ function _sweepProfile(pathPoints, profileShapes, options) {
       if (e && !angled[end]) cuts[end] = e;
     }
     let swept = coursedSweep(points, frames, shape, index, bonds);
+    let run = { points, frames, bonds };                         // what the layer's courses are laid on
     const bonded = swept?.bondedEnds ?? [];                      // a coursed layer bonded at an end keeps its bond (#191)
     const live = Object.keys(cuts).filter(end => !bonded.includes(end));
     const cutEnds = [];
@@ -370,6 +373,7 @@ function _sweepProfile(pathPoints, profileShapes, options) {
         for (const end of cut.ends) delete rest[end];
         // units are laid on a path with square ends and cut to a skewed end line one by one (#336)
         const laid = shape.repeat ? cutLayer(true) : cut;
+        run = { ...laid, bonds: rest };
         swept = coursedSweep(laid.points, laid.frames, shape, index, rest, laid.endCuts)
           ?? { ...plainSweep(cut.points, cut.frames, shape, index, isBed), ...(shape.repeat ? { whole: true } : {}) };
       }
@@ -378,10 +382,20 @@ function _sweepProfile(pathPoints, profileShapes, options) {
     swept ??= { ...plainSweep(points, frames, shape, index, isBed), ...(shape.repeat ? { whole: true } : {}) };
     // outer corner of a butt or mitre (#199), for a layer that has no matching layer in the other wall: the layers not
     // bonded or cut at an end get the outer square filled
-    for (const end of ['start', 'end']) {
-      const jb = bonds[end];
-      if (!jb?.extend || angled[end] || (swept.bondedEnds ?? []).includes(end) || cutEnds.includes(end)) continue;
-      const patch = _cornerPatch(frames, end, shape, jb, profileShapes);
+    let open = ['start', 'end'].filter(end => bonds[end]?.extend && !angled[end] && !(swept.bondedEnds ?? []).includes(end) && !cutEnds.includes(end));
+    // the courses of a coursed layer are laid on over it (#368); a layer of one row (studs) gets the plain patch
+    if (open.length && shape.repeat?.up && !swept.whole) {
+      const fills = {};
+      for (const end of open) {
+        const fill = _cornerFill(frames[end === 'start' ? 0 : frames.length - 1], end, shape, bonds[end], profileShapes);
+        if (fill) fills[end] = fill;
+      }
+      const longer = _lengthened(run.points, run.frames, fills);
+      const filled = Object.keys(fills).length ? coursedSweep(longer.points, longer.frames, shape, index, run.bonds, run.endCuts, fills) : swept;
+      if (filled) { swept = filled; open = []; }
+    }
+    for (const end of open) {
+      const patch = _cornerPatch(frames, end, shape, bonds[end], profileShapes);
       if (patch) swept = _joinMesh(swept, patch);
     }
     if (cutEnds.length) swept = { ...swept, cutEnds };
@@ -506,7 +520,8 @@ function _joinMesh(a, b) {
  * (jb.extend) carries each layer on past its path end over that square: the half of the layer on the outer side of the
  * path, swept for as far as the other wall's outer face. A mitre trim plane then cuts the two patches along the diagonal.
  * A layer of the other wall that is bonded at this corner already runs into the square, so the stretch it covers is left
- * out. Returns mesh data, or null when there is nothing to add.
+ * out. Returns mesh data, or null when there is nothing to add. The courses of a coursed layer are not patched but laid
+ * on over the same area (_sweepCourses, ctx.fills, #368).
  *
  * At a corner that is not a right angle (#336) the patch is cut from the layer's plan cell past the path end: on a butt
  * to the line of the other wall's outer face, on a mitre a square end past the outer corner, for the trim plane on the
@@ -514,40 +529,27 @@ function _joinMesh(a, b) {
  */
 function _cornerPatch(frames, end, shape, jb, ownShapes) {
   const f = frames[end === 'start' ? 0 : frames.length - 1];
-  if (f.up) return null;
-  const out2 = end === 'start' ? { x: f.tangent.x, y: f.tangent.y } : { x: -f.tangent.x, y: -f.tangent.y };   // own arm, away from the corner
-  const k = jb.binormal.x * out2.x + jb.binormal.y * out2.y;          // other wall's lateral x along the arm: v = x * k at a right angle
-  if (!isBondableAngle(out2, jb.dir)) return null;
-  const partnerX = jb.shapes.flatMap(sh => sh.points.map(p => p.x));
-  if (!partnerX.length) return null;
-  const reach = Math.max(0, -Math.min(...partnerX.map(x => x * k)));  // how far past the path end the other wall's outer face is
-  const ownSide = Math.sign(f.binormal.x * jb.dir.x + f.binormal.y * jb.dir.y);   // own lateral x of the side that faces the other wall
-  if (!ownSide) return null;
-  if (!isRightAngle(out2, jb.dir)) return _angledCornerPatch(f, end, shape, jb, ownShapes, { out2, k, partnerX, ownSide });
-  let e = reach;
-  if (jb.extend === 'mitre') e = Math.max(e, -Math.min(0, ...ownShapes.flatMap(sh => sh.points.map(p => p.x * ownSide))));   // the diagonal reaches as far as this wall's own outer face
-  if (!(e > 1e-6)) return null;
+  const fill = _cornerFill(f, end, shape, jb, ownShapes);
+  if (!fill) return null;
+  const { e, taken, line, poly } = fill;
+  const out = { positions: [], normals: [], indices: [] };
+  if (!fill.right) {
+    const [x0, x1] = lateralRange({ points: poly });
+    const cell = [{ u: -e, x: x0 }, { u: 0, x: x0 }, { u: 0, x: x1 }, { u: -e, x: x1 }];
+    const along = end === 'start' ? 1 : -1;                           // the tangent runs along the arm at the start
+    const gaps = [...(line ? [[-FAR, ...line]] : []), ...taken];
+    for (const { points } of cutCells(cell, gaps)) _appendCell(out, f, 0, poly, points.map(p => ({ u: along * p.u, x: p.x })));
+    return out.indices.length ? _meshOf(out, shape.materialId) : null;
+  }
 
-  const poly = _clipHalfPlane(shape.points, ownSide);                 // keep the outer side of the path
-  if (poly.length < 3) return null;
-
-  // stretches (distance u past the path end) already filled by bonded layers of the other wall
-  const taken = [];
-  jb.shapes.forEach((ps, j) => {
-    if (!ps.repeat || !pairLayer(ps, j, ownShapes)) return;
-    const xs = ps.points.map(p => p.x * k);
-    taken.push([-Math.max(...xs), -Math.min(...xs)]);
-  });
-  taken.sort((a, b) => a[0] - b[0]);
-  const spans = [];
+  const spans = [];                                                   // distances u past the path end
   let u = 0;
-  for (const [a, b] of taken) {
+  for (const [a, b] of taken.map(([lo, hi]) => [-hi, -lo]).sort((p, q) => p[0] - q[0])) {
     if (a > u + 1e-9) spans.push([u, Math.min(a, e)]);
     u = Math.max(u, b);
   }
   if (u < e - 1e-9) spans.push([u, e]);
 
-  const out = { positions: [], normals: [], indices: [] };
   const tris = polygonTriangles(poly);
   const dir = end === 'start' ? -1 : 1;                               // along the tangent
   const at = (d) => ({ ...f, origin: { x: f.origin.x + f.tangent.x * dir * d, y: f.origin.y + f.tangent.y * dir * d, z: f.origin.z + f.tangent.z * dir * d } });
@@ -564,39 +566,80 @@ function _cornerPatch(frames, end, shape, jb, ownShapes) {
 const FAR = 1e6;
 
 /**
- * _cornerPatch at a corner that is not a right angle (#336). A point at distance v from the corner along the own arm
- * and at profile x lies at the other wall's profile x of v * k + x * m, so a line along that wall at its profile x = p
- * is v = p / k + slope * x, with slope = -m / k. The patch lies at v < 0.
+ * What a layer fills of the outer corner past its path end (_cornerPatch), in plan: v is the distance from the corner
+ * along the own arm (v < 0 past the path end) and x the profile x. At a corner that is not a right angle (#336) a point
+ * (v, x) lies at the other wall's profile x of v * k + x * m, so a line along that wall at its profile x = p is
+ * v = p / k + slope * x, with slope = -m / k. At a right angle slope is 0.
+ *
+ * @returns {{e: number, ownSide: number, right: boolean, poly: Array<{x, y}>, line: [number, number]|null,
+ *   taken: Array<[number, number, number]>}|null} the fill lies at -e <= v <= 0, on the side of the path where
+ *   x * ownSide <= 0 (poly: that part of the section); past the line [v, slope] when there is one; and not in the
+ *   stretches taken [v from, v to, slope], which bonded layers of the other wall fill. Null when there is none
  */
-function _angledCornerPatch(f, end, shape, jb, ownShapes, { out2, k, partnerX, ownSide }) {
-  const poly = _clipHalfPlane(shape.points, ownSide);
+function _cornerFill(f, end, shape, jb, ownShapes) {
+  if (f.up) return null;
+  const out2 = end === 'start' ? { x: f.tangent.x, y: f.tangent.y } : { x: -f.tangent.x, y: -f.tangent.y };   // own arm, away from the corner
+  if (!isBondableAngle(out2, jb.dir)) return null;
+  const partnerX = jb.shapes.flatMap(sh => sh.points.map(p => p.x));
+  if (!partnerX.length) return null;
+  const ownSide = Math.sign(f.binormal.x * jb.dir.x + f.binormal.y * jb.dir.y);   // own lateral x of the side that faces the other wall
+  if (!ownSide) return null;
+  const poly = _clipHalfPlane(shape.points, ownSide);                 // keep the outer side of the path
   if (poly.length < 3) return null;
   const [x0, x1] = lateralRange({ points: poly });
   if (!(x1 - x0 > 1e-6)) return null;
-  const slope = -(jb.binormal.x * f.binormal.x + jb.binormal.y * f.binormal.y) / k;
-  const outer = Math.min(...partnerX.map(x => x / k));                // the other wall's outermost face, at x = 0
-  const gaps = [];
-  let e;
+
+  const right = isRightAngle(out2, jb.dir);
+  const k = jb.binormal.x * out2.x + jb.binormal.y * out2.y;          // other wall's lateral x along the arm
+  const vAt = (x) => (right ? x * k : x / k);
+  const slope = right ? 0 : -(jb.binormal.x * f.binormal.x + jb.binormal.y * f.binormal.y) / k;
+  const outer = Math.min(...partnerX.map(vAt));                       // the other wall's outermost face, at x = 0
+  let e, line = null;
   if (jb.extend === 'mitre') {
+    // the bisector at this wall's own outer face
     const ownOuter = -Math.min(0, ...ownShapes.flatMap(sh => sh.points.map(p => p.x * ownSide)));
-    const cotHalf = (1 + out2.x * jb.dir.x + out2.y * jb.dir.y) / Math.abs(k);
-    e = Math.max(-outer, ownOuter * cotHalf);                         // the bisector at this wall's own outer face
+    const cotHalf = right ? 1 : (1 + out2.x * jb.dir.x + out2.y * jb.dir.y) / Math.abs(k);
+    e = Math.max(-outer, ownOuter * cotHalf);
   } else {
     e = -Math.min(outer + slope * x0, outer + slope * x1);
-    gaps.push([-FAR, outer, slope]);
+    if (!right) line = [outer, slope];
   }
   if (!(e > 1e-6)) return null;
-  // the stretches already filled by bonded layers of the other wall
+  // the stretches already filled by bonded layers of the other wall; one that is cut straight (#267, #273) fills none (#368)
+  const taken = [];
   jb.shapes.forEach((ps, j) => {
-    if (!ps.repeat || !pairLayer(ps, j, ownShapes)) return;
-    const vs = ps.points.map(p => p.x / k);
-    gaps.push([Math.min(...vs), Math.max(...vs), slope]);
+    if (!ps.repeat || jb.courseBond === false || jb.otherButtLayers?.includes(ps.layer) || !pairLayer(ps, j, ownShapes)) return;
+    const vs = ps.points.map(p => vAt(p.x));
+    taken.push([Math.min(...vs), Math.max(...vs), slope]);
   });
-  const cell = [{ u: -e, x: x0 }, { u: 0, x: x0 }, { u: 0, x: x1 }, { u: -e, x: x1 }];
-  const along = end === 'start' ? 1 : -1;                             // the tangent runs along the arm at the start
-  const out = { positions: [], normals: [], indices: [] };
-  for (const { points } of cutCells(cell, gaps)) _appendCell(out, f, 0, poly, points.map(p => ({ u: along * p.u, x: p.x })));
-  return out.indices.length ? _meshOf(out, shape.materialId) : null;
+  return { e, ownSide, right, poly, line, taken };
+}
+
+/** A path and its frames with each end that has a fill (_cornerFill) moved out to the fill's far end. */
+function _lengthened(points, frames, fills) {
+  const pts = points.slice(), frs = frames.slice();
+  for (const end of Object.keys(fills)) {
+    const i = end === 'start' ? 0 : pts.length - 1, d = end === 'start' ? -fills[end].e : fills[end].e;
+    const { origin: o, tangent: t } = frs[i];
+    pts[i] = { x: o.x + t.x * d, y: o.y + t.y * d, z: o.z + t.z * d };
+    frs[i] = { ...frs[i], origin: pts[i] };
+  }
+  return { points: pts, frames: frs };
+}
+
+/**
+ * What the units of a layer laid on over a fill (_cornerFill, _lengthened) must leave clear past the path end, as
+ * regions of its end segment (cutCells): the inner side of the path, what lies past the other wall's outer face, and
+ * the stretches taken. The corner is at path distance u0; `along` is 1 at the path start and -1 at its end, so that
+ * v = along * (u - u0).
+ */
+function _outsideFill({ ownSide, line, taken }, [lo, hi], u0, along) {
+  const past = [-1, 0, 0];                                            // lines as [nv, nx, c], inside where nv * v + nx * x + c >= 0
+  const regions = [];
+  if (Math.max(lo * ownSide, hi * ownSide) > 1e-9) regions.push([[0, ownSide, 0], past]);
+  if (line) regions.push([[-1, line[1], line[0]], past]);
+  for (const [a, b, slope] of taken) regions.push([[1, -slope, -a], [-1, slope, b], past]);
+  return regions.map(lines => lines.map(([nv, nx, c]) => [nv * along, nx, c - nv * along * u0]));
 }
 
 /** The part of a polygon [{x, y}] with x between lo and hi (its edges along lo and hi may run over each other). */
@@ -707,6 +750,10 @@ const EPS = 1e-9;
  *
  * ctx.bonds.tees (TeeBond) are the walls that butt into this one or cross it: the units are cut round them (_teeGaps).
  *
+ * ctx.fills ({start, end}, _cornerFill) are the outer corners the layer fills (#368): the path reaches on over them
+ * (_lengthened), the units keep the places they have without the fill and carry on at their pitch, and what lies outside
+ * the fill is cut away.
+ *
  * With ctx.units, a layer laid along the run lists its pieces in the mesh's `units` (SweptUnit, #367), the triangles of
  * each together; a unit that the cuts leave in separate parts is a piece each.
  *
@@ -756,11 +803,19 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
   if (ctx.endCuts?.end) endGaps.push([L - ctx.endCuts.end.d, FAR, -ctx.endCuts.end.skew]);
   // the gaps of a row: square ones shorten the spans; when a T's side slopes (#335) they are all cut from the units' plan
   // cells, as the regions near a bend always are (#366)
+  const range = lateralRange(shape), fillRegions = [];
+  for (const [end, u0, along, j] of [['start', ctx.fills?.start?.e, 1, 0], ['end', L - ctx.fills?.end?.e, -1, n - 2]]) {
+    if (!ctx.fills?.[end]) continue;
+    const bySeg = [];
+    bySeg[j] = _outsideFill(ctx.fills[end], range, u0, along);
+    if (bySeg[j].length) fillRegions.push(bySeg);
+  }
   const rowGaps = (r) => {
-    const { gaps, regions } = gapsOf(r);
+    const { gaps, regions: crossing } = gapsOf(r);
+    const regions = [...crossing, ...fillRegions];
     return gaps.some(g => g[2]) ? { square: [], sloped: { gaps: [...gaps, ...endGaps], regions } } : { square: gaps, sloped: { gaps: endGaps, regions } };
   };
-  const [cellLo, cellHi] = lateralRange(shape);
+  const [cellLo, cellHi] = range;
   // the pieces laid (#367), and the parts appended of the unit being laid
   const units = ctx.units && rep.alongRun ? [] : null;
   let parts = [], unitCut = false;
@@ -869,7 +924,7 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
   rows.forEach((dy, r) => {
     const pts = shape.points.map(p => ({ x: p.x, y: p.y + dy }));
     const { square: sq, sloped } = rowGaps(r);
-    const spans = rep.alongRun ? cutSpans(repeatRunSpans(rep, [0, L], 0, r % 2 ? rep.stagger : 0), sq) : [[0, L]];
+    const spans = rep.alongRun ? cutSpans(repeatRunSpans(rep, [0, L], ctx.fills?.start?.e ?? 0, r % 2 ? rep.stagger : 0), sq) : [[0, L]];
     let j = 0;
     for (let [a, b] of spans) {
       const [from, to] = [a, b];

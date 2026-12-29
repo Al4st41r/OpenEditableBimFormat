@@ -61,7 +61,8 @@
  * member (layerCornerBond: the member's layer_bonds entry for the layer, else the detail's corner_bond). A layer and its
  * partner in the other wall (pairLayer) bond only when both are 'bonded'; when either is 'butt', both are listed in
  * their bonds' `buttLayers` (layer numbers in the profile) and sweep.js cuts them straight at their layer ends like the
- * other layers. When the detail does not fit the corner, the detail's own corner_bond holds for the whole junction: a
+ * other layers. Each bond also carries the other wall's list as `otherButtLayers`, for the outer-corner fill
+ * (#368). When the detail does not fit the corner, the detail's own corner_bond holds for the whole junction: a
  * 'butt' detail sets courseBond: false on both bonds, as before #273.
  *
  * Bands built as units (#273). A detail member's layer_units entry with height_m and course_m draws a band layer as
@@ -564,8 +565,9 @@ export function junctionBonds(items, junctions, ctx = {}) {
     if (map) {
       const [memberA, memberB] = throughA ? [map.members.a, map.members.b] : [map.members.b, map.members.a];
       const [buttA, buttB] = buttLayers(detail, shapesA, memberA, shapesB, memberB);
-      if (buttA.length) extraA = { buttLayers: buttA };
-      if (buttB.length) extraB = { buttLayers: buttB };
+      const extra = (own, other) => ({ ...(own.length ? { buttLayers: own } : {}), ...(other.length ? { otherButtLayers: other } : {}) });
+      extraA = extra(buttA, buttB);
+      extraB = extra(buttB, buttA);
     } else if (detail && cornerBondOf(detail) === 'butt') {
       extraA = extraB = { courseBond: false };
     }
