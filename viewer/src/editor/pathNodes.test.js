@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { nodeList, moveNode, insertNode, deleteNode } from './pathNodes.js';
+import { nodeList, moveNode, insertNode, deleteNode, slopesAfterInsert, slopesAfterDelete } from './pathNodes.js';
 
 const P = (x, y) => ({ x, y, z: 0 });
 const line = (a, b) => ({ type: 'line', start: P(...a), end: P(...b) });
@@ -112,5 +112,54 @@ describe('deleteNode', () => {
     const d = ring(3);
     expect(deleteNode(d, 0, 'start')).toBe(false);
     expect(d.segments).toHaveLength(3);
+  });
+});
+
+describe('edge slopes follow the boundary (#371)', () => {
+  const S = [10, null, 30, 40];
+
+  test('insert: both halves take the edge slope; gable halves stay null', () => {
+    expect(slopesAfterInsert(ring(4), S, 0)).toEqual([10, 10, null, 30, 40]);
+    expect(slopesAfterInsert(ring(4), S, 1)).toEqual([10, null, null, 30, 40]);
+    expect(slopesAfterInsert(ring(4), S, 3)).toEqual([10, null, 30, 40, 40]);
+    expect(S).toEqual([10, null, 30, 40]);
+  });
+
+  /** A rectangle whose edge 1 is longer than its neighbours. */
+  const oblong = () => {
+    const pts = [[0, 0], [2, 0], [2, 5], [0, 5]];
+    return { closed: true, segments: pts.map((p, i) => line(p, pts[(i + 1) % 4])) };
+  };
+
+  test('delete: the merged edge takes the slope of the longer one', () => {
+    expect(slopesAfterDelete(oblong(), S, 0, 'end')).toEqual([null, 30, 40]);
+    expect(slopesAfterDelete(oblong(), S, 1, 'end')).toEqual([10, null, 40]);
+  });
+
+  test('delete: the first edge wins a tie', () => {
+    expect(slopesAfterDelete(ring(4), S, 1, 'end')).toEqual([10, null, 40]);
+  });
+
+  test('delete at node 0 wraps: the last and first edges merge in the last place', () => {
+    // edges 3 (5 m) and 0 (2 m): the longer is 3
+    expect(slopesAfterDelete(oblong(), S, 0, 'start')).toEqual([null, 30, 40]);
+    const d = oblong();
+    deleteNode(d, 0, 'start');
+    expect(d.segments[2].start).toMatchObject({ x: 0, y: 5 });   // the merged edge is indeed the last
+  });
+
+  test('insert then delete is a no-op, also at the wrap', () => {
+    for (let i = 0; i < 4; i++) {
+      const d = oblong(), before = structuredClone(d);
+      insertNode(d, i);
+      expect(slopesAfterDelete(d, slopesAfterInsert(before, S, i), i, 'end')).toEqual(S);
+    }
+  });
+
+  test('a list that did not match, a refused delete and an open path change nothing', () => {
+    expect(slopesAfterInsert(ring(4), [45, 45], 0)).toEqual([45, 45]);
+    expect(slopesAfterDelete(ring(4), [45], 0, 'end')).toEqual([45]);
+    expect(slopesAfterDelete(ring(3), [1, 2, 3], 0, 'end')).toEqual([1, 2, 3]);
+    expect(slopesAfterDelete(open3(), [1, 2, 3], 0, 'end')).toEqual([1, 2, 3]);
   });
 });

@@ -7,6 +7,7 @@
  * and groups the junctions by that key, so a detail can be modelled once and
  * applied to every matching location. Slabs sharing a boundary path and stacked
  * without a gap are one floor build-up, with one junction per wall (#345).
+ * A slab with edge slopes is pitched: walls meet it at the height of the roof (#371).
  *
  * The rules are fixed by fixtures/junction-survey/README.md, which a Python twin
  * (ifc-tools/src/oebf/junction_survey.py) also follows: keep the two identical.
@@ -15,11 +16,13 @@
  * Elements: `{ id, ifc_type, profile_id, points: [{x, y, z}] }`, where `points`
  * is the path's polyline of segment end points (see `pathPolyline`). A slab or
  * roof also has `elevation_m` (its top) and `thickness_m`; its points are its boundary,
- * and `boundary_path_id` (optional) names that boundary's path.
+ * and `boundary_path_id` (optional) names that boundary's path. A slab may also
+ * have `edge_slopes_deg` and a wall `top_attach` (#371).
  * Profiles: `{ [id]: { width, height } }`, height being the profile's height_limit_m.
  */
 
 import { elementKind } from './detailUsage.js';
+import { faceGradient, hasEdgeSlopes, roofFaces } from '../geometry/roofSlopes.js';
 import { MEET_TOLERANCE_M } from './meetTolerance.js';
 import { DEFAULT_WALL_HEIGHT_M } from '../loader/loadProfile.js';
 
@@ -66,6 +69,15 @@ export function pathPolyline(pathData) {
     out.push(pt(end));
   }
   return out;
+}
+
+/**
+ * A slab's `edge_slopes_deg` as a survey element takes it (#371): left out when its boundary path has a segment that is
+ * not a line, as the slab is then drawn flat.
+ */
+export function surveyRoofFields(slab, pathData) {
+  return hasEdgeSlopes(slab) && !(pathData?.segments ?? []).some((s) => s.type !== 'line')
+    ? { edge_slopes_deg: slab.edge_slopes_deg } : {};
 }
 
 const isWall = (el) => elementKind(el) === 'wall';
@@ -234,13 +246,14 @@ function sharedRun([p0, p1], [q0, q1], tol) {
   return m;
 }
 
-/** Distance from p to the segment (a, b). */
-function distToSegment(p, a, b) {
+/** The point of the segment (a, b) nearest to p, in plan. */
+function nearestOnSegment(p, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const len2 = dx * dx + dy * dy;
   const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  return { x: a.x + t * dx, y: a.y + t * dy };
 }
+const distToSegment = (p, a, b) => dist(p, nearestOnSegment(p, a, b));
 
 /** Even-odd point in polygon (README "Wall over a slab"). */
 function inside(p, poly) {
@@ -252,7 +265,35 @@ function inside(p, poly) {
   return inn;
 }
 
-/** The wall's length over a slab boundary and the middle covered sample (README "Wall over a slab"). */
+/** The roof faces of a slab's boundary, or null when it is flat or its slopes give no roof (README "Pitched slabs"). */
+function facesOf(slab) {
+  if (!hasEdgeSlopes(slab)) return null;
+  const pts = slabBoundary(slab);
+  const segs = pts.map((p, i) => ({ type: 'line', start: p, end: pts[(i + 1) % pts.length] }));
+  return roofFaces(slab, { segments: segs }).faces ?? null;
+}
+
+/** The roof's height above the eaves at p: the plane of the face nearest in plan, at p held to that face. */
+function riseAt(faces, p) {
+  if (!faces) return 0;
+  let best = null;
+  for (const { poly } of faces) {
+    let q = p, d = 0;
+    if (!inside(p, poly)) {
+      d = Infinity;
+      poly.forEach((a, i) => {
+        const c = nearestOnSegment(p, a, poly[(i + 1) % poly.length]);
+        if (dist(p, c) < d) { d = dist(p, c); q = c; }
+      });
+    }
+    if (best && d >= best.d - 1e-9) continue;
+    const g = faceGradient(poly);
+    best = { d, rise: poly[0].rise + g.x * (q.x - poly[0].x) + g.y * (q.y - poly[0].y) };
+  }
+  return best.rise;
+}
+
+/** The wall's length over a slab boundary, the covered samples and the middle one (README "Wall over a slab"). */
 function coverage(wall, poly, tol) {
   const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
   const covered = [];
@@ -264,12 +305,12 @@ function coverage(wall, poly, tol) {
       const t = (i + 0.5) / n;
       const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
       if (inside(p, poly) || edges.some(([e0, e1]) => distToSegment(p, e0, e1) <= tol)) {
-        covered.push(p);
+        covered.push({ ...p, len: len / n });
         length += len / n;
       }
     }
   }
-  return { length, point: covered[Math.floor(covered.length / 2)] ?? null };
+  return { length, samples: covered, point: covered[Math.floor(covered.length / 2)] ?? null };
 }
 
 function stacked(a, b, profiles) {
@@ -297,12 +338,14 @@ const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
  * Groups usable slab-like elements into build-ups (README "Floor build-ups"). A build-up is
- * `{ id (its lowest), layers (highest first), poly (the first layer's), top, bottom, main (the thickest) }`.
+ * `{ id (its lowest), layers (highest first), poly and faces (the first layer's), top, bottom, main (the thickest) }`.
+ * Layers have the same boundary path and the same effective slopes (#371); top and bottom are those at the eaves.
  */
 function buildUps(slabs) {
   const byPath = new Map();
   for (const s of slabs) {
-    const key = s.boundary_path_id || s;   // without a path id, a build-up of its own
+    // without a path id, a build-up of its own; a flat slab and a pitched one on one boundary are not one build-up
+    const key = s.boundary_path_id ? JSON.stringify([s.boundary_path_id, facesOf(s) ? s.edge_slopes_deg : null]) : s;
     if (!byPath.has(key)) byPath.set(key, []);
     byPath.get(key).push(s);
   }
@@ -324,6 +367,7 @@ function buildUps(slabs) {
     id: layers.map((l) => l.id).sort()[0],
     layers,
     poly: slabBoundary(layers[0]),
+    faces: facesOf(layers[0]),
     top: slabTop(layers[0]),
     bottom,
     main: layers.reduce((m, l) => (l.thickness_m > m.thickness_m ? l : m)),
@@ -331,7 +375,7 @@ function buildUps(slabs) {
 }
 
 /** A wall against a build-up: the junction and its named layer's id, or null. */
-function wallAndSlab(wall, { layers, poly, top: slabsTop, bottom: slabsBottom, main }, profiles) {
+function wallAndSlab(wall, { layers, poly, faces, top: slabsTop, bottom: slabsBottom, main }, profiles) {
   const tol = TOL + halfWidth(wall, profiles);
   const base = baseLevel(wall), top = topLevel(wall, profiles);
   const result = (topology, priority, named, p, z) => ({
@@ -343,26 +387,37 @@ function wallAndSlab(wall, { layers, poly, top: slabsTop, bottom: slabsBottom, m
   let over;
   const covered = () => (over ??= coverage(wall, poly, tol));
   const nearest = (level, of) => layers.reduce((m, l) => (Math.abs(of(l) - level) < Math.abs(of(m) - level) ? l : m));
+  // The covered samples where `level` meets the bearing face (at `face` on the eaves) and is no nearer to the build-up's
+  // other face: the middle one, when their length is over TOL and at least half the covered length (#371)
+  const meets = (level, face, other) => {
+    const fits = (rise) => Math.abs(level - face - rise) <= TOL && Math.abs(level - face - rise) <= Math.abs(level - other - rise);
+    if (!faces && !fits(0)) return null;   // flat: every sample alike
+    const { length, samples } = covered();
+    const met = faces ? samples.filter((p) => fits(riseAt(faces, p))) : samples;
+    const metLength = met.reduce((sum, p) => sum + p.len, 0);
+    return length > TOL && metLength > TOL && metLength >= length / 2 - 1e-9 ? met[Math.floor(met.length / 2)] : null;
+  };
+  // the bearing layer is chosen at the middle covered sample
+  const midRise = faces && covered().point ? riseAt(faces, covered().point) : 0;
 
   // ON: standing on the bearing layer, and no nearer to the build-up's underside than to it
-  const on = nearest(base, slabTop);
-  const dOn = Math.abs(base - slabTop(on));
-  if (dOn <= TOL && dOn <= Math.abs(base - slabsBottom) && covered().length > TOL) {
-    return result('ON', on, on, covered().point, slabTop(on));
-  }
-  // UNDER: the bearing layer on the wall; a wall run up to the finished level is EDGE instead
-  const under = nearest(top, slabBottom);
-  const dUnder = Math.abs(top - slabBottom(under));
-  if (dUnder <= TOL && dUnder <= Math.abs(top - slabsTop) && covered().length > TOL) {
-    return result('UNDER', under, under, covered().point, slabBottom(under));
-  }
-  if (slabsBottom <= top + TOL && slabsTop >= base - TOL) {
-    const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
-    for (const u of segments(wall)) {
-      for (const v of edges) {
-        const m = sharedRun(u, v, tol);
-        if (m) return result('EDGE', wall, main, m, slabsTop);
-      }
+  const on = nearest(base - midRise, slabTop);
+  const onAt = meets(base, slabTop(on), slabsBottom);
+  if (onAt) return result('ON', on, on, onAt, slabTop(on) + riseAt(faces, onAt));
+  // UNDER: the bearing layer on the wall; a wall run up to the finished level is EDGE instead. A wall whose top is
+  // attached to a layer of a pitched build-up is under it, whatever its height
+  const attached = faces ? layers.find((l) => l.id === wall.top_attach) : undefined;
+  const under = attached ?? nearest(top - midRise, slabBottom);
+  const underAt = attached ? (covered().length > TOL ? covered().point : null) : meets(top, slabBottom(under), slabsTop);
+  if (underAt) return result('UNDER', under, under, underAt, slabBottom(under) + riseAt(faces, underAt));
+  // EDGE: the heights are compared at the run's point, so a later run may qualify on a pitch
+  const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
+  for (const u of segments(wall)) {
+    for (const v of edges) {
+      const m = sharedRun(u, v, tol);
+      if (!m) continue;
+      const rise = riseAt(faces, m);
+      if (slabsBottom + rise <= top + TOL && slabsTop + rise >= base - TOL) return result('EDGE', wall, main, m, slabsTop + rise);
     }
   }
   return null;

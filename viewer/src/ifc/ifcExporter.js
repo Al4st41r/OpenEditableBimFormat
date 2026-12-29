@@ -222,7 +222,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       // a membrane slab (a DPM laid as its own sheet) is an IfcCovering of type MEMBRANE, as the Python exporter (#127)
       const membrane = slab.function === 'membrane' || matById[slab.material_id]?.category === 'membrane';
       const ifcClass = membrane ? 'IfcCovering' : mappedClass(mapping, slab.ifc_type || 'IfcSlab');
-      const kind = { ifcClass, predefined: membrane ? '.MEMBRANE.' : '$.FLOOR.$' };
+      const kind = { ifcClass, predefined: membrane ? '.MEMBRANE.' : null };
       const id = gen.slab(slab, path, matById, ctxId, profile, kind);
       if (id) {
         exportedSlabs.set(slabId, { id, slab, path });
@@ -1598,6 +1598,26 @@ class IfcGen {
     });
   }
 
+  /**
+   * The product of a slab. PredefinedType is `kind.predefined`, else ROOF for a pitched slab and FLOOR for a flat one
+   * where the class's enumeration has the value, else $ (#371).
+   */
+  _slabProduct(stepType, slabData, lp, prodShape, kind, pitched) {
+    const attrs = productAttributes(stepType);
+    const value = pitched ? 'ROOF' : 'FLOOR';
+    const predefined = kind.predefined ?? (predefinedTypes(stepType).includes(value) ? `.${value}.` : '$');
+    const values = [`'${this._productGuid(slabData)}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`,
+      '$', '$', this._ref(lp), this._ref(prodShape)];
+    // a class with no PredefinedType may have fewer than nine attributes (IfcCivilElement)
+    while (values.length < Math.min(attrs?.count ?? 9, 9)) values.push('$');
+    if (predefined !== '$') {
+      const at = attrs?.predefined >= 0 ? attrs.predefined : 8;
+      while (values.length <= at) values.push('$');
+      values[at] = predefined;
+    }
+    return this._emit(this._id(), stepType, ...values);
+  }
+
   /** A slab: its outline extruded down by its thickness, or with edge slopes (#338) one tilted solid per roof face. */
   slab(slabData, pathData, matById, ctxId, profile = null, kind = {}) {
     const elevation = slabData.elevation_m ?? 0;
@@ -1649,9 +1669,7 @@ class IfcGen {
 
     // Slab entity
     const stepType = (kind.ifcClass || slabData.ifc_type || 'IfcSlab').toUpperCase();
-    const slabId   = this._emit(this._id(), stepType,
-      `'${this._productGuid(slabData)}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
-      this._ref(lp), this._ref(prodShape), '$', kind.predefined ?? '$.FLOOR.$');
+    const slabId   = this._slabProduct(stepType, slabData, lp, prodShape, kind, !!faces);
     this._placements.set(slabId, lp);
 
     // Material
@@ -1724,9 +1742,7 @@ class IfcGen {
       this._refs(order.flatMap(i => byLayer.get(i))));
     const prodShape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(shapeRep)})`);
     const stepType = (kind.ifcClass || slabData.ifc_type || 'IfcSlab').toUpperCase();
-    const slabId = this._emit(this._id(), stepType,
-      `'${this._productGuid(slabData)}'`, '$', `'${encodeStepString(slabData.description || 'Slab')}'`, '$', '$',
-      this._ref(lp), this._ref(prodShape), '$', kind.predefined ?? '$.FLOOR.$');
+    const slabId = this._slabProduct(stepType, slabData, lp, prodShape, kind, !!faces);
 
     const mats = new Map();
     const material = (mid) => {

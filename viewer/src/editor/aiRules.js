@@ -185,7 +185,8 @@ export function pathLength(path) {
     const chord = Math.sqrt((e.x - s.x) ** 2 + (e.y - s.y) ** 2 + dz ** 2);
     const mid = get(seg, 'mid');
     if (get(seg, 'type') === 'arc' && isDict(mid) && num(get(mid, 'x')) && num(get(mid, 'y'))) {
-      total += arcLength(s, mid, e) || chord;
+      const arc = arcLength(s, mid, e);
+      total += arc ? Math.hypot(arc, dz) : chord;   // with its rise (#371)
     } else total += chord;
   }
   return total;

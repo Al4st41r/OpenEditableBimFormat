@@ -48,8 +48,9 @@ def _circle(a, m, b):
     return (cx, cy), math.hypot(a[0] - cx, a[1] - cy)
 
 
-def _arc_chords(a, m, b):
-    """The points of an arc through a, m, b, split into chords of at most 5 degrees (a and b included)."""
+def _arc_chords(a, m, b, chords=None):
+    """The points of an arc through a, m, b, split into chords of at most 5 degrees, or into `chords` (a and b
+    included)."""
     circ = _circle(a, m, b)
     if circ is None:
         return [a, b]
@@ -58,7 +59,7 @@ def _arc_chords(a, m, b):
     a0 = math.atan2(a[1] - cy, a[0] - cx)
     a1 = math.atan2(b[1] - cy, b[0] - cx)
     sweep = (a1 - a0) % (2 * math.pi) if ccw else -((a0 - a1) % (2 * math.pi))
-    n = max(1, math.ceil(abs(sweep) / ARC_STEP - 1e-9))
+    n = chords or max(1, math.ceil(abs(sweep) / ARC_STEP - 1e-9))
     pts = [a]
     for i in range(1, n):
         t = a0 + sweep * i / n

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, test, expect, vi } from 'vitest';
 import { slabUnderside, elementUnderside, legUndersides, profileBottom, attachedUnderside, resolveTopAttach, withTopPlane } from './topAttach.js';
 import { roofFaces, faceGradient } from './roofSlopes.js';
@@ -211,5 +212,17 @@ describe('loadBundle with top_attach (#305)', () => {
     const wall = meshes.filter(m => m.elementId === 'element-wall');
     expect(wall.length).toBeGreaterThan(0);
     expect(maxZ(wall)).toBeCloseTo(2.95);
+  });
+});
+
+describe('an element on a rising arc (#371, fixtures/top-attach/rising-arc.json)', () => {
+  test('gives the planes the Python twin gives', async () => {
+    const c = JSON.parse(readFileSync(new URL('../../../fixtures/top-attach/rising-arc.json', import.meta.url), 'utf8'));
+    const planes = await attachedUnderside(c.element, reader(c.files));
+    expect(planes).toHaveLength(c.planes.length);
+    planes.forEach((p, k) => {
+      for (const key of ['point', 'normal']) for (const axis of 'xyz') expect(p[key][axis]).toBeCloseTo(c.planes[k][key][axis], 6);
+      p.boundary.forEach((q, i) => { expect(q.x).toBeCloseTo(c.planes[k].boundary[i].x, 6); expect(q.y).toBeCloseTo(c.planes[k].boundary[i].y, 6); });
+    });
   });
 });

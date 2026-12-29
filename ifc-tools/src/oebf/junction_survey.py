@@ -8,6 +8,8 @@ import json
 import math
 from pathlib import Path
 
+from .roof_slopes import has_edge_slopes, roof_faces
+
 TOL = 0.05
 STACK_GAP = 0.6
 BUILDUP_GAP = 0.001
@@ -88,8 +90,51 @@ def _slab_bottom(el):
     return _slab_top(el) - el["thickness_m"]
 
 
+def _faces(el):
+    """The roof faces of a slab's boundary, or None when it is flat or its slopes give no roof (README "Pitched slabs")."""
+    if not has_edge_slopes(el):
+        return None
+    pts = _boundary(el)
+    segs = [{"type": "line", "start": p, "end": pts[(i + 1) % len(pts)]} for i, p in enumerate(pts)]
+    return roof_faces(el, {"segments": segs}).get("faces")
+
+
+def _face_gradient(poly):
+    """How steeply a face rises along x and y, from Newell's normal (roofSlopes.faceGradient)."""
+    o, nx, ny, nz = poly[0], 0.0, 0.0, 0.0
+    for i, p in enumerate(poly):
+        q = poly[(i + 1) % len(poly)]
+        nx += (p["y"] - q["y"]) * (p["rise"] + q["rise"])
+        ny += (p["rise"] - q["rise"]) * (p["x"] + q["x"] - 2 * o["x"])
+        nz += (p["x"] - q["x"]) * (p["y"] + q["y"] - 2 * o["y"])
+    return -nx / nz, -ny / nz
+
+
+def _rise_at(faces, x, y):
+    """The roof's height above the eaves at (x, y): the plane of the face nearest in plan, at (x, y) held to that face."""
+    if not faces:
+        return 0
+    best = None
+    for face in faces:
+        poly = face["poly"]
+        qx, qy, d = x, y, 0.0
+        if not _inside(poly, x, y):
+            d = math.inf
+            for i, a in enumerate(poly):
+                cx, cy = _nearest_on_segment(x, y, a, poly[(i + 1) % len(poly)])
+                dc = math.hypot(x - cx, y - cy)
+                if dc < d:
+                    qx, qy, d = cx, cy, dc
+        if best and d >= best[0] - 1e-9:
+            continue
+        gx, gy = _face_gradient(poly)
+        best = (d, poly[0]["rise"] + gx * (qx - poly[0]["x"]) + gy * (qy - poly[0]["y"]))
+    return best[1]
+
+
 def _buildups(elements):
-    """Floor build-ups (#345): the slab-like candidates that share a boundary path and stack without a gap.
+    """Floor build-ups (#345): the slab-like candidates that share a boundary path and effective slopes (#371) and stack
+    without a gap.
 
     Each is {"id": lowest layer id, "layers": slabs, highest top first}.
     """
@@ -99,7 +144,9 @@ def _buildups(elements):
             continue
         path = el.get("boundary_path_id")
         if path:
-            by_path.setdefault(path, []).append(el)
+            # a flat slab and a pitched one on one boundary are not one build-up
+            slopes = tuple(el["edge_slopes_deg"]) if _faces(el) else None
+            by_path.setdefault((path, slopes), []).append(el)
         else:
             stacks.append([el])
     for slabs in by_path.values():
@@ -270,15 +317,20 @@ def _inside(boundary, x, y):
     return inside
 
 
-def _dist_to_segment(x, y, p, q):
+def _nearest_on_segment(x, y, p, q):
     sx, sy = q["x"] - p["x"], q["y"] - p["y"]
     l2 = sx * sx + sy * sy
     t = 0 if l2 == 0 else max(0, min(1, ((x - p["x"]) * sx + (y - p["y"]) * sy) / l2))
-    return math.hypot(x - (p["x"] + t * sx), y - (p["y"] + t * sy))
+    return p["x"] + t * sx, p["y"] + t * sy
+
+
+def _dist_to_segment(x, y, p, q):
+    nx, ny = _nearest_on_segment(x, y, p, q)
+    return math.hypot(x - nx, y - ny)
 
 
 def _coverage(wall, boundary, tol):
-    """(covered length, covered samples in path order) of a wall over a slab boundary."""
+    """(covered length, covered samples (x, y, length) in path order) of a wall over a slab boundary."""
     pts = wall["points"]
     total, samples = 0.0, []
     for k in range(len(pts) - 1):
@@ -293,7 +345,7 @@ def _coverage(wall, boundary, tol):
                 for e in range(len(boundary)))
             if covered:
                 total += seg / n
-                samples.append((x, y))
+                samples.append((x, y, seg / n))
     return total, samples
 
 
@@ -318,32 +370,68 @@ def _classify_wall_slab(wall, buildup, profiles):
     tol = TOL + _half_width(wall, profiles)
     layers = buildup["layers"]
     boundary = _boundary(layers[0])
+    faces = _faces(layers[0])
     ids = [wall["id"]] + [e["id"] for e in layers]
     wbase, wtop = _base(wall), _top(wall, profiles)
     stop, sbot = _slab_top(layers[0]), min(_slab_bottom(e) for e in layers)
+    over = None
+
+    def covered():
+        nonlocal over
+        if over is None:
+            over = _coverage(wall, boundary, tol)
+        return over
+
+    def middle():
+        samples = covered()[1]
+        return samples[len(samples) // 2] if samples else None
+
+    def rise(p):
+        return _rise_at(faces, p[0], p[1]) if faces else 0
+
+    def meets(level, face, other):
+        """The middle covered sample where `level` meets the bearing face (at `face` on the eaves) and is no nearer to
+        the build-up's other face, when such samples are over TOL long and at least half the covered length (#371)."""
+        def fits(r):
+            d = abs(level - face - r)
+            return d <= TOL and d <= abs(level - other - r)
+
+        if not faces and not fits(0):   # flat: every sample alike
+            return None
+        length, samples = covered()
+        met = [p for p in samples if fits(rise(p))] if faces else samples
+        met_length = sum(p[2] for p in met)
+        if length > TOL and met_length > TOL and met_length >= length / 2 - 1e-9:
+            return met[len(met) // 2]
+        return None
+
+    # the bearing layer is chosen at the middle covered sample
+    mid_rise = rise(middle()) if faces and middle() else 0
     # min and max return the first in layer order on a tie
-    on = min(layers, key=lambda e: abs(wbase - _slab_top(e)))
-    d = abs(wbase - _slab_top(on))
-    if d <= TOL and d <= abs(wbase - sbot):
-        length, samples = _coverage(wall, boundary, tol)
-        if length > TOL:
-            m = samples[len(samples) // 2]
-            return _result("ON", ids, [on["id"]], (m[0], m[1], _slab_top(on)), None), on
-    under = min(layers, key=lambda e: abs(wtop - _slab_bottom(e)))
-    d = abs(wtop - _slab_bottom(under))
-    if d <= TOL and d <= abs(wtop - stop):
-        length, samples = _coverage(wall, boundary, tol)
-        if length > TOL:
-            m = samples[len(samples) // 2]
-            return _result("UNDER", ids, [under["id"]], (m[0], m[1], _slab_bottom(under)), None), under
-    if sbot <= wtop + TOL and stop >= wbase - TOL:
-        pts = wall["points"]
-        for i in range(len(pts) - 1):
-            for e in range(len(boundary)):
-                m = _shared_run(pts[i], pts[i + 1], boundary[e], boundary[(e + 1) % len(boundary)], tol)
-                if m:
-                    main = max(layers, key=lambda s: s["thickness_m"])
-                    return _result("EDGE", ids, [wall["id"]], (m[0], m[1], stop), None), main
+    on = min(layers, key=lambda e: abs(wbase - mid_rise - _slab_top(e)))
+    m = meets(wbase, _slab_top(on), sbot)
+    if m:
+        return _result("ON", ids, [on["id"]], (m[0], m[1], _slab_top(on) + rise(m)), None), on
+    # a wall whose top is attached to a layer of a pitched build-up is under it, whatever its height
+    attached = next((e for e in layers if e["id"] == wall.get("top_attach")), None) if faces else None
+    under = attached or min(layers, key=lambda e: abs(wtop - mid_rise - _slab_bottom(e)))
+    if attached:
+        m = middle() if covered()[0] > TOL else None
+    else:
+        m = meets(wtop, _slab_bottom(under), stop)
+    if m:
+        return _result("UNDER", ids, [under["id"]], (m[0], m[1], _slab_bottom(under) + rise(m)), None), under
+    # EDGE: the heights are compared at the run's point, so a later run may qualify on a pitch
+    pts = wall["points"]
+    for i in range(len(pts) - 1):
+        for e in range(len(boundary)):
+            m = _shared_run(pts[i], pts[i + 1], boundary[e], boundary[(e + 1) % len(boundary)], tol)
+            if not m:
+                continue
+            r = rise(m)
+            if sbot + r <= wtop + TOL and stop + r >= wbase - TOL:
+                main = max(layers, key=lambda s: s["thickness_m"])
+                return _result("EDGE", ids, [wall["id"]], (m[0], m[1], stop + r), None), main
     return None
 
 
@@ -560,6 +648,17 @@ def _load_profile(root, profiles, pid):
         profiles[pid] = {"width": data.get("width"), "height": data.get("height_limit_m")}
 
 
+def _roof_fields(root, slab):
+    """The slab's edge slopes (#371), left out when its boundary path has a segment that is not a line: it is drawn flat."""
+    if not has_edge_slopes(slab):
+        return {}
+    pf = root / "paths" / f"{slab.get('boundary_path_id')}.json"
+    segs = (_read(pf).get("segments") or []) if pf.is_file() else []
+    if any(s.get("type") != "line" for s in segs):
+        return {}
+    return {"edge_slopes_deg": slab["edge_slopes_deg"]}
+
+
 def load_bundle_inputs(bundle_dir):
     """Read (elements, profiles, junctions) from a bundle folder. Slabs are returned as elements."""
     root = Path(bundle_dir)
@@ -573,7 +672,8 @@ def load_bundle_inputs(bundle_dir):
         pid = e.get("profile_id")
         _load_profile(root, profiles, pid)
         elements.append({"id": eid, "ifc_type": e.get("ifc_type"), "profile_id": pid,
-                         "points": _polyline(root, e.get("path_id"))})
+                         "points": _polyline(root, e.get("path_id")),
+                         **({"top_attach": e["top_attach"]} if e.get("top_attach") else {})})
     for sid in model.get("slabs", []):
         f = root / "slabs" / f"{sid}.json"
         if not f.is_file():
@@ -584,7 +684,8 @@ def load_bundle_inputs(bundle_dir):
         elements.append({"id": sid, "ifc_type": e.get("ifc_type") or "IfcSlab", "profile_id": pid,
                          "points": _polyline(root, e.get("boundary_path_id")),
                          "boundary_path_id": e.get("boundary_path_id"),
-                         "elevation_m": e.get("elevation_m", 0), "thickness_m": e.get("thickness_m")})
+                         "elevation_m": e.get("elevation_m", 0), "thickness_m": e.get("thickness_m"),
+                         **_roof_fields(root, e)})
     for jid in model.get("junctions", []):
         f = root / "junctions" / f"{jid}.json"
         if f.is_file():

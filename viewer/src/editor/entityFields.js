@@ -133,7 +133,7 @@ export function slabFieldSpecs(slab) {
   // the slopes of a pitched roof (#338) are set in the JSON; the panel says what they are
   if (sloped) {
     const slopes = slab.edge_slopes_deg.map((v) => (v === null ? 'gable' : `${v}°`)).join(', ');
-    specs.push({ key: 'edge_slopes_note', kind: 'note', text: `Pitched roof, with these slopes by boundary edge in path order: ${slopes}. The thickness is measured vertically. Change or remove edge_slopes_deg in the JSON; it needs one value per boundary edge, also after a boundary node is added or removed.` });
+    specs.push({ key: 'edge_slopes_note', kind: 'note', text: `Pitched roof, with these slopes by boundary edge in path order: ${slopes}. The thickness is measured vertically. Change or remove edge_slopes_deg in the JSON; it needs one value per boundary edge, and follows a boundary node added or removed here.` });
   }
   return specs;
 }

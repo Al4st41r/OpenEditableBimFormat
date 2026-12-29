@@ -1253,6 +1253,8 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
         faces = roof.get("faces")
         if faces is None:
             print(f"  Warning: slab {slab_id}: edge slopes give no roof ({roof['error']}); exported flat")
+    if faces and entity.is_a("IfcSlab"):
+        entity.PredefinedType = "ROOF"   # (#371)
 
     # a slab laid up from a face-aligned slab profile (#221): a solid per band and per region piece
     slab_prof = _read_json(oebf_dir / "profiles" / f"{slab['profile_id']}.json") if slab.get("profile_id") else None

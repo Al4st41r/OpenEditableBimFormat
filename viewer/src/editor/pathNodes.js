@@ -104,3 +104,28 @@ export function deleteNode(pathData, segIdx, role) {
   }
   return true;
 }
+
+// ── A roof's edge slopes (#371): one value per boundary segment, following nodes added and removed ──
+// `before` is the path as it was. A list that did not match it is left alone (the slab is drawn flat either way).
+
+/** The list after insertNode(before, segIdx): both halves of the split edge take its slope. */
+export function slopesAfterInsert(before, slopes, segIdx) {
+  if (slopes.length !== before.segments.length) return slopes;
+  return slopes.toSpliced(segIdx + 1, 0, slopes[segIdx]);
+}
+
+/**
+ * The list after deleteNode(before, segIdx, role) on a closed path: the two edges at the node become one, which takes
+ * the slope of the longer of them (the first on a tie), so deleting a node just inserted changes nothing.
+ */
+export function slopesAfterDelete(before, slopes, segIdx, role) {
+  const segs = before.segments, n = segs.length;
+  if (!isClosed(before) || n <= MIN_CLOSED_SEGMENTS || slopes.length !== n) return slopes;
+  const a = role === 'end' ? segIdx : (segIdx - 1 + n) % n;
+  const b = (a + 1) % n;
+  const length = (s) => Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y);
+  const out = slopes.slice();
+  out[a] = slopes[length(segs[b]) > length(segs[a]) + 1e-9 ? b : a];
+  out.splice(b, 1);
+  return out;
+}

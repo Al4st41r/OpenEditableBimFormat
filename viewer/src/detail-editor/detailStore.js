@@ -10,7 +10,7 @@ import { validateDetail } from './detailValidate.js';
 import { serializeDetail } from './detailSerializer.js';
 import { listLevels, withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
-import { pathPolyline } from '../detail/junctionSurvey.js';
+import { pathPolyline, surveyRoofFields } from '../detail/junctionSurvey.js';
 import { drawnFor } from '../editor/aiRules.js';
 import { looseEnds } from './detailEnds.js';
 import { readJsonOr } from '../editor/storageAdapter.js';
@@ -82,7 +82,7 @@ export async function loadDetailContext(adapter) {
   const grids = await readAll(adapter, model.grids ?? [], (id) => `grids/${id}.json`, 'Grid', warnings);
   const elementPaths = {};
   const surveyElements = [];
-  const surveyed = (e, path) => ({ id: e.id, ifc_type: e.ifc_type, profile_id: e.profile_id ?? null, points: pathPolyline(path) });
+  const surveyed = (e, path) => ({ id: e.id, ifc_type: e.ifc_type, profile_id: e.profile_id ?? null, points: pathPolyline(path), ...(e.top_attach ? { top_attach: e.top_attach } : {}) });
   for (const el of Object.values(elements)) {
     try {
       const path = await adapter.readJson(`paths/${el.path_id}.json`);
@@ -94,7 +94,7 @@ export async function loadDetailContext(adapter) {
   for (const s of slabs) {
     try {
       const path = await adapter.readJson(`paths/${s.boundary_path_id}.json`);
-      surveyElements.push({ ...surveyed(s, path), ifc_type: s.ifc_type ?? 'IfcSlab', elevation_m: s.elevation_m, thickness_m: s.thickness_m, boundary_path_id: s.boundary_path_id });
+      surveyElements.push({ ...surveyed(s, path), ifc_type: s.ifc_type ?? 'IfcSlab', elevation_m: s.elevation_m, thickness_m: s.thickness_m, boundary_path_id: s.boundary_path_id, ...surveyRoofFields(s, path) });
     } catch (err) { warnings.push(`Boundary of slab "${s.id}" could not be read: ${err.message}`); }
   }
   const surveyProfiles = Object.fromEntries(Object.entries(profiles).map(([id, p]) => [id, { width: p?.width, height: p?.height_limit_m }]));

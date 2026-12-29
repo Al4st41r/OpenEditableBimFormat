@@ -1,6 +1,6 @@
 # Junction survey fixture (#129)
 
-`input.json` and `expected.json` pin the junction detection and survey rules. Two implementations read them and must agree:
+`input.json` and `expected.json` pin the junction detection and survey rules; `pitched.json` pins those for pitched slabs (#371). Two implementations read them and must agree:
 
 - `viewer/src/detail/junctionSurvey.js` (tested by `viewer/src/detail/junctionSurvey.test.js`)
 - `ifc-tools/src/oebf/junction_survey.py` (tested by `ifc-tools/tests/test_junction_survey.py`)
@@ -9,7 +9,7 @@
 
 ### Inputs
 
-- Elements: `{ id, ifc_type, profile_id, points: [{x, y, z}] }`, where `points` is the path's polyline of segment end points (an arc counts as its chord). A slab or roof also has `elevation_m` (its top; 0 when absent) and `thickness_m`, and `points` is its boundary; it may have `boundary_path_id`, the id of its boundary path.
+- Elements: `{ id, ifc_type, profile_id, points: [{x, y, z}] }`, where `points` is the path's polyline of segment end points (an arc counts as its chord). A slab or roof also has `elevation_m` (its top; 0 when absent) and `thickness_m`, and `points` is its boundary; it may have `boundary_path_id`, the id of its boundary path, and `edge_slopes_deg` (#338: one value per boundary edge, degrees, or null for a gable). A wall may have `top_attach`, the id of what its top is attached to. Code that builds these elements from a bundle leaves `edge_slopes_deg` out when the boundary path has a segment that is not a line.
 - Profiles: `{ [id]: { width, height } }`. `height` is the profile's `height_limit_m`.
 - Kinds come from `ifc_type`: `wall` (IfcWall, IfcWallStandardCase), `slab` (IfcSlab), `beam`, `column`, `roof` (IfcRoof), `other`.
 
@@ -18,7 +18,7 @@
 - `TOL` = 0.05 m. All plan tests are in (x, y).
 - The base of a wall or column is the lowest `z` of its path. Its height is its profile's `height` when that is a number above 0, else 2.7 (the viewer's default wall height). Its top is base plus height. A sloping or attached top (`top`, `top_attach`) is not considered.
 - A boundary's closing point is dropped when its x and y equal the first point's.
-- A slab's (or roof's) top is `elevation_m` (0 when absent) and its bottom is top minus `thickness_m`.
+- A slab's (or roof's) top is `elevation_m` (0 when absent) and its bottom is top minus `thickness_m`. For a pitched slab these are the levels at the eaves (see "Pitched slabs").
 - `halfWidth` is half the profile `width` (0 when unknown).
 
 ### Floor build-ups (#345)
@@ -26,10 +26,17 @@
 A floor or roof is often modelled as several slabs, one per layer. A **build-up** is a set of slab-like elements that share a boundary path and stack without a gap; a wall has one junction with the whole build-up.
 
 - `BUILDUP_GAP` = 0.001 m.
+- The slabs must also have the same **effective slopes**: `edge_slopes_deg` when it gives a roof, else none. So a flat ceiling and a pitched roof on one boundary are two build-ups, and all layers of a build-up have the same rise at a plan point.
 - Only slab-like candidates (rule 1 below) are grouped, `slab` and `roof` alike. One without a `boundary_path_id` is a build-up of its own. The path ids are compared, not the boundary points.
-- The slabs with the same `boundary_path_id` are sorted by top, highest first, then by id. Going down the list, a slab joins the current build-up when `low - top(slab) <= BUILDUP_GAP`, where `low` is the lowest bottom in the build-up so far (so overlapping slabs join); otherwise it starts a new build-up.
+- The slabs with the same `boundary_path_id` and effective slopes are sorted by top, highest first, then by id. Going down the list, a slab joins the current build-up when `low - top(slab) <= BUILDUP_GAP`, where `low` is the lowest bottom in the build-up so far (so overlapping slabs join); otherwise it starts a new build-up.
 - The **layers** are the slabs in that order. The top of the build-up is the first layer's top; its bottom is the lowest bottom of its layers. Its boundary is the first layer's.
 - The **main layer** is the thickest (the first in layer order on a tie).
+
+### Pitched slabs (#371)
+
+A slab with `edge_slopes_deg` is a roof whose faces are those of `roofFaces` (`fixtures/roof-slopes/`), taken on the element's boundary: one line segment between each point and the next, and from the last to the first. Slopes that give no roof (`roofFaces` reports an error, which includes a list of the wrong length) leave the slab **flat**, as the viewer draws it.
+
+The **rise** at a plan point p is that of the face nearest to p in plan (distance 0 when p is inside it; the first face on a tie): the face's plane, evaluated at p, or at the face's nearest point to p when p is outside it. It is 0 for a flat slab. A layer's top at p is its top plus the rise, and its bottom at p is that less `thickness_m`; the build-up's bottom and top at p likewise.
 
 ### Candidates
 
@@ -44,6 +51,11 @@ A floor or roof is often modelled as several slabs, one per layer. A **build-up*
 - **Two upright elements at the same level (plan junctions).** Two upright elements are at the same level when the overlap of their height ranges `[base, top]` is at least half the smaller of their two heights. A pair at the same level that is not two walls does not meet. For two walls, `tol = TOL + max(halfWidth(A), halfWidth(B))` and the plan tests below apply, in order; when none matches, the pair does not meet.
 - **Stacked (S).** Two upright elements (walls or columns) not at the same level. The lower is the one with the lower base (A on a tie); the upper the other. The gap is `base(upper) - top(lower)`; it must be from `-TOL` to `STACK_GAP` = 0.6 m (a floor zone may sit between them). They must share a run (below) with `tol = TOL + max(halfWidth(lower), halfWidth(upper))`, testing each segment of the lower against each segment of the upper; the first hit decides. Elements `[lower, upper]`, priority `[lower]`, the point the run's point with `z` = top(lower).
 - **Wall and slab (section junctions).** A wall and a build-up (a single slab is a build-up of one layer), in either order. `tol = TOL + halfWidth(wall)`. Elements are always `[wall, ...layers]`, all the layers in layer order. The junction also has a **named layer**, used in the description and the type key. In order:
+  - **Pitched build-ups** use the three rules below with the levels at each point, as follows. The covered samples are those of "Wall over a slab", and the covered length must be more than `TOL`.
+    - **ON.** The bearing layer is the one whose top at the middle covered sample is nearest to base(wall). A sample p **meets** when `|base(wall) - top(bearing, p)|` is at most `TOL` and at most `|base(wall) - bottom(build-up, p)|`. The junction is ON when the length of the meeting samples (the sum of their parts' lengths) is more than `TOL` and at least half the covered length. The point is the middle meeting sample (index `floor(count / 2)`), `z` = top(bearing) there.
+    - **UNDER.** If the wall's `top_attach` is the id of one of the layers, that layer is bearing and every covered sample meets, whatever the wall's height. Otherwise the bearing layer is the one whose bottom at the middle covered sample is nearest to top(wall), and a sample p meets when `|top(wall) - bottom(bearing, p)|` is at most `TOL` and at most `|top(wall) - top(build-up, p)|`; the same half-length rule applies. The point is the middle meeting sample, `z` = bottom(bearing) there.
+    - **EDGE.** The runs are tried in the same order, and a run counts only when the build-up's height range **at the run's point** touches or overlaps the wall's; a later run may qualify when an earlier one does not. The point's `z` is the build-up's top at the run's point.
+  - A flat build-up follows the three rules below as written (they are what the pitched rules give at rise 0, except that `top_attach` is not considered).
   - **ON, wall on slab.** The bearing layer is the one whose top is nearest to base(wall) (the first in layer order on a tie). `d = |base(wall) - top(bearing)|` is at most `TOL` and at most `|base(wall) - bottom(build-up)|`, and the wall's length over the boundary (below) is more than `TOL`. Priority `[bearing]`; the named layer is the bearing layer; the point is the middle covered sample, `z` = top(bearing). So a wall standing on the structure, with the screed and finish run up to it, is ON the structure.
   - **UNDER, slab on wall** (a floor or roof bearing on the wall). The bearing layer is the one whose bottom is nearest to top(wall) (the first in layer order on a tie). `d = |top(wall) - bottom(bearing)|` is at most `TOL` and at most `|top(wall) - top(build-up)|`, and the wall's length under the boundary is more than `TOL`. Priority `[bearing]`; the named layer is the bearing layer; the point is the middle covered sample, `z` = bottom(bearing). The second limit keeps a wall that runs past the floor to its finished level out of UNDER: it is EDGE.
   - **EDGE, slab edge at a wall.** The build-up's height range touches or overlaps the wall's: `bottom(build-up) <= top(wall) + TOL` and `top(build-up) >= base(wall) - TOL`. A boundary edge shares a run with a wall segment (each wall segment in path order, then each boundary edge in boundary order; the first hit decides). Priority `[wall]`; the named layer is the main layer; the point is the run's point with `z` = top(build-up).

@@ -192,7 +192,8 @@ def attached_underside(elem, source, warn=_warn):
         return fail("has no readable path or profile")
     try:
         from .query import path_points   # late: query reads this module; curves are sampled as the viewer draws them
-        points, bottom = path_points(path), profile_bottom(profile)
+        # arcs in the viewer's 32 chords, so a rising one gives the same planes (#371)
+        points, bottom = path_points(path, arc_steps=32), profile_bottom(profile)
         under = element_underside(points, bottom) or leg_undersides(points, bottom)
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         return fail(f"could not be read ({exc})")

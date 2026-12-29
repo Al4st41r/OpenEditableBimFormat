@@ -16,6 +16,7 @@ from . import archicad_import as archicad
 from . import ifc_reconstruct as rebuild
 from . import ifc_shapes as shapes
 from . import wall_top
+from .roof_read import is_tilted, read_roof, runs_vertically
 from .spaces import in_triangles, point_in_polygon, seed_in_triangles, seed_inside
 from .ifc_import_report import ImportReport
 from .georeference import read_georeference
@@ -142,7 +143,7 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
             else:
                 elem_type, parent = _element_type(entity, oebf_type), storeys.of(entity)
                 # any other faceted slab (sloping, irregular) is kept as a mesh; another body is swept as an element
-                got = (_as_slab(entity, oebf_type) and _faceted_mesh(entity)) or _process_element(
+                got = (_as_slab(entity, oebf_type) and (_faceted_mesh(entity) or _tilted_mesh(entity))) or _process_element(
                     entity, element_id, elem_type, parent, out_dir, rebuilt, cut_boxes, source_file)
                 if isinstance(got, _MeshBody):
                     # a faceted body that no swept element reads exactly: a free-standing mesh object (#328)
@@ -153,6 +154,8 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
                     # no mesh could be made of it: the old approximation
                     got = _process_element(entity, element_id, elem_type, parent, out_dir, rebuilt, cut_boxes,
                                            source_file, mesh_ok=False)
+                if got and _as_slab(entity, oebf_type):
+                    _warn_not_level(entity)
                 if not got:
                     report.skipped(entity, "its shape could not be read")
                     continue
@@ -366,8 +369,8 @@ def _import_free_object(entity, object_id, group_id, out_dir, rebuilt, symbols, 
 class _MeshBody:
     """A body to keep as a mesh (#328): its world vertices (n x 3) and triangles (m x 3), from the geometry engine."""
 
-    def __init__(self, verts, faces):
-        self.verts, self.faces = verts, faces
+    def __init__(self, verts, faces, why=None):
+        self.verts, self.faces, self.why = verts, faces, why
 
 
 def _is_sweep(item) -> bool:
@@ -533,8 +536,8 @@ def _write_mesh_object(entity, object_id, ifc_type, group_id, out_dir, rebuilt, 
     (out_dir / "objects").mkdir(exist_ok=True)
     (out_dir / "objects" / f"{object_id}.json").write_text(json.dumps(doc, indent=2))
     items = _body_solids(entity)
-    print(f"  Warning: {_label(entity)}: its body ({items[0].is_a() if items else 'unknown'}) is not a sweep; "
-          "it was kept as a mesh")
+    why = body.why or f"its body ({items[0].is_a() if items else 'unknown'}) is not a sweep"
+    print(f"  Warning: {_label(entity)}: {why}; it was kept as a mesh")
     return object_id
 
 
@@ -722,8 +725,9 @@ def _has_body(entity) -> bool:
 
 
 def _as_slab(entity, oebf_type) -> bool:
-    """Read as a Slab (a closed outline extruded) first: slabs, roofs written as slabs, and coverings (#298)."""
-    return oebf_type == "IfcSlab" or entity.is_a("IfcCovering")
+    """Read as a Slab (a closed outline extruded) first: slabs, roofs with a body of their own (#371, as the browser
+    importer), and coverings (#298)."""
+    return oebf_type in ("IfcSlab", "IfcRoof") or entity.is_a("IfcCovering")
 
 
 def _element_type(entity, oebf_type) -> str:
@@ -1454,19 +1458,108 @@ def _is_membrane_covering(entity) -> bool:
 
 
 def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None, slab_cuts=None) -> bool:
-    """A foreign IfcSlab with a polyline outline becomes a Slab with a closed boundary path. The upright solids a
-    boolean cuts out of its body go into `slab_cuts`, to become slab openings (#258)."""
-    outline = _slab_outline(entity)
+    """A foreign IfcSlab with a polyline outline becomes a Slab with a closed boundary path, and tilted solids that a
+    roof with edge slopes reproduces exactly become a Slab with `edge_slopes_deg` (#371). The upright solids a boolean
+    cuts out of its body go into `slab_cuts`, to become slab openings (#258)."""
+    outline, slopes = _slab_outline(entity), None
     if outline is None:
-        return False
+        got = _roof_outline(entity)
+        if got is None:
+            return False
+        roof, cuts = got
+        outline, slopes = (roof["outline"], roof["thickness"], roof["elevation"], cuts), roof["edge_slopes_deg"]
     points, thickness, elevation, cuts = outline
     if cuts and slab_cuts is not None:
         slab_cuts[slab_id] = cuts
-    _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points, thickness, elevation)
+    _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points, thickness, elevation, slopes)
     return True
 
 
-def _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points, thickness, elevation):
+def _extruded_solids(entity) -> list:
+    """[{base, run, normal, polygonal}] of the body's extruded solids in world metres (#371), as the browser importer's
+    extrudedSolids: `base` the drawn outline (None when it cannot be read here), `run` the whole extrusion, `normal`
+    that of the profile's plane, `polygonal` False for an outline with arcs or with voids."""
+    out = []
+    try:
+        scale = rebuild.unit_scale(entity)
+        for item, m, _ in rebuild.body_items(entity):
+            if not item.is_a("IfcExtrudedAreaSolid"):
+                continue
+            solid = m @ rebuild._axis2_matrix(item.Position, scale)
+            profile = item.SweptArea
+            local, polygonal, at = None, False, solid
+            if profile.is_a("IfcArbitraryClosedProfileDef"):
+                curve = profile.OuterCurve
+                if curve.is_a("IfcPolyline"):
+                    local, polygonal = [p.Coordinates for p in curve.Points], True
+                elif curve.is_a("IfcIndexedPolyCurve"):
+                    local = curve.Points.CoordList
+                    segments = curve.Segments or []
+                    polygonal = all(s.is_a("IfcLineIndex") for s in segments)
+                    if segments and polygonal:
+                        local = [local[i - 1] for s in segments for i in s.wrappedValue]
+                polygonal = polygonal and not profile.is_a("IfcArbitraryProfileDefWithVoids")
+            elif profile.is_a() == "IfcRectangleProfileDef":
+                x, y = profile.XDim / 2, profile.YDim / 2
+                local, polygonal = [(-x, -y), (x, -y), (x, y), (-x, y)], True
+                at = solid @ rebuild._axis2_matrix(profile.Position, scale)
+            base = None
+            if local:
+                base = [tuple(float(v) for v in (at @ np.array([p[0] * scale, p[1] * scale, 0.0, 1.0]))[:3])
+                        for p in local]
+                # the closing point, and one an indexed curve's segments share, are one point
+                base = [p for i, p in enumerate(base) if math.dist(p, base[i - 1]) > 1e-9]
+            d = [float(v) for v in item.ExtrudedDirection.DirectionRatios]
+            run = solid[:3, :3] @ np.array(d) / (np.linalg.norm(d) or 1.0) * (float(item.Depth) * scale)
+            out.append({"base": base, "run": [float(v) for v in run],
+                        "normal": [float(v) for v in solid[:3, 2]], "polygonal": polygonal})
+    except Exception:
+        return []
+    return out
+
+
+def _roof_outline(entity):
+    """(read_roof's answer, cuts) of a body of tilted solids that a roof with edge slopes reproduces, else None."""
+    solids = _extruded_solids(entity)
+    items = rebuild.body_items(entity)
+    if not solids or len(solids) != len(items) or not all(s["polygonal"] for s in solids):
+        return None
+    roof = read_roof(solids)
+    if roof is None:
+        return None
+    cuts, scale = {}, rebuild.unit_scale(entity)
+    for _, _, cutters in items:
+        for operator, operand, m in cutters:
+            if operator == "DIFFERENCE" and operand.is_a("IfcExtrudedAreaSolid"):
+                ring = _upright_ring(operand, m, scale)
+                if ring:   # one cutter cuts every face: one opening each
+                    cuts.setdefault(tuple((round(x, 4), round(y, 4)) for x, y in ring), ring)
+    return roof, list(cuts.values())
+
+
+def _tilted_mesh(entity):
+    """The body as a mesh when it is tilted solids that are not a slab or a roof (#371): one extruded vertically, or
+    more than one. A single solid tilted and extruded square to its own plane is swept as before. Else None."""
+    tilted = [s for s in _extruded_solids(entity) if is_tilted(s["normal"])]
+    if not tilted or (len(tilted) == 1 and not runs_vertically(tilted[0]["run"])):
+        return None
+    tri = shapes.mesh_triangles(entity)
+    if tri is None or len(tri[1]) > shapes.MESH_MAX_TRIANGLES:
+        return None
+    return _MeshBody(*tri, why="its body is tilted solids that give no roof")
+
+
+def _warn_not_level(entity) -> None:
+    """A slab-type body that ends up as an element: what of it is left out (#338, #371)."""
+    solids = _extruded_solids(entity)
+    if len(solids) > 1:
+        print(f"  Warning: {_label(entity)}: its body is {len(solids)} solids that are not level; "
+              "only the first is imported")
+    elif solids and is_tilted(solids[0]["normal"]) and runs_vertically(solids[0]["run"]):
+        print(f"  Warning: {_label(entity)}: its body is not level; it was imported as a swept element")
+
+
+def _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points, thickness, elevation, slopes=None):
     """Write a Slab and its closed boundary Path: `points` is the plan outline, `elevation` that of the top face."""
     path_id = f"path-{slab_id}"
     path_data = {
@@ -1488,11 +1581,12 @@ def _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points
         "id": slab_id,
         "type": "Slab",
         "description": archicad.description(entity, "IfcSlab"),
-        "ifc_type": "IfcSlab",
+        "ifc_type": "IfcRoof" if entity.is_a("IfcRoof") else "IfcSlab",
         **({"function": "membrane"} if _is_membrane_covering(entity) else
            {"function": "finish"} if entity.is_a("IfcCovering") else {}),
         "boundary_path_id": path_id,
         "thickness_m": round(thickness, 4),
+        **({"edge_slopes_deg": slopes} if slopes else {}),
         "material_id": _slab_material(entity, rebuilt),
         "elevation_m": round(elevation, 4),
         "parent_group_id": group_id,
@@ -1524,6 +1618,9 @@ def _slab_outline(entity):
     depth, not the first band's (#251). A boolean difference is read through to its first operand; `cuts` are the plan
     rings (world metres) of the upright extruded solids it subtracts, which become slab openings (#258)."""
     try:
+        # a tilted face extruded vertically is a roof pitch, never a level slab (#390)
+        if any(runs_vertically(s["run"]) and is_tilted(s["normal"]) for s in _extruded_solids(entity)):
+            return None
         scale = rebuild.unit_scale(entity)
         best, z_lo, z_hi = None, None, None
         items, cutters = [], []

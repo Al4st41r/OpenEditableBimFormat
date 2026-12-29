@@ -23,6 +23,8 @@
  * Everything is in world metres. Functions return null when they cannot read a shape.
  */
 
+import { runsVertically, isTilted } from '../geometry/roofRead.js';
+
 const VERTICAL = 0.99;
 const ARC_STEPS = 24;
 const FILLET_STEPS = 3;
@@ -1498,11 +1500,42 @@ function trimEnd(segments, point, removed, angles, inside, thickness, height) {
 // ── slabs and openings (#181) ────────────────────────────────────────────────
 
 /**
+ * [{base, run, normal, polygonal}] of the body's extruded solids in world metres (#371): `base` the drawn outline (arcs
+ * as chords; null when it cannot be read), `run` the whole extrusion, `normal` that of the profile's plane, `polygonal`
+ * false for an outline with arcs or with voids.
+ */
+export function extrudedSolids(reader, items) {
+  const out = [];
+  for (const { item, m } of items) {
+    if (item.type !== 'IFCEXTRUDEDAREASOLID') continue;
+    const profile = reader.get(item.attrs[0]);
+    const { solid, d, depth } = solidFrame(reader, item, m);
+    let pts = null, at = solid, polygonal = false;
+    if (profile?.type === 'IFCARBITRARYCLOSEDPROFILEDEF' || profile?.type === 'IFCARBITRARYPROFILEDEFWITHVOIDS') {
+      const segs = curveSegments(reader, reader.get(profile.attrs[2]));
+      pts = segs ? polygonOf(segs) : null;
+      polygonal = profile.type === 'IFCARBITRARYCLOSEDPROFILEDEF' && !!segs && segs.every(s => s.type === 'line');
+    } else if (profile?.type === 'IFCRECTANGLEPROFILEDEF') {
+      pts = profileOutlines(reader, profile)?.polys[0] ?? null;
+      at = matMul(solid, axis2Matrix(reader, profile.attrs[2]));
+      polygonal = !!pts;
+    }
+    out.push({
+      base: pts?.length ? pts.map(([x, y]) => apply(at, [x, y, 0])) : null,
+      run: mul(d, depth), normal: rotate(solid, [0, 0, 1]), polygonal,
+    });
+  }
+  return out;
+}
+
+/**
  * {points: [[x, y]], thickness, elevation} of a slab extruded from a closed outline (lines; arcs as chords), in
  * world metres, as the Python importer's _slab_outline; else null. The outline is that of the largest level solid running
  * straight up or down; the thickness and the elevation (of the top face) come from all the body's extruded solids.
+ * A body with a tilted face extruded vertically (a roof pitch, #371, #390) is not a level slab.
  */
 export function slabOutline(reader, items) {
+  if (extrudedSolids(reader, items).some(s => runsVertically(s.run) && isTilted(s.normal))) return null;
   let best = null, zLo = Infinity, zHi = -Infinity;
   for (const { item, m } of items) {
     if (item.type !== 'IFCEXTRUDEDAREASOLID') continue;

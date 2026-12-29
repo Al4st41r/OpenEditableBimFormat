@@ -170,7 +170,7 @@ def _with_z(plan, z0, z1):
     return out
 
 
-def path_points(path):
+def path_points(path, arc_steps=None):
     """A path's segments as a 3D polyline [(x, y, z)], sampled as spaces.path_polyline samples them in plan (arcs in
     chords of at most 5 degrees, Béziers in 32, splines in 16 a span), with z along each piece. A closed path ends at
     its first point."""
@@ -182,7 +182,8 @@ def path_points(path):
                 run = [_pt(seg["start"]), _pt(seg["end"])]
             elif kind == "arc" and seg.get("mid"):
                 a, m, b = _pt(seg["start"]), _pt(seg["mid"]), _pt(seg["end"])
-                run = _with_z(sp._arc_chords(a[:2], m[:2], b[:2]), a[2], b[2])
+                plan = sp._arc_chords(a[:2], m[:2], b[:2], arc_steps)
+                run = _with_z(plan, a[2], b[2])
             elif kind == "bezier" and seg.get("cp1") and seg.get("cp2"):
                 a, b = _pt(seg["start"]), _pt(seg["end"])
                 c1 = _pt(seg["cp1"], a[2] + (b[2] - a[2]) / 3)

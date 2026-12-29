@@ -350,3 +350,30 @@ def test_cli_write_from_fixture_bundle(tmp_path):
     written = sorted(p.stem for p in (b / "junctions").glob("*.json"))
     assert written == sorted([d["id"] for d in exp["detected"]] + [j["id"] for j in inp["junctions"]])
     assert len(json.loads((b / "model.json").read_text())["junctions"]) == 1 + len(exp["detected"])
+
+
+# -- pitched slabs (#371) -----------------------------------------------------
+
+PITCHED = json.loads((FIXTURE / "pitched.json").read_text())
+
+
+@pytest.mark.parametrize("case", PITCHED["cases"], ids=lambda c: c["name"])
+def test_pitched_fixture(case):
+    found = detect_junctions(case["elements"], PITCHED["profiles"], [])
+    keys = ("id", "topology", "elements", "priority", "point", "angle_deg", "key")
+    assert [{k: d[k] for k in keys} for d in found] == case["detected"]
+
+
+@pytest.mark.parametrize("segment, kept", [("line", True), ("arc", False)])
+def test_load_bundle_inputs_passes_slopes_and_top_attach(tmp_path, segment, kept):
+    def write(rel, data):
+        (tmp_path / rel).parent.mkdir(exist_ok=True)
+        (tmp_path / rel).write_text(json.dumps(data))
+
+    write("model.json", {"elements": ["w"], "slabs": ["r"]})
+    write("elements/w.json", {"ifc_type": "IfcWall", "top_attach": "r"})
+    write("paths/p.json", {"segments": [{"type": segment, "start": {"x": 0, "y": 0}, "end": {"x": 1, "y": 0}}]})
+    write("slabs/r.json", {"boundary_path_id": "p", "thickness_m": 0.2, "edge_slopes_deg": [45]})
+    wall, slab = load_bundle_inputs(tmp_path)[0]
+    assert wall["top_attach"] == "r"
+    assert slab.get("edge_slopes_deg") == ([45] if kept else None)

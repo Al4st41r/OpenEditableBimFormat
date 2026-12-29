@@ -217,15 +217,17 @@ describe('exporting a slab with edge slopes (#338)', () => {
     warn.mockRestore();
   });
 
-  it('is not read back as a level slab of one face, and the import says what it leaves out', async () => {
+  it('is read back as a slab with the same edge slopes when the file records no bundle (#371)', async () => {
     const step = await exportBundleToIfc(bundle({ poly: rect(10, 6), slab: roof }));
     const files = {};
-    const got = await importIfcText(typeof step === 'string' ? step : step.ifc, {
+    const got = await importIfcText((typeof step === 'string' ? step : step.ifc).replace(/OEBF_/g, 'Other_'), {
       readJson: async (p) => { if (!(p in files)) throw new Error(p); return files[p]; },
       writeJson: async (p, d) => { files[p] = d; }, writeText: async () => {}, listDir: async () => [],
     });
-    expect(Object.keys(files).filter(f => f.startsWith('slabs/'))).toEqual([]);
-    expect(got.warnings.join()).toContain('only the first is imported');
+    expect(got.slabIds).toHaveLength(1);
+    // the outline may start at another corner
+    const read = files[`slabs/${got.slabIds[0]}.json`].edge_slopes_deg;
+    expect(SLOPES.map((_, k) => JSON.stringify([...read.slice(k), ...read.slice(0, k)]))).toContain(JSON.stringify(SLOPES));
   });
 
   it('exports the slab flat, with a warning, when its slopes give no roof', async () => {

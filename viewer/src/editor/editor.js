@@ -31,7 +31,7 @@ import {
 import { ensureDetailMaterials } from '../detail/detailMaterials.js';
 import { loadDetails, detailContext } from '../detail/loadDetails.js';
 import { junctionPoint } from '../detail/junctionPosition.js';
-import { detectJunctions, surveyJunctions, typeLabel, assignDetailToGroup, pathPolyline } from '../detail/junctionSurvey.js';
+import { detectJunctions, surveyJunctions, typeLabel, assignDetailToGroup, pathPolyline, surveyRoofFields } from '../detail/junctionSurvey.js';
 import { surveySummary, addFoundLabel, distinctLevels, junctionsOfElement, formatDistance, createCycler } from './junctionSurveyView.js';
 import { withStoreyGroups, loadStoreyGroups } from '../detail/levelResolver.js';
 import { parsePath } from '../loader/loadPath.js';
@@ -68,6 +68,7 @@ import { JunctionEditor } from './junctionEditor.js';
 import { createPropsLayout } from './propsLayout.js';
 import { DrawingTool } from './drawingTool.js';
 import { PathEditTool } from './pathEditTool.js';
+import { followSlabSlopes, createEditQueue } from './slabSlopes.js';
 import { FsaAdapter, MemoryAdapter, ServerAdapter, liveCopyFor, liveRedirect, LIVE_ORIGIN, readJsonOr, readJsonSkippingMissing, newBundleFolder } from './storageAdapter.js';
 import { ARCHIVE_ACCEPT } from '../loader/loadBundleZstd.js';
 import { icon } from '../ui/icons.js';
@@ -1265,11 +1266,28 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   );
   pathEditTool.setAdapter(adapter);
   pathEditTool.snapFn = _planSnap;
-  pathEditTool.onEditCommitted = async () => {
+  const queueEdit = createEditQueue();
+  pathEditTool.onEditCommitted = async (change) => {
     const elementId = pathEditTool._elementId;
     if (elementId && _openings.has(elementId)) { await _slabOpeningOutlineEdited(elementId, pathEditTool._pathData); return; }   // #313
-    if (elementId) await _reRenderElement(elementId, pathEditTool._pathData);
-    await _syncJunctionMarkers();
+    // every slab on this boundary follows: the layers of a build-up share it (#371)
+    const pathId = pathEditTool._pathId;
+    const pathData = structuredClone(pathEditTool._pathData);
+    const slabs = [..._elementRegistry].filter(([, r]) => r.kind === 'slab' && pathId && r.pathData?.id === pathId);
+    for (const [, r] of slabs) r.pathData = pathData;
+    const slabIds = slabs.map(([id]) => id);
+    // one edit at a time, its slope files written before they are drawn from; tracked, so it is in the edit's undo step
+    await journal.track(queueEdit(async () => {
+      let changed = [];
+      try {
+        if (change?.followSlopes) changed = await followSlabSlopes(adapter, slabIds, change.followSlopes);
+      } catch (e) { _reportError(`The roof's edge slopes were not updated: ${e.message}`); }
+      for (const id of changed) _bundleCtx?._survey?.ifcTypes.delete(id);   // the junction survey reads it again
+      for (const id of new Set([elementId, ...slabIds])) if (id) await _reRenderElement(id, pathData);
+      await _syncJunctionMarkers();
+      // the panel may have been filled before the file was written
+      if (changed.includes(_selectedElementId) && !pathEditTool?._selectedHandle) await _reshowElementProps(_selectedElementId);
+    }));
   };
   pathEditTool.onDragStart = () => { editorScene.controls.enabled = false; };
   pathEditTool.onDragEnd   = () => { editorScene.controls.enabled = true; };
@@ -3379,22 +3397,30 @@ async function _createJunctionNow(id, spec) {
 
 /**
  * The survey's inputs: every element and slab as a polyline of its path's segment ends with its IFC type and profile
- * (slabs with their elevation, thickness and boundary path, #310, #345), the profile widths and heights, and the bundle's junctions.
+ * (slabs with their elevation, thickness and boundary path, #310, #345, and edge slopes; walls with what their top is
+ * attached to, #371), the profile widths and heights, and the bundle's junctions.
  * Entities are read once per load (an edit here drops its entry); profiles every time, as a library import can
  * overwrite one without a reload.
  */
 async function _surveyInputs() {
-  const cache = (_bundleCtx._survey ??= { ifcTypes: new Map(), slabLevels: new Map() });
+  const cache = (_bundleCtx._survey ??= { ifcTypes: new Map(), slabLevels: new Map(), attached: new Map() });
   const elements = [];
   for (const [id, reg] of _elementRegistry) {
     if (!reg.pathData || (reg.kind !== 'element' && reg.kind !== 'slab')) continue;
     if (!cache.ifcTypes.has(id)) {
       const entity = await readEntity(adapter, reg.kind === 'slab' ? `slabs/${id}.json` : `elements/${id}.json`).catch(() => null);
       cache.ifcTypes.set(id, entity?.ifc_type ?? (reg.kind === 'slab' ? 'IfcSlab' : null));
-      if (reg.kind === 'slab') cache.slabLevels.set(id, { elevation_m: entity?.elevation_m, thickness_m: entity?.thickness_m, boundary_path_id: entity?.boundary_path_id });
+      cache.attached.set(id, entity?.top_attach);
+      if (reg.kind === 'slab') cache.slabLevels.set(id, { elevation_m: entity?.elevation_m, thickness_m: entity?.thickness_m, boundary_path_id: entity?.boundary_path_id, edge_slopes_deg: entity?.edge_slopes_deg });
     }
     const el = { id, ifc_type: cache.ifcTypes.get(id), profile_id: reg.profileId ?? null, points: pathPolyline(reg.pathData) };
-    elements.push(reg.kind === 'slab' ? { ...el, ...cache.slabLevels.get(id) } : el);
+    if (reg.kind !== 'slab') {
+      const attach = cache.attached.get(id);
+      elements.push(attach ? { ...el, top_attach: attach } : el);
+      continue;
+    }
+    const { edge_slopes_deg, ...levels } = cache.slabLevels.get(id);
+    elements.push({ ...el, ...levels, ...surveyRoofFields({ edge_slopes_deg }, reg.pathData) });
   }
   const profiles = {};
   for (const pid of new Set(elements.map((e) => e.profile_id).filter(Boolean))) {

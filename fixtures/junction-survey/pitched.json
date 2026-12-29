@@ -1,0 +1,389 @@
+{
+  "description": "Junction detection with pitched slabs (#371). Each case is detected on its own, with no existing junctions.",
+  "profiles": {
+    "w-270": {"width": 0.2, "height": 2.7},
+    "w-430": {"width": 0.2, "height": 4.3},
+    "w-580": {"width": 0.2, "height": 5.8},
+    "w-700": {"width": 0.2, "height": 7},
+    "w-530": {"width": 0.2, "height": 5.3173},
+    "w-275": {"width": 0.2, "height": 2.75}
+  },
+  "cases": [
+    {
+      "name": "eaves wall is under the roof",
+      "elements": [
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [45, null, 45, null]
+        },
+        {"id": "eaves", "ifc_type": "IfcWall", "profile_id": "w-270", "points": [{"x": 0, "y": 0, "z": 0.1}, {"x": 8, "y": 0, "z": 0.1}]}
+      ],
+      "detected": [
+        {
+          "id": "junction-under-1",
+          "topology": "UNDER",
+          "elements": ["eaves", "r"],
+          "priority": ["r"],
+          "point": {"x": 4.05, "y": 0, "z": 2.8},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-270>-:-"
+        }
+      ]
+    },
+    {
+      "name": "gable wall below the eaves level that is not attached does not meet",
+      "elements": [
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [45, null, 45, null]
+        },
+        {"id": "gable", "ifc_type": "IfcWall", "profile_id": "w-270", "points": [{"x": 0, "y": 0, "z": 0}, {"x": 0, "y": 6, "z": 0}]}
+      ],
+      "detected": []
+    },
+    {
+      "name": "gable wall attached to the roof is under it",
+      "elements": [
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [45, null, 45, null]
+        },
+        {
+          "id": "gable",
+          "ifc_type": "IfcWall",
+          "profile_id": "w-270",
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 0, "y": 6, "z": 0}],
+          "top_attach": "r"
+        }
+      ],
+      "detected": [
+        {
+          "id": "junction-under-1",
+          "topology": "UNDER",
+          "elements": ["gable", "r"],
+          "priority": ["r"],
+          "point": {"x": 0, "y": 3.05, "z": 5.75},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-270>-:-"
+        }
+      ]
+    },
+    {
+      "name": "wall reaching the underside at a ridge parallel to it",
+      "elements": [
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [45, null, 45, null]
+        },
+        {"id": "ridge", "ifc_type": "IfcWall", "profile_id": "w-580", "points": [{"x": 0, "y": 3, "z": 0}, {"x": 8, "y": 3, "z": 0}]}
+      ],
+      "detected": [
+        {
+          "id": "junction-under-1",
+          "topology": "UNDER",
+          "elements": ["ridge", "r"],
+          "priority": ["r"],
+          "point": {"x": 4.05, "y": 3.0, "z": 5.8},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-580>-:-"
+        }
+      ]
+    },
+    {
+      "name": "flat-topped wall across a pitch only touches it in passing",
+      "elements": [
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [45, null, 45, null]
+        },
+        {"id": "across", "ifc_type": "IfcWall", "profile_id": "w-430", "points": [{"x": 4, "y": 0, "z": 0}, {"x": 4, "y": 3, "z": 0}]}
+      ],
+      "detected": []
+    },
+    {
+      "name": "wall on a gable run up past the roof is at the slab edge",
+      "elements": [
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [45, null, 45, null]
+        },
+        {"id": "tall", "ifc_type": "IfcWall", "profile_id": "w-700", "points": [{"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}]}
+      ],
+      "detected": [
+        {
+          "id": "junction-edge-1",
+          "topology": "EDGE",
+          "elements": ["tall", "r"],
+          "priority": ["tall"],
+          "point": {"x": 8.0, "y": 3.0, "z": 6.0},
+          "angle_deg": null,
+          "key": "EDGE:slab+wall:w-700>-:-"
+        }
+      ]
+    },
+    {
+      "name": "hipped roof on a re-entrant outline",
+      "elements": [
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [
+            {"x": 0, "y": 0, "z": 0},
+            {"x": 12, "y": 0, "z": 0},
+            {"x": 12, "y": 6, "z": 0},
+            {"x": 6, "y": 6, "z": 0},
+            {"x": 6, "y": 14, "z": 0},
+            {"x": 0, "y": 14, "z": 0},
+            {"x": 0, "y": 0, "z": 0}
+          ],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [40, 40, 40, 40, 40, 40]
+        },
+        {"id": "south", "ifc_type": "IfcWall", "profile_id": "w-270", "points": [{"x": 0, "y": 0, "z": 0.1}, {"x": 12, "y": 0, "z": 0.1}]},
+        {"id": "inner", "ifc_type": "IfcWall", "profile_id": "w-270", "points": [{"x": 6, "y": 6, "z": 0.1}, {"x": 6, "y": 14, "z": 0.1}]},
+        {"id": "main-ridge", "ifc_type": "IfcWall", "profile_id": "w-530", "points": [{"x": 3.5, "y": 3, "z": 0}, {"x": 8.5, "y": 3, "z": 0}]}
+      ],
+      "detected": [
+        {
+          "id": "junction-under-1",
+          "topology": "UNDER",
+          "elements": ["inner", "r"],
+          "priority": ["r"],
+          "point": {"x": 6.0, "y": 10.05, "z": 2.8},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-270>-:-"
+        },
+        {
+          "id": "junction-under-2",
+          "topology": "UNDER",
+          "elements": ["main-ridge", "r"],
+          "priority": ["r"],
+          "point": {"x": 6.05, "y": 3.0, "z": 5.317299},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-530>-:-"
+        },
+        {
+          "id": "junction-under-3",
+          "topology": "UNDER",
+          "elements": ["south", "r"],
+          "priority": ["r"],
+          "point": {"x": 6.05, "y": 0, "z": 2.8},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-270>-:-"
+        }
+      ]
+    },
+    {
+      "name": "two layers of a pitched roof are one build-up",
+      "elements": [
+        {
+          "id": "r-finish",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.1,
+          "thickness_m": 0.1,
+          "edge_slopes_deg": [45, null, 45, null]
+        },
+        {
+          "id": "r-deck",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [45, null, 45, null]
+        },
+        {"id": "eaves", "ifc_type": "IfcWall", "profile_id": "w-270", "points": [{"x": 0, "y": 0, "z": 0.1}, {"x": 8, "y": 0, "z": 0.1}]},
+        {
+          "id": "gable",
+          "ifc_type": "IfcWall",
+          "profile_id": "w-270",
+          "points": [{"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}],
+          "top_attach": "r-finish"
+        }
+      ],
+      "detected": [
+        {
+          "id": "junction-l-1",
+          "topology": "L",
+          "elements": ["eaves", "gable"],
+          "priority": ["eaves"],
+          "point": {"x": 8.0, "y": 0, "z": 0.1},
+          "angle_deg": 90,
+          "key": "L:wall+wall:w-270+w-270:90"
+        },
+        {
+          "id": "junction-under-1",
+          "topology": "UNDER",
+          "elements": ["eaves", "r-finish", "r-deck"],
+          "priority": ["r-deck"],
+          "point": {"x": 4.05, "y": 0, "z": 2.8},
+          "angle_deg": null,
+          "key": "UNDER:slab+slab+wall:w-270>-:-"
+        },
+        {
+          "id": "junction-under-2",
+          "topology": "UNDER",
+          "elements": ["gable", "r-finish", "r-deck"],
+          "priority": ["r-finish"],
+          "point": {"x": 8.0, "y": 3.05, "z": 5.95},
+          "angle_deg": null,
+          "key": "UNDER:slab+slab+wall:w-270>-:-"
+        }
+      ]
+    },
+    {
+      "name": "flat ceiling and pitched roof on one boundary are two build-ups",
+      "elements": [
+        {
+          "id": "ceiling",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 2.8,
+          "thickness_m": 0.1
+        },
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [45, null, 45, null]
+        },
+        {
+          "id": "gable",
+          "ifc_type": "IfcWall",
+          "profile_id": "w-270",
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 0, "y": 6, "z": 0}],
+          "top_attach": "r"
+        }
+      ],
+      "detected": [
+        {
+          "id": "junction-under-1",
+          "topology": "UNDER",
+          "elements": ["gable", "ceiling"],
+          "priority": ["ceiling"],
+          "point": {"x": 0, "y": 3.05, "z": 2.7},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-270>-:-"
+        },
+        {
+          "id": "junction-under-2",
+          "topology": "UNDER",
+          "elements": ["gable", "r"],
+          "priority": ["r"],
+          "point": {"x": 0, "y": 3.05, "z": 5.75},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-270>-:-"
+        }
+      ]
+    },
+    {
+      "name": "slopes that are all gables leave the slab flat",
+      "elements": [
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [null, null, null, null]
+        },
+        {
+          "id": "gable",
+          "ifc_type": "IfcWall",
+          "profile_id": "w-270",
+          "points": [{"x": 0, "y": 0, "z": 0.1}, {"x": 0, "y": 6, "z": 0.1}],
+          "top_attach": "r"
+        }
+      ],
+      "detected": [
+        {
+          "id": "junction-under-1",
+          "topology": "UNDER",
+          "elements": ["gable", "r"],
+          "priority": ["r"],
+          "point": {"x": 0, "y": 3.05, "z": 2.8},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-270>-:-"
+        }
+      ]
+    },
+    {
+      "name": "a slope list of the wrong length leaves the slab flat",
+      "elements": [
+        {
+          "id": "r",
+          "ifc_type": "IfcSlab",
+          "profile_id": null,
+          "points": [{"x": 0, "y": 0, "z": 0}, {"x": 8, "y": 0, "z": 0}, {"x": 8, "y": 6, "z": 0}, {"x": 0, "y": 6, "z": 0}, {"x": 0, "y": 0, "z": 0}],
+          "boundary_path_id": "p-roof",
+          "elevation_m": 3.0,
+          "thickness_m": 0.2,
+          "edge_slopes_deg": [45, 45]
+        },
+        {"id": "gable", "ifc_type": "IfcWall", "profile_id": "w-270", "points": [{"x": 0, "y": 0, "z": 0.1}, {"x": 0, "y": 6, "z": 0.1}]}
+      ],
+      "detected": [
+        {
+          "id": "junction-under-1",
+          "topology": "UNDER",
+          "elements": ["gable", "r"],
+          "priority": ["r"],
+          "point": {"x": 0, "y": 3.05, "z": 2.8},
+          "angle_deg": null,
+          "key": "UNDER:slab+wall:w-270>-:-"
+        }
+      ]
+    }
+  ]
+}

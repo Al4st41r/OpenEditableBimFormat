@@ -11,7 +11,7 @@ import { writeEntity } from './bundleWriter.js';
 import { buildTooltip } from '../snap/tooltip.js';
 import { metresPerPixel, snapReference } from './planSnap.js';
 import { getUnit } from './units.js';
-import { nodeList, moveNode, insertNode, deleteNode } from './pathNodes.js';
+import { nodeList, moveNode, insertNode, deleteNode, slopesAfterInsert, slopesAfterDelete } from './pathNodes.js';
 
 const SNAP_PIXELS = 10;   // snap reach on screen
 
@@ -70,7 +70,10 @@ export class PathEditTool {
      */
     this.snapFn = null;
     this._tipEl = null;
-    /** Called after every committed edit (mouseup, insert, delete). */
+    /**
+     * Called after every committed edit (mouseup, insert, delete). An insert or delete passes { followSlopes }, which
+     * makes a roof's edge_slopes_deg follow the change in the boundary's nodes (#371).
+     */
     this.onEditCommitted = null;
     this._raycaster      = new THREE.Raycaster();
 
@@ -344,22 +347,24 @@ export class PathEditTool {
 
   _insertNode(midIdx) {
     const { segIdx } = this._midHandles[midIdx];
+    const before = structuredClone(this._pathData);
     insertNode(this._pathData, segIdx);
     this._buildHandles();
     this._save();
-    this.onEditCommitted?.();
+    this.onEditCommitted?.({ followSlopes: (slopes) => slopesAfterInsert(before, slopes, segIdx) });
   }
 
   _deleteSelectedNode() {
     if (!this._selectedHandle) return;
     const { segIdx, role } = this._selectedHandle;
+    const before = structuredClone(this._pathData);
     if (!deleteNode(this._pathData, segIdx, role)) return;
 
     this._selectedHandle = null;
     this._onNodeSelected(null);
     this._buildHandles();
     this._save();
-    this.onEditCommitted?.();
+    this.onEditCommitted?.({ followSlopes: (slopes) => slopesAfterDelete(before, slopes, segIdx, role) });
   }
 
   _showSnapIndicator(pos) {

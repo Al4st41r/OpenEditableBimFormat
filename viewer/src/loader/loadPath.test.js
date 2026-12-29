@@ -244,3 +244,29 @@ describe('parsePath — closed paths (#214)', () => {
     expect(parsePath({ closed: true, segments: [L([0, 0], [4, 0])] }).points).toHaveLength(2);
   });
 });
+
+describe('parsePath — rising arcs (#371)', () => {
+  const P = (x, y, z) => (z === undefined ? { x, y } : { x, y, z });
+  const arc = (start, mid, end) => ({ id: 'p', closed: false, segments: [{ type: 'arc', start, end, ...(mid ? { mid } : {}) }] });
+  const C = 10 * Math.cos(Math.PI / 4);
+
+  test('z runs evenly along the arc from start.z to end.z, whatever mid.z is', () => {
+    const { points, length } = parsePath(arc(P(10, 0, 3), P(C, C, 9), P(0, 10, 5)));
+    expect(points).toHaveLength(33);
+    points.forEach((p, i) => expect(p.z).toBeCloseTo(3 + (2 * i) / 32, 12));
+    expect(points.at(-1).z).toBe(5);
+    expect(length).toBeCloseTo(Math.hypot(5 * Math.PI, 2), 2);
+  });
+
+  test('a missing z is 0', () => {
+    expect(parsePath(arc(P(10, 0), P(C, C), P(0, 10, 4))).points.at(-1).z).toBe(4);
+    expect(parsePath(arc(P(10, 0, 4), P(C, C), P(0, 10))).points.at(-1).z).toBe(0);
+  });
+
+  test('a collinear mid and a missing mid also end at end.z', () => {
+    expect(parsePath(arc(P(0, 0), P(1, 0), P(2, 0, 1))).points).toEqual([{ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 1 }]);
+    const straight = parsePath(arc(P(0, 0), null, P(2, 0, 1))).points;
+    expect(straight[16].z).toBeCloseTo(0.5, 12);
+    expect(straight.at(-1).z).toBe(1);
+  });
+});

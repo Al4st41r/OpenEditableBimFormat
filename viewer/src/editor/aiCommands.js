@@ -230,13 +230,14 @@ function pieces(path) {
     const [s, e] = ends;
     const mid = seg.mid;
     const arc = seg.type === 'arc' && isXY(mid) ? arcPoints(s, mid, e) : null;
+    const dz = orZero(e.z ?? 0) - orZero(s.z ?? 0);
     if (arc) {
+      const step = Math.hypot(arc.step, dz / (arc.pts.length - 1));   // with its rise (#371)
       for (let i = 0; i < arc.pts.length - 1; i++) {
-        out.push([arc.pts[i], arc.pts[i + 1], acc, arc.step]);
-        acc += arc.step;
+        out.push([arc.pts[i], arc.pts[i + 1], acc, step]);
+        acc += step;
       }
     } else {
-      const dz = orZero(e.z ?? 0) - orZero(s.z ?? 0);
       const L = Math.sqrt((e.x - s.x) ** 2 + (e.y - s.y) ** 2 + dz ** 2);
       out.push([[s.x, s.y], [e.x, e.y], acc, L]);
       acc += L;

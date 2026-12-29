@@ -1,6 +1,8 @@
 """A wall top attached to the underside of a slab or roof element above it (#305)."""
 
 import json
+import math
+from pathlib import Path
 
 import pytest
 
@@ -8,6 +10,7 @@ import ifcopenshell
 
 from oebf import top_attach
 from oebf.ifc_exporter import export_ifc
+from oebf.rules import path_length
 from oebf.validate import validate_bundle
 
 from test_ifc_walls_180 import _bundle, _p, _verts
@@ -135,3 +138,21 @@ def test_validator_checks_top_attach(tmp_path):
         wall["top_attach"] = value
         (b / "elements" / "wall-a.json").write_text(json.dumps(wall))
         assert [p.code for p in validate_bundle(b) if p.code == "top-attach-missing"] == ["top-attach-missing"]
+
+
+def test_element_on_a_rising_arc_gives_the_planes_the_viewer_gives():
+    """#371: the same fixture as viewer/src/geometry/topAttach.test.js."""
+    case = json.loads((Path(__file__).resolve().parents[2] / "fixtures" / "top-attach" / "rising-arc.json").read_text())
+    planes = top_attach.attached_underside(case["element"], lambda rel: case["files"][rel] if rel in case["files"] else _missing(rel))
+    assert planes == case["planes"]
+    assert len(planes) == 32
+
+
+def _missing(rel):
+    raise KeyError(rel)
+
+
+def test_a_rising_arc_is_as_long_as_its_plan_arc_and_rise():
+    h = 10 * math.cos(math.pi / 4)
+    path = {"segments": [{"type": "arc", "start": _p(10, 0), "mid": _p(h, h), "end": {"x": 0, "y": 10, "z": 2}}]}
+    assert path_length(path) == pytest.approx(math.hypot(5 * math.pi, 2))

@@ -84,3 +84,42 @@ test('draw a slab opening, edit its outline, undo and redo (#313)', async ({ pag
   expect(redone.ids).toEqual(drawn.ids);
   expect(redone.path.segments).toHaveLength(4);
 });
+
+test('a node added to a pitched slab boundary takes its edge slope with it, in one undo step (#371)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('editor.html?demo=terraced-house');
+  await page.waitForFunction(() => window.__editor?.adapter() && !document.getElementById('save-btn').disabled, null, { timeout: 60_000 });
+  const read = () => ed(page, async () => {
+    const a = window.__editor.adapter();
+    const slab = await a.readJson('slabs/slab-gf.json');
+    return { slopes: slab.edge_slopes_deg, path: await a.readJson(`paths/${slab.boundary_path_id}.json`) };
+  });
+  // the list is written outside a gesture, so it is part of no undo step of its own
+  await ed(page, async () => {
+    const a = window.__editor.adapter();
+    const slab = await a.readJson('slabs/slab-gf.json');
+    const { segments } = await a.readJson(`paths/${slab.boundary_path_id}.json`);
+    await a.writeJson('slabs/slab-gf.json', { ...slab, edge_slopes_deg: segments.map((_, i) => (i % 2 ? null : 20 + i)) });
+  });
+  const before = await read();
+  await page.locator('#view-plan').click();
+  await page.locator('#elements-list [data-element-id="slab-gf"]').click();
+  await page.locator('#tool-path-edit').click();
+  const { start, end } = before.path.segments[0];
+  await ed(page, ({ at }) => {
+    const E = window.__editor, c = document.querySelector('canvas');
+    c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    c.dispatchEvent(new MouseEvent('mousedown', { ...E.worldToScreen(at[0], at[1], at[2]), bubbles: true, button: 0 }));
+  }, { at: [(start.x + end.x) / 2, (start.y + end.y) / 2, start.z ?? 0] });
+  await expect.poll(async () => (await read()).slopes.length).toBe(before.slopes.length + 1);
+  const after = await read();
+  expect(after.path.segments).toHaveLength(before.path.segments.length + 1);
+  expect(after.slopes).toEqual([before.slopes[0], ...before.slopes]);
+
+  await page.locator('#tool-select').click();
+  await page.locator('#undo-btn').click();
+  await page.waitForFunction(() => /^Undone/.test(window.__editor.status()));
+  const undone = await read();
+  expect(undone.slopes).toEqual(before.slopes);
+  expect(undone.path.segments).toHaveLength(before.path.segments.length);
+});

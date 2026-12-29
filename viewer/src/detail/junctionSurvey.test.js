@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   detectJunctions, classifyPair, classifyJunction, junctionKey, surveyJunctions, typeLabel, assignDetailToGroup, pathPolyline, topologyPlane,
+  surveyRoofFields,
 } from './junctionSurvey.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -368,5 +369,27 @@ describe('example bundle (terraced-house)', () => {
     const d = detectJunctions({ elements, profiles, junctions: [] });
     expect(d).toHaveLength(4);
     expect(new Set(d.map((x) => x.topology))).toEqual(new Set(['L']));
+  });
+});
+
+describe('pitched slabs (#371, fixtures/junction-survey/pitched.json)', () => {
+  const pitched = readJson('fixtures/junction-survey/pitched.json');
+
+  test.each(pitched.cases.map((c) => [c.name, c]))('%s', (_, c) => {
+    const found = detectJunctions({ elements: c.elements, profiles: pitched.profiles });
+    expect(found.map(({ id, topology, elements, priority, point, angle_deg, key }) => ({ id, topology, elements, priority, point, angle_deg, key }))).toEqual(c.detected);
+  });
+
+  test('a gable wall attached to the roof meets its underside up the slope', () => {
+    const [c] = pitched.cases.filter((x) => x.name === 'gable wall attached to the roof is under it');
+    // eaves 3.0, 0.2 thick, 45 degrees from y = 0 and y = 6: the middle sample (y = 3.05) is 2.95 up
+    expect(classifyPair(c.elements[1], c.elements[0], pitched.profiles).point).toEqual({ x: 0, y: 3.05, z: 5.75 });
+  });
+
+  test('survey elements leave edge slopes out when the boundary has a segment that is not a line', () => {
+    const slab = { edge_slopes_deg: [45, null, 45, null] };
+    expect(surveyRoofFields(slab, { segments: [{ type: 'line' }] })).toEqual(slab);
+    expect(surveyRoofFields(slab, { segments: [{ type: 'line' }, { type: 'arc' }] })).toEqual({});
+    expect(surveyRoofFields({}, { segments: [] })).toEqual({});
   });
 });

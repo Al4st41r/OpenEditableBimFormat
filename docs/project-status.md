@@ -2,7 +2,17 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 5571 JS (Vitest, 310 test files) + 1660 Python (1636 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+**Tests:** 5619 JS (Vitest, 313 test files) + 1701 Python (1677 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+
+**Pitched roof slabs: IFC read-back, junction survey, rising arcs, boundary edits (2026-12-29, #371, #390).** Follow-up to #338.
+
+- **IFC import.** A body of tilted solids extruded vertically is read back as a Slab with `edge_slopes_deg`, in both importers, for slabs, roofs and coverings. Bands of a slab profile become one face. The result is accepted only when the roof worked out from it reproduces the solids to 5 mm; otherwise the body is kept as a mesh, with a warning. If no mesh can be made, both importers warn that only the first solid is imported. See `viewer/src/geometry/roofRead.js` and `ifc-tools/src/oebf/roof_read.py`. The Python importer no longer reads a tilted face as a level slab (#390), and reads an `IfcRoof` with a body of its own as a Slab, as the browser importer did.
+- **IFC export.** A pitched `IfcSlab` has the predefined type ROOF in both exporters. The browser exporter wrote a malformed value (`$.FLOOR.$`) for flat slabs; it is now `.FLOOR.`, or `$` for a class without that value.
+- **Junction survey.** Walls meet a pitched slab at the height of the roof above them. A wall whose `top_attach` names the roof is under it. A flat slab and a pitched one on the same boundary are separate build-ups. The rules are in `fixtures/junction-survey/README.md`, with cases in `pitched.json`.
+- **Rising arcs.** The viewer now runs z evenly along an arc, as Python does, and `top_attach` to an element on a rising arc gives the same planes in both. Path lengths in the design rules and commands include an arc's rise.
+- **Boundary edits.** Adding a boundary node gives both halves the slope of the edge. Removing one gives the joined edge the slope of the longer part. Every slab on that boundary follows, in one undo step (`viewer/src/editor/slabSlopes.js`).
+
+Tests: `ifcRoofRead371.test.js`, `slabSlopes.test.js`, `test_roof_read_371.py`, additions to the survey, path and top attachment suites, and one e2e test in `slab-opening-draw.spec.js`. Follow-ups: #394 (openings on curved walls in IFC export), #395 (tilted bodies not read back).
 
 **NMB penetration details as the source drawings; roof regions kept in section details (2026-12-29, #370).** Checked against NMB Details v1.0, pages 57, 109, 111 and 113, measured from the PDF vectors.
 

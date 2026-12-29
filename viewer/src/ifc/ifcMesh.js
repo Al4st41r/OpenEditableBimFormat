@@ -91,6 +91,34 @@ export function meshBody(reader, items) {
   return body && body.triangles.length <= MAX_MESH_TRIANGLES ? body : null;
 }
 
+/**
+ * {triangles, itemType} of extruded solids ([{base, run}], extrudedSolids) as closed triangulated prisms with outward
+ * normals (#371); null when an outline cannot be read or there are more than MAX_MESH_TRIANGLES triangles.
+ */
+export function prismMesh(solids) {
+  const triangles = [];
+  for (const { base, run } of solids) {
+    if (!base || base.length < 3) return null;
+    // Newell's normal of the outline, turned to point against the run
+    const n = [0, 0, 0];
+    base.forEach((p, i) => {
+      const q = base[(i + 1) % base.length];
+      for (let k = 0; k < 3; k++) {
+        const u = (k + 1) % 3, v = (k + 2) % 3;
+        n[k] += (p[u] - q[u]) * (p[v] + q[v]);
+      }
+    });
+    const low = n[0] * run[0] + n[1] * run[1] + n[2] * run[2] > 0 ? [...base].reverse() : base;
+    const high = low.map(p => [p[0] + run[0], p[1] + run[1], p[2] + run[2]]);
+    for (const [a, b, c] of polygonTriangles3d(low)) triangles.push([low[a], low[b], low[c]], [high[a], high[c], high[b]]);
+    low.forEach((a, i) => {
+      const j = (i + 1) % low.length;
+      triangles.push([a, high[i], high[j]], [a, high[j], low[j]]);
+    });
+  }
+  return triangles.length && triangles.length <= MAX_MESH_TRIANGLES ? { triangles, itemType: 'IFCEXTRUDEDAREASOLID' } : null;
+}
+
 const planKey = (p) => `${Math.round(p[0] / EXACT)},${Math.round(p[1] / EXACT)}`;
 
 /**

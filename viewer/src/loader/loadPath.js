@@ -63,7 +63,8 @@ export function parsePath(pathData) {
 
 /**
  * Tessellate an arc segment into `divisions + 1` points.
- * Arc is defined by start, mid (a point on the arc), and end — all in XY plane (Z from start).
+ * The circle is that through start, mid (a point on the arc) and end in the XY plane. Z runs evenly along the arc from
+ * start.z to end.z (a missing z is 0; mid.z is not used), as the Python samplers do (#371).
  * If mid is absent, falls back to a straight line.
  *
  * @param {object} seg - Arc segment with start, mid?, end.
@@ -72,6 +73,7 @@ export function parsePath(pathData) {
  */
 function _sampleArc(seg, divisions) {
   const { start, end, mid } = seg;
+  const z0 = start.z ?? 0, z1 = end.z ?? 0;
 
   if (!mid) {
     // No mid point — approximate as straight line
@@ -81,7 +83,7 @@ function _sampleArc(seg, divisions) {
       pts.push({
         x: start.x + t * (end.x - start.x),
         y: start.y + t * (end.y - start.y),
-        z: start.z + t * (end.z - start.z),
+        z: z0 + t * (z1 - z0),
       });
     }
     return pts;
@@ -95,7 +97,7 @@ function _sampleArc(seg, divisions) {
 
   if (Math.abs(D) < 1e-10) {
     // Collinear — treat as straight line
-    return [{ ...start }, { ...end }];
+    return [{ ...start, z: z0 }, { ...end, z: z1 }];
   }
 
   const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / D;
@@ -124,7 +126,7 @@ function _sampleArc(seg, divisions) {
   const pts = [];
   for (let i = 0; i <= divisions; i++) {
     const a = startAngle + (i / divisions) * delta;
-    pts.push({ x: ux + radius * Math.cos(a), y: uy + radius * Math.sin(a), z: start.z });
+    pts.push({ x: ux + radius * Math.cos(a), y: uy + radius * Math.sin(a), z: z0 + (z1 - z0) * (i / divisions) });
   }
   return pts;
 }

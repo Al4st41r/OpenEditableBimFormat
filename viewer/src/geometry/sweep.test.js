@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { sweepProfile } from './sweep.js';
+import { parsePath } from '../loader/loadPath.js';
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -460,5 +461,30 @@ describe('sweepOptionsFromElement', () => {
       capStartAngleDeg: 0, capEndAngleDeg: 0,
     });
     expect(sweepOptionsFromElement(undefined).sweepMode).toBe('perpendicular');
+  });
+});
+
+describe('sweepProfile — a rising arc (#371)', () => {
+  const C = 10 * Math.cos(Math.PI / 4);
+  const { points } = parsePath({ segments: [{ type: 'arc', start: { x: 10, y: 0, z: 1 }, mid: { x: C, y: C }, end: { x: 0, y: 10, z: 3 } }] });
+  const [mesh] = sweepProfile(points, [layerFrom(rect(-0.1, 0.1, 0.5))]);
+  const verts = Array.from({ length: mesh.vertices.length / 3 }, (_, i) => Array.from(mesh.vertices.slice(i * 3, i * 3 + 3)));
+  const pathZ = ([x, y]) => 1 + (2 * Math.atan2(y, x)) / (Math.PI / 2);
+
+  test('the bottom follows the path and the top stays one profile height above, without twist', () => {
+    for (const v of verts) {
+      const up = v[2] - pathZ(v);
+      // the profile stands at right angles to the rising path, so its top leans back a little
+      expect(Math.min(Math.abs(up), Math.abs(up - 0.5))).toBeLessThan(0.03);
+      expect(Math.abs(Math.hypot(v[0], v[1]) - 10)).toBeCloseTo(0.1, 2);
+    }
+  });
+
+  test('both faces of the wall are level with each other at every station', () => {
+    const inner = verts.filter((v) => Math.hypot(v[0], v[1]) < 10), outer = verts.filter((v) => Math.hypot(v[0], v[1]) > 10);
+    for (const v of inner) {
+      const twin = outer.reduce((m, w) => (Math.hypot(w[0] - v[0], w[1] - v[1], w[2] - v[2]) < Math.hypot(m[0] - v[0], m[1] - v[1], m[2] - v[2]) ? w : m));
+      expect(twin[2]).toBeCloseTo(v[2], 3);
+    }
   });
 });

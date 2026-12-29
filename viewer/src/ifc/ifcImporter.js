@@ -48,7 +48,7 @@ import { parseStep } from './stepParser.js';
 import { topToJson } from '../geometry/wallTop.js';
 import {
   makeReader, placementMatrix, bodyItems, sectionProfile, wallAxis, axisPath, clipPath, footprintAxis, meshAxis, meshPoints, boxAxis,
-  slabOutline, bodyPoints, allBodyPoints, placeOnPath, openingRing, slabCutRings, area,
+  slabOutline, extrudedSolids, bodyPoints, allBodyPoints, placeOnPath, openingRing, slabCutRings, area,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
 import { IfcClassifications, classificationsDoc, dedupe } from './ifcClassifications.js';
@@ -60,7 +60,8 @@ import { materialColours } from './ifcColours.js';
 import { ImportReport, skipReason, productLabel } from './importReport.js';
 import { groupClass } from './ifcGroups.js';
 import { spatialKind, spatialName, NODE_PREFIX, CONTAINER_TYPES } from './ifcSpatial.js';
-import { freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry, spaceSeed } from './ifcMesh.js';
+import { freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry, spaceSeed, prismMesh } from './ifcMesh.js';
+import { readRoof, runsVertically, isTilted } from '../geometry/roofRead.js';
 
 // The classes read first, each with its subtypes (as IFC_TO_OEBF in ifc_importer.py): STEP type -> OEBF ifc_type
 const IFC_TO_OEBF_TYPE = {
@@ -312,7 +313,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       idFor, properties, sourceFile, storeyIdOf, hold, schema, name, addMaterial, meshSymbols, freeSymbols, symbolIds, place,
     });
     if (!objectId) return false;
-    warnings.push(`${label}: its body (${body.itemType}) is not a sweep; it was kept as a mesh`);
+    warnings.push(`${label}: ${body.why ?? `its body (${body.itemType}) is not a sweep`}; it was kept as a mesh`);
     objectIds.push(objectId);
     freeHosts.set(e.id, objectId);
     imported.push([e, objectId]);
@@ -347,6 +348,23 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         items = bodyItems(reader, e);
         outline = slabOutline(reader, items);
         rings = outline ? slabCutRings(reader, items) : [];
+        // tilted solids: a roof with edge slopes when that reproduces them exactly, else a mesh (#371)
+        const solids = outline ? [] : extrudedSolids(reader, items);
+        const tilted = solids.filter(s => isTilted(s.normal));
+        if (tilted.length) {
+          const roof = solids.length === items.length && solids.every(s => s.polygonal) ? readRoof(solids) : null;
+          if (roof) {
+            outline = { points: roof.outline, thickness: roof.thickness, elevation: roof.elevation, slopes: roof.edge_slopes_deg };
+            // one cutter cuts every face: one opening each
+            rings = [...new Map(slabCutRings(reader, items).map(r => [JSON.stringify(r.map(q => q.map(_r4))), r])).values()];
+          } else if (tilted.length > 1 || runsVertically(tilted[0].run)) {
+            const body = solids.length === items.length ? prismMesh(solids) : null;
+            if (body) {
+              if (items.some(i => i.cuts?.length)) warnings.push(`${label}: the cuts in its body are left out of its mesh`);
+              slabMesh = { mesh: { ...body, why: 'its body is tilted solids that give no roof' } };
+            } else if (solids.length === 1) warnings.push(`${label}: its body is not level; it was imported as a swept element`);
+          }
+        }
         // a faceted body (#328, #330): a horizontal upright prism with one outline loop is a Slab of that boundary;
         // any other faceted slab (sloping, irregular) is kept as a mesh
         const body = outline ? null : meshBody(reader, items);
@@ -368,7 +386,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       shape = null;
       try { shape = _elementShape(reader, e, warnings, label, false); } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
-    // a pitched roof written as one solid per face (#338) is not read back whole
+    // a body of several solids that is neither a slab nor a mesh (#338, #371)
     const solids = SLAB_TYPES.has(kind) && !outline ? (items ?? []).filter(({ item }) => item.type === 'IFCEXTRUDEDAREASOLID').length : 0;
     if (shape && solids > 1) warnings.push(`${label}: its body is ${solids} solids that are not level; only the first is imported`);
     // _elementShape warns of a body it cannot read; a slab with none at all is warned of here
@@ -410,6 +428,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         ...(membrane ? { function: 'membrane' } : covering ? { function: 'finish' } : {}),
         boundary_path_id: pathId,
         thickness_m:      _r4(outline.thickness),
+        ...(outline.slopes ? { edge_slopes_deg: outline.slopes } : {}),
         material_id:      _slabMaterial(reader, e, addMaterial),   // whatever its body (#330)
         elevation_m:      _r4(outline.elevation),
         parent_group_id:  parent,

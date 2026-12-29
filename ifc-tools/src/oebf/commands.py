@@ -221,7 +221,7 @@ def _arc_points(s, m, e):
 
 def _pieces(path: dict):
     """The path as plan chords [(a, b, start s, length along)], measured as rules.path_length measures a
-    path_position: a segment along its straight chord (with its rise), an arc along its arc."""
+    path_position: a segment along its straight chord, an arc along its arc, both with their rise."""
     out, acc = [], 0.0
     for seg in path.get("segments", []):
         ends = [seg.get("start"), seg.get("end")] if "start" in seg else [(seg.get("points") or [None])[0], (seg.get("points") or [None])[-1]]
@@ -230,13 +230,14 @@ def _pieces(path: dict):
         s, e = ends
         mid = seg.get("mid")
         arc = _arc_points(s, mid, e) if seg.get("type") == "arc" and isinstance(mid, dict) and _is_num(mid.get("x")) and _is_num(mid.get("y")) else None
+        dz = (e.get("z", 0.0) or 0.0) - (s.get("z", 0.0) or 0.0)
         if arc:
             pts, step = arc
+            step = math.hypot(step, dz / (len(pts) - 1))
             for p, q in zip(pts, pts[1:]):
                 out.append((p, q, acc, step))
                 acc += step
         else:
-            dz = (e.get("z", 0.0) or 0.0) - (s.get("z", 0.0) or 0.0)
             L = math.sqrt((e["x"] - s["x"]) ** 2 + (e["y"] - s["y"]) ** 2 + dz ** 2)
             out.append(((s["x"], s["y"]), (e["x"], e["y"]), acc, L))
             acc += L
