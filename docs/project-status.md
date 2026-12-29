@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4745 JS (Vitest, 300 test files) + 1580 Python (1556 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 126 Playwright e2e (run in CI)
+**Tests:** 4745 JS (Vitest, 300 test files) + 1580 Python (1556 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 127 Playwright e2e (run in CI)
+
+**Editor: e2e test of the grouped properties panel (2026-12-29, #356).** Follow-up to #323. `ifc-properties.spec.js` imports `fixtures/ifc/attributes-ifc4.ifc` in the editor, selects the wall and checks the headings (IFC attributes, Pset_WallCommon, Acme_Sizes) and the values under each.
 
 **IFC: properties of openings (2026-12-29, #355).** Follow-up to #323. Rules: `docs/plans/2026-12-29-ifc-opening-properties.md`. An `Opening` now has an optional `properties` object, in the schema and in both importers and both exporters.
 
