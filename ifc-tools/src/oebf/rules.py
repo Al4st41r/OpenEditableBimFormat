@@ -81,6 +81,31 @@ def _arc_length(s, m, e):
     return r * sweep
 
 
+_SEGMENT_POINTS = {"line": ("start", "end"), "arc": ("start", "mid", "end"), "bezier": ("start", "cp1", "cp2", "end"),
+                   "spline": ("points",)}
+
+
+def _path_readable(path) -> bool:
+    """Whether every segment of a path has the points its type needs, as the path schema. The browser port has the same
+    function (pathReadable in aiRules.js): a guess at the missing part would move every distance after it (#373)."""
+    segments = path.get("segments") if isinstance(path, dict) else None
+    if not isinstance(segments, list):
+        return False
+    for seg in segments:
+        kind = seg.get("type") if isinstance(seg, dict) else None
+        if not isinstance(kind, str) or kind not in _SEGMENT_POINTS:
+            return False
+        if kind == "spline":
+            points = seg.get("points")
+            if not isinstance(points, list) or len(points) < 2:
+                return False
+        else:
+            points = [seg.get(key) for key in _SEGMENT_POINTS[kind]]
+        if not all(isinstance(p, dict) and all(_num(p.get(k)) and math.isfinite(p[k]) for k in "xyz") for p in points):
+            return False
+    return True
+
+
 # ── openings ────────────────────────────────────────────────────────────────
 
 def check_openings(b, add):
@@ -156,7 +181,10 @@ def _reader(b):
     """top_attach.resolve's read(rel) over the loaded bundle: KeyError when the entity is missing."""
     def read(rel):
         folder, name = rel.split("/", 1)
-        return b[folder][name.removesuffix(".json")]
+        doc = b[folder][name.removesuffix(".json")]
+        if folder == "paths" and not _path_readable(doc):
+            raise KeyError(rel)
+        return doc
     return read
 
 
@@ -182,7 +210,10 @@ def check_opening_heights(b, add):
         top_of_host = resolve(host, _reader(b), warn=lambda _: None).get("top")
         planes, pts = [], []
         if top_of_host:
-            pts = path_points(b["paths"].get(host.get("path_id")))
+            path = b["paths"].get(host.get("path_id"))
+            if not _path_readable(path):
+                continue
+            pts = path_points(path, arc_steps=32)     # arcs in the viewer's 32 chords, as parsePath
             if len(pts) < 2:
                 continue
             planes = wall_top.planes(top_of_host, pts[0], pts[-1])

@@ -133,6 +133,20 @@ def test_a_wall_extended_by_a_negative_offset_takes_a_wider_opening(bundle):
     assert find(bundle, "opening-too-wide") == [] and find(bundle, "opening-outside-host") == []
 
 
+CURVED_PATHS = json.loads((REPO / "fixtures" / "opening-heights" / "curved-paths.json").read_text())["cases"]
+
+
+@pytest.mark.parametrize("case", CURVED_PATHS, ids=[c["name"] for c in CURVED_PATHS])
+def test_opening_heights_on_curved_and_unreadable_paths(bundle, case):
+    edit(bundle / "paths" / "path-wall-south-gf.json", lambda p: p.update(segments=case["segments"]))
+    edit(bundle / SOUTH_WALL, lambda e: e.update(case["element"]))
+    edit(bundle / SOUTH_OPENING, lambda o: o.update(case["opening"]))
+    for folder, entities in case.get("extra", {}).items():
+        for eid, doc in entities.items():
+            save(bundle / folder / f"{eid}.json", doc)
+    assert [p.message for p in find(bundle, "opening-too-tall", SOUTH_OPENING)] == case["expected"]
+
+
 def test_opening_taller_than_the_wall(bundle):
     edit(bundle / SOUTH_OPENING, lambda o: o.update(sill_height_m=0.9, height_m=2.1))
     (p,) = find(bundle, "opening-too-tall")

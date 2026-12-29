@@ -318,11 +318,30 @@ function sillOf(o) {
   return num(sill) ? sill : null;
 }
 
+// the points each segment type of the path schema needs; a spline has a list of them instead
+const SEGMENT_POINTS = { line: ['start', 'end'], arc: ['start', 'mid', 'end'], bezier: ['start', 'cp1', 'cp2', 'end'] };
+
+const isPoint = (p) => isDict(p) && ['x', 'y', 'z'].every((k) => Number.isFinite(p[k]));
+
+/**
+ * Whether every segment of a path has the type and points the path schema requires: the twin of _path_readable in
+ * rules.py. A guess at the missing part would move every distance after it (#373).
+ */
+function pathReadable(path) {
+  return isDict(path) && Array.isArray(path.segments) && path.segments.every((seg) => {
+    if (!isDict(seg)) return false;
+    if (seg.type === 'spline') return Array.isArray(seg.points) && seg.points.length >= 2 && seg.points.every(isPoint);
+    return typeof seg.type === 'string' && hasOwn(SEGMENT_POINTS, seg.type)
+      && SEGMENT_POINTS[seg.type].every((k) => isPoint(seg[k]));
+  });
+}
+
 /** The host with its `top_attach` resolved from the loaded bundle, silently; its own `top` when that gives nothing. */
 function attachedHost(b, host) {
   const read = (rel) => {
     const [, folder, id] = /^(slabs|elements|paths|profiles)\/(.*)\.json$/s.exec(rel);
-    return hasOwn(b[folder], id) ? b[folder][id] : null;
+    if (!hasOwn(b[folder], id)) return null;
+    return folder === 'paths' && !pathReadable(b[folder][id]) ? null : b[folder][id];
   };
   try {
     return resolveTopAttachSync(host, read, { warn: () => {} });
@@ -333,14 +352,15 @@ function attachedHost(b, host) {
 
 /**
  * The host's path, tessellated, and the planes of its top (none for a wall with neither `top` nor a usable
- * `top_attach`); null when a wall with a top has no path of two points or more.
+ * `top_attach`); null when a wall with a top has no readable path of two points or more.
  */
 function hostTop(b, host) {
   const { top } = attachedHost(b, host);
   if (!truthy(top)) return { points: [], planes: [] };
   try {
     const path = lookup(b.paths, get(host, 'path_id'));
-    const points = truthy(path) ? parsePath(path).points.map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0 })) : [];
+    if (!pathReadable(path)) return null;
+    const { points } = parsePath(path);
     if (points.length < 2) return null;
     return { points, planes: topPlanes(top, points) };
   } catch {

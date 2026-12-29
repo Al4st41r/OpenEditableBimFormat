@@ -230,6 +230,21 @@ describe('openings under a sloping or attached top (#341)', () => {
   const fromTop = (s) => `its sloping or attached top, ${s} m along the path`;
   const fromProfile = 'the default, as profile "profile-cavity-250" has no height_limit_m';
 
+  const curved = JSON.parse(readFileSync(join(REPO, 'fixtures', 'opening-heights', 'curved-paths.json'), 'utf8'));
+
+  it.each(curved.cases)('curved and unreadable paths (#373): $name', (c) => {
+    const { segments, element, opening, extra = {}, expected } = structuredClone(c);
+    const b = fresh();
+    b.paths['path-wall-south-gf'].segments = segments;
+    Object.assign(b.elements[SOUTH_WALL], element);
+    Object.assign(b.openings[SOUTH_OPENING], opening);
+    for (const [folder, entities] of Object.entries(extra)) Object.assign(b[folder], entities);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(tall(b).map((p) => p.message)).toEqual(expected);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('an opening taller than the top at the low end, not at the high end', () => {
     expect(tall(wall(slope))).toEqual([{ code: 'opening-too-tall', path: OPENING_FILE, pointer: '/height_m',
       message: said(2.5, '2.1852', fromTop('0.5')) }]);
