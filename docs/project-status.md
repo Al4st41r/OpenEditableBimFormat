@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 5556 JS (Vitest, 309 test files) + 1660 Python (1636 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+**Tests:** 5558 JS (Vitest, 309 test files) + 1660 Python (1636 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+
+**NMB party wall penetration as the source drawing (2026-12-29, #369).** `detail-nmb-penetration-party-wall-section` had one continuous firestop wrap, sealers above the pipe only, and no mineral wool. It now follows page 99 of NMB Details v1.0, measured from the PDF vectors. Above and below the pipe there is a 45 mm x 18 mm wrap at each wall face, 20 mm of mineral wool between the wraps (`mat-nmb-full-fill-insulation`), 10 mm of gap sealer outside each wrap at the lining boards, and 10 mm of end-grain sealer over the full width of the CLT. The pipe is now 60 mm in diameter (was 56 mm), with its top 95 mm below the soffit lining (was 79 mm). Tests: `viewer/src/detail/nmbDrafting337.test.js`. The demo archive is re-packed. Follow-up in #375: other items on page 99 that the detail does not draw.
 
 **Coursed layers fill the outer corner (2026-12-29, #368).** At a corner, a coursed layer with no matching layer in the other wall now fills the outer corner on every course, not only the first. Its units carry on at their pitch, joints show, and they count in the quantities. Layers cut straight (`corner_bond` or `layer_bonds` `butt`) are no longer left room, so the corner has no hole. See `_cornerFill` (`geometry/sweep.js`) and `otherButtLayers` (`geometry/junctionBonds.js`). Single-row layers (studs) keep the solid patch.
 

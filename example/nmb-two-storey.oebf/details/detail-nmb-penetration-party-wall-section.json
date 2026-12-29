@@ -2,7 +2,7 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-party-wall-section",
   "type": "Detail",
-  "description": "Service penetration through a party wall below a CLT floor, section. NMB Details v1.0 (2023), pp. 98-99. Pipe material to be identified for each penetration. Fire stopping suited to size and material of the pipe (314), achieving 60 minutes REI to the manufacturer's requirements; mineral wool in voids; end-grain sealer to openings in mass timber.",
+  "description": "Service penetration through a party wall below a CLT floor, section. NMB Details v1.0 (2023), pp. 98-99. Pipe material to be identified for each penetration. Fire stopping suited to size and material of the pipe (314), achieving 60 minutes REI to the manufacturer's requirements; an intumescent wrap at each wall face with gap sealer (312) round it, and mineral wool between the wraps; end-grain sealer to the opening in the CLT above and below the pipe.",
   "condition": {
     "rule": "butt",
     "member_count": 2,
@@ -303,19 +303,19 @@
         "vertices": [
           {
             "x": -0.9,
-            "y": -0.388
+            "y": -0.408
           },
           {
             "x": 0.9,
-            "y": -0.388
+            "y": -0.408
           },
           {
             "x": 0.9,
-            "y": -0.332
+            "y": -0.348
           },
           {
             "x": -0.9,
-            "y": -0.332
+            "y": -0.348
           }
         ]
       },
@@ -323,20 +323,20 @@
         "material_id": "mat-nmb-firestop-wrap",
         "vertices": [
           {
-            "x": -0.123,
-            "y": -0.332
+            "x": -0.173,
+            "y": -0.348
           },
           {
-            "x": 0.123,
-            "y": -0.332
+            "x": -0.128,
+            "y": -0.348
           },
           {
-            "x": 0.123,
-            "y": -0.312
+            "x": -0.128,
+            "y": -0.33
           },
           {
-            "x": -0.123,
-            "y": -0.312
+            "x": -0.173,
+            "y": -0.33
           }
         ]
       },
@@ -344,20 +344,104 @@
         "material_id": "mat-nmb-firestop-wrap",
         "vertices": [
           {
-            "x": -0.123,
+            "x": 0.128,
+            "y": -0.348
+          },
+          {
+            "x": 0.173,
+            "y": -0.348
+          },
+          {
+            "x": 0.173,
+            "y": -0.33
+          },
+          {
+            "x": 0.128,
+            "y": -0.33
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-firestop-wrap",
+        "vertices": [
+          {
+            "x": -0.173,
+            "y": -0.426
+          },
+          {
+            "x": -0.128,
+            "y": -0.426
+          },
+          {
+            "x": -0.128,
             "y": -0.408
           },
           {
-            "x": 0.123,
+            "x": -0.173,
+            "y": -0.408
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-firestop-wrap",
+        "vertices": [
+          {
+            "x": 0.128,
+            "y": -0.426
+          },
+          {
+            "x": 0.173,
+            "y": -0.426
+          },
+          {
+            "x": 0.173,
             "y": -0.408
           },
           {
-            "x": 0.123,
-            "y": -0.388
+            "x": 0.128,
+            "y": -0.408
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-full-fill-insulation",
+        "vertices": [
+          {
+            "x": -0.128,
+            "y": -0.348
           },
           {
-            "x": -0.123,
-            "y": -0.388
+            "x": 0.128,
+            "y": -0.348
+          },
+          {
+            "x": 0.128,
+            "y": -0.328
+          },
+          {
+            "x": -0.128,
+            "y": -0.328
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-full-fill-insulation",
+        "vertices": [
+          {
+            "x": -0.128,
+            "y": -0.428
+          },
+          {
+            "x": 0.128,
+            "y": -0.428
+          },
+          {
+            "x": 0.128,
+            "y": -0.408
+          },
+          {
+            "x": -0.128,
+            "y": -0.408
           }
         ]
       },
@@ -365,19 +449,19 @@
         "material_id": "mat-nmb-gap-sealer",
         "vertices": [
           {
-            "x": -0.153,
-            "y": -0.332
+            "x": -0.173,
+            "y": -0.33
           },
           {
-            "x": -0.123,
-            "y": -0.332
+            "x": -0.14,
+            "y": -0.33
           },
           {
-            "x": -0.123,
+            "x": -0.14,
             "y": -0.32
           },
           {
-            "x": -0.153,
+            "x": -0.173,
             "y": -0.32
           }
         ]
@@ -386,20 +470,62 @@
         "material_id": "mat-nmb-gap-sealer",
         "vertices": [
           {
-            "x": 0.123,
-            "y": -0.332
+            "x": 0.14,
+            "y": -0.33
           },
           {
-            "x": 0.153,
-            "y": -0.332
+            "x": 0.173,
+            "y": -0.33
           },
           {
-            "x": 0.153,
+            "x": 0.173,
             "y": -0.32
           },
           {
-            "x": 0.123,
+            "x": 0.14,
             "y": -0.32
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-gap-sealer",
+        "vertices": [
+          {
+            "x": -0.173,
+            "y": -0.436
+          },
+          {
+            "x": -0.14,
+            "y": -0.436
+          },
+          {
+            "x": -0.14,
+            "y": -0.426
+          },
+          {
+            "x": -0.173,
+            "y": -0.426
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-gap-sealer",
+        "vertices": [
+          {
+            "x": 0.14,
+            "y": -0.436
+          },
+          {
+            "x": 0.173,
+            "y": -0.436
+          },
+          {
+            "x": 0.173,
+            "y": -0.426
+          },
+          {
+            "x": 0.14,
+            "y": -0.426
           }
         ]
       },
@@ -408,19 +534,40 @@
         "vertices": [
           {
             "x": -0.09,
-            "y": -0.312
+            "y": -0.328
           },
           {
             "x": 0.09,
-            "y": -0.312
+            "y": -0.328
           },
           {
             "x": 0.09,
-            "y": -0.306
+            "y": -0.318
           },
           {
             "x": -0.09,
-            "y": -0.306
+            "y": -0.318
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-end-grain-sealer",
+        "vertices": [
+          {
+            "x": -0.09,
+            "y": -0.438
+          },
+          {
+            "x": 0.09,
+            "y": -0.438
+          },
+          {
+            "x": 0.09,
+            "y": -0.428
+          },
+          {
+            "x": -0.09,
+            "y": -0.428
           }
         ]
       },

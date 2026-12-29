@@ -153,4 +153,51 @@ describe('NMB details: drafting (#337)', () => {
     }
     expect(found).toEqual([]);
   });
+
+  // the party wall pipe: s is stacked on r, on the side of r away from the pipe
+  const partyWall = () => {
+    const regions = regionsOf(byId('penetration-party-wall-section'));
+    const of = (mat) => regions.filter((r) => r.material_id === `mat-nmb-${mat}`).map(box);
+    const [pipe] = of('pipe');
+    const above = (b) => b.y0 >= pipe.y1 - EPS;
+    const beyond = (s, r) => Math.min(s.x1, r.x1) - Math.max(s.x0, r.x0) > EPS
+      && above(s) === above(r) && Math.abs(above(r) ? s.y0 - r.y1 : r.y0 - s.y1) < EPS;
+    const wall = profiles['profile-nmb-iw-01-a'];
+    // left wraps first
+    const wraps = of('firestop-wrap').sort((a, b) => a.x0 - b.x0);
+    return { of, pipe, above, beyond, wall, half: wall.width / 2, wraps };
+  };
+
+  test('party wall pipe: wraps at both faces, with mineral wool between them (#369)', () => {
+    const { of, pipe, above, half, wraps } = partyWall();
+    expect(wraps.length).toBe(4);
+    for (const w of wraps) {
+      expect(gap(w, pipe)).toBeCloseTo(0);
+      expect(Math.max(-w.x0, w.x1)).toBeCloseTo(half);
+    }
+    expect(new Set(wraps.map((w) => `${above(w)} ${w.x0 + w.x1 > 0}`)).size).toBe(4);
+    const wool = of('full-fill-insulation');
+    expect(wool.map(above).sort()).toEqual([false, true]);
+    for (const m of wool) {
+      expect(gap(m, pipe)).toBeCloseTo(0);
+      const [left, right] = wraps.filter((w) => above(w) === above(m));
+      expect(m.x0).toBeCloseTo(left.x1);
+      expect(m.x1).toBeCloseTo(right.x0);
+    }
+  });
+
+  test('party wall pipe: end-grain sealer outside the wool, gap sealer outside each wrap (#369)', () => {
+    const { of, above, beyond, wall, half, wraps } = partyWall();
+    const clt = wall.assembly.find((l) => l.material_id === 'mat-nmb-clt').thickness;
+    const wool = of('full-fill-insulation'), endGrain = of('end-grain-sealer'), sealers = of('gap-sealer');
+    expect(endGrain.map(above).sort()).toEqual([false, true]);
+    for (const e of endGrain) {
+      expect(e.x0).toBeCloseTo(-clt / 2);
+      expect(e.x1).toBeCloseTo(clt / 2);
+      expect(wool.some((m) => beyond(e, m))).toBe(true);
+    }
+    expect(sealers.length).toBe(4);
+    for (const s of sealers) expect(Math.max(-s.x0, s.x1)).toBeCloseTo(half);
+    for (const w of wraps) expect(sealers.filter((s) => beyond(s, w)).length).toBe(1);
+  });
 });
