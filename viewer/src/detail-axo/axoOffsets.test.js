@@ -47,12 +47,9 @@ describe('axoOffsets (#264): overlapping solids never share a depth offset', () 
     const order = paintOrder(model.prisms);
     for (const [i, j] of pairs) {
       expect(off[i]).not.toBe(off[j]);
-      // within a class, the solid painted on top in 2D is the nearer one in 3D
-      const a = model.prisms[i], b = model.prisms[j];
-      if (a.kind === b.kind) {
-        const [lower, upper] = order.indexOf(a) < order.indexOf(b) ? [i, j] : [j, i];
-        expect(off[lower]).toBeGreaterThanOrEqual(off[upper] + AXO_OVERLAP_STEP);
-      }
+      // the solid painted on top in 2D is the nearer one in 3D (no membranes here)
+      const [lower, upper] = order.indexOf(model.prisms[i]) < order.indexOf(model.prisms[j]) ? [i, j] : [j, i];
+      expect(off[lower]).toBeGreaterThanOrEqual(off[upper] + AXO_OVERLAP_STEP);
     }
     // the barrier is the smaller region, so it is painted over the trim block, which goes back a step
     expect(off[regions[1]]).toBe(AXO_REGION_OFFSET);
@@ -93,5 +90,30 @@ describe('axoOffsets (#264): overlapping solids never share a depth offset', () 
     expect(axoOffsets(prisms, [false, false, true, false])).toEqual([
       AXO_MEMBER_OFFSET + AXO_OVERLAP_STEP, AXO_MEMBER_OFFSET, AXO_MEMBRANE_OFFSET, AXO_REGION_OFFSET,
     ]);
+  });
+
+  const box = (size, x = 0) => [{ x, y: 0 }, { x: x + size, y: 0 }, { x: x + size, y: size }, { x, y: size }];
+  const solid = (kind, size, extra = {}) => ({ kind, points: box(size), w0: 0, w1: 1, ...extra });
+
+  test('a negative-priority region goes behind the member layer it overlaps (#374)', () => {
+    const off = axoOffsets([solid('member', 2), solid('region', 1, { priority: -1 })]);
+    expect(off).toEqual([AXO_MEMBER_OFFSET, AXO_MEMBER_OFFSET + AXO_OVERLAP_STEP]);
+  });
+
+  test('a larger region of equal priority goes behind a smaller member layer (#374)', () => {
+    const off = axoOffsets([solid('member', 1), solid('region', 2)]);
+    expect(off).toEqual([AXO_MEMBER_OFFSET, AXO_MEMBER_OFFSET + AXO_OVERLAP_STEP]);
+  });
+
+  test('a higher-priority larger region stays in front of a member layer (#374)', () => {
+    const off = axoOffsets([solid('member', 1), solid('region', 2, { priority: 1 })]);
+    expect(off).toEqual([AXO_REGION_OFFSET + AXO_OVERLAP_STEP, AXO_REGION_OFFSET]);
+  });
+
+  test('a membrane stays nearest, whatever the priority of what it overlaps (#374)', () => {
+    const prisms = [solid('member', 1), solid('region', 2, { priority: -1 }), solid('region', 3, { priority: 5 })];
+    const off = axoOffsets([...prisms, solid('region', 4, { priority: -5 })], [false, false, false, true]);
+    expect(off[3]).toBe(AXO_MEMBRANE_OFFSET);
+    for (const o of off.slice(0, 3)) expect(o).toBeGreaterThanOrEqual(AXO_MEMBRANE_OFFSET + AXO_OVERLAP_STEP);
   });
 });

@@ -10,9 +10,15 @@
  * Ids are stable across edits that do not change structure:
  *   member:<role>:layer:<i>   region:<r>   region:<r>:vertex:<v>
  *   member:<role>:origin      member:<role>:rotate
+ *
+ * Primitives are listed bottom to top, `order` being the index: reference members' dashed outlines first, then the
+ * rest in the published drawing's paint order (paintOrder, #374): lower region `priority` first, then larger area
+ * first, ties in model order (members, then regions). Members have priority 0. A member layer is ranked on the area it
+ * has in the drawing, which draws members at another length (plan) or height (section) from the canvas.
  */
 
 import { clipOutline, isWholeRing } from './clipOutline.js';
+import { paintOrder } from '../detail-review/visibleArea.js';
 import { buildMemberShapes, placePoint, effectiveOriginX, isStackedSlab, runPositionFromPoint } from './memberShapes.js';
 import { clipBelowLine } from '../detail/memberTops.js';
 import { detailCornerBonds, plainMemberTop } from './cornerBond.js';
@@ -125,7 +131,6 @@ export function buildCanvasModel(doc, ctx = {}) {
   const primitives = [];
   const handles = [];
   const warnings = [];
-  let order = 0;
 
   const selMember = selection?.type === 'member' ? selection.role : null;
   const selRegion = selection?.type === 'region' ? selection.index : null;
@@ -160,22 +165,52 @@ export function buildCanvasModel(doc, ctx = {}) {
   /** Cut a shape below every top line (the lowest wins); [] when nothing is left. */
   const clipToTop = (points, lines) => lines.reduce((pts, l) => (pts.length ? clipBelowLine(pts, l) : pts), points);
 
+  const drawnOutline = new Map();   // member primitive -> its outline as the drawing builds it, for the paint order
+  const extrusion = doc.geometry?.extrusion_m;
+  /** The height range of the regions, 0.15 m beyond: how far a section's walls run in the drawing (buildAxoModel). */
+  const sectionRun = () => {
+    const ys = [];
+    for (const region of doc.geometry?.regions ?? []) {
+      try { ys.push(...region.vertices.map((v) => evaluateCoordinate(v.y, doc.parameters, values))); } catch { /* warned below */ }
+    }
+    return ys.length ? [Math.min(...ys) - 0.15, Math.max(...ys) + 0.15] : [-1, 1];
+  };
+  const [lo, hi] = sectionRun();
+  /** The options buildAxoModel builds a member's shapes with, as far as they set a shape's size. */
+  const drawnOptsFor = (m, profile) => {
+    const opts = optsFor(m);
+    if (!profile) return opts;
+    if (plane === 'section' && !isStackedSlab(profile)) {
+      const baseY = m.placement?.offset_y_m ?? 0;
+      const flipped = Math.cos(((m.placement?.rotation_deg ?? 0) * Math.PI) / 180) < 0;
+      return { ...opts, heightM: hi - lo, runFromM: flipped ? baseY - hi : lo - baseY };
+    }
+    const own = m.kind === 'column' && profile.width > 0 ? profile.width : extrusion;
+    return own > 0 ? { ...opts, length: own } : opts;
+  };
+  const suffix = (s) => `${s.layer}${s.bed ? ':bed' : s.unit !== undefined ? `:unit:${s.unit}` : ''}`;
+
   (doc.members ?? []).forEach((m0) => {
     const m = resolveMember(doc, m0);
     const r = buildMemberShapes(m, profiles[m.profile_id], optsFor(m));
     warnings.push(...r.warnings);
     const lines = topLinesOf(m);
+    // units and bed joints have the same size at any length, so they are ranked on their own outline
+    const drawn = new Map(buildMemberShapes(m, profiles[m.profile_id], drawnOptsFor(m, profiles[m.profile_id])).shapes
+      .filter((s) => !s.bed && s.unit === undefined).map((s) => [suffix(s), lines.length ? clipToTop(s.points, lines) : s.points]));
     for (const s of r.shapes) {
       const points = lines.length ? clipToTop(s.points, lines) : s.points;
       if (points.length < 3) continue;   // wholly above the wall's top
       primitives.push({
-        id: `member:${m.role}:layer:${s.layer}${s.bed ? ':bed' : s.unit !== undefined ? `:unit:${s.unit}` : ''}`, kind: 'member-layer', points,
+        id: `member:${m.role}:layer:${suffix(s)}`, kind: 'member-layer', points,
         fill: colour(s.materialId), stroke: '#333333', materialId: s.materialId,
-        order: order++, selected: m.role === selMember,
+        selected: m.role === selMember,
         // a reference member (draw: false, #250) is outlined only, so the regions it stands behind draw the build-up
         ...(m.draw === false ? { reference: true } : {}),
         ref: { type: 'member', role: m.role, layer: s.layer, ...(s.unit !== undefined ? { unit: s.unit } : {}) },
       });
+      const own = drawn.get(suffix(s));
+      if (own?.length >= 3) drawnOutline.set(primitives[primitives.length - 1], own);
     }
   });
 
@@ -190,7 +225,8 @@ export function buildCanvasModel(doc, ctx = {}) {
       primitives.push({
         id: `region:${r}`, kind: 'region', points: pts,
         fill: colour(region.material_id), stroke: '#333333', materialId: region.material_id,
-        order: order++, selected: r === selRegion || selAlso.has(r),
+        selected: r === selRegion || selAlso.has(r),
+        ...(Number.isInteger(region.priority) && region.priority !== 0 ? { priority: region.priority } : {}),
         ref: { type: 'region', index: r },
       });
     } catch (err) {
@@ -203,19 +239,12 @@ export function buildCanvasModel(doc, ctx = {}) {
   // the regions' height (0.15 m beyond them, as buildAxoModel does), so the cutters do too.
   const refs = primitives.filter((p) => p.reference);
   if (refs.length) {
-    const ys = [...evaluated.values()].flat().map((p) => p.y);
-    const lo = ys.length ? Math.min(...ys) - 0.15 : -1, hi = ys.length ? Math.max(...ys) + 0.15 : 1;
     const cutters = new Map();   // role -> polygons
     for (const m0 of doc.members ?? []) {
       if (m0.draw === false && m0.kind !== 'column') continue;
       const m = resolveMember(doc, m0);
       const profile = profiles[m.profile_id];
-      let opts = optsFor(m);
-      if (plane === 'section' && profile && !isStackedSlab(profile)) {
-        const baseY = m.placement?.offset_y_m ?? 0;
-        const flipped = Math.cos(((m.placement?.rotation_deg ?? 0) * Math.PI) / 180) < 0;
-        opts = { ...opts, heightM: hi - lo, runFromM: flipped ? baseY - hi : lo - baseY };
-      }
+      const opts = plane === 'section' ? drawnOptsFor(m, profile) : optsFor(m);
       cutters.set(m.role, { reference: m.draw === false, polys: buildMemberShapes(m, profile, opts).shapes.map((sh) => sh.points) });
     }
     for (const p of refs) {
@@ -226,6 +255,11 @@ export function buildCanvasModel(doc, ctx = {}) {
       if (!isWholeRing(outline)) p.outline = outline;
     }
   }
+
+  // Bottom to top, as the published drawing paints (#374); hit tests and exports follow this order
+  const ranked = primitives.filter((p) => !p.reference).map((p) => ({ p, points: drawnOutline.get(p) ?? p.points, priority: p.priority }));
+  const sorted = [...refs, ...paintOrder(ranked).map((e) => e.p)];
+  sorted.forEach((p, i) => { p.order = i; });
 
   // Handles exist only for the selection, to keep the canvas uncluttered.
   const member = selMember ? (doc.members ?? []).map((m) => resolveMember(doc, m)).find((m) => m.role === selMember) : null;
@@ -330,7 +364,7 @@ export function buildCanvasModel(doc, ctx = {}) {
   const { step } = rulerTicks(0, Math.max(viewBox.width, viewBox.height), 8);
   const ruler = { step, x: ticksWithStep(viewBox.x, viewBox.x + viewBox.width, step), y: ticksWithStep(viewBox.y, viewBox.y + viewBox.height, step) };
 
-  return { primitives, annotations, refLines, clip, handles, bounds, viewBox, ruler, warnings };
+  return { primitives: sorted, annotations, refLines, clip, handles, bounds, viewBox, ruler, warnings };
 }
 
 // ── hit testing ─────────────────────────────────────────────────────────────

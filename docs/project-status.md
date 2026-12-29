@@ -2,7 +2,13 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 5678 JS (Vitest, 314 test files) + 1726 Python (1702 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+**Tests:** 5690 JS (Vitest, 314 test files) + 1726 Python (1702 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+
+**Detail region priority: one order in every detail view (2026-12-29, #374).** The 2D drawing, its SVG and the detail carbon total already stacked solids by `priority` and then by size (`paintOrder` in `viewer/src/detail-review/visibleArea.js`). The detail editor canvas and the depth order of the detail 3D view did not. Both now use the same order.
+
+- **Canvas.** Shapes are drawn, picked and written to DXF in the order of the drawing: higher priority on top, then the smaller. A large region with priority 0 now lies under smaller member layers; before, every region was over every member. A member layer is ranked on its size in the drawing, as the canvas draws it at another length. A test compares the canvas with the drawing for every detail in the example bundles; it does not cover wall tops taken from a junction.
+- **3D view.** A member layer can be in front of a region that it overlaps. Membranes stay on top.
+- **Wording.** The schema, the guide and the editor tooltip now say where priority applies. The building model and the building quantities do not use it: detail regions are not counted in building quantities.
 
 **Design rules: curved walls read alike in Python and the browser (2026-12-29, #373).** Follow-up to #341. `opening-too-tall` in `oebf check` now samples an arc in 32 chords, as the viewer's `parsePath` does, so both report the same height on a wall with a sloping or attached top. The height along a rising arc already matched after #371. When a segment of the wall's path does not have the type and points the path schema requires, both now skip the opening; before, Python left the segment out and the browser sometimes guessed. A `top_attach` to an element on such a path gives no plane in the rules, so the wall keeps its own height. A wall with no top is still checked, as its path is not needed. `oebf query` still uses chords of at most 5 degrees. Tests: 17 shared cases in `fixtures/opening-heights/curved-paths.json`, run by `test_rules.py` and `aiRules.test.js`.
 

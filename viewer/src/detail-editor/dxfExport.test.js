@@ -37,6 +37,16 @@ describe('detailToDxf', () => {
     expect(Math.max(...xs.map(Math.abs))).toBeGreaterThan(50);                         // millimetres, not metres
   });
 
+  test('writes shapes bottom to top, as the drawing paints them (#374)', () => {
+    const layersOf = (priority) => {
+      const d = exampleDetail();
+      d.geometry.regions = [{ material_id: 'mat-timber', priority, vertices: [{ x: -3, y: -3 }, { x: 3, y: -3 }, { x: 3, y: 3 }, { x: -3, y: 3 }] }];
+      return pairs(detailToDxf(d, { profiles: profiles() })).filter(([c, v], i, a) => c === 8 && a[i - 1]?.[1] === 'POLYLINE').map(([, v]) => v);
+    };
+    expect(layersOf(0)[0]).toBe('OEBF-REGION-MAT-TIMBER');
+    expect(layersOf(1).at(-1)).toBe('OEBF-REGION-MAT-TIMBER');
+  });
+
   test('declares every layer it uses in the layer table', () => {
     const t = detailToDxf(addAnnotation(exampleDetail(), { type: 'note', at: { x: 0, y: 0 }, text: 'DPC' }), { profiles: profiles() });
     const p = pairs(t);

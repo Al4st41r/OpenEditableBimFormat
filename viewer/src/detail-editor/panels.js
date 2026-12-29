@@ -344,7 +344,7 @@ function regionEditor(r, pm, bundle, a) {
     materialOpacityRow(r.materialId, bundle.materials, a),
     row('Priority', h('input', {
       type: 'number', step: 1, min: -99, max: 99, value: r.priority, id: 'region-priority',
-      title: 'Which solid owns an overlap: a higher priority is drawn over a lower one and owns the area they share. Members have 0; among equal priorities the smaller wins.',
+      title: 'The higher priority is drawn on top (detail editor, 2D drawing, detail 3D view; membranes always on top) and owns the shared area in this detail\'s carbon total. Not used by the building model or its quantities. Members have 0; among equal priorities the smaller wins.',
       onchange: (e) => {
         const raw = e.target.value.trim();
         const v = raw === '' ? 0 : Number(raw);

@@ -21,6 +21,7 @@ const doc = (plane = 'section') => ({
 });
 const build = (d, memberTops) => buildCanvasModel(d, { profiles: { 'p-wall': PROFILE }, ...(memberTops ? { memberTops } : {}) });
 const layers = (m) => m.primitives.filter((p) => p.kind === 'member-layer');
+const byId = (m, i) => m.primitives.find((p) => p.id === `member:wall:layer:${i}`);   // list order is paint order (#374)
 const maxY = (p) => Math.max(...p.points.map((q) => q.y));
 
 describe('section canvas against a wall top (#253)', () => {
@@ -34,11 +35,11 @@ describe('section canvas against a wall top (#253)', () => {
     const plain = build(doc());
     // y = 0.8 + 0.5 x: 0.75 at the left face (x = -0.1), 0.85 at the right face (x = 0.1)
     const m = build(doc(), new Map([['wall', { elementId: 'e', lines: [{ c0: 0.8, c1: 0.5 }] }]]));
-    expect(layers(m).map((p) => p.id)).toEqual(layers(plain).map((p) => p.id));
+    expect(layers(m).map((p) => p.id).sort()).toEqual(layers(plain).map((p) => p.id).sort());
     for (const p of layers(m)) {
       for (const q of p.points) expect(q.y).toBeLessThanOrEqual(0.8 + 0.5 * q.x + 1e-9);
     }
-    const [outer, inner] = layers(m);
+    const [outer, inner] = [byId(m, 0), byId(m, 1)];
     expect(maxY(outer)).toBeCloseTo(0.8, 9);    // x from -0.1 to 0: highest at x = 0
     expect(maxY(inner)).toBeCloseTo(0.85, 9);   // x from 0 to 0.1
   });
@@ -124,7 +125,7 @@ describe('section handles against a wall top (#257)', () => {
     d.members[0].layer_ends = [{ layer: 1, far_m: -0.5 }];
     const m = buildSel(d, level(2.4));
     const [outer, inner] = handlesOf(m, 'layer-end').filter((h) => h.which === 'far');
-    const drawnTop = maxY(layers(m)[0]);
+    const drawnTop = maxY(byId(m, 0));
     expect(drawnTop).toBeLessThan(2.4);
     expect(outer.y).toBeCloseTo(drawnTop, 9);
     expect(dragTo(outer, { x: outer.x, y: outer.y })).toBeCloseTo(-0.5, 9);

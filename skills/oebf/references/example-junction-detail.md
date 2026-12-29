@@ -255,7 +255,11 @@ Detail fields:
 - `geometry.regions[]` — extra shapes (trim, membranes, fillers): a `material_id`
   and at least three `vertices` in drawing space, simple (not self-intersecting).
   Optional `priority` (a whole number, default 0) decides which solid owns an
-  overlap: the higher is drawn on top; on a tie the smaller wins.
+  overlap: the higher is drawn on top in the detail editor, the 2D drawing and
+  the detail 3D view, and owns the shared area in the detail's own carbon total;
+  on a tie the smaller wins. Membranes are drawn on top whatever their priority.
+  The building model and building quantities do not use `priority`: detail
+  regions are not counted in building quantities.
 - `geometry.regions[].stands_for` — optional, for a region that draws a layer, or part of a
   layer, of a profile that is not a member of the detail (eg the cavity insulation in a
   section whose members are only the two leaves):

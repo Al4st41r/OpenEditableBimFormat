@@ -147,8 +147,11 @@ export function memberOverlaps(detail, profiles, membraneIds) {
 
   // Member layer shapes by role, reference members left out
   const members = new Map();   // role -> { profile, shapes: [{ layer, materialId, points, box }] }
-  for (const p of model.primitives) {
-    if (p.kind !== 'member-layer' || p.reference || p.points.length < 3) continue;
+  // the canvas lists shapes in paint order: members are taken in the detail's order, regions by index
+  const roles = detail.members.map((m) => m?.role);
+  const layerShapes = model.primitives.filter((p) => p.kind === 'member-layer').sort((a, b) => roles.indexOf(a.ref.role) - roles.indexOf(b.ref.role));
+  for (const p of layerShapes) {
+    if (p.reference || p.points.length < 3) continue;
     const role = p.ref.role;
     if (!members.has(role)) {
       const m = detail.members.find((x) => x?.role === role);
@@ -165,8 +168,8 @@ export function memberOverlaps(detail, profiles, membraneIds) {
   };
 
   const out = [];
-  for (const p of model.primitives) {
-    if (p.kind !== 'region' || p.points.length < 3) continue;
+  for (const p of model.primitives.filter((q) => q.kind === 'region').sort((a, b) => a.ref.index - b.ref.index)) {
+    if (p.points.length < 3) continue;
     const ri = p.ref.index;
     const region = regions[ri];
     if (!isDict(region) || p.points.some((q) => !Number.isFinite(q.x) || !Number.isFinite(q.y))) continue;

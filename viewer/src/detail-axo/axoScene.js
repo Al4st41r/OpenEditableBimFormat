@@ -21,9 +21,11 @@ const OVERLAP_EPS = 1e-9;
  * The polygon offset of each solid's faces, in prism order (#264). Each solid starts at its class's offset (member,
  * region or membrane: axoMaterialParams). Two solids that overlap (in plan and across w) and have the same offset
  * would have coincident faces at one depth (a region drawn over another, two member layers that run into each other):
- * which one shows would then change as the view moves, and a face flickers. So a solid under another, in the order
- * classes are drawn (members, then regions, then membranes) and then the 2D paint order (paintOrder), is pushed at
- * least AXO_OVERLAP_STEP further back than the one over it. Solids that overlap nothing keep their class's offset.
+ * which one shows would then change as the view moves, and a face flickers. So a solid under another is pushed at
+ * least AXO_OVERLAP_STEP further back than the one over it. Which is under is the 2D drawing's rule, whatever the
+ * classes of the two (#374): membranes are over every other solid; otherwise the 2D paint order (paintOrder: priority,
+ * then the smaller over the larger). So a member can be in front of a region. Solids that overlap nothing keep their
+ * class's offset.
  *
  * @param {Array<{ kind?: string, points: Array<{x,y}>, w0: number, w1: number }>} prisms
  * @param {boolean[]} [membranes] - per prism: whether it is a membrane (isMembranePrism)
@@ -32,8 +34,8 @@ const OVERLAP_EPS = 1e-9;
 export function axoOffsets(prisms, membranes = []) {
   const off = prisms.map((p, i) => axoMaterialParams({ region: p.kind === 'region', membrane: !!membranes[i] }).polygonOffsetFactor);
   const rank = new Map(paintOrder(prisms).map((p, k) => [p, k]));
-  // bottom first: the furthest-back class, then the 2D paint order within it
-  const order = prisms.map((_, i) => i).sort((a, b) => off[b] - off[a] || rank.get(prisms[a]) - rank.get(prisms[b]));
+  // bottom first: membranes last (on top), otherwise the 2D paint order
+  const order = prisms.map((_, i) => i).sort((a, b) => !!membranes[a] - !!membranes[b] || rank.get(prisms[a]) - rank.get(prisms[b]));
   const boxes = prisms.map((p) => bbox(p.points));
   const areas = prisms.map((p) => Math.abs(signedArea(p.points)));
   const overlap = (i, j) => {

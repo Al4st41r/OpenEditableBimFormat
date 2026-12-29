@@ -616,7 +616,7 @@ function regionOutlineAt(model, point, tolerance) {
   for (const p of model.primitives ?? []) {
     if (p.locked || p.ref?.type !== 'region') continue;
     const d = Math.min(...p.points.map((a, i) => distanceToSegment(point, { a, b: p.points[(i + 1) % p.points.length] })));
-    if (d <= tolerance && (!best || d < best.d)) best = { d, index: p.ref.index };
+    if (d <= tolerance && (!best || d <= best.d)) best = { d, index: p.ref.index };   // a shared edge: the region on top
   }
   return best?.index ?? null;
 }

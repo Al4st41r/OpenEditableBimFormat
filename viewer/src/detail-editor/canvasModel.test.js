@@ -1,7 +1,12 @@
 import { describe, test, expect } from 'vitest';
-import { buildCanvasModel, hitTest, pointInPolygon, rulerTicks } from './canvasModel.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildCanvasModel, hitTest, hitStack, pointInPolygon, rulerTicks } from './canvasModel.js';
+import { buildAxoModel } from '../detail-axo/detailAxo.js';
+import { paintOrder, visibleArea } from '../detail-review/visibleArea.js';
+import { signedArea } from '../detail/regionGeometry.js';
 import { moveMember, setPlane, bindCoordinate, addParameter } from './detailDocument.js';
-import { exampleDetail, exampleCtx, readExample, deepFreeze } from './testUtils.js';
+import { exampleDetail, exampleCtx, readExample, deepFreeze, BUNDLE } from './testUtils.js';
 
 const close = (a, b, d = 9) => expect(a).toBeCloseTo(b, d);
 const PROFILES = () => ({ 'profile-cavity-250': readExample('profiles/profile-cavity-250.json') });
@@ -14,33 +19,33 @@ describe('primitives', () => {
   test('example detail: four layers per member plus one region, members first', () => {
     const m = model();
     expect(m.primitives).toHaveLength(9);
-    expect(m.primitives.slice(0, 8).every((p) => p.ref.type === 'member')).toBe(true);
-    expect(m.primitives[8].ref).toEqual({ type: 'region', index: 0 });
+    expect(m.primitives.filter((p) => p.ref.type === 'member')).toHaveLength(8);
+    expect(m.primitives.find((p) => p.id === 'region:0').ref).toEqual({ type: 'region', index: 0 });
   });
 
   test('ids are stable and descriptive', () => {
-    expect(ids(model())).toEqual([
+    expect(ids(model()).sort()).toEqual([
       'member:through-wall:layer:0', 'member:through-wall:layer:1', 'member:through-wall:layer:2', 'member:through-wall:layer:3',
       'member:butting-wall:layer:0', 'member:butting-wall:layer:1', 'member:butting-wall:layer:2', 'member:butting-wall:layer:3',
       'region:0',
-    ]);
+    ].sort());
   });
 
   test('ids do not change when a member is moved', () => {
-    expect(ids(model(moveMember(exampleDetail(), 'through-wall', { offset_x_m: 0.3 })))).toEqual(ids(model()));
+    expect(ids(model(moveMember(exampleDetail(), 'through-wall', { offset_x_m: 0.3 }))).sort()).toEqual(ids(model()).sort());
   });
 
-  test('draw order is increasing and regions sit above members', () => {
+  test('draw order is increasing', () => {
     const orders = model().primitives.map((p) => p.order);
     expect(orders).toEqual([...orders].sort((a, b) => a - b));
     expect(new Set(orders).size).toBe(orders.length);
   });
 
   test('fill comes from the material colour, grey when unknown', () => {
-    const m = model();
-    expect(m.primitives[0].fill).toBe(MATERIALS()['mat-brick-common'].colour_hex);
+    const first = (m) => m.primitives.find((p) => p.id === 'member:through-wall:layer:0');
+    expect(first(model()).fill).toBe(MATERIALS()['mat-brick-common'].colour_hex);
     const noMats = buildCanvasModel(exampleDetail(), { profiles: PROFILES(), materials: {} });
-    expect(noMats.primitives[0].fill).toBe('#888888');
+    expect(first(noMats).fill).toBe('#888888');
   });
 
   test('all points are finite', () => {
@@ -50,7 +55,7 @@ describe('primitives', () => {
   test('the plane follows the document: plan strips are flat, section shapes are tall', () => {
     const plan = model(exampleDetail());
     const section = model(setPlane(exampleDetail(), 'section'));
-    const height = (m) => { const ys = m.primitives[0].points.map((p) => p.y); return Math.max(...ys) - Math.min(...ys); };
+    const height = (m) => { const ys = m.primitives.find((p) => p.kind === 'member-layer').points.map((p) => p.y); return Math.max(...ys) - Math.min(...ys); };
     expect(height(section)).toBeGreaterThan(2);
     expect(height(plan)).toBeLessThan(0.2);
   });
@@ -92,6 +97,97 @@ describe('regions and parameter preview', () => {
     const m = buildCanvasModel(exampleDetail(), { profiles: {}, materials: MATERIALS() });
     expect(m.primitives.map((p) => p.ref.type)).toEqual(['region']);
     expect(m.warnings.join(' ')).toMatch(/profile-cavity-250/);
+  });
+});
+
+describe('paint order (#374)', () => {
+  const rect = (x0, y0, x1, y1, extra = {}) => ({ material_id: 'mat-timber', vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], ...extra });
+  const withRegions = (...regions) => { const d = exampleDetail(); d.geometry.regions = regions; return d; };
+  const small = (extra) => rect(2, 2, 2.1, 2.1, extra);
+  const large = (extra) => rect(1.5, 1.5, 2.5, 2.5, extra);
+  const at = { x: 2.05, y: 2.05 };
+  const stack = (m, pt = at) => hitStack(m, pt).map((h) => h.id);
+  /** A point inside a member layer, and a large region over it. */
+  const layerPoint = () => {
+    const p = model(withRegions()).primitives.find((q) => q.id === 'member:through-wall:layer:0');
+    return { x: p.points.reduce((t, q) => t + q.x, 0) / p.points.length, y: p.points.reduce((t, q) => t + q.y, 0) / p.points.length };
+  };
+  const cover = (extra) => rect(-3, -3, 3, 3, extra);
+
+  test('the smaller region is on top at equal priority, whatever the array order', () => {
+    expect(stack(model(withRegions(small(), large())))).toEqual(['region:0', 'region:1']);
+    expect(stack(model(withRegions(large(), small())))).toEqual(['region:1', 'region:0']);
+  });
+
+  test('a higher-priority large region is over a smaller region and hit first', () => {
+    const m = model(withRegions(large({ priority: 1 }), small()));
+    expect(stack(m)).toEqual(['region:0', 'region:1']);
+    expect(hitTest(m, at).id).toBe('region:0');
+    expect(m.primitives.at(-1)).toMatchObject({ id: 'region:0', priority: 1 });
+  });
+
+  test('a higher-priority large region is over the member layers', () => {
+    const pt = layerPoint();
+    const m = model(withRegions(cover({ priority: 1 })));
+    expect(stack(m, pt)[0]).toBe('region:0');
+    expect(stack(m, pt)).toContain('member:through-wall:layer:0');
+  });
+
+  test('a large region without priority, or a negative one, lies under the member layers', () => {
+    const pt = layerPoint();
+    for (const extra of [{}, { priority: -1 }]) {
+      const s = stack(model(withRegions(cover(extra))), pt);
+      expect(s.at(-1)).toBe('region:0');
+      expect(s[0]).toMatch(/^member:/);
+    }
+    // negative priority puts even a small region under the layer
+    const tiny = rect(pt.x - 0.001, pt.y - 0.001, pt.x + 0.001, pt.y + 0.001, { priority: -1 });
+    expect(stack(model(withRegions(tiny)), pt).at(-1)).toBe('region:0');
+  });
+
+  test('only a non-zero integer priority is carried', () => {
+    const m = model(withRegions(small({ priority: 0 }), large({ priority: 1.5 })));
+    expect(m.primitives.filter((p) => 'priority' in p)).toEqual([]);
+  });
+
+  test('reference members stay at the bottom', () => {
+    const d = withRegions(cover({ priority: -5 }));
+    d.members[1].draw = false;
+    const m = model(d);
+    const refs = m.primitives.filter((p) => p.reference);
+    expect(refs.length).toBeGreaterThan(0);
+    expect(m.primitives.slice(0, refs.length)).toEqual(refs);
+    expect(m.primitives.map((p) => p.order)).toEqual(m.primitives.map((_, i) => i));
+  });
+
+  test('on every example detail, overlapping shapes are stacked as in the published drawing', () => {
+    const root = path.resolve(BUNDLE, '..');
+    const json = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+    const overlap = (a, b) => Math.abs(signedArea(b)) - visibleArea(b, [a]) > 1e-8;
+    const keyOnCanvas = (p) => (p.kind === 'region' ? `region ${p.ref.index}` : `${p.ref.role} ${p.ref.layer}`);
+    const keyInDrawing = (p) => (p.kind === 'region' ? `region ${p.regionIndex}` : `${p.role} ${p.layer}`);
+    const wrong = [];
+    let pairs = 0;
+    for (const bundle of fs.readdirSync(root).filter((n) => fs.existsSync(path.join(root, n, 'details')))) {
+      const profiles = Object.fromEntries(json(path.join(root, bundle, 'profiles')).map((p) => [p.id, p]));
+      for (const d of json(path.join(root, bundle, 'details'))) {
+        const shapes = buildCanvasModel(d, { profiles }).primitives.filter((p) => !p.reference);
+        const prisms = new Map();   // canvas key -> [{ points, rank }]
+        paintOrder(buildAxoModel(d, { profiles }).prisms).forEach((p, rank) => {
+          const k = keyInDrawing(p);
+          if (!prisms.has(k)) prisms.set(k, []);
+          prisms.get(k).push({ points: p.points, rank });
+        });
+        shapes.forEach((lo, i) => shapes.slice(i + 1).forEach((hi) => {
+          if (keyOnCanvas(lo) === keyOnCanvas(hi) || !overlap(lo.points, hi.points)) return;
+          pairs++;
+          const bad = (prisms.get(keyOnCanvas(lo)) ?? []).some((a) => (prisms.get(keyOnCanvas(hi)) ?? []).some((b) => a.rank > b.rank && overlap(a.points, b.points)));
+          if (bad) wrong.push(`${bundle} ${d.id}: ${hi.id} over ${lo.id}`);
+        }));
+      }
+    }
+    expect(pairs).toBeGreaterThan(100);
+    expect(wrong).toEqual([]);
   });
 });
 
