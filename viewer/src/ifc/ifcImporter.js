@@ -36,9 +36,14 @@
  * `report` (importReport.js) says what each IfcProduct became: imported, folded or skipped with the reason.
  * An assembly with no body becomes a group of its parts (#324); each IfcGroup, IfcZone or IfcSystem a group of its
  * members (#325, _importGroups); `groupIds` lists both, for model.json groups. importOutcomes.test.js checks it per class against the Python importer's on the buildingSMART files.
+ *
+ * A file merged into a bundle keeps the bundle's georeference; when its own differs, what it writes is moved into the
+ * bundle's frame (#360, geo/bundleMove.js). The shapes are read and measured in the file's own frame and moved only as
+ * each entity is written; docs already in the bundle are never moved.
  */
 
 import { readGeoreference } from './ifcGeoreference.js';
+import { relation, differsEntry, differsText, moveDoc, moveZ, turnRegions, sameJson } from '../geo/bundleMove.js';
 import { parseStep } from './stepParser.js';
 import { topToJson } from '../geometry/wallTop.js';
 import {
@@ -115,7 +120,7 @@ const GREYS = ['#8a8a8a', '#b4b4b4', '#6e6e6e', '#c8c8c8'];
  *   symbolIds:string[], spaceIds:string[], storeys:{id:string, name:string, z_m:number}[], materials:object[], warnings:string[],
  *   report:object}>}  `report`: ImportReport.toDict() (#317)
  *   `storeys`: the file's storeys, lowest first, each written as groups/<id>.json (#299); `spaceIds`: the Spaces
- *   written (#302), for model.json spaces[]
+ *   written (#302), for model.json spaces[]; `georeference`: the one the bundle ends up with, or null (#360)
  */
 export async function importIfcText(text, bundleAdapter, { sourceFile: fileName = 'imported.ifc' } = {}) {
   const entities = parseStep(text);
@@ -212,11 +217,32 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const spatial = storeyContainment(reader, schema);
   let existingModel = null;
   try { existingModel = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
-  const levels = _recordedLevels(bundle.Levels);
+  // georeferencing (map conversion, projected CRS, site reference): the bundle's is always kept; a bundle with none
+  // takes the file's only when it holds nothing placed. A file that differs is moved into the bundle's frame (#360)
+  const fileGeoref = readGeoreference(entities, reader.scale);
+  const bundleGeoref = existingModel?.georeference ?? null;
+  const placed = ['elements', 'slabs', 'objects', 'openings', 'spaces'].some(k => existingModel?.[k]?.length);
+  const georeference = bundleGeoref ?? (placed ? null : fileGeoref);
+  let move = null, differs = null;
+  if (fileGeoref && (bundleGeoref || placed)) {
+    const rel = relation(bundleGeoref, fileGeoref);
+    move = rel.move;
+    // equal blocks are not reported; blocks that differ are, even when nothing moves
+    if (rel.moved || rel.reason || !sameJson(bundleGeoref, fileGeoref)) {
+      differs = differsEntry(String(fileName), fileGeoref, rel);
+      warnings.push(differsText(differs));
+    }
+  }
+  /** Entity `doc` of `folder` as it goes into the bundle: moved when the file is (#360). */
+  const place = (folder, doc, options) => (move ? moveDoc(folder, doc, move, options) : doc);
+  // the levels before storeys are matched by name and elevation, the file's and those an export recorded alike
+  const levels = _recordedLevels(bundle.Levels).map(l => (move && l.id !== DEFAULT_STOREY ? { ...l, elevation: moveZ(l.elevation, move) } : l));
+  if (move) for (const s of spatial.storeys) s.z_m = moveZ(s.z_m, move);
   const defaultStorey = levels[0]?.id ?? DEFAULT_STOREY;
   const reserved = [...levels.map(l => l.id), DEFAULT_STOREY];   // ids no other node or group takes (#326)
   const storeys = await _writeStoreys(adapter, spatial.storeys, levels, classes, existingModel);
   const nodes = await _containerNodes(adapter, spatial, storeys, reserved, reader, existingModel);
+  if (move) for (const n of nodes.list) n.z_m = moveZ(n.z_m, move);
   // what the bundle already holds by GlobalId (#327), so a product another import wrote is kept, not written again
   const kept = await BundleIndex.read(adapter, existingModel);
   /** The entity the bundle already holds with `e`'s GlobalId (#327), {id, dir, doc, file}, or null; `dir`/`id` where its own import would write it. */
@@ -258,6 +284,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
 
   // the import report (#298, #317): what each IfcProduct became, as the Python importer's
   const report = new ImportReport(fileName, schema, warnings);
+  if (differs) report.georeferenceDiffers.push(differs);
   for (const n of nodes.list) report.imported(n.entity, 'spatial', n.id);   // sites, buildings, facilities (#326)
   const { partsOf, wholeOf } = _aggregates(reader, schema);
   const hasBody = (e) => {
@@ -282,7 +309,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       return true;
     }
     const objectId = await _importMeshObject(reader, adapter, e, body, {
-      idFor, properties, sourceFile, storeyIdOf, hold, schema, name, addMaterial, meshSymbols, freeSymbols, symbolIds,
+      idFor, properties, sourceFile, storeyIdOf, hold, schema, name, addMaterial, meshSymbols, freeSymbols, symbolIds, place,
     });
     if (!objectId) return false;
     warnings.push(`${label}: its body (${body.itemType}) is not a sweep; it was kept as a mesh`);
@@ -373,8 +400,8 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     if (outline) {
       if (rings.length) slabCuts.push({ slabId: elemId, rings });
       const pts = outline.points.map(p => [p[0], p[1], 0]);
-      await _writePath(adapter, pathId, name, pts.map((a, i) => ({ type: 'line', start: a, end: pts[(i + 1) % pts.length] })), true);
-      await adapter.writeJson(`slabs/${elemId}.json`, {
+      await _writePath(adapter, pathId, name, pts.map((a, i) => ({ type: 'line', start: a, end: pts[(i + 1) % pts.length] })), { closed: true, place, boundary: true });
+      await adapter.writeJson(`slabs/${elemId}.json`, place('slabs', {
         $schema:          'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json',
         id:               elemId,
         type:             'Slab',
@@ -389,7 +416,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         properties:       properties(e),
         provenance:       _provenance(sourceFile, e),
         ...classificationsDoc(classes, e),
-      });
+      }));
       slabIds.push(elemId);
       slabs.set(e.id, { slabId: elemId, name });
       imported.push([e, elemId]);
@@ -402,7 +429,10 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     const caps = { cap_start: 'flat', cap_end: 'flat' };
     if (shape?.regions) {
       segments = shape.segments;
-      profileId = await profiles.region(reader, e, shape, addMaterial);
+      // a column's section lies in world axes, so the move's turn goes into the profile (#360)
+      const turned = move && _isVertical(segments)
+        ? { ...shape, regions: turnRegions(shape.regions, move, segments[0].end[2] > segments[0].start[2]) } : shape;
+      profileId = await profiles.region(reader, e, turned, addMaterial);
     } else if (shape) {
       const clipped = clipPath(reader, shape.items, shape.segments, shape.height, shape.thickness);
       for (const note of clipped.notes) warnings.push(`${label}: ${note}`);
@@ -426,9 +456,12 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
 
     // a wall whose axis comes back to where it began is a loop (#190)
     const loop = !!segments && !shape?.regions && segments.length >= 2 && Math.hypot(...segments[0].start.map((v, k) => v - segments.at(-1).end[k])) < 1e-4;
-    if (segments) await _writePath(adapter, pathId, name, segments, loop);
-    else await _writePath(adapter, pathId, name, null, false, _extractPathSegment(entities, repRef));
-    await adapter.writeJson(`elements/${elemId}.json`, {
+    const raw = segments ? null : _extractPathSegment(entities, repRef);
+    if (move && Math.abs(move.turn_deg) > 1e-7 && !shape?.regions && _isVertical(segments ?? [{ start: Object.values(raw.start), end: Object.values(raw.end) }])) {
+      warnings.push(`${label}: its path is vertical and its section of layers cannot be turned with the move; it is not turned`);
+    }
+    await _writePath(adapter, pathId, name, segments, { closed: loop, raw, place });
+    await adapter.writeJson(`elements/${elemId}.json`, place('elements', {
       $schema:        'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/element.schema.json',
       id:             elemId,
       type:           'Element',
@@ -444,7 +477,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       properties:     properties(e),
       provenance:     _provenance(sourceFile, e),
       ...classificationsDoc(classes, e),
-    });
+    }));
     elementIds.push(elemId);
     imported.push([e, elemId]);
     importedIds.set(e.id, elemId);
@@ -522,7 +555,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       const label = `${e.type} ${description(e, sets, e.type)}`;
       if (body && !isExactTurnedBox(body.triangles, _planTurn(reader, e)) && await importMesh(e, body, label, description(e, sets, e.type))) continue;
       const objectId = await _importFreeObject(reader, adapter, e, freeSymbols, symbolIds,
-        { idFor, properties, sourceFile, storeyIdOf, hold, schema, name: description(e, sets, e.type) });
+        { idFor, properties, sourceFile, storeyIdOf, hold, schema, name: description(e, sets, e.type), place });
       if (objectId) {
         objectIds.push(objectId);
         freeHosts.set(e.id, objectId);
@@ -547,8 +580,8 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   });
 
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
-    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, partsOf, keptOf, dropDuplicate, guard });
-  const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf: spaceStoreyOf, report, keptOf, dropDuplicate });
+    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, partsOf, keptOf, dropDuplicate, guard, place });
+  const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf: spaceStoreyOf, report, keptOf, dropDuplicate, place });
   // IFC groups and systems (#325): after every entity they may list as a member
   const ifcGroupIds = await _importGroups(entities, adapter, {
     idFor, report, sourceFile, classes, keptOf, guard,
@@ -570,8 +603,6 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json),
   // with what an OEBF export's own mapping adds (#353)
   await _writeMapping(adapter, fileMapping, rebuilt.added, materials, warnings);
-  // georeferencing (map conversion, projected CRS, site reference) goes into model.json when the file has any
-  const georeference = readGeoreference(entities, reader.scale);
   // the default storey (#326): written only when something fell to it, as storeyManager writes a storey group; a
   // recorded level that is one of the file's storeys is listed already (#339)
   const storeyList = [...storeys.list];
@@ -1001,7 +1032,7 @@ async function _importFreeObject(reader, adapter, e, symbols, symbolIds, ctx) {
   const objectId = await ctx.idFor(e, 'objects', `object-${_slugify(_text(e.attrs[0]) ?? _makeId())}`, `${e.type} ${name}`);
   const parent = ctx.storeyIdOf(e);
   ctx.hold?.(parent, objectId);
-  await adapter.writeJson(`objects/${objectId}.json`, {
+  await adapter.writeJson(`objects/${objectId}.json`, ctx.place('objects', {
     $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: objectId, type: 'Object',
     description: name, ifc_type: ifcClass,
     symbol_id: symbols.get(key), position, rotation_deg: turn,
@@ -1010,7 +1041,7 @@ async function _importFreeObject(reader, adapter, e, symbols, symbolIds, ctx) {
     properties: ctx.properties(e),
     provenance: _provenance(ctx.sourceFile, e),
     ...classificationsDoc(ctx.sourceFile.classes, e),
-  });
+  }));
   return objectId;
 }
 
@@ -1050,7 +1081,7 @@ async function _importMeshObject(reader, adapter, e, body, ctx) {
   const objectId = await ctx.idFor(e, 'objects', `object-${_slugify(_text(e.attrs[0]) ?? _makeId())}`, `${e.type} ${name}`);
   const parent = ctx.storeyIdOf(e);
   ctx.hold?.(parent, objectId);
-  await adapter.writeJson(`objects/${objectId}.json`, {
+  await adapter.writeJson(`objects/${objectId}.json`, ctx.place('objects', {
     $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: objectId, type: 'Object',
     description: name, ifc_type: ifcClass,
     symbol_id: ctx.meshSymbols.get(key), position: geom.position, rotation_deg: turn,
@@ -1059,7 +1090,7 @@ async function _importMeshObject(reader, adapter, e, body, ctx) {
     properties: ctx.properties(e),
     provenance: _provenance(ctx.sourceFile, e),
     ...classificationsDoc(ctx.sourceFile.classes, e),
-  });
+  }));
   return objectId;
 }
 
@@ -1084,7 +1115,7 @@ export function spaceNames(e, oebfId) {
  * of its placement when an OEBF export marked it so (OEBF_Element.SeedAtPlacement true, #358), else is skipped with a
  * warning. A space whose nearest node is not a storey goes to the default storey (#326; `storeyIdOf`). Returns the space ids written.
  */
-async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, report, keptOf, dropDuplicate }) {
+async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf, report, keptOf, dropDuplicate, place }) {
   const skip = (e, label, reason) => (report ? report.skipped(e, reason) : warnings.push(`skipped ${label}: ${reason}`));
   const out = [];
   for (const [, e] of reader.entities) {
@@ -1124,7 +1155,7 @@ async function _importSpaces(reader, adapter, warnings, { psets, sourceFile, use
     if (Object.keys(props).length) doc.properties = props;
     doc.provenance = _provenance(sourceFile, e);
     Object.assign(doc, classificationsDoc(sourceFile.classes, e));
-    await adapter.writeJson(`spaces/${id}.json`, doc);
+    await adapter.writeJson(`spaces/${id}.json`, place('spaces', doc));
     out.push(id);
     report?.imported(e, 'space', id);
   }
@@ -1314,7 +1345,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
     if (ifcType) doc.ifc_type = ifcType;
     doc.provenance = _provenance(ctx.sourceFile, product);
     Object.assign(doc, _openingProperties(ctx, product), classificationsDoc(ctx.sourceFile.classes, product));
-    await adapter.writeJson(`openings/${id}.json`, doc);
+    await adapter.writeJson(`openings/${id}.json`, ctx.place('openings', doc));
     openingIds.push(id);
     if (product) report?.imported(product, 'opening', id);
   };
@@ -1390,7 +1421,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
     for (const [n, ring] of rings.entries()) {
       const id = `opening-${slabId}-cut-${n + 1}`.slice(0, 120);
       ctx.usedIds?.add(id);
-      await _writeSlabOpening(adapter, id, `Cut ${n + 1} in slab ${slabId}`, slabId, ring, null, _provenance(ctx.sourceFile, null), {}, ctx.usedIds);
+      await _writeSlabOpening(adapter, id, `Cut ${n + 1} in slab ${slabId}`, slabId, ring, null, _provenance(ctx.sourceFile, null), {}, ctx.usedIds, ctx.place);
       openingIds.push(id);
     }
   }
@@ -1465,10 +1496,10 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
   const doc = ctx.bundle?.Openings?.[id];
   const path = doc && ctx.bundle?.Paths?.[doc.boundary_path_id];
   if (doc?.id === id && doc.host_element_id === slab.slabId && path && SLUG.test(String(path.id ?? '')) && path.id === doc.boundary_path_id) {
-    await adapter.writeJson(`paths/${path.id}.json`, path);
+    await adapter.writeJson(`paths/${path.id}.json`, ctx.place('paths', path, { boundary: true }));
     // the properties rebuilt from the IFC replace the record's (#355), as its classifications do (#322)
     const { properties: _, ...record } = doc;
-    await adapter.writeJson(`openings/${id}.json`, { ...record, ..._openingProperties(ctx, opening), provenance, ...classified });
+    await adapter.writeJson(`openings/${id}.json`, ctx.place('openings', { ...record, ..._openingProperties(ctx, opening), provenance, ...classified }));
     openingIds.push(id);
     ctx.report?.imported(opening, 'opening', id);
     return;
@@ -1480,21 +1511,21 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
     else warnings.push(`skipped opening ${label ?? opening.attrs[0]} in slab ${slab.slabId}: its plan outline cannot be read`);
     return;
   }
-  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance, { ..._openingProperties(ctx, opening), ...classified }, ctx.usedIds);
+  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance, { ..._openingProperties(ctx, opening), ...classified }, ctx.usedIds, ctx.place);
   openingIds.push(id);
   ctx.report?.imported(opening, 'opening', id);
 }
 
 /** A slab opening and its closed boundary path, `ring` in world plan metres, written anticlockwise (as ifc_importer._write_slab_opening). */
-async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, provenance, extra = {}, usedIds = null) {
+async function _writeSlabOpening(adapter, id, name, slabId, ring, ifcType, provenance, extra = {}, usedIds = null, place = (folder, doc) => doc) {
   if (area(ring) < 0) ring = [...ring].reverse();
   // never a path of the bundle's (#327)
   const pathId = usedIds ? await _freePathId(adapter, `path-${id}`.slice(0, 120), usedIds) : `path-${id}`.slice(0, 128);
-  await adapter.writeJson(`paths/${pathId}.json`, {
+  await adapter.writeJson(`paths/${pathId}.json`, place('paths', {
     $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json', id: pathId, type: 'Path', description: `Imported outline of ${name || id}`, closed: true,
     segments: ring.map((a, i) => ({ type: 'line', start: _pt(a), end: _pt(ring[(i + 1) % ring.length]) })),
     tags: ['imported', 'opening'],
-  });
+  }, { boundary: true }));
   const doc = { $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/opening.schema.json', id, type: 'Opening', description: name || 'Opening', host_element_id: slabId, boundary_path_id: pathId };
   if (ifcType) doc.ifc_type = ifcType;
   if (provenance) doc.provenance = provenance;
@@ -1539,7 +1570,7 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
   const objectId = await ctx.idFor(filler, 'objects', baseObjectId, `${filler.type} ${name}`);
   const parent = ctx.storeyIdOf ? ctx.storeyIdOf(filler, wall.storeyId) : (wall.storeyId || '');
   ctx.hold?.(parent, objectId);
-  await adapter.writeJson(`objects/${objectId}.json`, {
+  await adapter.writeJson(`objects/${objectId}.json`, ctx.place('objects', {
     $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: objectId, type: 'Object',
     description: name, ifc_type: ifcClass,
     symbol_id: symbols.get(key), host_element_id: wall.elemId, path_id: wall.pathId,
@@ -1549,7 +1580,7 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
     properties: ctx.properties(filler),
     provenance: _provenance(ctx.sourceFile, filler),
     ...classificationsDoc(ctx.sourceFile.classes, filler),
-  });
+  }));
   objectIds.push(objectId);
   ctx.report?.imported(filler, 'object', objectId);
   return true;
@@ -1640,9 +1671,20 @@ function _elementShape(reader, product, warnings, label, meshOk = true) {
   return { segments, thickness, height, items, centred };
 }
 
-/** Write a path of segments ({type, start, end, mid?}, [x, y, z]), or of one ready-made segment `raw`. */
-async function _writePath(adapter, pathId, name, segments, closed = false, raw = null) {
-  await adapter.writeJson(`paths/${pathId}.json`, {
+/** Whether every segment ([x, y, z] ends) runs straight up or down, as sweep.js _computeFrames judges it. */
+function _isVertical(segments) {
+  return segments.every(({ start: a, end: b }) => {
+    const plan = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return plan < 1e-6 * Math.hypot(plan, b[2] - a[2]);
+  });
+}
+
+/**
+ * Write a path of segments ({type, start, end, mid?}, [x, y, z]), or of one ready-made segment `raw`. `place` moves it
+ * (#360), in plan only when it is a `boundary` (a loop wall is closed but is not one).
+ */
+async function _writePath(adapter, pathId, name, segments, { closed = false, raw = null, place = (folder, doc) => doc, boundary = false } = {}) {
+  await adapter.writeJson(`paths/${pathId}.json`, place('paths', {
     $schema:     'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/path.schema.json',
     id:          pathId,
     type:        'Path',
@@ -1650,7 +1692,7 @@ async function _writePath(adapter, pathId, name, segments, closed = false, raw =
     closed,
     segments:    raw ? [raw] : segments.map(s => ({ type: s.type, start: _pt(s.start), ...(s.mid ? { mid: _pt(s.mid) } : {}), end: _pt(s.end) })),
     tags:        ['imported'],
-  });
+  }, { boundary }));
 }
 
 /** The profiles an import writes, shared between elements of the same build-up; ids never overwrite the bundle's. */

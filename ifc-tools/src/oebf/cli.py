@@ -81,9 +81,21 @@ def _merge_summary(merge) -> str:
             f"dropped from {d['dropped_from']}" for d in merge["duplicates"]]
     out.append(f"{len(merge['renamed'])} id(s) renamed (already taken with different content):")
     out += [f"  {r['kind']}/{r['from']} → {r['to']} (from {r['file']})" for r in merge["renamed"]]
-    for g in merge["georeference_differs"]:
-        out.append(f"  Warning: {g['file']} has a different georeference; the first file's is kept")
+    out += [_georeference_line(g) for g in merge["georeference_differs"]]
     return "\n".join(out)
+
+
+def _georeference_line(g) -> str:
+    """One line for a merged file whose georeference differs from the bundle's (#360)."""
+    head = f"{g['file']} has a different georeference"
+    if g["moved"]:
+        m = g["move"]
+        scale = "" if m["scale"] == 1 else f", scale {m['scale']} (positions scaled, sizes kept)"
+        return (f"  {head}; it was moved into the bundle's: shift x {m['dx_m']} m, y {m['dy_m']} m, z {m['dz_m']} m, "
+                f"turn {m['turn_deg']} degrees{scale}")
+    if g["reason"]:
+        return f"  Warning: {head} and was not moved: {g['reason']}"
+    return f"  {head} that places it the same, so it was not moved; the bundle's is kept"
 
 
 @cli.command()

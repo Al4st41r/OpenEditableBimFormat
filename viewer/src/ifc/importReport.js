@@ -72,6 +72,7 @@ export class ImportReport {
     this._materialColours = [];   // see setMaterialColours
     this._groups = new Set();     // STEP ids of the IFC groups (#325): not products, so counted apart
     this._duplicates = [];        // products and groups whose GlobalId the bundle already held (#327)
+    this.georeferenceDiffers = [];   // the file's georeference where it differs from the bundle's (#360, bundleMove.js)
   }
 
   _set(e, outcome, ifcClass = ifcCase(e.type)) {
@@ -214,6 +215,7 @@ export class ImportReport {
       // GlobalIds the bundle already held (#327): the first import kept, sorted as the products
       duplicates: [...this._duplicates].sort(order),
       material_colours: this._materialColours,
+      georeference_differs: this.georeferenceDiffers,
     };
   }
 }

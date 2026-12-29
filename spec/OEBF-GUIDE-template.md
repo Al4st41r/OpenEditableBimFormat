@@ -1153,6 +1153,10 @@ and `ePSet_ProjectedCRS` property sets (IFC2X3), and from the first `IfcSite` wi
 `RefLatitude` or `RefLongitude`; when the file gives no `MapUnit`, the map values are
 converted from its length unit to metres. The export writes them back as IFC4 entities
 (see *Georeferencing* below).
+When a file is imported into a bundle that has a `map_conversion`, and its own differs,
+its coordinates are moved into the bundle's frame and the bundle's `georeference` is kept.
+A file with another CRS, or whose scale is more than 1% away from the bundle's, is not moved, and the
+import says so. Positions follow the scale; sizes such as thickness and width do not.
 IFC from other tools has no such record, so the import rebuilds what the IFC holds:
 a wall's centreline comes from its "Axis" representation when it has one (a polyline gives
 one segment per leg, a trimmed circle gives an arc), else from its swept solid (a footprint
@@ -1375,7 +1379,8 @@ and the `IfcSite` reference point:
   positive) and its elevation in metres.
 - Every part is optional; `projected_crs` needs `name` and `map_conversion`
   needs `eastings`, `northings` and `orthogonal_height`. Do not move geometry
-  to apply it: a view showing two bundles together uses it to line them up.
+  to apply it: a view showing two bundles together uses it to line them up. Only the
+  import of a further IFC file moves coordinates, into the frame of this bundle.
 - IFC export writes `IfcProjectedCRS` and `IfcMapConversion` only as a pair, and
   never invents a CRS name: without a `projected_crs` name, or with a zero-length
   x axis, neither is written and a warning is given. The `site` reference point is

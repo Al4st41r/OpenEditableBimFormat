@@ -58,10 +58,11 @@ With several files, the first is imported into `--output` and each further file 
 - A product, space, opening or group whose GlobalId is already in the bundle keeps its first copy; the later one is dropped and listed as a duplicate (GlobalId, id, IFC class, kept from, dropped from), with references to it pointing to the kept id. Paths and profiles used only by dropped products are dropped too. An assembly or group keeps its first doc and takes the children of the dropped copy (the Simple-Scene roof holds the architecture's two slabs and the structure's beams and beam shoes).
 - Storeys match by GlobalId, else by name and elevation (within 1 mm); sites, buildings and facilities by GlobalId, else by IFC class and name.
 - Any other id already in the bundle with different content (a profile, a path, a storey at another height) gets a fresh id (`<id>-2`, `-3`, ...; a profile's SVG and `svg_file` follow), and every reference to it in the merged file is rewritten. The same id with identical content is shared.
-- `model.json` lists and hierarchy are unioned (first file first). The first file's georeference is kept; a file with a different one is reported. `materials/library.json` and `ifc/mapping.json` are merged by key (first file wins).
+- `model.json` lists and hierarchy are unioned (first file first). The first file's georeference is kept. `materials/library.json` and `ifc/mapping.json` are merged by key (first file wins).
+- A later file with a different `IfcMapConversion` is moved into the first file's frame before it is merged (#360): shift, height, turn and scale. Positions are scaled; sizes (thickness, width, height) are not. A file is not moved when its CRS differs, a map conversion is missing or unusable, or its scale is more than 1% away from the first file's; a warning says why. Rules: `docs/plans/2026-12-29-ifc-merge-map-conversion.md`.
 - Each entity keeps `provenance.file`, naming the file it came from.
 
-The text output is each file's report table, then the duplicates kept first and the renamed ids. With `--json`, several files or `--into` print `{"output", "imports": [one import report per file], "merge": {"duplicates", "renamed", "georeference_differs"}}`; one file with `--output` prints the single report as before.
+The text output is each file's report table, then the duplicates kept first and the renamed ids. With `--json`, several files or `--into` print `{"output", "imports": [one import report per file], "merge": {"duplicates", "renamed", "georeference_differs"}}`, where each `georeference_differs` entry has `file`, `georeference`, `moved`, `reason` and `move` (`dx_m`, `dy_m`, `dz_m`, `turn_deg`, `scale`); one file with `--output` prints the single report as before.
 
 ### Export OEBF → IFC
 

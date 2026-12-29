@@ -1254,26 +1254,31 @@ def _profile_files(pid: str, lp: dict, height=None):
 def _region_profile_files(pid, regions, materials, note):
     """A profile made of regions (the section of a beam or column), and an SVG of it. `materials` holds, for each
     region, (material id, material name, the name of its profile set entry or None)."""
-    xs = [x for r in regions for x, _ in r]
-    ys = [y for r in regions for _, y in r]
+    width, height, svg = _region_svg(regions)
     one = len(regions) == 1
     doc = {
         "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/profile.schema.json", "id": pid, "type": "Profile",
         "description": "Rebuilt from the IFC section" + (f" ({note})" if note else ""),
-        "svg_file": f"profiles/{pid}.svg", "width": round(max(max(xs) - min(xs), 1e-6), 6),
-        "height": round(max(ys) - min(ys), 6),
+        "svg_file": f"profiles/{pid}.svg", "width": width, "height": height,
         "origin": {"x": 0.0, "y": 0.0}, "alignment": "center",
         "assembly": [{
             "layer": i, "name": (label or mname) if one else f"{label or mname} {i}", "material_id": mid,
             "function": rebuild.layer_function(f"{label or ''} {mname}"), "type": "region", "vertices": [{"x": x, "y": y} for x, y in r],
         } for i, (r, (mid, mname, label)) in enumerate(zip(regions, materials), 1)],
     }
+    return doc, svg
+
+
+def _region_svg(regions):
+    """(width, height, SVG) of a section of regions, each a list of (x, y) in profile space."""
+    xs = [x for r in regions for x, _ in r]
+    ys = [y for r in regions for _, y in r]
     x0, y1 = min(xs), max(ys)
     w, h = max(xs) - x0, y1 - min(ys)
     polys = "\n  ".join('<polygon points="' + " ".join(f"{round(x - x0, 6)},{round(y1 - y, 6)}" for x, y in r)
                         + '" fill="#8a8a8a" stroke="#333" stroke-width="0.003"/>' for r in regions)
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {round(w, 6)} {round(h, 6)}">\n  {polys}\n</svg>\n'
-    return doc, svg
+    return round(max(w, 1e-6), 6), round(h, 6), svg
 
 
 def _label(entity) -> str:

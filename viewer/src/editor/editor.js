@@ -368,7 +368,8 @@ _ifcInput.addEventListener('change', async () => {
       model.slabs    = [...new Set([...(model.slabs    ?? []), ...slabIds])];
       if (openingIds.length) model.openings = [...new Set([...(model.openings ?? []), ...openingIds])];   // #181
       if (objectIds.length) model.objects = [...new Set([...(model.objects ?? []), ...objectIds])];   // doors, windows and other objects (#189)
-      if (georeference) model.georeference = georeference;   // map conversion, projected CRS and site reference
+      // map conversion, projected CRS and site reference: the bundle's own is kept (#360)
+      if (georeference && !model.georeference) model.georeference = georeference;
       if (groupIds.length) model.groups = [...new Set([...(model.groups ?? []), ...groupIds])];   // IFC assemblies as groups (#324)
       if (spaceIds?.length) model.spaces = [...new Set([...(model.spaces ?? []), ...spaceIds])];   // IfcSpace as Space (#302)
       if (storeys.length) {   // the file's storeys (#299), merged with the bundle's in level order as _applyFrame does

@@ -16,7 +16,11 @@ the same id and file name. The rules:
   id `<id>-2`, `-3`, ... (a profile's SVG and `svg_file` follow), and every reference in `src` is rewritten (exact
   string values, at any depth). The same id with identical content is shared.
 - model.json: lists are unioned (dest first), the hierarchy is merged by node id; dest's georeference is kept, and a
-  different one in `src` is reported under `georeference_differs`. materials/library.json and ifc/mapping.json are
+  different one in `src` is reported under `georeference_differs`. A `dest` with no georeference and no elements,
+  slabs, objects, openings or spaces takes that of `src`.
+- Before all of the above, a `src` whose map conversion differs is moved into dest's frame (a copy of it is; `src`
+  itself is not changed), so storeys and everything else are matched where they really are (#360, `bundle_move`).
+- materials/library.json and ifc/mapping.json are
   merged by key (dest wins); dest's manifest is kept, its description naming the source files.
 - A node, the project or a material already in `dest` keeps its classifications and takes the new ones (#354).
 
@@ -25,14 +29,18 @@ Each entity keeps its own `provenance.file`, so the merged bundle still says whi
 
 import json
 import shutil
+import tempfile
 from pathlib import Path
 
 from . import ifc_classifications as classif
+from .bundle_move import move_bundle, relation
 from .ifc_mapping import read_document
 
 # Folders that hold single files merged by key, not entities
 _NOT_ENTITIES = {"schema", "ifc", "materials"}
 ELEVATION_TOLERANCE_M = 0.001
+# A bundle with none of these has nothing placed yet, so it can take a file's georeference
+_PLACED = {"elements", "slabs", "objects", "openings", "spaces"}
 
 
 def _read(path: Path):
@@ -149,6 +157,23 @@ def merge_bundle(src: Path, dest: Path) -> dict:
     """Merge the bundle `src` into the bundle `dest` (both directories). Returns
     {source, duplicates: [...], renamed: [...], georeference_differs: [...]}."""
     src, dest = Path(src), Path(dest)
+    sgeo, dmodel = _read(src / "model.json").get("georeference"), _read(dest / "model.json")
+    dgeo = dmodel.get("georeference")
+    if sgeo is None or sgeo == dgeo or (dgeo is None and not any(f in _PLACED for f, _ in _entities(dest))):
+        return _merge(src, dest, None)
+    found = relation(dgeo, sgeo)
+    differs = {"georeference": sgeo, "moved": found.moved, "reason": found.reason, "move": found.move}
+    if not found.moved:
+        return _merge(src, dest, differs)
+    with tempfile.TemporaryDirectory(prefix="oebf-move-") as tmp:
+        moved = shutil.copytree(src, Path(tmp) / src.name)
+        for warning in move_bundle(moved, found.exact):
+            print(f"  Warning: {warning}")
+        return _merge(moved, dest, differs)
+
+
+def _merge(src: Path, dest: Path, differs: dict | None) -> dict:
+    """merge_bundle for a `src` already in dest's frame; `differs` is the report of its other georeference."""
     smodel, dmodel = _read(src / "model.json"), _read(dest / "model.json")
     sfiles, dfiles = _entities(src), _entities(dest)
     snodes, dnodes = _nodes(smodel.get("hierarchy")), _nodes(dmodel.get("hierarchy"))
@@ -164,7 +189,7 @@ def merge_bundle(src: Path, dest: Path) -> dict:
     node_mapped = set()  # src ids of hierarchy nodes matched to a dest node
     dropped = set()     # src (folder, id) not copied
     group_merges = []   # (dest key, src children) for a dropped group whose children are unioned
-    duplicates, renamed, georef_differs = [], [], []
+    duplicates, renamed = [], []
 
     # 1. hierarchy nodes
     if isinstance(droot, dict) and isinstance(sroot, dict) and sroot.get("id") != droot.get("id"):
@@ -274,7 +299,9 @@ def merge_bundle(src: Path, dest: Path) -> dict:
             _write(path, doc)
 
     # 7. model.json
-    _merge_model(dmodel, smodel, mapping, {k[1] for k in dropped}, source, georef_differs)
+    if differs is None and "georeference" not in dmodel and "georeference" in smodel:
+        dmodel["georeference"] = smodel["georeference"]
+    _merge_model(dmodel, smodel, mapping, {k[1] for k in dropped})
     _write(dest / "model.json", dmodel)
 
     # 8. single files merged by key
@@ -282,10 +309,11 @@ def merge_bundle(src: Path, dest: Path) -> dict:
     _merge_mapping(src, dest)
     _update_manifest(dest, source)
 
-    return {"source": source, "duplicates": duplicates, "renamed": renamed, "georeference_differs": georef_differs}
+    return {"source": source, "duplicates": duplicates, "renamed": renamed,
+            "georeference_differs": [{"file": source, **differs}] if differs else []}
 
 
-def _merge_model(dmodel: dict, smodel: dict, mapping: dict, dropped: set, source: str, georef_differs: list) -> None:
+def _merge_model(dmodel: dict, smodel: dict, mapping: dict, dropped: set) -> None:
     for key, values in smodel.items():
         if key == "hierarchy" or not isinstance(values, list) or not all(isinstance(v, str) for v in values):
             continue
@@ -307,10 +335,6 @@ def _merge_model(dmodel: dict, smodel: dict, mapping: dict, dropped: set, source
             present = _strings([c for n in [droot, *index.values()] for c in n.get("children", []) or ()
                                 if isinstance(c, str)], set())
             _merge_node(droot, sroot, mapping, index, present)
-
-    sgeo, dgeo = smodel.get("georeference"), dmodel.get("georeference")
-    if sgeo is not None and sgeo != dgeo:
-        georef_differs.append({"file": source, "georeference": sgeo})
 
     for part in ("site", "building"):
         extra = (smodel.get(part) or {}).get("classifications") or []

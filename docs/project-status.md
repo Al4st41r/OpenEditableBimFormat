@@ -2,7 +2,19 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4790 JS (Vitest, 304 test files) + 1595 Python (1571 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 130 Playwright e2e (run in CI)
+**Tests:** 4829 JS (Vitest, 305 test files) + 1637 Python (1613 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+
+**IFC merge: a later file moved into the first file's frame (2026-12-29, #360).** Follow-up to #327 and #352. Rules: `docs/plans/2026-12-29-ifc-merge-map-conversion.md`. When a file is imported into a bundle with a different map conversion, both importers move its coordinates by the relative shift, height, turn and scale. The bundle's georeference is kept.
+
+| Part | Rule |
+|---|---|
+| Scale | Positions follow it, sizes do not |
+| Columns | The section is turned in the profile, as it lies in world axes on a vertical path |
+| Storeys | Matched by name and elevation after the move |
+| Not moved, with a warning | CRS differs, a map conversion is missing or unusable, or the scale is more than 1% from the bundle's |
+| Report | `georeference_differs` gives the move or the reason |
+
+The browser importer no longer overwrites the bundle's georeference with a later file's. A bundle that has content but no georeference is not given the file's one. Checked on the buildingSMART Building-Architecture and Infra-Road files (32 m and 60 degrees apart): every imported point lands within 0.001 mm of its own map position in both importers. Shared fixture: `fixtures/geo/merge-move.json`. e2e: `ifc-merge-move.spec.js`. Follow-ups: #388 (storey level and opening position on kept products), #389 (radial grid axes are not drawn).
 
 **IFC export: no made-up storey in a bundle of sites or facilities (2026-12-29, #359).** Follow-up to #326. A bundle with named sites, buildings or facilities but no storeys was exported with an empty "Ground Floor", which a re-import kept. Both exporters now write that fallback only when the bundle has neither named nodes nor storeys. A product, assembly or space with no container of its own goes in the first building, else the first facility. Follow-up: #387 (a bundle with named sites only still gets a made-up building).
 
