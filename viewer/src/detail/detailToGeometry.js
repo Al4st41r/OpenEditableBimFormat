@@ -25,7 +25,8 @@
  * planar top and upright planar sides; where no plane applies it stands at the wall's profile height_limit_m, as the wall
  * does, else at extrusion_m (wallStanding in regionWalls.js, #278; ctx.profiles gives the walls' profiles). The part of a piece where its top
  * is at or below the region's base is left out, with a warning. In a section detail any vertex above the top is
- * brought down onto it, as the sweep does for a wall (clampMeshToTop). With no top, or a frame that is not upright,
+ * brought down onto it, as the sweep does for a wall (clampMeshToTop); there only an element's own `top` cuts, never
+ * its profile's height_limit_m (loadDetails.js, #370). With no top, or a frame that is not upright,
  * the regions are extruded as before.
  */
 

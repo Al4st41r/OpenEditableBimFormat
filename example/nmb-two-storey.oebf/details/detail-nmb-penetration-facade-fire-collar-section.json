@@ -2,7 +2,7 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-facade-fire-collar-section",
   "type": "Detail",
-  "description": "Service penetration through NMB-EW-01 with a proprietary fire collar, section. NMB Details v1.0 (2023), pp. 108-109. Opening framed using sheathing board, full fill mineral wool to the light steel frame around the penetration (325), proprietary intumescent fire collars (315) fixed through the tabs, AVCL sealed to the penetration; maximum opening 250 mm. Datum y = 0 is the pipe centre line. A free area, air brick or termination duct is provided externally.",
+  "description": "Service penetration through NMB-EW-01 with a proprietary fire collar, section. NMB Details v1.0 (2023), pp. 108-109. Ablative coated batt (345) fills the opening, which is framed with sheathing board; proprietary intumescent fire collars (315) on both faces, fixed through the tabs; mineral wool (325) in the light steel frame around the opening; AVCL sealed to the penetration; maximum opening 250 mm. Datum y = 0 is the pipe centre line. A free area, air brick or termination duct is provided externally.",
   "condition": {
     "rule": "butt",
     "member_count": 2,
@@ -16,7 +16,21 @@
       "role": "through-wall",
       "kind": "wall",
       "profile_id": "profile-nmb-ew-01-gf",
-      "drawn_for": { "width_m": 0.582, "layers": [0.02, 0.065, 0.3, 0.001, 0.012, 0.15, 0.001, 0.015, 0.015, 0.003] },
+      "drawn_for": {
+        "width_m": 0.582,
+        "layers": [
+          0.02,
+          0.065,
+          0.3,
+          0.001,
+          0.012,
+          0.15,
+          0.001,
+          0.015,
+          0.015,
+          0.003
+        ]
+      },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,
@@ -27,7 +41,18 @@
       "role": "penetration",
       "kind": "other",
       "profile_id": "profile-nmb-iw-05-a",
-      "drawn_for": { "width_m": 0.34, "layers": [0.015, 0.015, 0.05, 0.18, 0.05, 0.015, 0.015] },
+      "drawn_for": {
+        "width_m": 0.34,
+        "layers": [
+          0.015,
+          0.015,
+          0.05,
+          0.18,
+          0.05,
+          0.015,
+          0.015
+        ]
+      },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,
@@ -53,36 +78,58 @@
             "y": -0.125
           },
           {
-            "x": 0.291,
+            "x": 0.45,
             "y": -0.125
           },
           {
-            "x": 0.291,
+            "x": 0.45,
             "y": 0.125
           },
           {
             "x": -0.291,
             "y": 0.125
           }
+        ],
+        "priority": 1
+      },
+      {
+        "material_id": "mat-nmb-firestop-collar",
+        "vertices": [
+          {
+            "x": 0.291,
+            "y": 0.125
+          },
+          {
+            "x": 0.341,
+            "y": 0.125
+          },
+          {
+            "x": 0.341,
+            "y": 0.14
+          },
+          {
+            "x": 0.291,
+            "y": 0.14
+          }
         ]
       },
       {
         "material_id": "mat-nmb-firestop-collar",
         "vertices": [
           {
-            "x": 0.258,
-            "y": -0.15
+            "x": 0.291,
+            "y": -0.14
           },
           {
-            "x": 0.291,
-            "y": -0.15
+            "x": 0.341,
+            "y": -0.14
           },
           {
-            "x": 0.291,
+            "x": 0.341,
             "y": -0.125
           },
           {
-            "x": 0.258,
+            "x": 0.291,
             "y": -0.125
           }
         ]
@@ -91,62 +138,41 @@
         "material_id": "mat-nmb-firestop-collar",
         "vertices": [
           {
-            "x": 0.258,
+            "x": 0.044,
             "y": 0.125
           },
           {
-            "x": 0.291,
+            "x": 0.094,
             "y": 0.125
           },
           {
-            "x": 0.291,
-            "y": 0.15
+            "x": 0.094,
+            "y": 0.14
           },
           {
-            "x": 0.258,
-            "y": 0.15
+            "x": 0.044,
+            "y": 0.14
           }
         ]
       },
       {
-        "material_id": "mat-nmb-full-fill-insulation",
+        "material_id": "mat-nmb-firestop-collar",
         "vertices": [
           {
-            "x": 0.107,
-            "y": -0.275
+            "x": 0.044,
+            "y": -0.14
           },
           {
-            "x": 0.257,
-            "y": -0.275
+            "x": 0.094,
+            "y": -0.14
           },
           {
-            "x": 0.257,
+            "x": 0.094,
             "y": -0.125
           },
           {
-            "x": 0.107,
+            "x": 0.044,
             "y": -0.125
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-full-fill-insulation",
-        "vertices": [
-          {
-            "x": 0.107,
-            "y": 0.125
-          },
-          {
-            "x": 0.257,
-            "y": 0.125
-          },
-          {
-            "x": 0.257,
-            "y": 0.275
-          },
-          {
-            "x": 0.107,
-            "y": 0.275
           }
         ]
       },
@@ -154,41 +180,127 @@
         "material_id": "mat-nmb-ablative-batt",
         "vertices": [
           {
+            "x": 0.095,
+            "y": 0.125
+          },
+          {
+            "x": 0.291,
+            "y": 0.125
+          },
+          {
+            "x": 0.291,
+            "y": 0.269
+          },
+          {
+            "x": 0.095,
+            "y": 0.269
+          }
+        ],
+        "priority": 1
+      },
+      {
+        "material_id": "mat-nmb-ablative-batt",
+        "vertices": [
+          {
+            "x": 0.095,
+            "y": -0.269
+          },
+          {
+            "x": 0.291,
+            "y": -0.269
+          },
+          {
+            "x": 0.291,
+            "y": -0.125
+          },
+          {
+            "x": 0.095,
+            "y": -0.125
+          }
+        ],
+        "priority": 1
+      },
+      {
+        "material_id": "mat-nmb-sheathing-board",
+        "vertices": [
+          {
             "x": 0.107,
-            "y": 0.15
+            "y": 0.269
           },
           {
             "x": 0.257,
-            "y": 0.15
+            "y": 0.269
           },
           {
             "x": 0.257,
-            "y": 0.25
+            "y": 0.279
           },
           {
             "x": 0.107,
-            "y": 0.25
+            "y": 0.279
           }
         ]
       },
       {
-        "material_id": "mat-nmb-gap-sealer",
+        "material_id": "mat-nmb-sheathing-board",
         "vertices": [
           {
-            "x": 0.258,
-            "y": -0.158
+            "x": 0.107,
+            "y": -0.279
           },
           {
-            "x": 0.291,
-            "y": -0.158
+            "x": 0.257,
+            "y": -0.279
           },
           {
-            "x": 0.291,
-            "y": -0.15
+            "x": 0.257,
+            "y": -0.269
           },
           {
-            "x": 0.258,
-            "y": -0.15
+            "x": 0.107,
+            "y": -0.269
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-full-fill-insulation",
+        "vertices": [
+          {
+            "x": 0.107,
+            "y": 0.279
+          },
+          {
+            "x": 0.257,
+            "y": 0.279
+          },
+          {
+            "x": 0.257,
+            "y": 0.35
+          },
+          {
+            "x": 0.107,
+            "y": 0.35
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-full-fill-insulation",
+        "vertices": [
+          {
+            "x": 0.107,
+            "y": -0.35
+          },
+          {
+            "x": 0.257,
+            "y": -0.35
+          },
+          {
+            "x": 0.257,
+            "y": -0.279
+          },
+          {
+            "x": 0.107,
+            "y": -0.279
           }
         ]
       }

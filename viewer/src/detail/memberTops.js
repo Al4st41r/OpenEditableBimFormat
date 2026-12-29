@@ -36,11 +36,13 @@
  * it overlaps a member (#275). Where no split can be made (a single wall, #275; one of the walls has no horizontal
  * run, #278) and in a section (#278), `list` is empty and `paths` gives each wall's path in planAxes' coordinates
  * (regionWalls.js): each region takes the top of the wall nearest its centroid, as in the model; `sole` names the wall
- * when there is only one. A wall with no top of its own takes its profile's height_limit_m as a level top, as the
- * model does (withProfileTop in loadDetails.js). `standing` is how high a plan region stands where no plane of the
+ * when there is only one. In a plan, a wall with no top of its own takes its profile's height_limit_m as a level top,
+ * as the model does (withProfileTop in loadDetails.js); in a section it has no entry in `walls`, so the regions
+ * nearest it are drawn whole (#370: a roof or floor may sit on the wall). `standing` is how high a plan region stands where no plane of the
  * wall's top applies: its profile's height_limit_m, else extrusion_m (wallStanding, #278). Null when the frame cannot
- * be placed or is not upright. A junction whose walls have no top of their own but a profile height still gives
- * `mitres` (the walls standing at those heights), with no member tops (#275).
+ * be placed or is not upright. A plan junction whose walls have no top of their own but a profile height still gives
+ * `mitres` (the walls standing at those heights), with no member tops (#275); a section junction with no own top
+ * gives none (#370).
  */
 
 import { topPlanes, topZ } from '../geometry/wallTop.js';
@@ -100,9 +102,10 @@ export function memberTops(detail, junction, ctx = {}) {
     const h = get(ctx.profiles, get(ctx.elements, id)?.profile_id)?.height_limit_m;
     return typeof h === 'number' && h > 0 ? h : null;
   };
-  // nothing to do unless an element of the junction has a top, or (the regions, #275, #278) its profile gives it one
+  // nothing to do unless an element of the junction has a top, or (the regions of a plan only, #275, #370) its profile
+  // gives it one
   const ownTop = elementIds.some((id) => planesOf(id).length);
-  if (!ownTop && !elementIds.some((id) => profileHeight(id) !== null)) return out;
+  if (!ownTop && !(plane === 'plan' && elementIds.some((id) => profileHeight(id) !== null))) return out;
 
   let frame;
   try {
@@ -196,8 +199,9 @@ export function memberTops(detail, junction, ctx = {}) {
         // where its top sets no height, a plan region stands at the wall's profile height, else at extrusion_m (#278)
         const standing = h ?? (extrusion > 0 ? extrusion : null);
         const own = topOf(id);
-        // a wall with no top stands at its profile's height, as the model gives it (withProfileTop in loadDetails.js)
-        const top = own ?? (h !== null ? topOf(id, topPlanes({ height_at_start_m: h, height_at_end_m: h }, pathOf(id))) : null);
+        // in a plan, a wall with no top stands at its profile's height, as the model gives it (withProfileTop in
+        // loadDetails.js); a section is cut by own tops only (#370)
+        const top = own ?? (plane === 'plan' && h !== null ? topOf(id, topPlanes({ height_at_start_m: h, height_at_end_m: h }, pathOf(id))) : null);
         if (top) byWall[id] = { ...top, ...(standing !== null ? { standing } : {}) };
       }
       out.mitres = sectors

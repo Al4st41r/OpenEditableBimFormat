@@ -11,7 +11,8 @@
  *   nearest   otherwise (a section detail; a plan at a single wall; a plan at two or more walls where no split can be
  *             made, eg one element has no horizontal run): the region, or each unit of a repeating region, takes the
  *             top of the wall whose path runs nearest its centroid at the junction (w = 0) in plan (nearestWall). A
- *             section region is cut down to that top, never raised (#278).
+ *             section region is cut down to that top, never raised (#278), and only an
+ *             element's own `top` cuts it, not its profile's height_limit_m (#370).
  *   standing  where a wall's top sets no height (outside every bounded plane, with no unbounded one), a plan region
  *             stands at the wall's profile height_limit_m, as the wall itself does (wallTop.js), else at the detail's
  *             extrusion_m (wallStanding, #278).

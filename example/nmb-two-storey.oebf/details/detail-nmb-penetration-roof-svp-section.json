@@ -2,7 +2,7 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-roof-svp-section",
   "type": "Detail",
-  "description": "Soil vent pipe through the roof, section. NMB Details v1.0 (2023), pp. 110-111. Service sealed and taped to the structural deck during construction; waterproofing lapped at least 150 mm above the roof finish with an apron flashing bonded to the pipe; full fill mineral wool and intumescent collar at the soffit; maximum internal diameter 160 mm.",
+  "description": "Soil vent pipe through the roof, section. NMB Details v1.0 (2023), pp. 110-111. Service sealed and taped to the structural deck during construction; waterproofing lapped at least 150 mm above the roof finish with an apron flashing bonded to the pipe; full fill mineral wool and intumescent collar at the soffit; maximum internal diameter 160 mm. The shaft lining (two boards each side) stops under the ceiling lining with a gap sealer at its head.",
   "condition": {
     "rule": "butt",
     "member_count": 2,
@@ -31,9 +31,10 @@
       "drawn_for": { "width_m": 0.13, "layers": [0.015, 0.015, 0.07, 0.015, 0.015] },
       "placement": {
         "offset_x_m": 0.0,
-        "offset_y_m": 0.0,
-        "rotation_deg": 0
-      }
+        "offset_y_m": -0.252,
+        "rotation_deg": 180
+      },
+      "draw": false
     }
   ],
   "datum": {
@@ -197,11 +198,11 @@
         "vertices": [
           {
             "x": 0.085,
-            "y": -0.208
+            "y": -0.212
           },
           {
             "x": 0.2,
-            "y": -0.208
+            "y": -0.212
           },
           {
             "x": 0.2,
@@ -218,11 +219,11 @@
         "vertices": [
           {
             "x": -0.2,
-            "y": -0.208
+            "y": -0.212
           },
           {
             "x": -0.085,
-            "y": -0.208
+            "y": -0.212
           },
           {
             "x": -0.085,
@@ -239,14 +240,14 @@
         "vertices": [
           {
             "x": 0.085,
-            "y": -0.272
+            "y": -0.292
           },
           {
-            "x": 0.13,
-            "y": -0.272
+            "x": 0.1,
+            "y": -0.292
           },
           {
-            "x": 0.13,
+            "x": 0.1,
             "y": -0.242
           },
           {
@@ -259,19 +260,19 @@
         "material_id": "mat-nmb-firestop-collar",
         "vertices": [
           {
-            "x": -0.13,
-            "y": -0.272
+            "x": -0.1,
+            "y": -0.292
           },
           {
             "x": -0.085,
-            "y": -0.272
+            "y": -0.292
           },
           {
             "x": -0.085,
             "y": -0.242
           },
           {
-            "x": -0.13,
+            "x": -0.1,
             "y": -0.242
           }
         ]
@@ -357,6 +358,132 @@
           {
             "x": -1.2,
             "y": -0.212
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": 0.108,
+            "y": -0.6
+          },
+          {
+            "x": 0.123,
+            "y": -0.6
+          },
+          {
+            "x": 0.123,
+            "y": -0.252
+          },
+          {
+            "x": 0.108,
+            "y": -0.252
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": -0.123,
+            "y": -0.6
+          },
+          {
+            "x": -0.108,
+            "y": -0.6
+          },
+          {
+            "x": -0.108,
+            "y": -0.252
+          },
+          {
+            "x": -0.123,
+            "y": -0.252
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": 0.123,
+            "y": -0.6
+          },
+          {
+            "x": 0.138,
+            "y": -0.6
+          },
+          {
+            "x": 0.138,
+            "y": -0.252
+          },
+          {
+            "x": 0.123,
+            "y": -0.252
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": -0.138,
+            "y": -0.6
+          },
+          {
+            "x": -0.123,
+            "y": -0.6
+          },
+          {
+            "x": -0.123,
+            "y": -0.252
+          },
+          {
+            "x": -0.138,
+            "y": -0.252
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-gap-sealer",
+        "vertices": [
+          {
+            "x": 0.108,
+            "y": -0.252
+          },
+          {
+            "x": 0.138,
+            "y": -0.252
+          },
+          {
+            "x": 0.138,
+            "y": -0.242
+          },
+          {
+            "x": 0.108,
+            "y": -0.242
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-gap-sealer",
+        "vertices": [
+          {
+            "x": -0.138,
+            "y": -0.252
+          },
+          {
+            "x": -0.108,
+            "y": -0.252
+          },
+          {
+            "x": -0.108,
+            "y": -0.242
+          },
+          {
+            "x": -0.138,
+            "y": -0.242
           }
         ]
       }

@@ -171,3 +171,36 @@ describe('no mitre split: the region takes the nearest wall\'s top in both (#278
     expect(model).toEqual([2.4]);
   });
 });
+
+describe('a section detail: a profile height_limit_m does not cut the regions, only an own top does (#370)', () => {
+  test('walls with a profile height of 2.0 m and no tops: a region rising to 3 m is whole in both', async () => {
+    const c = corner({ plane: 'section', region: rect(0.2, 0, 0.4, 3), profileHeight: 2.0 });
+    const { at, prisms } = axo(c);
+    expect(at.mitres).toBeNull();
+    const ys = prisms[0].points.map((p) => p.y);
+    expect(round(Math.max(...ys) - Math.min(...ys))).toBe(3);
+    const zs = (await placed(c)).map((v) => v.z);
+    expect(round(Math.max(...zs) - Math.min(...zs))).toBe(3);
+  });
+
+  test('a region wholly above the profile height is drawn in both', async () => {
+    const c = corner({ plane: 'section', region: rect(0.2, 2.6, 0.4, 3.0), profileHeight: 2.0 });
+    const { model, prisms } = axo(c);
+    expect(prisms).toHaveLength(1);
+    expect(model.warnings.some((w) => /Region 0/.test(w))).toBe(false);
+    const zs = (await placed(c)).map((v) => v.z);
+    expect(round(Math.max(...zs) - Math.min(...zs))).toBe(0.4);
+  });
+
+  // a section's detail +x runs west here, so a region to +x is nearest the north wall, whichever wall has the own top
+  for (const [wall, id, height] of [['the north wall, nearest it', NORTH, 2.4], ['the east wall, not the nearest', EAST, 3]]) {
+    test(`an own top on ${wall}: the region rises ${height} m in both`, async () => {
+      const c = corner({ plane: 'section', region: rect(0.2, 0, 0.4, 3), profileHeight: 2.0, tops: { [id]: level(2.4) } });
+      const { prisms } = axo(c);
+      const ys = prisms[0].points.map((p) => p.y);
+      expect(round(Math.max(...ys) - Math.min(...ys))).toBe(height);
+      const zs = (await placed(c)).map((v) => v.z);
+      expect(round(Math.max(...zs) - Math.min(...zs))).toBe(height);
+    });
+  }
+});

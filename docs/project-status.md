@@ -2,7 +2,19 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 5558 JS (Vitest, 309 test files) + 1660 Python (1636 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+**Tests:** 5571 JS (Vitest, 310 test files) + 1660 Python (1636 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+
+**NMB penetration details as the source drawings; roof regions kept in section details (2026-12-29, #370).** Checked against NMB Details v1.0, pages 57, 109, 111 and 113, measured from the PDF vectors.
+
+| Detail | Change |
+|---|---|
+| `core-floor-plan` | Acoustic strip removed: the page draws only the gap sealer |
+| `penetration-facade-fire-collar-section` | Ablative batt fills the opening on both sides of the pipe, from the sheathing to the lining face. Sheathing board frames the opening, with mineral wool in the steel frame beyond it. Collars are on both faces of the wall (were inside the lining). The gap sealer is removed |
+| `penetration-roof-rwp-section`, `-svp-section` | The shaft lining is two 15 mm boards each side, stopping under the ceiling lining with a gap sealer at its head. The wall member is now a reference and no longer runs up through the roof. The wool meets the ceiling lining. Collars are 15 mm x 50 mm |
+
+The soil vent pipe stays at 170 mm, for the 160 mm maximum internal diameter that the book states; the book draws it at about 114 mm.
+
+The roof and wool regions missing from the soil vent pipe detail came from the rule for wall tops, not from the drawing. A section detail cut its regions at the profile height of a wall with no `top` of its own, so a roof on top of that wall was left out, in the review view and in the model. Now only an element's own `top` cuts the regions of a section detail. Plan details are unchanged. The roof build-up at `junction-roof-party-wall-3` is also drawn again. See `memberTops.js` and `loadDetails.js` in `viewer/src/detail/`. Tests: `nmbDrafting337.test.js`, `roofRegions370.test.js`, `regionTops278.test.js`. The demo archive is re-packed. Follow-ups: #375 (other differences from these pages) and #393 (wall tops in the workspace's detail view).
 
 **NMB party wall penetration as the source drawing (2026-12-29, #369).** `detail-nmb-penetration-party-wall-section` had one continuous firestop wrap, sealers above the pipe only, and no mineral wool. It now follows page 99 of NMB Details v1.0, measured from the PDF vectors. Above and below the pipe there is a 45 mm x 18 mm wrap at each wall face, 20 mm of mineral wool between the wraps (`mat-nmb-full-fill-insulation`), 10 mm of gap sealer outside each wrap at the lining boards, and 10 mm of end-grain sealer over the full width of the CLT. The pipe is now 60 mm in diameter (was 56 mm), with its top 95 mm below the soffit lining (was 79 mm). Tests: `viewer/src/detail/nmbDrafting337.test.js`. The demo archive is re-packed. Follow-up in #375: other items on page 99 that the detail does not draw.
 

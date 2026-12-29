@@ -66,7 +66,8 @@
  * else extrusion_m, as in the model (#278). A part whose wall has no top in mitres falls back to the lowest top above,
  * or keeps extrusion_m in no member. A section region (ctx.mitres from memberTops, with the walls' `lines`) is cut
  * below the top of the wall nearest its centroid at the junction, never raised, and left out when nothing is below it
- * (#278, as the model's placed detail cuts it). A region (or unit) split by a sloping top or a mitre
+ * (#278, as the model's placed detail cuts it). A section's `walls` holds only walls with their own `top`: a region
+ * nearest a wall without one is drawn whole, whatever its profile's height (#370). A region (or unit) split by a sloping top or a mitre
  * gives several prisms, numbered as a member shape's pieces are. The 2D plan reads w1 from these prisms
  * (drawRole in detailSvg.js), so a region cut below the cut height is drawn seen there, as its wall is.
  *

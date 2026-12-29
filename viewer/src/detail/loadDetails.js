@@ -101,7 +101,9 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
 
   /**
    * A wall with no top of its own stands at its profile's height_limit_m (profileSweepHeight): give it that as a level
-   * top, so the regions of a detail placed on it stop there too rather than rising the full extrusion_m (#266).
+   * top, so the regions of a plan detail placed on it stop there too rather than rising the full extrusion_m (#266).
+   * Plan details only: a section draws its regions at their true heights, and a roof or floor may sit on the wall,
+   * so there only an element's own `top` cuts them (#370).
    */
   const withProfileTop = async (element) => {
     if (element?.top || !element?.profile_id) return element;
@@ -154,11 +156,12 @@ export async function loadDetails({ readJson, model, junctions, grids, details: 
       // The other elements and their paths, so the regions can follow the walls' tops (#253). One that cannot be read
       // is left out: the regions near it are then extruded as before.
       const elements = new Map();
+      const plan = (detail.plane ?? 'section') === 'plan';
       const profiles = new Map();   // the walls' profiles: a region stands at its height outside a bounded top (#278)
       for (const id of junction.elements ?? []) {
         try {
           const element = await elementFor(id);
-          elements.set(id, await withProfileTop(element));
+          elements.set(id, plan ? await withProfileTop(element) : element);
           if (!elementPaths.has(id)) elementPaths.set(id, await pointsFor(id));
           if (element?.profile_id) profiles.set(element.profile_id, await profileFor(element.profile_id).catch(() => null));
         } catch { /* not matched to a top */ }
