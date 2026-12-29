@@ -67,9 +67,25 @@ def test_generated_files_are_current():
 def test_skill_frontmatter():
     fields = frontmatter(skill_text())
     assert fields["name"] == "oebf" == SKILL_DIR.name
+    assert fields["license"] == "CC-BY-4.0"
     description = json.loads(fields["description"])
     assert description.strip()
     assert len(description) <= 1024
+
+
+def _spec_attribution():
+    m = re.search(r'Attribution for the specification text: (".*?")', (REPO / "spec" / "LICENSE.md").read_text())
+    assert m is not None
+    return m.group(1)
+
+
+def test_generated_files_state_their_licence():
+    """Every generated skill file and llms.txt carries the CC BY 4.0 SPDX identifier and attribution (#365)."""
+    attribution = _spec_attribution()
+    for path in [SKILL, *ref_files(), LLMS]:
+        head = path.read_text().split("\n## ", 1)[0]
+        assert "SPDX-License-Identifier: CC-BY-4.0" in head, f"{path.relative_to(REPO)} missing SPDX licence line"
+        assert attribution in head, f"{path.relative_to(REPO)} missing attribution line"
 
 
 def test_skill_is_under_500_lines():

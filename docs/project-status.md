@@ -1,8 +1,10 @@
 # OEBF Project Status
 
-**Date:** 2026-12-27
+**Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4651 JS (Vitest, 295 test files) + 1499 Python (1475 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+**Tests:** 4651 JS (Vitest, 295 test files) + 1500 Python (1476 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+
+**Licence line in the generated Agent Skill and `llms.txt` (2026-12-29, #365).** Follow-up to #334. `scripts/build-skill.mjs` now writes `SPDX-License-Identifier: CC-BY-4.0` and the attribution wording from `spec/LICENSE.md` into `skills/oebf/SKILL.md`, every `skills/oebf/references/*.md`, `llms.txt` and `viewer/public/llms.txt`, and sets `license: CC-BY-4.0` in the skill frontmatter. 1 new pytest test in `ifc-tools/tests/test_skill.py`.
 
 **Junction survey: one junction per wall and floor build-up (2026-12-27, #345).** Follow-up to #310. Slabs that share a `boundary_path_id` and stack without a gap (1 mm) count as one build-up, and a wall has one junction with it that lists all the layers, top first. The rules are in `fixtures/junction-survey/README.md`; both twins follow them and give identical results on the fixture and the three examples.
 
