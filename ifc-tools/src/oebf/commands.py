@@ -185,7 +185,7 @@ def _remove_element(b: Path, c: dict) -> str:
     return f"removed element {c['element_id']}"
 
 
-# ── placing on a wall: add_opening and add_object ───────────────────────────
+# ── placing: add_opening, add_object and place_object ───────────────────────────
 
 TOL = 1e-6          # m: as rules.TOL, an opening may end this far past its wall's end
 ARC_STEPS = 64      # chords an arc is split into when a point is projected onto it
@@ -370,12 +370,7 @@ def _add_object(b: Path, c: dict) -> str:
     if len(placed) != 1:
         raise CommandError("give one of opening_id, path_position or point" if not placed else
                            f"give only one of opening_id, path_position or point (got {', '.join(placed)})")
-    if (b / "objects" / f"{c['id']}.json").exists():
-        raise CommandError(f"object {c['id']} already exists")
-    sf = b / "symbols" / f"{c['symbol_id']}.json"
-    if not sf.exists():
-        raise CommandError(f"symbol {c['symbol_id']} does not exist")
-    symbol = _read(sf)
+    symbol = _new_object_symbol(b, c)
     host, path, lo, hi = _wall(b, c["host_element_id"])
     if "opening_id" in c:
         of = b / "openings" / f"{c['opening_id']}.json"
@@ -399,30 +394,110 @@ def _add_object(b: Path, c: dict) -> str:
             raise CommandError(f"{_fmt(centre)} m along {path['id']} is past the end of element {host['id']} "
                                f"({_fmt(lo)} to {_fmt(hi)} m). " + _place_hint(path, lo, hi, "Place it"))
     centre = round(centre, 6) + 0.0
-    model = _read(b / "model.json")
-    parent = c.get("parent_group_id") or host.get("parent_group_id") or (_first_storey(model.get("hierarchy")) or {}).get("id")
+    parent, children, save_parent = _object_parent(b, c, _read(b / "model.json"), host.get("parent_group_id"))
+    _write_object(b, c, symbol, parent, children, save_parent,
+                  {"host_element_id": host["id"], "path_id": path["id"], "path_position": centre,
+                   **({"opening_id": c["opening_id"]} if "opening_id" in c else {})},
+                  {"base_height_m": c["base_height_m"]} if "base_height_m" in c else {})
+    return f"added object {c['id']} to {parent}, {how}, centred at {_fmt(centre)} m along {path['id']}"
+
+
+def _new_object_symbol(b: Path, c: dict) -> dict:
+    """The symbol of an object about to be added: its id must be free and the symbol must exist."""
+    if (b / "objects" / f"{c['id']}.json").exists():
+        raise CommandError(f"object {c['id']} already exists")
+    sf = b / "symbols" / f"{c['symbol_id']}.json"
+    if not sf.exists():
+        raise CommandError(f"symbol {c['symbol_id']} does not exist")
+    return _read(sf)
+
+
+def _object_parent(b: Path, c: dict, model: dict, host_parent=None):
+    """The storey or group a new object goes in, its children list and the function that saves it."""
+    parent = c.get("parent_group_id") or host_parent or (_first_storey(model.get("hierarchy")) or {}).get("id")
     if not parent:
         raise CommandError("the model has no storey; give parent_group_id")
-    children, save_parent = _parent_children(b, model, parent)
+    return (parent, *_parent_children(b, model, parent))
+
+
+def _write_object(b: Path, c: dict, symbol: dict, parent: str, children: list, save_parent, placement: dict, tail: dict):
+    """Write the object file and list it in its parent and in model.json."""
     _write(b / "objects" / f"{c['id']}.json", {
         "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json", "id": c["id"], "type": "Object",
         **({"description": c["description"]} if "description" in c else {}),
         "ifc_type": c.get("ifc_type") or symbol.get("ifc_type") or "IfcBuildingElementProxy",
-        "symbol_id": c["symbol_id"], "host_element_id": host["id"], "path_id": path["id"], "path_position": centre,
-        **({"opening_id": c["opening_id"]} if "opening_id" in c else {}),
+        "symbol_id": c["symbol_id"], **placement,
         "parameter_overrides": c.get("parameter_overrides", {}), "parent_group_id": parent,
-        **({"base_height_m": c["base_height_m"]} if "base_height_m" in c else {}),
+        **tail,
         **({"properties": c["properties"]} if "properties" in c else {}),
     })
     children.append(c["id"])
     save_parent()
     _register(b, "objects", c["id"])
-    return f"added object {c['id']} to {parent}, {how}, centred at {_fmt(centre)} m along {path['id']}"
+
+
+def _storey_level(b: Path, model: dict, group_id: str):
+    """The level of a storey in metres: elevation in the model hierarchy, else z_m (or elevation_m) of a storey group
+    file. None when group_id is not a storey with a level."""
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("id") == group_id:
+                return node
+            for child in node.get("children", []):
+                if (hit := walk(child)) is not None:
+                    return hit
+        return None
+    node = walk(model.get("hierarchy"))
+    if node is not None:
+        levels = [node.get("elevation")] if node.get("type") == "Storey" else []
+    else:
+        gfile = b / "groups" / f"{group_id}.json"
+        group = _read(gfile) if gfile.exists() else {}
+        levels = [group.get("z_m"), group.get("elevation_m")] if group.get("ifc_type") == "IfcBuildingStorey" else []
+    return next((z for z in levels if _is_num(z)), None)
+
+
+def _rotation(deg) -> float:
+    """deg turned into [0, 360) and rounded to 6 decimals (the same result as aiCommands.js)."""
+    r = math.fmod(deg, 360.0)
+    if r < 0:
+        r += 360.0
+    r = round(r, 6) + 0.0
+    return 0.0 if r >= 360.0 else r
+
+
+def _place_object(b: Path, c: dict) -> str:
+    if ("host_element_id" in c) == ("position" in c):
+        raise CommandError("give either host_element_id or position, not both" if "position" in c else
+                           "give host_element_id (on a wall) or position (free-standing)")
+    if "host_element_id" in c:
+        if "rotation_deg" in c:
+            raise CommandError("rotation_deg cannot be used with host_element_id: a hosted object follows its wall")
+        return _add_object(b, c)
+    hosted = [k for k in ("opening_id", "path_position", "point", "base_height_m") if k in c]
+    if hosted:
+        raise CommandError(f"{', '.join(hosted)} cannot be used with position: a free-standing object has no host wall")
+    symbol = _new_object_symbol(b, c)
+    model = _read(b / "model.json")
+    parent, children, save_parent = _object_parent(b, c, model)
+    xyz = list(c["position"])
+    if len(xyz) == 2:
+        level = _storey_level(b, model, parent)
+        if level is None:
+            raise CommandError(f"{parent} is not a storey with a level; give position as [x, y, z]")
+        xyz.append(level)
+    x, y, z = (round(v, 6) + 0.0 for v in xyz)
+    turn = _rotation(c.get("rotation_deg", 0.0))
+    _write_object(b, c, symbol, parent, children, save_parent,
+                  {"position": {"x": x, "y": y, "z": z}, **({"rotation_deg": turn} if turn else {})}, {})
+    turned = f", turned {_fmt(turn)}°" if turn else ""
+    return f"added object {c['id']} to {parent}, free-standing at ({_fmt(x)}, {_fmt(y)}, {_fmt(z)}){turned}"
 
 
 HANDLERS = {"add_path": _add_path, "add_element": _add_element,
             "set_element_profile": _set_element_profile, "remove_element": _remove_element,
-            "add_opening": _add_opening, "add_object": _add_object}
+            "add_opening": _add_opening, "add_object": _add_object,
+            "place_object": _place_object}
 
 
 # ── applying ─────────────────────────────────────────────────────────────────

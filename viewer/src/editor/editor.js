@@ -77,7 +77,8 @@ import { buildOpeningOutline, isSlabOpening } from '../loader/loadOpening.js';
 import { objectPlacement, buildObjectGroup, colourLookup, opacityLookup, isFreeObject } from '../loader/loadObject.js';
 import { symbolParts } from '../loader/symbolParts.js';
 import { cutOpenings, openingFaces } from '../geometry/openingCut.js';
-import { nextObjectId, newObject, normaliseArray, placementProblems, instanceCount, withObjectRegistered, withObjectUnregistered, nextFreeObjectId, newFreeObject, freeObjectFieldSpecs, freeObjectFieldView, applyFreeObjectField } from './objectModel.js';
+import { nextObjectId, newObject, normaliseArray, placementProblems, instanceCount, withObjectRegistered, withObjectUnregistered, nextFreeObjectId, newFreeObject, freeObjectFieldSpecs, freeObjectFieldView, applyFreeObjectField, withFreePlacement, withObjectReparented, hierarchyHasNode } from './objectModel.js';
+import { ObjectMoveTool } from './objectMoveTool.js';
 import {
   openingFieldSpecs, slabOpeningFieldSpecs, nextOpeningId, newOpening, openingProblems, openingsOf, overlappingOpenings,
   withOpeningRegistered, withOpeningUnregistered,
@@ -287,7 +288,7 @@ let pathEditTool = null;
 let _pendingGuideName = null;
 /** The element id currently selected in the elements tree. */
 let _selectedElementId = null;
-let _selectedFreeObjectId = null;   // a free-standing object picked in the scene tree (#316)
+let _selectedFreeObjectId = null;   // a free-standing object picked in the scene tree or the view (#316, #350)
 /** Prevents _onPathNodeSelected from firing during programmatic pathEditTool.deactivate(). */
 let _suppressNodeSelectedCallback = false;
 /** elementId → { pathData, profileId, description } */
@@ -1002,6 +1003,7 @@ async function _loadAndRenderBundleInner(adapter, keepView) {
   _clearOpenings();
   _clearObjects();
   if (!keepView) _selectedSpaceId = null;   // an undo or a remote edit keeps the space selected
+  if (!keepView) _selectedFreeObjectId = null;   // and the free-standing object (#350)
   resetDepthBias();   // ranks by order of appearance in this bundle, the same on every load
   _modelState.elements.length  = 0;
   _modelState.slabs.length     = 0;
@@ -1630,9 +1632,8 @@ document.getElementById('add-material-btn').addEventListener('click', async () =
 /** The last pick in plan view, so a further click at the same place selects the thing below (#339). */
 let _pickState = null;
 
-canvas.addEventListener('click', (e) => {
-  if (activeTool) return; // drawing tool active
-
+/** A ray from the active camera through the pointer. */
+function _pointerRay(e) {
   const rect = canvas.getBoundingClientRect();
   const mouse = new THREE.Vector2(
     ((e.clientX - rect.left) / rect.width)  * 2 - 1,
@@ -1642,6 +1643,36 @@ canvas.addEventListener('click', (e) => {
   camera.updateMatrixWorld();
   const ray = new THREE.Raycaster();
   ray.setFromCamera(mouse, camera);
+  return ray;
+}
+
+/**
+ * The ray hits on everything shown that a click can select, nearest first: elements, free-standing objects (#350;
+ * hosted ones are left out, so a click on a door picks its wall) and spaces.
+ */
+function _pickHits(ray) {
+  const meshes = [];
+  for (const group of [editorScene.modelGroup, _objectGroup]) {
+    group.traverse((c) => { if (c.isMesh && (c.userData.elementId || c.userData.freeObjectId) && isShown(c)) meshes.push(c); });
+  }
+  // a space (#302): its fill sits a little above the floor, so a click in the room picks it, a click on a wall the wall
+  return ray.intersectObjects([...meshes, ..._spacePickables()], false);
+}
+
+/** The free-standing object that is the nearest pickable thing under the pointer, or null (#350). */
+function _freeObjectUnderPointer(e) {
+  const ray = _pointerRay(e);
+  if (ray.intersectObjects(_spaceLabels(), false).length) return null;
+  const top = pickStack(_pickHits(ray), (id) => _elementRegistry.has(id))[0];
+  return top?.kind === 'object' ? top.id : null;
+}
+
+canvas.addEventListener('click', (e) => {
+  if (activeTool) return; // drawing tool active
+
+  const rect = canvas.getBoundingClientRect();
+  const camera = editorScene.getActiveCamera();
+  const ray = _pointerRay(e);
 
   // 1. A space's label is drawn over everything, so a click on it picks that space (#339)
   const label = ray.intersectObjects(_spaceLabels(), false)[0];
@@ -1651,18 +1682,13 @@ canvas.addEventListener('click', (e) => {
     return;
   }
 
-  // 2. Element mesh picking — select element and activate path edit
-  const meshCandidates = [];
-  editorScene.modelGroup.traverse(child => {
-    if (child.isMesh && child.userData?.elementId && isShown(child)) meshCandidates.push(child);
-  });
-  // a space (#302): its fill sits a little above the floor, so a click in the room picks it, a click on a wall the wall
-  const hits = ray.intersectObjects([...meshCandidates, ..._spacePickables()], false);
+  // 2. Element, free-standing object and space picking
+  const hits = _pickHits(ray);
   const stack = pickStack(hits, (id) => _elementRegistry.has(id));
   const top = hits[0]?.object.userData;
 
   // 3. Junction picking: nothing to select, or the nearest thing cannot be selected
-  if (!stack.length || (!top.spaceId && !_elementRegistry.has(top.elementId))) {
+  if (!stack.length || (!top.spaceId && !top.freeObjectId && !_elementRegistry.has(top.elementId))) {
     if (junctionEditor) junctionEditor.trySelectJunction(ray);
     return;
   }
@@ -1675,17 +1701,19 @@ canvas.addEventListener('click', (e) => {
     const next = nextPick(_pickState, stack, {
       x: e.clientX, y: e.clientY,
       view: [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, rect.width, rect.height].map((v) => v.toFixed(4)).join(),
-      selected: _selectedSpaceId ? pickKey('space', _selectedSpaceId) : _selectedElementId ? pickKey('element', _selectedElementId) : null,
+      selected: _selectedSpaceId ? pickKey('space', _selectedSpaceId) : _selectedFreeObjectId ? pickKey('object', _selectedFreeObjectId)
+        : _selectedElementId ? pickKey('element', _selectedElementId) : null,
     });
     index = next.index;
     _pickState = next.state;
   }
   const { kind, id, point } = stack[index];
   if (kind === 'space') _selectSpace(id);
+  else if (kind === 'object') _selectFreeObject(id);
   else _selectElement(id, { clickPoint: point.clone() });   // the Junctions fold lists the nearest first (#129)
   if (plan && stack.length > 1) {
     const reg = _elementRegistry.get(id);
-    const name = kind === 'space' ? spaceLabelText(_spaces.get(id)) : elementLabel(id, reg.kind === 'slab' ? 'Slab' : 'Wall', reg.description);
+    const name = kind === 'space' ? spaceLabelText(_spaces.get(id)) : kind === 'object' ? (_objects.get(id).description || id) : elementLabel(id, reg.kind === 'slab' ? 'Slab' : 'Wall', reg.description);
     statusBar.textContent = `${name} selected (${index + 1} of ${stack.length} here); click again for the ${index + 1 < stack.length ? 'one below' : 'top one'}.`;
   }
 });
@@ -2622,6 +2650,7 @@ async function _undoRedo(kind) {
     editorScene.requestRender();
     if (selected && _elementRegistry.has(selected)) _selectElement(selected);
     else if (_selectedSpaceId && _spaces.has(_selectedSpaceId)) _selectSpace(_selectedSpaceId);
+    else if (_selectedFreeObjectId) _showFreeObjectProps(_selectedFreeObjectId);   // highlight and handle came with the objects (#350)
     else props.empty('Select an element to see properties.');
     statusBar.textContent = done;
   } catch (e) {
@@ -2967,6 +2996,7 @@ async function _reloadKeepingView() {
   editorScene.requestRender();
   if (selected && _elementRegistry.has(selected)) _selectElement(selected);
   else if (_selectedSpaceId && _spaces.has(_selectedSpaceId)) _selectSpace(_selectedSpaceId);
+  else if (_selectedFreeObjectId) _showFreeObjectProps(_selectedFreeObjectId);   // (#350)
   else props.empty('Select an element to see properties.');
 }
 // ── Demo mode and a read-only hook for headless checks ────────────────────────
@@ -3010,6 +3040,9 @@ window.__editor = {
     boundary: d.boundary, shown: !!_spaceOverlay?.children.find((g) => g.userData.spaceId === d.space.id)?.visible,
   })),
   selectedSpaceId: () => _selectedSpaceId,
+  freeObjects: () => [..._objects.values()].filter(isFreeObject),   // for headless checks (#350)
+  selectedFreeObjectId: () => _selectedFreeObjectId,
+  objectHandle: () => objectMoveTool.handleWorldPosition(),
   /** X-ray state (#172): how many object parts and outlines sit inside walls, and how many draw through them. */
   xray: () => {
     const parts = [];
@@ -3608,13 +3641,14 @@ function _redrawOpeningsOf(hostId) {
   for (const { entity } of [..._openings.values()]) if (entity.host_element_id === hostId) _drawOpening(entity);
 }
 
-// Objects (doors, windows) are drawn read-only: there is no tool to place them yet
+// Objects: doors and windows on a wall are edited from the wall's panel; free-standing ones also in the view (#350)
 const _objectGroup = new THREE.Group();
 _objectGroup.name = 'objects';
 editorScene.overlayGroup.add(_objectGroup);
 editorScene.addRenderModeGroup(_objectGroup);   // doors and windows follow Solid / Lines / Edges (#139)
 
 function _clearObjects() {
+  objectMoveTool.detach();   // its group is about to go (#350)
   for (const o of [..._objectGroup.children]) {
     _objectGroup.remove(o);
     o.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); });
@@ -3622,6 +3656,52 @@ function _clearObjects() {
 }
 
 const _objects = new Map();   // object id -> entity, for the wall panel
+
+/** Drag to move or turn the selected free-standing object (#350). */
+const objectMoveTool = new ObjectMoveTool({
+  overlayGroup: editorScene.overlayGroup,
+  canvas,
+  getCamera: () => editorScene.getActiveCamera(),
+  isEnabled: () => !!adapter && !activeTool && !_loading && !_restoring,
+  pickTop: _freeObjectUnderPointer,
+  snapFn: _planSnap,
+  requestRender: () => editorScene.requestRender(),
+  onCommit: (id, placement) => journal.track(_commitObjectPlacement(id, placement)),   // one undo step (#230)
+  onStatus: (text) => { statusBar.textContent = text; },
+});
+
+/** Write where a drag left a free-standing object (#350). Throws when not saved, so the drawing is put back. */
+async function _commitObjectPlacement(id, placement) {
+  try {
+    await writeEntity(adapter, `objects/${id}.json`, withFreePlacement(await readEntity(adapter, `objects/${id}.json`), placement));
+  } catch (e) {
+    statusBar.textContent = `Not saved: ${e.message}`;
+    throw e;
+  }
+  await _reloadObjects();
+  if (_selectedFreeObjectId === id) _showFreeObjectProps(id);
+  statusBar.textContent = `${id} moved`;
+}
+
+function _setFreeObjectHighlight(id, on) {
+  _objectGroup.children.find((g) => g.userData.objectId === id)?.traverse((c) => { if (c.isMesh) c.material.emissive.set(on ? 0x245a8f : 0x000000); });
+  editorScene.requestRender();
+}
+
+/** Highlight the selected free-standing object and give it its handle; clear a selection whose object has gone (#350). */
+function _syncFreeObjectSelection() {
+  const id = _selectedFreeObjectId;
+  if (!id) return;
+  const object = _objects.get(id);
+  if (!isFreeObject(object)) {
+    _selectedFreeObjectId = null;
+    props.empty('Select an element to see properties.');
+    return;
+  }
+  _setFreeObjectHighlight(id, true);
+  const group = _objectGroup.children.find((g) => g.userData.objectId === id);
+  if (group) objectMoveTool.attach(id, object, group, group.userData.placement);
+}
 
 async function _reloadObjects() {
   _clearObjects();
@@ -3643,12 +3723,17 @@ async function _loadObjects(model) {
       const free = isFreeObject(object);
       const pathData = free ? null : await readEntity(adapter, `paths/${object.path_id}.json`);
       const openingDef = !free && object.opening_id ? await readEntity(adapter, `openings/${object.opening_id}.json`) : null;
-      _objectGroup.add(buildObjectGroup(objectPlacement(object, symbolDef, pathData, openingDef), object.id, symbolParts(symbolDef, object.parameter_overrides ?? {}), colourOf, opacityOf));
+      const placement = objectPlacement(object, symbolDef, pathData, openingDef);
+      const group = buildObjectGroup(placement, object.id, symbolParts(symbolDef, object.parameter_overrides ?? {}), colourOf, opacityOf);
+      group.userData.placement = placement;
+      if (free) group.traverse((c) => { if (c.isMesh) c.userData.freeObjectId = object.id; });   // pickable (#350)
+      _objectGroup.add(group);
     } catch (err) {
       console.warn(`[OEBF] object ${id} not drawn:`, err.message);
     }
   }
   editorScene.setRenderMode(editorScene.getRenderMode());   // new objects take the current mode
+  _syncFreeObjectSelection();
   _renderFreeObjectTree();
 }
 
@@ -3966,12 +4051,14 @@ function _addObjectRows(view, hostId, reg) {
 function _removeObject(id, hostId) { return journal.track(_removeObjectNow(id, hostId)); }   // one undo step (#230)
 async function _removeObjectNow(id, hostId) {
   if (!await confirmDialog(`Remove object ${id}?`, { ok: 'Remove', danger: true })) return;
+  const wasSelected = _selectedFreeObjectId === id;
+  await _unlistFromGroupFile(_objects.get(id)?.parent_group_id, id);   // a storey file may list it (#350)
   await adapter.deleteFile(`objects/${id}.json`);
   await _updateModelJson((m) => withObjectUnregistered(m, id));
   await _reloadObjects();
   statusBar.textContent = `Removed ${id}`;
   if (hostId) await _reshowElementProps(hostId);
-  else if (_selectedFreeObjectId === id) { _selectedFreeObjectId = null; props.empty('Removed.'); }
+  else if (wasSelected) props.empty('Removed.');
 }
 
 // ─── Free-standing objects (#316): a symbol with a position and no host wall ──
@@ -4006,24 +4093,37 @@ function _renderFreeObjectTree() {
 /** Clear the free-standing object selection (another thing has been selected). */
 function _deselectFreeObject() {
   if (!_selectedFreeObjectId) return;
+  _setFreeObjectHighlight(_selectedFreeObjectId, false);
+  objectMoveTool.detach();
   _selectedFreeObjectId = null;
   document.querySelectorAll('#free-objects-list .tree-item').forEach((i) => i.classList.remove('active'));
 }
 
 function _selectFreeObject(id) {
-  if (!_objects.has(id)) return;
+  if (!isFreeObject(_objects.get(id))) return;
   _deselectSpace();
+  _deselectFreeObject();
   if (_selectedElementId) {
     _setElementEdgeHighlight(_selectedElementId, false);
     _selectedElementId = null;
     document.querySelectorAll('#elements-list .tree-item').forEach((i) => i.classList.remove('active'));
   }
+  _clickPoint = null;
+  if (pathEditTool) {
+    _suppressNodeSelectedCallback = true;
+    pathEditTool.deactivate();
+    _suppressNodeSelectedCallback = false;
+  }
+  if (activeTool === 'path-edit') _setActiveTool(null, document.getElementById('tool-select'));
   _selectedFreeObjectId = id;
+  _syncFreeObjectSelection();
   document.querySelectorAll('#free-objects-list .tree-item').forEach((i) => i.classList.toggle('active', i.dataset.objectId === id));
   _showFreeObjectProps(id);
+  document.querySelectorAll('#toolbar button[id^="tool-"]').forEach((b) => b.classList.remove('active'));
+  document.getElementById('tool-select')?.classList.add('active');
 }
 
-/** A free-standing object's fields: description, position X, Y, Z and rotation, and Remove. */
+/** A free-standing object's fields: description, position X, Y, Z, rotation and storey, and Remove. */
 function _showFreeObjectProps(id) {
   ++_propsGen;   // an element panel still being built must not replace this one
   const object = _objects.get(id);
@@ -4034,7 +4134,12 @@ function _showFreeObjectProps(id) {
   _propRow(panel, 'Symbol', object.symbol_id, true);
   const n = instanceCount(object.array);
   if (n > 1) _propRow(panel, 'Instances', String(n), true);
-  _fieldRows(panel, freeObjectFieldSpecs(), freeObjectFieldView(object), (key, value) => _commitFreeObjectField(id, key, value), 'object-');
+  const storeys = storeyManager.getAll().map((s) => ({ id: s.id, name: s.name }));
+  _fieldRows(panel, freeObjectFieldSpecs(storeys), freeObjectFieldView(object), (key, value) => _commitFreeObjectField(id, key, value), 'object-');
+  const tip = document.createElement('div');
+  tip.className = 'note';
+  tip.textContent = 'In the view, drag the object to move it or the handle beside it to turn it.';
+  panel.appendChild(tip);
   const del = document.createElement('button');
   del.id = 'remove-object-btn';
   del.textContent = 'Remove object';
@@ -4048,13 +4153,41 @@ function _showFreeObjectProps(id) {
 function _commitFreeObjectField(id, key, value) { return journal.track(_commitFreeObjectFieldNow(id, key, value)); }
 async function _commitFreeObjectFieldNow(id, key, value) {
   try {
-    const entity = applyFreeObjectField(await readEntity(adapter, `objects/${id}.json`), key, value);
-    await writeEntity(adapter, `objects/${id}.json`, entity);
+    if (key === 'parent_group_id') await _reparentObject(id, value);
+    else await writeEntity(adapter, `objects/${id}.json`, applyFreeObjectField(await readEntity(adapter, `objects/${id}.json`), key, value));
     await _reloadObjects();
-    statusBar.textContent = `${id}: ${key.replace(/_/g, ' ')} set`;
+    statusBar.textContent = `${id}: ${key === 'parent_group_id' ? 'storey' : key.replace(/_/g, ' ')} set`;
+    if (_selectedFreeObjectId !== id) return;
+    const focused = document.activeElement?.id;   // tabbing on to the next field survives the rebuild
+    _showFreeObjectProps(id);
+    if (focused) document.getElementById(focused)?.focus();
   } catch (e) {
     statusBar.textContent = `Not saved: ${e.message}`;
   }
+}
+
+/** Take an id out of groups/<groupId>.json, when that file lists it (#350). */
+async function _unlistFromGroupFile(groupId, id) {
+  if (!groupId) return;
+  const group = await readJsonOr(adapter, `groups/${groupId}.json`, null);
+  if (group?.children?.includes(id)) await writeEntity(adapter, `groups/${groupId}.json`, { ...group, children: group.children.filter((c) => c !== id) });
+}
+
+/**
+ * Put a free-standing object on another storey (#350): its parent_group_id, and its id moved from the old parent's
+ * children to the new storey's, in the model hierarchy or else the storey's group file. It does not move.
+ */
+function _reparentObject(id, groupId) {
+  return _editModelJson(async () => {
+    const object = await readEntity(adapter, `objects/${id}.json`);
+    const model = await readEntity(adapter, 'model.json');
+    await writeEntity(adapter, `objects/${id}.json`, { ...object, parent_group_id: groupId });
+    if (object.parent_group_id !== groupId) await _unlistFromGroupFile(object.parent_group_id, id);
+    if (model.hierarchy) await writeEntity(adapter, 'model.json', withObjectReparented(model, id, groupId));
+    if (hierarchyHasNode(model.hierarchy, groupId)) return;
+    const group = await readJsonOr(adapter, `groups/${groupId}.json`, null);
+    if (group) await writeEntity(adapter, `groups/${groupId}.json`, { ...group, children: [...new Set([...(group.children ?? []), id])] });
+  });
 }
 
 /** Place a free-standing object: a symbol at X, Y, Z on the active storey, turned about Z, alone or in a grid. */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nextObjectId, instanceCount, normaliseArray, placementProblems, newObject, withObjectRegistered, withObjectUnregistered } from './objectModel.js';
+import { nextObjectId, instanceCount, normaliseArray, placementProblems, newObject, withObjectRegistered, withObjectUnregistered, freeObjectFieldSpecs, freeObjectFieldView, withFreePlacement, withObjectReparented, hierarchyHasNode } from './objectModel.js';
 
 describe('objectModel', () => {
   it('makes a free id from the symbol and the wall', () => {
@@ -65,12 +65,43 @@ describe('free-standing objects (#316)', () => {
   });
   it('edits position and rotation through the field specs', () => {
     const o = newFreeObject({ id: 'o', symbolId: 's', symbol: {}, parentGroupId: 'g', position: { x: 1, y: 2, z: 3 } });
-    expect(freeObjectFieldSpecs().map((s) => s.key)).toEqual(['description', 'position_x', 'position_y', 'position_z', 'rotation_deg']);
+    expect(freeObjectFieldSpecs().map((s) => s.key)).toEqual(['description', 'position_x', 'position_y', 'position_z', 'rotation_deg', 'parent_group_id']);
     expect(freeObjectFieldView(o)).toMatchObject({ position_x: 1, position_y: 2, position_z: 3, rotation_deg: 0 });
     const moved = applyFreeObjectField(applyFreeObjectField(o, 'position_y', 5.5), 'rotation_deg', -90);
     expect(moved.position).toEqual({ x: 1, y: 5.5, z: 3 });
     expect(moved.rotation_deg).toBe(270);
     expect(applyFreeObjectField(moved, 'rotation_deg', 360)).not.toHaveProperty('rotation_deg');
     expect(o.position.y).toBe(2);   // the original is untouched
+  });
+});
+
+describe('moving a free-standing object (#350)', () => {
+  const object = { id: 'o', position: { x: 0, y: 0, z: 1 }, rotation_deg: 45, parent_group_id: 'storey-gf' };
+
+  it('rounds a new placement and leaves out a turn of 0', () => {
+    expect(withFreePlacement(object, { position: { x: 1.00000001, y: 2, z: 1 }, rotation_deg: 450 })).toMatchObject({ position: { x: 1, y: 2, z: 1 }, rotation_deg: 90 });
+    expect(withFreePlacement(object, { position: object.position, rotation_deg: 360 })).not.toHaveProperty('rotation_deg');
+    expect(withFreePlacement(object, { position: object.position, rotation_deg: -1e-9 })).not.toHaveProperty('rotation_deg');
+  });
+
+  it('offers the storeys, with their names', () => {
+    const spec = freeObjectFieldSpecs([{ id: 'storey-gf', name: 'Ground' }, { id: 'storey-1' }]).find((s) => s.key === 'parent_group_id');
+    expect(spec).toMatchObject({ label: 'Storey', kind: 'enum', options: ['storey-gf', 'storey-1'], labels: { 'storey-gf': 'Ground', 'storey-1': 'storey-1' } });
+    expect(freeObjectFieldView(object).parent_group_id).toBe('storey-gf');
+  });
+
+  const model = { objects: ['o'], hierarchy: { id: 'p', children: [{ id: 'storey-gf', children: ['w', 'o'] }, { id: 'storey-1' }] } };
+
+  it('moves the id to the new storey, making its children list', () => {
+    const next = withObjectReparented(model, 'o', 'storey-1');
+    expect(next.hierarchy.children).toEqual([{ id: 'storey-gf', children: ['w'] }, { id: 'storey-1', children: ['o'] }]);
+    expect(model.hierarchy.children[0].children).toEqual(['w', 'o']);
+  });
+
+  it('only drops the old listing for a storey the hierarchy does not hold', () => {
+    expect(hierarchyHasNode(model.hierarchy, 'storey-1')).toBe(true);
+    expect(hierarchyHasNode(model.hierarchy, 'storey-9')).toBe(false);
+    expect(withObjectReparented(model, 'o', 'storey-9').hierarchy.children[0].children).toEqual(['w']);
+    expect(withObjectReparented({ objects: ['o'] }, 'o', 'storey-9')).toEqual({ objects: ['o'] });
   });
 });

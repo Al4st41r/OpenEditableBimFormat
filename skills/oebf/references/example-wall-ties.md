@@ -75,6 +75,9 @@ its symbol, in model coordinates (`z` is absolute, so leave out `base_height_m`)
 turns it about Z, anticlockwise seen from above; at 0 the symbol's width runs along +X and its
 depth along +Y. A free-standing object cannot name an `opening_id`, and its `array` repeats along
 its turned width. Register it in `objects[]` and its storey's `children[]` as any other object.
+The `place_object` command (see *Commands*) writes and registers one in a single step: give
+`position` as `[x, y]` or `[x, y, z]` in metres (`z` left out is the storey's level) and an optional
+`rotation_deg`. It also accepts `host_element_id` instead, and then does what `add_object` does.
 
 ```json
 {

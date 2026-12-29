@@ -174,12 +174,17 @@ async function removeElement(store, c) {
   return `removed element ${c.element_id}`;
 }
 
-// ── Placing on a wall: add_opening and add_object ───────────────────────────
+// ── Placing: add_opening, add_object and place_object ───────────────────────────
 
 const TOL = 1e-6;      // m: as rules.TOL, an opening may end this far past its wall's end
 const ARC_STEPS = 64;  // chords an arc is split into when a point is projected onto it
 
-const round = (x, n) => Number(x.toFixed(n)) + 0;
+/** Python's round(x, n): as toFixed, but an exact tie (only an odd multiple of 2^-(n+1)) goes to the even digit. */
+function round(x, n) {
+  const s = x.toFixed(n);
+  const tie = Math.abs((x * 2 ** (n + 1)) % 2) === 1 && Number(s.at(-1)) % 2 === 1;
+  return (tie ? Number((Number(s) - Math.sign(x) * 10 ** -n).toFixed(n)) : Number(s)) + 0;
+}
 
 /** round(x, 4) as text, a whole number without its .0 (the same text as commands.py). */
 function fmt(x) {
@@ -377,10 +382,7 @@ async function addObject(store, c) {
     throw new CommandError(!placed.length ? 'give one of opening_id, path_position or point'
       : `give only one of opening_id, path_position or point (got ${placed.join(', ')})`);
   }
-  if (await exists(store, `objects/${c.id}.json`)) throw new CommandError(`object ${c.id} already exists`);
-  const sf = `symbols/${c.symbol_id}.json`;
-  if (!(await exists(store, sf))) throw new CommandError(`symbol ${c.symbol_id} does not exist`);
-  const symbol = await store.readJson(sf);
+  const symbol = await newObjectSymbol(store, c);
   const { host, path, lo, hi } = await wall(store, c.host_element_id);
   let centre, how;
   if (has(c, 'opening_id')) {
@@ -409,30 +411,113 @@ async function addObject(store, c) {
     }
   }
   centre = round(centre, 6);
-  const model = await store.readJson('model.json');
-  const parent = c.parent_group_id || host.parent_group_id || firstStorey(model.hierarchy)?.id;
+  const target = await objectParent(store, c, await store.readJson('model.json'), host.parent_group_id);
+  await writeObject(store, c, symbol, target,
+    { host_element_id: host.id, path_id: path.id, path_position: centre, ...('opening_id' in c ? { opening_id: c.opening_id } : {}) },
+    'base_height_m' in c ? { base_height_m: c.base_height_m } : {});
+  return `added object ${c.id} to ${target.parent}, ${how}, centred at ${fmt(centre)} m along ${path.id}`;
+}
+
+/** The symbol of an object about to be added: its id must be free and the symbol must exist. */
+async function newObjectSymbol(store, c) {
+  if (await exists(store, `objects/${c.id}.json`)) throw new CommandError(`object ${c.id} already exists`);
+  const sf = `symbols/${c.symbol_id}.json`;
+  if (!(await exists(store, sf))) throw new CommandError(`symbol ${c.symbol_id} does not exist`);
+  return store.readJson(sf);
+}
+
+/** The storey or group a new object goes in, its children list and the function that saves it. */
+async function objectParent(store, c, model, hostParent) {
+  const parent = c.parent_group_id || hostParent || firstStorey(model.hierarchy)?.id;
   if (!parent) throw new CommandError('the model has no storey; give parent_group_id');
-  const { children, save } = await parentChildren(store, model, parent);
+  return { parent, ...(await parentChildren(store, model, parent)) };
+}
+
+/** Write the object file and list it in its parent and in model.json. */
+async function writeObject(store, c, symbol, { parent, children, save }, placement, tail) {
   await store.writeJson(`objects/${c.id}.json`, {
     $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: c.id, type: 'Object',
     ...('description' in c ? { description: c.description } : {}),
     ifc_type: c.ifc_type || symbol.ifc_type || 'IfcBuildingElementProxy',
-    symbol_id: c.symbol_id, host_element_id: host.id, path_id: path.id, path_position: centre,
-    ...('opening_id' in c ? { opening_id: c.opening_id } : {}),
+    symbol_id: c.symbol_id, ...placement,
     parameter_overrides: c.parameter_overrides ?? {}, parent_group_id: parent,
-    ...('base_height_m' in c ? { base_height_m: c.base_height_m } : {}),
+    ...tail,
     ...('properties' in c ? { properties: c.properties } : {}),
   });
   children.push(c.id);
   await save();
   await register(store, 'objects', c.id);
-  return `added object ${c.id} to ${parent}, ${how}, centred at ${fmt(centre)} m along ${path.id}`;
+}
+
+/**
+ * The level of a storey in metres: elevation in the model hierarchy, else z_m (or elevation_m) of a storey group
+ * file. null when groupId is not a storey with a level.
+ */
+async function storeyLevel(store, model, groupId) {
+  const walk = node => {
+    if (isObj(node)) {
+      if (node.id === groupId) return node;
+      for (const child of node.children ?? []) {
+        const hit = walk(child);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  const node = walk(model.hierarchy);
+  let levels = [];
+  if (node) {
+    if (node.type === 'Storey') levels = [node.elevation];
+  } else if (await exists(store, `groups/${groupId}.json`)) {
+    const group = await store.readJson(`groups/${groupId}.json`);
+    if (group.ifc_type === 'IfcBuildingStorey') levels = [group.z_m, group.elevation_m];
+  }
+  return levels.find(isNumber) ?? null;
+}
+
+/** deg turned into [0, 360) and rounded to 6 decimals (the same result as commands.py). */
+function rotation(deg) {
+  let r = deg % 360;
+  if (r < 0) r += 360;
+  r = round(r, 6);
+  return r >= 360 ? 0 : r;
+}
+
+async function placeObject(store, c) {
+  if (has(c, 'host_element_id') === has(c, 'position')) {
+    throw new CommandError(has(c, 'position') ? 'give either host_element_id or position, not both'
+      : 'give host_element_id (on a wall) or position (free-standing)');
+  }
+  if (has(c, 'host_element_id')) {
+    if (has(c, 'rotation_deg')) {
+      throw new CommandError('rotation_deg cannot be used with host_element_id: a hosted object follows its wall');
+    }
+    return addObject(store, c);
+  }
+  const hosted = ['opening_id', 'path_position', 'point', 'base_height_m'].filter(k => has(c, k));
+  if (hosted.length) {
+    throw new CommandError(`${hosted.join(', ')} cannot be used with position: a free-standing object has no host wall`);
+  }
+  const symbol = await newObjectSymbol(store, c);
+  const model = await store.readJson('model.json');
+  const target = await objectParent(store, c, model);
+  const xyz = [...c.position];
+  if (xyz.length === 2) {
+    const level = await storeyLevel(store, model, target.parent);
+    if (level === null) throw new CommandError(`${target.parent} is not a storey with a level; give position as [x, y, z]`);
+    xyz.push(level);
+  }
+  const [x, y, z] = xyz.map(v => round(v, 6));
+  const turn = rotation(c.rotation_deg ?? 0);
+  await writeObject(store, c, symbol, target, { position: { x, y, z }, ...(turn ? { rotation_deg: turn } : {}) }, {});
+  const turned = turn ? `, turned ${fmt(turn)}°` : '';
+  return `added object ${c.id} to ${target.parent}, free-standing at (${fmt(x)}, ${fmt(y)}, ${fmt(z)})${turned}`;
 }
 
 const HANDLERS = {
   add_path: addPath, add_element: addElement,
   set_element_profile: setElementProfile, remove_element: removeElement,
-  add_opening: addOpening, add_object: addObject,
+  add_opening: addOpening, add_object: addObject, place_object: placeObject,
 };
 
 /**

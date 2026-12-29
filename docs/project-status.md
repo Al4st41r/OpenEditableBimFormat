@@ -2,9 +2,20 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4651 JS (Vitest, 295 test files) + 1500 Python (1476 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 122 Playwright e2e (run in CI)
+**Tests:** 4651 JS (Vitest, 295 test files) + 1500 Python (1476 ifc-tools, 2 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 124 Playwright e2e (run in CI)
 
 **Licence line in the generated Agent Skill and `llms.txt` (2026-12-29, #365).** Follow-up to #334. `scripts/build-skill.mjs` now writes `SPDX-License-Identifier: CC-BY-4.0` and the attribution wording from `spec/LICENSE.md` into `skills/oebf/SKILL.md`, every `skills/oebf/references/*.md`, `llms.txt` and `viewer/public/llms.txt`, and sets `license: CC-BY-4.0` in the skill frontmatter. 1 new pytest test in `ifc-tools/tests/test_skill.py`.
+
+**Free-standing objects: pick, move, turn and change storey in the editor; `place_object` (2026-12-29, #350).** Follow-up to #316.
+
+| Part | Change |
+|---|---|
+| Picking | A click in the 3D or plan view selects a free-standing object. In plan it takes its turn with what is below it. Objects on a wall are still reached through the wall |
+| Moving and turning | Drag the selected object to move it level, or the handle beside it to turn it (`viewer/src/editor/objectMoveTool.js`). Turns are in whole degrees, or 15° steps with Shift; Alt suspends snapping; Esc puts the object back. Each drag is one undo step, and the selection is kept through undo and redo |
+| Storey | The panel's Storey field changes `parent_group_id` and moves the listing in the hierarchy or the storey's group file. The position is absolute, so the object does not move |
+| Commands | `place_object` in `oebf apply` and the AI palette takes `position` and `rotation_deg`, or a host wall as `add_object` does. Without a z it stands at its storey's level |
+
+A room's label is drawn over everything and takes a press on it, so an object under a label is dragged from a part clear of it. The new e2e spec is `free-objects.spec.js`.
 
 **Junction survey: one junction per wall and floor build-up (2026-12-27, #345).** Follow-up to #310. Slabs that share a `boundary_path_id` and stack without a gap (1 mm) count as one build-up, and a wall has one junction with it that lists all the layers, top first. The rules are in `fixtures/junction-survey/README.md`; both twins follow them and give identical results on the fixture and the three examples.
 

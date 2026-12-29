@@ -508,6 +508,9 @@ its symbol, in model coordinates (`z` is absolute, so leave out `base_height_m`)
 turns it about Z, anticlockwise seen from above; at 0 the symbol's width runs along +X and its
 depth along +Y. A free-standing object cannot name an `opening_id`, and its `array` repeats along
 its turned width. Register it in `objects[]` and its storey's `children[]` as any other object.
+The `place_object` command (see *Commands*) writes and registers one in a single step: give
+`position` as `[x, y]` or `[x, y, z]` in metres (`z` left out is the storey's level) and an optional
+`rotation_deg`. It also accepts `host_element_id` instead, and then does what `add_object` does.
 
 ```json
 {
@@ -1387,7 +1390,7 @@ and the `IfcSite` reference point:
 
 ## Commands
 
-Instead of writing files by hand, write a list of commands and let the tool apply them. The commands are catalogued in `spec/commands.json` (each with its parameters and an example): `add_path`, `add_element`, `set_element_profile`, `remove_element`, `add_opening` and `add_object`.
+Instead of writing files by hand, write a list of commands and let the tool apply them. The commands are catalogued in `spec/commands.json` (each with its parameters and an example): `add_path`, `add_element`, `set_element_profile`, `remove_element`, `add_opening`, `add_object` and `place_object`.
 
 ```json
 {
@@ -1406,6 +1409,8 @@ oebf apply path/to/project.oebf commands.json --dry-run  # check only
 The commands run on a copy of the bundle. The copy is validated, and only if it has no problem the bundle did not already have are the changes written back. If any command fails, or the result would be invalid, the bundle is left exactly as it was and the tool says why.
 
 **By a point.** `add_opening` and `add_object` accept `point`, an `[x, y]` plan centre on the wall, instead of `path_position`; the tool projects it onto the host's path and rejects one off the wall or past its end, giving the nearest valid point. `add_object` with `opening_id` is centred on the opening.
+
+`place_object` with `position` adds a free-standing object; on a wall, use `add_object`.
 
 ---
 

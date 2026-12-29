@@ -1,5 +1,5 @@
 {
-  "description": "Conformance cases for add_opening and add_object in the command language (spec/commands.json, #306). Each case runs its commands on example/terraced-house.oebf and gives either the messages, the new entity files and the model.json lists they join, or the exact error. Read by ifc-tools/tests/test_commands.py and viewer/src/editor/aiCommands.test.js.",
+  "description": "Conformance cases for add_opening, add_object and place_object in the command language (spec/commands.json, #306, #350). Each case runs its commands on example/terraced-house.oebf and gives either the messages, the new entity files and the model.json lists they join, or the exact error. Read by ifc-tools/tests/test_commands.py and viewer/src/editor/aiCommands.test.js.",
   "cases": [
     {
       "name": "window by a point on the south wall's centreline",
@@ -525,6 +525,613 @@
       ],
       "expected": {
         "error": "command 1 (add_opening): opening opening-door-south-gf already exists"
+      }
+    },
+    {
+      "name": "a free-standing object by a plan point takes its storey's level",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            2,
+            3
+          ]
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added object object-post-01 to storey-gf, free-standing at (2, 3, 0)"
+        ],
+        "files": {
+          "objects/object-post-01.json": {
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
+            "id": "object-post-01",
+            "type": "Object",
+            "ifc_type": "IfcMember",
+            "symbol_id": "symbol-fence-post",
+            "position": {
+              "x": 2,
+              "y": 3,
+              "z": 0
+            },
+            "parameter_overrides": {},
+            "parent_group_id": "storey-gf"
+          }
+        },
+        "model": {
+          "objects": [
+            "object-post-01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a free-standing object by a 3D point, with a negative rotation and a description",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            1.25,
+            -2.0000004,
+            0.45
+          ],
+          "rotation_deg": -90,
+          "description": "Post"
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added object object-post-01 to storey-gf, free-standing at (1.25, -2, 0.45), turned 270°"
+        ],
+        "files": {
+          "objects/object-post-01.json": {
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
+            "id": "object-post-01",
+            "type": "Object",
+            "description": "Post",
+            "ifc_type": "IfcMember",
+            "symbol_id": "symbol-fence-post",
+            "position": {
+              "x": 1.25,
+              "y": -2,
+              "z": 0.45
+            },
+            "rotation_deg": 270,
+            "parameter_overrides": {},
+            "parent_group_id": "storey-gf"
+          }
+        },
+        "model": {
+          "objects": [
+            "object-post-01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a rotation that rounds up to a full turn is left out, and no -0 is written",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            -1e-07,
+            3,
+            0
+          ],
+          "rotation_deg": -1e-07
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added object object-post-01 to storey-gf, free-standing at (0, 3, 0)"
+        ],
+        "files": {
+          "objects/object-post-01.json": {
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
+            "id": "object-post-01",
+            "type": "Object",
+            "ifc_type": "IfcMember",
+            "symbol_id": "symbol-fence-post",
+            "position": {
+              "x": 0,
+              "y": 3,
+              "z": 0
+            },
+            "parameter_overrides": {},
+            "parent_group_id": "storey-gf"
+          }
+        },
+        "model": {
+          "objects": [
+            "object-post-01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a coordinate and a rotation exactly half way between two values round to the even digit",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            0.0078125,
+            -0.0078125,
+            0.03125
+          ],
+          "rotation_deg": 360.0078125
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added object object-post-01 to storey-gf, free-standing at (0.0078, -0.0078, 0.0312), turned 0.0078°"
+        ],
+        "files": {
+          "objects/object-post-01.json": {
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
+            "id": "object-post-01",
+            "type": "Object",
+            "ifc_type": "IfcMember",
+            "symbol_id": "symbol-fence-post",
+            "position": {
+              "x": 0.007812,
+              "y": -0.007812,
+              "z": 0.03125
+            },
+            "rotation_deg": 0.007812,
+            "parameter_overrides": {},
+            "parent_group_id": "storey-gf"
+          }
+        },
+        "model": {
+          "objects": [
+            "object-post-01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a free-standing object on an upper storey takes its elevation",
+      "setup": {
+        "model.json": {
+          "hierarchy": {
+            "type": "Project",
+            "id": "project-root",
+            "description": "Terraced House",
+            "children": [
+              {
+                "type": "Site",
+                "id": "site-main",
+                "children": [
+                  {
+                    "type": "Building",
+                    "id": "building-main",
+                    "children": [
+                      {
+                        "type": "Storey",
+                        "id": "storey-gf",
+                        "description": "Ground Floor",
+                        "elevation": 0.0,
+                        "children": [
+                          "element-wall-south-gf",
+                          "element-wall-north-gf",
+                          "element-wall-east-gf",
+                          "element-wall-west-gf",
+                          "object-door-south-gf",
+                          "object-wall-ties-south-gf"
+                        ]
+                      },
+                      {
+                        "type": "Storey",
+                        "id": "storey-ff",
+                        "description": "First Floor",
+                        "elevation": 3.0,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "elements": [
+            "element-wall-south-gf",
+            "element-wall-north-gf",
+            "element-wall-east-gf",
+            "element-wall-west-gf"
+          ],
+          "slabs": [
+            "slab-gf"
+          ],
+          "objects": [
+            "object-door-south-gf",
+            "object-wall-ties-south-gf"
+          ],
+          "arrays": [
+            "array-front-fence-posts"
+          ],
+          "junctions": [
+            "junction-sw-corner",
+            "junction-se-corner",
+            "junction-nw-corner",
+            "junction-ne-corner",
+            "junction-ne-padstone"
+          ],
+          "grids": [
+            "grid-structural"
+          ],
+          "details": [
+            "detail-corner-cavity-butt",
+            "detail-wall-cavity-section"
+          ],
+          "openings": [
+            "opening-door-south-gf",
+            "opening-slab-gf-soil-stack"
+          ],
+          "spaces": [
+            "space-living-gf"
+          ]
+        }
+      },
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            2,
+            3
+          ],
+          "parent_group_id": "storey-ff",
+          "rotation_deg": 450
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added object object-post-01 to storey-ff, free-standing at (2, 3, 3), turned 90°"
+        ],
+        "files": {
+          "objects/object-post-01.json": {
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
+            "id": "object-post-01",
+            "type": "Object",
+            "ifc_type": "IfcMember",
+            "symbol_id": "symbol-fence-post",
+            "position": {
+              "x": 2,
+              "y": 3,
+              "z": 3
+            },
+            "rotation_deg": 90,
+            "parameter_overrides": {},
+            "parent_group_id": "storey-ff"
+          }
+        },
+        "model": {
+          "objects": [
+            "object-post-01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a free-standing object on a storey group file takes its z_m",
+      "setup": {
+        "groups/storey-loft.json": {
+          "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json",
+          "id": "storey-loft",
+          "type": "Group",
+          "ifc_type": "IfcBuildingStorey",
+          "name": "Loft",
+          "z_m": 5.8,
+          "description": "Loft"
+        }
+      },
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            2,
+            3
+          ],
+          "parent_group_id": "storey-loft"
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added object object-post-01 to storey-loft, free-standing at (2, 3, 5.8)"
+        ],
+        "files": {
+          "objects/object-post-01.json": {
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
+            "id": "object-post-01",
+            "type": "Object",
+            "ifc_type": "IfcMember",
+            "symbol_id": "symbol-fence-post",
+            "position": {
+              "x": 2,
+              "y": 3,
+              "z": 5.8
+            },
+            "parameter_overrides": {},
+            "parent_group_id": "storey-loft"
+          }
+        },
+        "model": {
+          "objects": [
+            "object-post-01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "place_object on a wall does what add_object does",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-tie-north",
+          "symbol_id": "symbol-wall-tie",
+          "host_element_id": "element-wall-north-gf",
+          "point": [
+            1.0,
+            8.6
+          ],
+          "base_height_m": 0.45
+        }
+      ],
+      "expected": {
+        "messages": [
+          "added object object-tie-north to storey-gf, at (1, 8.6), centred at 1 m along path-wall-north-gf"
+        ],
+        "files": {
+          "objects/object-tie-north.json": {
+            "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json",
+            "id": "object-tie-north",
+            "type": "Object",
+            "ifc_type": "IfcMechanicalFastener",
+            "symbol_id": "symbol-wall-tie",
+            "host_element_id": "element-wall-north-gf",
+            "path_id": "path-wall-north-gf",
+            "path_position": 1.0,
+            "parameter_overrides": {},
+            "parent_group_id": "storey-gf",
+            "base_height_m": 0.45
+          }
+        },
+        "model": {
+          "objects": [
+            "object-tie-north"
+          ]
+        }
+      }
+    },
+    {
+      "name": "place_object with neither a wall nor a position is rejected",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post"
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): give host_element_id (on a wall) or position (free-standing)"
+      }
+    },
+    {
+      "name": "place_object with a wall and a position is rejected",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            1,
+            1
+          ],
+          "host_element_id": "element-wall-south-gf"
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): give either host_element_id or position, not both"
+      }
+    },
+    {
+      "name": "a rotation on a hosted object is rejected",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "host_element_id": "element-wall-south-gf",
+          "path_position": 1,
+          "rotation_deg": 0
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): rotation_deg cannot be used with host_element_id: a hosted object follows its wall"
+      }
+    },
+    {
+      "name": "wall placement parameters with a position are rejected",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            1,
+            1
+          ],
+          "base_height_m": 0,
+          "point": [
+            1,
+            0
+          ],
+          "path_position": 1,
+          "opening_id": "opening-door-south-gf"
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): opening_id, path_position, point, base_height_m cannot be used with position: a free-standing object has no host wall"
+      }
+    },
+    {
+      "name": "a free-standing object with an id already used is rejected",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-door-south-gf",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            1,
+            1
+          ]
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): object object-door-south-gf already exists"
+      }
+    },
+    {
+      "name": "a free-standing object of a missing symbol is rejected",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-nope",
+          "position": [
+            1,
+            1
+          ]
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): symbol symbol-nope does not exist"
+      }
+    },
+    {
+      "name": "a free-standing object in a missing storey is rejected",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            1,
+            1
+          ],
+          "parent_group_id": "storey-nope"
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): there is no storey or group called storey-nope"
+      }
+    },
+    {
+      "name": "a plan point in a group that is not a storey needs a z",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            1,
+            1
+          ],
+          "parent_group_id": "group-external-doors"
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): group-external-doors is not a storey with a level; give position as [x, y, z]"
+      }
+    },
+    {
+      "name": "a free-standing object in a model without a storey is rejected",
+      "setup": {
+        "model.json": {
+          "hierarchy": {
+            "type": "Project",
+            "id": "project-root",
+            "children": []
+          },
+          "elements": [
+            "element-wall-south-gf",
+            "element-wall-north-gf",
+            "element-wall-east-gf",
+            "element-wall-west-gf"
+          ],
+          "slabs": [
+            "slab-gf"
+          ],
+          "objects": [
+            "object-door-south-gf",
+            "object-wall-ties-south-gf"
+          ],
+          "arrays": [
+            "array-front-fence-posts"
+          ],
+          "junctions": [
+            "junction-sw-corner",
+            "junction-se-corner",
+            "junction-nw-corner",
+            "junction-ne-corner",
+            "junction-ne-padstone"
+          ],
+          "grids": [
+            "grid-structural"
+          ],
+          "details": [
+            "detail-corner-cavity-butt",
+            "detail-wall-cavity-section"
+          ],
+          "openings": [
+            "opening-door-south-gf",
+            "opening-slab-gf-soil-stack"
+          ],
+          "spaces": [
+            "space-living-gf"
+          ]
+        }
+      },
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            1,
+            1
+          ]
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): the model has no storey; give parent_group_id"
+      }
+    },
+    {
+      "name": "a position that is not a point is rejected",
+      "commands": [
+        {
+          "command": "place_object",
+          "id": "object-post-01",
+          "symbol_id": "symbol-fence-post",
+          "position": [
+            1
+          ]
+        }
+      ],
+      "expected": {
+        "error": "command 1 (place_object): position is not a valid point"
       }
     }
   ]

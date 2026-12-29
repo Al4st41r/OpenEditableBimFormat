@@ -14,6 +14,12 @@ test('distinct things, nearest first, each with its nearest point', () => {
   expect(stack[1]).toMatchObject({ kind: 'space', id: 'room' });
 });
 
+test('a free-standing object takes its place among spaces and elements (#350)', () => {
+  const stack = pickStack([hit({ freeObjectId: 'chair' }, 1), hit({ freeObjectId: 'chair' }, 0.8), hit({ spaceId: 'room' }, 0.03), hit({ elementId: 'floor' }, 0)], all);
+  expect(stack.map((s) => s.key)).toEqual(['object:chair', 'space:room', 'element:floor']);
+  expect(stack[0]).toMatchObject({ kind: 'object', id: 'chair' });
+});
+
 test('hits that cannot be selected are left out', () => {
   const stack = pickStack([hit({ elementId: 'ghost' }, 2), hit({}, 1), hit({ elementId: 'floor' }, 0)], (id) => id === 'floor');
   expect(stack.map((s) => s.id)).toEqual(['floor']);

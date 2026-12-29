@@ -16,18 +16,19 @@ export function isShown(object) {
 
 /**
  * The distinct selectable things of a list of ray hits, nearest first, each with its nearest hit point.
+ * A free-standing object's meshes carry `freeObjectId` (#350).
  * @param {Array<{ object: { userData: object }, point: object }>} hits - nearest first
  * @param {(elementId: string) => boolean} hasElement - whether an elementId can be selected
- * @returns {Array<{ key: string, kind: 'space'|'element', id: string, point: object }>}
+ * @returns {Array<{ key: string, kind: 'space'|'object'|'element', id: string, point: object }>}
  */
 export function pickStack(hits, hasElement) {
   const seen = new Set();
   const out = [];
   for (const { object, point } of hits) {
-    const { spaceId, elementId } = object.userData;
-    if (!spaceId && !hasElement(elementId)) continue;
-    const kind = spaceId ? 'space' : 'element';
-    const id = spaceId || elementId;
+    const { spaceId, freeObjectId, elementId } = object.userData;
+    if (!spaceId && !freeObjectId && !hasElement(elementId)) continue;
+    const kind = spaceId ? 'space' : freeObjectId ? 'object' : 'element';
+    const id = spaceId || freeObjectId || elementId;
     const key = pickKey(kind, id);
     if (seen.has(key)) continue;
     seen.add(key);

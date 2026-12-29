@@ -36,7 +36,7 @@ const j = (store, p) => JSON.parse(store.map.get(p));
 
 describe('applyCommands', () => {
   test('exports the catalogue', () => {
-    expect(Object.keys(COMMAND_CATALOGUE.commands)).toEqual(['add_path', 'add_element', 'set_element_profile', 'remove_element', 'add_opening', 'add_object']);
+    expect(Object.keys(COMMAND_CATALOGUE.commands)).toEqual(['add_path', 'add_element', 'set_element_profile', 'remove_element', 'add_opening', 'add_object', 'place_object']);
   });
 
   test('add_path and add_element write what the Python tool writes', async () => {

@@ -99,14 +99,18 @@ export function newFreeObject({ id, symbolId, symbol, parentGroupId, position, r
   return entity;
 }
 
-/** The fields of a free-standing object in the properties panel: its position and turn. */
-export function freeObjectFieldSpecs() {
+/**
+ * The fields of a free-standing object in the properties panel: its position, turn and storey (#350).
+ * @param {Array<{ id: string, name?: string }>} storeys - the storeys offered
+ */
+export function freeObjectFieldSpecs(storeys = []) {
   return [
     { key: 'description', label: 'Description', kind: 'text' },
     { key: 'position_x', label: 'X', kind: 'length', hint: 'Centre of the bottom of the symbol, model coordinates' },
     { key: 'position_y', label: 'Y', kind: 'length', hint: 'Centre of the bottom of the symbol, model coordinates' },
     { key: 'position_z', label: 'Z', kind: 'length', hint: 'Height of the bottom of the symbol (absolute, not above a storey)' },
     { key: 'rotation_deg', label: 'Rotation (°)', kind: 'number', hint: 'About Z, anticlockwise seen from above; 0 runs the width along +X' },
+    { key: 'parent_group_id', label: 'Storey', kind: 'enum', options: storeys.map((s) => s.id), labels: Object.fromEntries(storeys.map((s) => [s.id, s.name ?? s.id])), hint: 'The position is absolute, so changing the storey does not move the object' },
   ];
 }
 
@@ -118,6 +122,7 @@ export function freeObjectFieldView(object) {
     position_y: object?.position?.y ?? 0,
     position_z: object?.position?.z ?? 0,
     rotation_deg: object?.rotation_deg ?? 0,
+    parent_group_id: object?.parent_group_id ?? '',
   };
 }
 
@@ -131,10 +136,17 @@ export function applyFreeObjectField(object, key, value) {
   }
   if (key === 'rotation_deg') {
     const { rotation_deg: _old, ...rest } = object;
-    const deg = round(((value % 360) + 360) % 360);
+    const deg = round(((value % 360) + 360) % 360) % 360;
     return deg ? { ...rest, rotation_deg: deg } : rest;
   }
   return { ...object, [key]: value };
+}
+
+/** A copy of a free-standing object moved or turned (#350), rounded as the panel's fields are. */
+export function withFreePlacement(object, { position, rotation_deg }) {
+  let out = object;
+  for (const axis of ['x', 'y', 'z']) out = applyFreeObjectField(out, `position_${axis}`, position[axis]);
+  return applyFreeObjectField(out, 'rotation_deg', rotation_deg);
 }
 
 const withChild = (node, groupId, id) => {
@@ -147,6 +159,27 @@ const withoutChild = (node, id) => {
   if (!node || typeof node !== 'object' || !Array.isArray(node.children)) return node;
   return { ...node, children: node.children.filter((c) => c !== id).map((c) => withoutChild(c, id)) };
 };
+
+/** Whether a hierarchy has a node with this id (#350). */
+export function hierarchyHasNode(node, id) {
+  if (!node || typeof node !== 'object') return false;
+  return node.id === id || (Array.isArray(node.children) && node.children.some((c) => hierarchyHasNode(c, id)));
+}
+
+const movedTo = (node, groupId, id) => {
+  if (!node || typeof node !== 'object') return node;
+  const children = Array.isArray(node.children) ? node.children.filter((c) => c !== id).map((c) => movedTo(c, groupId, id)) : node.children;
+  if (node.id === groupId) return { ...node, children: [...(children ?? []), id] };
+  return Array.isArray(children) ? { ...node, children } : node;
+};
+
+/**
+ * model.json with the object listed under `groupId` in the hierarchy and nowhere else in it (#350). A group the
+ * hierarchy does not hold (a storey kept only in groups/) just loses the old listing: the caller lists it in the file.
+ */
+export function withObjectReparented(model, id, groupId) {
+  return model.hierarchy ? { ...model, hierarchy: movedTo(model.hierarchy, groupId, id) } : model;
+}
 
 /** model.json with the object listed in `objects` and under its storey (once). */
 export function withObjectRegistered(model, id, groupId) {
