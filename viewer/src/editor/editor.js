@@ -101,6 +101,7 @@ import { elementMaterialIds } from './elementMaterials.js';
 import { buildMaterialOpacityInput } from './materialOpacityInput.js';
 import { askNewMaterial } from '../detail-editor/newMaterial.js';
 import { importIfcText } from '../ifc/ifcImporter.js';
+import { mergeMaterials } from '../ifc/ifcClassifications.js';
 import { exportBundleToIfc } from '../ifc/ifcExporter.js';
 import { ask, askForm, confirmDialog, notify, idValidator } from '../ui/dialog.js';
 import { showImportReport, duplicatesText } from './importReportView.js';
@@ -336,16 +337,13 @@ _ifcInput.addEventListener('change', async () => {
   _modelSyncHeld = true;
   try {
     const text = await file.text();
-    const { projectName, elementIds, slabIds, openingIds, objectIds = [], spaceIds = [], groupIds = [], storeys = [], materials, report, warnings = [], georeference = null, site = null, building = null } = await importIfcText(text, adapter, { sourceFile: file.name });
+    const { elementIds, slabIds, openingIds, objectIds = [], spaceIds = [], groupIds = [], storeys = [], materials, report, warnings = [], georeference = null, hierarchy } = await importIfcText(text, adapter, { sourceFile: file.name });
 
     // Merge imported materials into library
     if (materials.length > 0) {
       const lib = await readJsonOr(adapter, 'materials/library.json', { materials: [] });   // only absent means new
       if (!Array.isArray(lib.materials)) lib.materials = [];
-      const existingIds = new Set(lib.materials.map(m => m.id));
-      for (const m of materials) {
-        if (!existingIds.has(m.id)) lib.materials.push(m);
-      }
+      mergeMaterials(lib.materials, materials);
       await adapter.writeJson('materials/library.json', lib);
     }
 
@@ -362,8 +360,6 @@ _ifcInput.addEventListener('change', async () => {
       if (openingIds.length) model.openings = [...new Set([...(model.openings ?? []), ...openingIds])];   // #181
       if (objectIds.length) model.objects = [...new Set([...(model.objects ?? []), ...objectIds])];   // doors, windows and other objects (#189)
       if (georeference) model.georeference = georeference;   // map conversion, projected CRS and site reference
-      if (site) model.site = site;   // classifications of the IfcSite (#322)
-      if (building) model.building = building;   // classifications of the IfcBuilding (#322)
       if (groupIds.length) model.groups = [...new Set([...(model.groups ?? []), ...groupIds])];   // IFC assemblies as groups (#324)
       if (spaceIds?.length) model.spaces = [...new Set([...(model.spaces ?? []), ...spaceIds])];   // IfcSpace as Space (#302)
       if (storeys.length) {   // the file's storeys (#299), merged with the bundle's in level order as _applyFrame does
@@ -374,7 +370,7 @@ _ifcInput.addEventListener('change', async () => {
         if (model.hierarchy) model.hierarchy = syncHierarchyStoreys(model.hierarchy, [...existing, ...storeys]);
       }
       return model;
-    }, { hierarchy: { type: 'Project', id: 'project-root', description: projectName, children: [] }, elements: [], slabs: [], objects: [], arrays: [], junctions: [] });
+    }, { hierarchy, elements: [], slabs: [], objects: [], arrays: [], junctions: [] });
 
     // Update _modelState
     for (const id of elementIds) if (!_modelState.elements.includes(id)) _modelState.elements.push(id);

@@ -18,6 +18,7 @@ import { georeferenceEntities, siteReference } from './ifcGeoreference.js';
 import { parseStep } from './stepParser.js';
 import { arcPoints as shapeArcPoints, sectionFrame } from './ifcShapes.js';
 import { layerFor, classificationFor, CLASSIFICATION_NAME, CLASSIFICATION_EDITION, CLASSIFICATION_SOURCE } from './archicadProfile.js';
+import { CLASSIFICATION_FIELDS, itemKey } from './ifcClassifications.js';
 import { hasEdgeSlopes, roofFaces, faceGradient } from '../geometry/roofSlopes.js';
 import { isSlabOpening } from '../loader/loadOpening.js';
 import { resolveTopAttach } from '../geometry/topAttach.js';
@@ -129,6 +130,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
     if (!aggregates.has(parent)) aggregates.set(parent, []);
     aggregates.get(parent).push(child);
   };
+  gen.classify(projectId, model.hierarchy?.classifications);   // then the spatial nodes, in exportSpatialNodes (#354)
   const { nodes: containers, storeyParent } = exportSpatialNodes(gen, model, projectId, aggregateUnder);
   const all = [...containers.values()];
   let siteId = all.find(c => c.ifcClass === 'IFCSITE')?.id ?? null;
@@ -141,6 +143,9 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
     buildId = gen.building('Building');
     aggregateUnder(siteId, buildId);
   }
+  // the lists a bundle of an older import holds for all its sites and buildings (#322), on the first of each (#354)
+  if (siteId !== null) gen.classify(siteId, model.site?.classifications);   // no IfcSite in a hierarchy of buildings only
+  gen.classify(buildId, model.building?.classifications);
   // One storey per bundle storey, lowest first, with its elevation and GlobalId; a bundle with none gets one "Ground
   // Floor" (as the Python exporter, ifc_exporter._levels / _assign_storeys). A storey goes under its parent node in
   // the hierarchy, else the first building.
@@ -374,12 +379,10 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // After the spaces, which a zone lists: one IfcGroup, IfcSystem, IfcZone... per group-family group, no placement
   await exportGroups(adapter, model, gen, { exported, mapping });
 
-  // ── Classifications of the storeys, the site and the building (#322) ───────
+  // ── Classifications of the storeys (#322) ──────────────────────────────────
   for (const [oebfId, ifcId] of storeyIds) {
     if (oebfId) gen.classify(ifcId, (await readOptional(adapter, `groups/${oebfId}.json`))?.classifications);
   }
-  if (siteId !== null) gen.classify(siteId, model.site?.classifications);   // no IfcSite in a hierarchy of buildings only
-  gen.classify(buildId, model.building?.classifications);
 
   // ── Junctions ──────────────────────────────────────────────────────────────
   // One OEBF_Junction_<id> set on each exported member of a junction (ifc_exporter._export_junctions)
@@ -395,7 +398,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // ── OEBF_Bundle ────────────────────────────────────────────────────────────
   gen.bundleSet(projectId, await bundleExtensions(adapter, model, bundled));
 
-  gen.writeClassifications();   // after the property and quantity sets
+  gen.writeClassifications(matById);   // after the property and quantity sets
   if (target === 'archicad') gen.archicadProfile(archicadItems);
   gen.writeTypes();   // the type objects (#323), after the property sets, quantity sets and classifications
 
@@ -537,6 +540,7 @@ function exportSpatialNodes(gen, model, projectId, aggregateUnder) {
         ifcClass = 'IFCBUILDING';
       }
       aggregateUnder(nodes.get(parentId)?.id ?? projectId, id);
+      gen.classify(id, node.classifications);
       nodes.set(node.id, { id, type: kind, ifcClass });
       nodeId = node.id;
     } else if (kind === 'Storey' && typeof node.id === 'string' && parentId && !storeyParent.has(node.id)) {
@@ -845,6 +849,34 @@ export function storeyMembers(model, containers = new Set()) {
 
 // ── IFC entity generator ───────────────────────────────────────────────────
 
+/** The items of a `classifications` list: the known string fields of each, the system_ ones only with `system`. */
+function _items(list) {
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const item = {};
+    for (const k of CLASSIFICATION_FIELDS) {
+      if (typeof raw?.[k] === 'string' && raw[k] && !(k.startsWith('system_') && !item.system)) item[k] = raw[k];
+    }
+    if (Object.keys(item).length) out.push(item);
+  }
+  return out;
+}
+
+/**
+ * The keys of all the lists, each once, keeping every list's own order where the lists agree: an importer reads a
+ * material's items in the order of their relationships (#354).
+ */
+function _mergedOrder(lists) {
+  const out = [];
+  let rest = lists.filter(l => l.length);
+  while (rest.length) {
+    const next = (rest.find(l => rest.every(o => o.indexOf(l[0]) <= 0)) ?? rest[0])[0];
+    out.push(next);
+    rest = rest.map(l => l.filter(k => k !== next)).filter(l => l.length);
+  }
+  return out;
+}
+
 class IfcGen {
   constructor(mapping = null) {
     this.mapping = mapping;
@@ -852,6 +884,7 @@ class IfcGen {
     this._usedGuids = new Set();   // every GlobalId written in this export (#295)
     this._lines  = [];
     this._classified = new Map();   // item key -> { item, ids }, in order of first appearance (#322)
+    this._materialIds = new Map();   // library material id -> the IFCMATERIALs written for it (#354)
     this._nextId = 1;
     this._types  = new Map();   // id -> entity type, for a part's representation type
     this._storeyPlacements = new Map();   // storey id -> its IFCLOCALPLACEMENT id, for the assemblies placed in it (#324)
@@ -1231,8 +1264,7 @@ class IfcGen {
     // Material layer set
     if (layers.length) {
       const layerIds = layers.map(layer => {
-        const matId   = this._emit(this._id(), 'IFCMATERIAL',
-          `'${encodeStepString(this.materialName(layer.material_id, matById))}'`, '$', '$');
+        const matId   = this._ifcMaterial(layer.material_id, this.materialName(layer.material_id, matById));
         return this._emit(this._id(), 'IFCMATERIALLAYER',
           this._ref(matId), `${_f(layer.thickness)}`, '$',
           `'${encodeStepString(layer.name)}'`, '$', layerCategory(layer, matById), '$');
@@ -1320,7 +1352,7 @@ class IfcGen {
       const mid = layer.material_id;
       if (!mid) continue;
       if (!materials.has(mid)) {
-        materials.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${encodeStepString(this.materialName(mid, matById))}'`, '$', '$'));
+        materials.set(mid, this._ifcMaterial(mid, this.materialName(mid, matById)));
       }
       const lname = layer.name == null ? '$' : `'${encodeStepString(layer.name)}'`;
       entries.push(this._emit(this._id(), 'IFCMATERIALPROFILE', lname, '$', this._ref(materials.get(mid)), this._ref(prof), '$', '$'));
@@ -1625,8 +1657,7 @@ class IfcGen {
 
     // Material
     if (matById[slabData.material_id]) {
-      const matId = this._emit(this._id(), 'IFCMATERIAL',
-        `'${encodeStepString(this.materialName(slabData.material_id, matById))}'`, '$', '$');
+      const matId = this._ifcMaterial(slabData.material_id, this.materialName(slabData.material_id, matById));
       this._emit(this._id(), 'IFCRELASSOCIATESMATERIAL',
         `'${this._newGuid()}'`, '$', '$', '$',
         `(${this._ref(slabId)})`, this._ref(matId));
@@ -1700,7 +1731,7 @@ class IfcGen {
 
     const mats = new Map();
     const material = (mid) => {
-      if (!mats.has(mid)) mats.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${encodeStepString(this.materialName(mid, matById) || 'Material')}'`, '$', '$'));
+      if (!mats.has(mid)) mats.set(mid, this._ifcMaterial(mid, this.materialName(mid, matById) || 'Material'));
       return mats.get(mid);
     };
     const category = (layer) => layerCategory(layer, matById);
@@ -1888,6 +1919,14 @@ class IfcGen {
     return this._emit(this._id(), 'IFCRELFILLSELEMENT', `'${this._newGuid()}'`, '$', '$', '$', this._ref(openingId), this._ref(elementId));
   }
 
+  /** An IFCMATERIAL, recorded against its library material for that material's classifications (#354). */
+  _ifcMaterial(materialId, name) {
+    const id = this._emit(this._id(), 'IFCMATERIAL', `'${encodeStepString(name)}'`, '$', '$');
+    if (!this._materialIds.has(materialId)) this._materialIds.set(materialId, []);
+    this._materialIds.get(materialId).push(id);
+    return id;
+  }
+
   /** The IFC material name for a material id: the mapping's, else the library's ifc_material_name, else its name, else the id (#282, #315). */
   materialName(materialId, matById) {
     return materialName(this.mapping, materialId, matById[materialId]);
@@ -1904,7 +1943,7 @@ class IfcGen {
     const constituents = named.map(p => {
       const mid = p.material_id;
       if (!this._materialCache.has(mid)) {
-        this._materialCache.set(mid, this._emit(this._id(), 'IFCMATERIAL', `'${encodeStepString(this.materialName(mid, matById))}'`, '$', '$'));
+        this._materialCache.set(mid, this._ifcMaterial(mid, this.materialName(mid, matById)));
       }
       return this._emit(this._id(), 'IFCMATERIALCONSTITUENT', `'${encodeStepString(p.name || p.shape)}'`, '$',
         this._ref(this._materialCache.get(mid)), '$', '$');
@@ -2015,14 +2054,11 @@ class IfcGen {
    */
   /**
    * Records the classification items of an IFC object (`list`: the entity's `classifications`); writeClassifications
-   * writes them. Items with no usable string field are ignored.
+   * writes them.
    */
   classify(id, list) {
-    for (const raw of Array.isArray(list) ? list : []) {
-      const item = {};
-      for (const k of ['system', 'identification', 'name', 'uri']) if (typeof raw?.[k] === 'string' && raw[k]) item[k] = raw[k];
-      if (!Object.keys(item).length) continue;
-      const key = JSON.stringify([item.system ?? null, item.identification ?? null, item.name ?? null, item.uri ?? null]);
+    for (const item of _items(list)) {
+      const key = itemKey(item);
       if (!this._classified.has(key)) this._classified.set(key, { item, ids: [] });
       const entry = this._classified.get(key);
       if (!entry.ids.includes(id)) entry.ids.push(id);
@@ -2030,22 +2066,52 @@ class IfcGen {
   }
 
   /**
-   * One IFCCLASSIFICATION per system name, one IFCCLASSIFICATIONREFERENCE and one IFCRELASSOCIATESCLASSIFICATION per
-   * item, in order of first appearance (#322). Writes nothing when no item was recorded.
+   * One IFCCLASSIFICATION per distinct set of the five system fields and one IFCCLASSIFICATIONREFERENCE per distinct
+   * item. Objects take an IFCRELASSOCIATESCLASSIFICATION per item, in order of first appearance (#322); materials an
+   * IFCEXTERNALREFERENCERELATIONSHIP per item (#354). Writes nothing when nothing is classified.
+   * @param {object} matById  the library materials by id
    */
-  writeClassifications() {
-    const str = v => `'${encodeStepString(v)}'`;
-    const systems = new Map();   // system name -> IFCCLASSIFICATION id
-    for (const { item, ids } of this._classified.values()) {
-      if (item.system && !systems.has(item.system)) {
-        // IFC4 IfcClassification: Source, Edition, EditionDate, Name, Description, Location, ReferenceTokens
-        systems.set(item.system, this._emit(this._id(), 'IFCCLASSIFICATION', '$', '$', '$', str(item.system), '$', '$', '$'));
+  writeClassifications(matById) {
+    const str = v => (v ? `'${encodeStepString(v)}'` : '$');
+    const systems = new Map();      // system fields -> IFCCLASSIFICATION id
+    const references = new Map();   // item key -> IFCCLASSIFICATIONREFERENCE id
+    const reference = (item) => {
+      const key = itemKey(item);
+      if (references.has(key)) return references.get(key);
+      let source = '$';
+      if (item.system) {
+        const fields = [item.system_source, item.system_edition, item.system_edition_date, item.system, item.system_uri];
+        const system = JSON.stringify(fields.map(v => v ?? null));
+        if (!systems.has(system)) {
+          // IFC4 IfcClassification: Source, Edition, EditionDate, Name, Description, Location, ReferenceTokens
+          const [from, edition, date, name, uri] = fields.map(str);
+          systems.set(system, this._emit(this._id(), 'IFCCLASSIFICATION', from, edition, date, name, '$', uri, '$'));
+        }
+        source = this._ref(systems.get(system));
       }
       // IFC4 IfcClassificationReference: Location, Identification, Name, ReferencedSource, Description, Sort
-      const ref = this._emit(this._id(), 'IFCCLASSIFICATIONREFERENCE', item.uri ? str(item.uri) : '$',
-        item.identification ? str(item.identification) : '$', item.name ? str(item.name) : '$',
-        item.system ? this._ref(systems.get(item.system)) : '$', '$', '$');
+      references.set(key, this._emit(this._id(), 'IFCCLASSIFICATIONREFERENCE', str(item.uri), str(item.identification),
+        str(item.name), source, '$', '$'));
+      return references.get(key);
+    };
+    for (const { item, ids } of this._classified.values()) {
+      const ref = reference(item);
       this._emit(this._id(), 'IFCRELASSOCIATESCLASSIFICATION', `'${this._newGuid()}'`, '$', '$', '$', this._refs(ids), this._ref(ref));
+    }
+    const materials = new Map();   // item key -> { item, ids }
+    const lists = [];              // each written material's item keys, in its order
+    for (const [materialId, ids] of this._materialIds) {
+      const items = _items(matById[materialId]?.classifications);
+      lists.push([...new Set(items.map(itemKey))]);
+      for (const item of items) {
+        const key = itemKey(item);
+        if (!materials.has(key)) materials.set(key, { item, ids: new Set() });
+        for (const id of ids) materials.get(key).ids.add(id);
+      }
+    }
+    for (const key of _mergedOrder(lists)) {
+      const { item, ids } = materials.get(key);
+      this._emit(this._id(), 'IFCEXTERNALREFERENCERELATIONSHIP', '$', '$', this._ref(reference(item)), this._refs([...ids]));
     }
   }
 

@@ -20,6 +20,8 @@ import math
 import ifcopenshell.guid
 import numpy as np
 
+from .ifc_classifications import note_material
+
 # No more than this many region pieces are laid on one slab; the rest are left out with a warning.
 MAX_SLAB_REGION_PIECES = 4000
 
@@ -260,7 +262,7 @@ def assign_stacked_slab_body(ifc, entity, context, slab, path_data, profile, mat
 
     def material(mid):
         if mid not in materials:
-            materials[mid] = ifc.create_entity("IfcMaterial", Name=material_name(mid))
+            materials[mid] = note_material(mid, ifc.create_entity("IfcMaterial", Name=material_name(mid)))
         return materials[mid]
 
     assembly = profile["assembly"]

@@ -57,7 +57,7 @@ The application that wrote the file is recorded in `provenance.application` (eg 
 Each imported element gets, when the file has them:
 
 - `properties.layer`: the presentation layer of its Body representation.
-- `classifications`: every classification reference, with its system, code, name and URI, its own then those of its type (#322). An ARCHICAD Classification item has the system `ARCHICAD Classification`.
+- `classifications`: every classification reference, with its system (and the system's source, edition, date and URI), code, name and URI, its own then those of its type (#322). An ARCHICAD Classification item has the system `ARCHICAD Classification`.
 
 The export writes both back, so a round trip through Archicad keeps each element on its layer and in its classification. A property set value named `layer` takes precedence. Bundles imported before #322 hold `properties.classification`, `classification_system` and `archicad_classification` instead; the export still reads `archicad_classification`.
 

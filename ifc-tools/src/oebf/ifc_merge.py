@@ -18,6 +18,7 @@ the same id and file name. The rules:
 - model.json: lists are unioned (dest first), the hierarchy is merged by node id; dest's georeference is kept, and a
   different one in `src` is reported under `georeference_differs`. materials/library.json and ifc/mapping.json are
   merged by key (dest wins); dest's manifest is kept, its description naming the source files.
+- A node, the project or a material already in `dest` keeps its classifications and takes the new ones (#354).
 
 Each entity keeps its own `provenance.file`, so the merged bundle still says which file each came from.
 """
@@ -26,6 +27,7 @@ import json
 import shutil
 from pathlib import Path
 
+from . import ifc_classifications as classif
 from .ifc_mapping import read_document
 
 # Folders that hold single files merged by key, not entities
@@ -322,7 +324,18 @@ def _merge_model(dmodel: dict, smodel: dict, mapping: dict, dropped: set, source
         target["classifications"] = merged
 
 
+def _merge_classifications(into: dict, other: dict) -> bool:
+    """Add the classification items of `other` that `into` does not hold (#354). True when any were added."""
+    mine = into.get("classifications") or []
+    merged = classif.union(mine, other.get("classifications"))
+    if len(merged) == len(mine):
+        return False
+    into["classifications"] = merged
+    return True
+
+
 def _merge_node(dnode: dict, snode: dict, mapping: dict, index: dict, present: set) -> None:
+    _merge_classifications(dnode, snode)
     children = dnode.setdefault("children", [])
     for child in snode.get("children", []) or ():
         if isinstance(child, str):
@@ -334,7 +347,8 @@ def _merge_node(dnode: dict, snode: dict, mapping: dict, index: dict, present: s
             m = mapping.get(child.get("id"), child.get("id"))
             target = index.get(m)
             if target is None:
-                target = {k: _rewrite(v, mapping) for k, v in child.items() if k != "children"}
+                target = {k: v if k == "classifications" else _rewrite(v, mapping)
+                          for k, v in child.items() if k != "children"}
                 target["children"] = []
                 children.append(target)
                 index[m] = target
@@ -350,9 +364,10 @@ def _merge_library(src: Path, dest: Path) -> None:
         shutil.copyfile(s, d)
         return
     sdoc, ddoc = _read(s), _read(d)
-    have = {m.get("id") for m in ddoc.get("materials", [])}
+    have = {m.get("id"): m for m in ddoc.get("materials", [])}
     extra = [m for m in sdoc.get("materials", []) if m.get("id") not in have]
-    if extra:
+    added = [_merge_classifications(have[m.get("id")], m) for m in sdoc.get("materials", []) if m.get("id") in have]
+    if extra or any(added):
         ddoc["materials"] = ddoc.get("materials", []) + extra
         _write(d, ddoc)
 

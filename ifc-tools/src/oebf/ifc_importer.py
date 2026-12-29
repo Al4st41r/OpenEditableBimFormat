@@ -186,8 +186,7 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
     _write_model(out_dir, elements, junctions, details, grids, storeys.levels, slabs=slabs, groups=groups, openings=openings,
                  objects=objects, spaces=spaces, georeference=georef, spatial=storeys, source_file=source_file,
                  project_name=project.Name if project is not None and project.Name else None,
-                 storey_classifications=storeys.classifications, site=classif.site_classifications(model),
-                 building=classif.building_classifications(model), assembly_groups=assembly_groups,
+                 storey_classifications=storeys.classifications, assembly_groups=assembly_groups,
                  ifc_groups=ifc_groups)
     _write_profiles(bundle, out_dir)
     placeholder_used = rebuilt.placeholder_used
@@ -778,6 +777,12 @@ def _cls(entity) -> dict:
     return {"classifications": items} if items else {}
 
 
+def _cls_own(entity) -> dict:
+    """As `_cls`, without a type object's: for the project and the spatial nodes (#354)."""
+    items = classif.classifications(entity, with_type=False) if entity is not None else []
+    return {"classifications": items} if items else {}
+
+
 def _psets(entity) -> dict:
     try:
         return ifc_element.get_psets(entity) or {}
@@ -936,9 +941,12 @@ class Storeys:
                 doc["global_id"] = n["global_id"]
             if n["type"] == "Storey":
                 doc["elevation"] = next(lv["elevation"] for lv in levels if lv["id"] == nid)
+            else:
+                doc.update(_cls_own(n["entity"]))   # a storey's are on its group (#354)
             doc["children"] = []
             out[nid] = doc
-        root = {"type": "Project", "id": "project-root", "description": project_name or "Imported", "children": []}
+        root = {"type": "Project", "id": "project-root", "description": project_name or "Imported",
+                **_cls_own(self.project), "children": []}
         for nid in sorted(nodes, key=lambda i: self._rank(nodes[i]["entity"])):
             parent = nodes[nid].get("parent")
             (out[parent]["children"] if parent in out else root["children"]).append(out[nid])
@@ -1625,7 +1633,7 @@ def _write_manifest(out_dir: Path, project_name: str) -> None:
 
 
 def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=(), levels=(), slabs=(), groups=None, openings=(), objects=(), spaces=(), georeference=None,
-                 storey_classifications=None, site=(), building=(), assembly_groups=(), ifc_groups=(), spatial=None,
+                 storey_classifications=None, assembly_groups=(), ifc_groups=(), spatial=None,
                  source_file=None, project_name=None) -> None:
     groups = groups or {}
     containers = spatial.containers() if spatial is not None else {}
@@ -1683,10 +1691,6 @@ def _write_model(out_dir: Path, elements: list, junctions=(), details=(), grids=
     if container_groups or assembly_groups or ifc_groups:
         # spatial containers (#326), then assemblies (#324), then IFC groups (#325)
         model_data["groups"] = container_groups + list(assembly_groups) + list(ifc_groups)
-    if site:
-        model_data["site"] = {"classifications": list(site)}
-    if building:
-        model_data["building"] = {"classifications": list(building)}
     (out_dir / "model.json").write_text(json.dumps(model_data, indent=2))
 
 
@@ -1721,26 +1725,43 @@ def _write_materials(out_dir: Path, ifc_model, bundle=None, placeholder_used=Tru
     """The library an OEBF export recorded, else one built from the IFC's materials, with the `extra` materials (the
     colours mesh bodies are drawn in, #328) that it does not hold.
 
+    IfcMaterials of one slug id are one material, holding the classifications of them all (#354); those of the IFC
+    replace those of a recorded material, and none in the IFC leaves the record's.
+
     The colour of an IFC material comes from its surface styles (ifc_colours.py) and is listed in the import report;
     a material with none stays grey. The placeholder material is added only when an imported element or slab refers to it."""
     recorded = (bundle or {}).get("Materials")
+    classified = classif.material_classifications(ifc_model)
+    named = [(m.Name, classified.get(m.id(), [])) for m in _by_number(ifc_model, "IfcMaterial")]
     if isinstance(recorded, list) and recorded:
         materials = [m for m in recorded if isinstance(m, dict) and "id" in m]
+        for i, m in enumerate(materials):
+            name = m.get("ifc_material_name") or m.get("name")
+            items = classif.union([], [item for n, found in named if n and
+                                       (m["id"] == f"mat-{_slugify(n)}" or n == name) for item in found])
+            if items:
+                materials[i] = {**m, "classifications": items}
     else:
         materials = []
         seen: set[str] = set()
+        by_id = {}   # material id -> classification items, IfcMaterials in ascending STEP id
+        for name, found in named:
+            if name and found:
+                mid = f"mat-{_slugify(name)}"
+                by_id[mid] = classif.union(by_id.get(mid), found)
         from .ifc_colours import material_colours
         colours = material_colours(ifc_model)
         used = {}
         for m in ifc_model.by_type("IfcMaterial"):
-            if m.Name in seen:
+            mid = f"mat-{_slugify(m.Name)}"
+            if mid in seen:
                 continue
-            seen.add(m.Name)
+            seen.add(mid)
             found = colours.get(m.Name)
             if found:
                 used[m.Name] = found
             materials.append({
-                "id": f"mat-{_slugify(m.Name)}",
+                "id": mid,
                 "type": "Material",
                 "name": m.Name,
                 "category": "imported",
@@ -1749,6 +1770,7 @@ def _write_materials(out_dir: Path, ifc_model, bundle=None, placeholder_used=Tru
                 "ifc_material_name": m.Name,
                 "properties": {},
                 "interactions": {},
+                **({"classifications": by_id[mid]} if mid in by_id else {}),
             })
         if report is not None:
             report.material_colours([{"material": n, **used[n]} for n in sorted(used)])

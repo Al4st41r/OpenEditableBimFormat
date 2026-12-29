@@ -1307,23 +1307,29 @@ system, write such a group (without `provenance`) and list it in `groups`.
 
 ### Classifications (optional)
 
-An element, slab, object, opening, space or storey group may hold `classifications`: the
-classification references of the IFC object it came from (`IfcClassificationReference`),
-each with any of `system` (the classification's name), `identification` (the code), `name`
-and `uri` (where the item is published, eg a bSDD URI):
+An element, slab, object, opening, space, storey group or library material may hold
+`classifications`: the classification references of the IFC object it came from
+(`IfcClassificationReference`), each with any of `system` (the classification's name),
+`identification` (the code), `name` and `uri` (where the item is published, eg a bSDD URI).
+With a `system`, an item may also say which publication of it is meant: `system_source` (the
+publisher), `system_edition`, `system_edition_date` (YYYY-MM-DD) and `system_uri`:
 
 ```json
 "classifications": [
-  { "system": "Uniclass 2015", "identification": "EF_25_10", "name": "Walls", "uri": "https://uniclass.thenbs.com/taxon/ef_25_10" },
+  { "system": "Uniclass 2015", "system_source": "NBS", "system_edition": "v1.33", "identification": "EF_25_10", "name": "Walls", "uri": "https://uniclass.thenbs.com/taxon/ef_25_10" },
   { "system": "CCI Construction", "identification": "BAB", "name": "External wall" }
 ]
 ```
 
 The importers list an object's own references first, then those of its IFC type object.
-`model.json` `site.classifications` and `building.classifications` hold those of the IFC
-sites and of the buildings or facilities (eg `IfcRoad`), which the import folds into one
-site and one building. The exporters write each item back as an `IfcClassificationReference`
-(Location = `uri`) tied to its object by an `IfcRelAssociatesClassification`. Add or edit
+In `model.json`, `hierarchy.classifications` holds those of the project, and each site,
+building or facility node of the hierarchy holds its own. (`site.classifications` and
+`building.classifications`, from older imports, are still exported, on the first site and
+building.) On a material, `classifications` is separate from `classification`, the detail
+review tags. The exporters write each item back as an `IfcClassificationReference`
+(Location = `uri`) of an `IfcClassification` with the system's edition and URI, tied to its
+object by an `IfcRelAssociatesClassification`, or to its `IfcMaterial` by an
+`IfcExternalReferenceRelationship`. Add or edit
 items by hand to classify an entity for export.
 
 ### Georeferencing (optional)

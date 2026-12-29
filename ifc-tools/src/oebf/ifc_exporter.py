@@ -34,6 +34,7 @@ from . import spaces as oebf_spaces
 WALL_HEIGHT = 2.7
 
 
+@ifc_classifications.recording_materials()
 def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, target: str = "generic") -> None:
     """Export a bundle to IFC4. `parts_per_piece` writes a wall of several pieces (legs, curves, the runs of a sloping
     wall) as an IfcWall holding its Axis and layer set, with one IfcBuildingElementPart per piece aggregated under it,
@@ -67,7 +68,7 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     used_ids = set()   # GlobalIds given out so far: a repeated provenance.global_id is used once (#295)
     # the named sites, buildings and facilities of the hierarchy (#326), nested as there; a bundle with none (editor
     # bundles, older imports with site-main / building-main) gets one IfcSite "Site" and one IfcBuilding "Building"
-    containers, storey_parent = _export_spatial_nodes(ifc, project, model_data, used_ids)
+    containers, storey_parent, node_items = _export_spatial_nodes(ifc, project, model_data, used_ids)
     site = next((e for e in containers.values() if e.is_a("IfcSite")), None)
     building = next((containers[nid] for nid, t in _container_nodes(model_data) if t == "Building"), None) \
         or next((e for e in containers.values() if e.is_a("IfcBuilding")), None)
@@ -121,7 +122,7 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     _export_groups(ifc, oebf_dir, model_data, members, used_ids, mapping)
     _export_junctions(ifc, oebf_dir, model_data, exported)
     _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported)
-    _export_classifications(ifc, oebf_dir, model_data, storeys, site, building)
+    _export_classifications(ifc, oebf_dir, model_data, project, node_items, storeys, site, building)
     # after property sets, quantity sets and classifications (#323)
     ifc_attributes.write_types(ifc, _PENDING_TYPES.pop(ifc, []))
     if target == "archicad":
@@ -164,8 +165,9 @@ def _export_spatial_nodes(ifc, project, model_data, used) -> tuple:
     """One spatial element per named Site, Building, Facility and FacilityPart node of the hierarchy (#326), with its
     name and GlobalId, aggregated under the nearest such node above it, else the project. IFC4 has no facility
     classes: a Facility is an IfcBuilding with ObjectType its ifc_type, a FacilityPart one with CompositionType
-    PARTIAL as well. Returns ({node id: entity}, {storey id: id of the nearest node above it})."""
-    entities, storey_parent = {}, {}
+    PARTIAL as well. Returns ({node id: entity}, {storey id: id of the nearest node above it},
+    [(entity, the node's classifications)] in hierarchy order)."""
+    entities, storey_parent, node_items = {}, {}, []
 
     def walk(node, parent_id):
         if not isinstance(node, dict):
@@ -183,6 +185,7 @@ def _export_spatial_nodes(ifc, project, model_data, used) -> tuple:
             parent = entities.get(parent_id) or project
             _aggregate_in_order(ifc, parent, entity)
             entities[node["id"]] = entity
+            node_items.append((entity, node.get("classifications")))
             node_id = node["id"]
         elif kind == "Storey" and isinstance(node.get("id"), str) and parent_id:
             storey_parent.setdefault(node["id"], parent_id)
@@ -190,11 +193,12 @@ def _export_spatial_nodes(ifc, project, model_data, used) -> tuple:
             walk(child, node_id)
 
     walk(model_data.get("hierarchy"), None)
-    return entities, storey_parent
+    return entities, storey_parent, node_items
 
 
-def _export_classifications(ifc, oebf_dir, model_data, storeys, site, building) -> None:
-    """The `classifications` of the products, storeys, site and building as IfcClassificationReferences (#322)."""
+def _export_classifications(ifc, oebf_dir, model_data, project, node_items, storeys, site, building) -> None:
+    """The `classifications` of the project, spatial nodes, storeys, products and materials as
+    IfcClassificationReferences (#322, #354). An older bundle's `site` and `building` lists go on the first of each."""
     docs = {}   # OEBF id -> its classification items
 
     def items_of(oebf_id):
@@ -207,7 +211,8 @@ def _export_classifications(ifc, oebf_dir, model_data, storeys, site, building) 
                     break
         return docs[oebf_id]
 
-    carriers = [(site, (model_data.get("site") or {}).get("classifications")),
+    carriers = [(project, (model_data.get("hierarchy") or {}).get("classifications")), *node_items,
+                (site, (model_data.get("site") or {}).get("classifications")),
                 (building, (model_data.get("building") or {}).get("classifications"))]
     for storey_id, st in storeys.items():
         group = _read_json(oebf_dir / "groups" / f"{storey_id}.json") if storey_id else None
@@ -216,7 +221,11 @@ def _export_classifications(ifc, oebf_dir, model_data, storeys, site, building) 
         oebf_id = ifcopenshell.util.element.get_pset(entity, "OEBF_Element", "OebfId")
         if oebf_id:
             carriers.append((entity, items_of(oebf_id)))
-    ifc_classifications.write_classifications(ifc, [c for c in carriers if c[0] is not None and c[1]])
+    written = ifc_classifications.written_materials()
+    library = _read_json(oebf_dir / "materials" / "library.json") or {}
+    materials = [(written[m["id"]], m.get("classifications")) for m in library.get("materials", [])
+                 if m.get("id") in written]
+    ifc_classifications.write_classifications(ifc, [c for c in carriers if c[0] is not None and c[1]], materials)
 
 
 def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, mapping, axis_context=None,
@@ -1144,7 +1153,8 @@ def _assign_profile_set(ifc, entity, name, made, mat_by_id, mapping):
         if not mid:
             continue
         if mid not in materials:
-            materials[mid] = ifc.create_entity("IfcMaterial", Name=ifc_mapping.material_name(mapping, mid, mat_by_id.get(mid)))
+            materials[mid] = ifc_classifications.note_material(mid, ifc.create_entity(
+                "IfcMaterial", Name=ifc_mapping.material_name(mapping, mid, mat_by_id.get(mid))))
         entries.append(ifc.create_entity("IfcMaterialProfile", Name=layer.get("name"), Material=materials[mid], Profile=profile))
     if not entries:
         return
@@ -1163,7 +1173,8 @@ def _assign_material_layers(ifc, entity, assembly, mat_by_id, mapping, origin_x=
     ifc_layers = []
     for layer in _band_layers(assembly):
         mat_info = mat_by_id.get(layer["material_id"], {})
-        ifc_mat = ifc.create_entity("IfcMaterial", Name=ifc_mapping.material_name(mapping, layer["material_id"], mat_info))
+        ifc_mat = ifc_classifications.note_material(layer["material_id"], ifc.create_entity(
+            "IfcMaterial", Name=ifc_mapping.material_name(mapping, layer["material_id"], mat_info)))
         ifc_layer = ifc.create_entity(
             "IfcMaterialLayer",
             Material=ifc_mat,
@@ -1288,7 +1299,8 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
 
     mat_info = mat_by_id.get(slab.get("material_id", ""), {})
     if mat_info:
-        ifc_mat = ifc.create_entity("IfcMaterial", Name=ifc_mapping.material_name(mapping, slab["material_id"], mat_info))
+        ifc_mat = ifc_classifications.note_material(slab["material_id"], ifc.create_entity(
+            "IfcMaterial", Name=ifc_mapping.material_name(mapping, slab["material_id"], mat_info)))
         ifc.create_entity(
             "IfcRelAssociatesMaterial",
             GlobalId=ifcopenshell.guid.new(),

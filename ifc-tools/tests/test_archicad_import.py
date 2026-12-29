@@ -118,7 +118,8 @@ def test_the_archicad_classification_is_read(tmp_path):
     ifc, context, _, storey = _archicad_file()
     _classify(ifc, _box_wall(ifc, storey, context), "Curtain Wall")
     doc = _only(_import(ifc, tmp_path), "elements")
-    assert doc["classifications"] == [{"system": "ARCHICAD Classification", "identification": "Curtain Wall",
+    assert doc["classifications"] == [{"system": "ARCHICAD Classification", "system_source": "Graphisoft",
+                                       "system_edition": "v 2.0", "identification": "Curtain Wall",
                                        "name": "Curtain Wall"}]
     assert not {"classification", "classification_system", "archicad_classification"} & set(doc["properties"])
 

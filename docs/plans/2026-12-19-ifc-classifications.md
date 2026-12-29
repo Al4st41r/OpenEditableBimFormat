@@ -1,5 +1,7 @@
 # IFC import: keep classification references (#322)
 
+Amended by `2026-12-29-ifc-classifications-354.md` (#354): the system's source, edition, date and URI are kept, materials and the project are covered, and each site and building keeps its own list on its hierarchy node.
+
 Shared specification for both importers and both exporters. Source: `docs/research/2026-12-14-ifc-import-certification-gaps.md` (classification criterion). Expected results: `fixtures/ifc/classifications.json`, with `fixtures/ifc/classification-ifc4.ifc` and `classification-ifc2x3.ifc`.
 
 ## Where it goes

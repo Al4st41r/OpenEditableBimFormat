@@ -8,6 +8,7 @@
  * each element, slab, door and window contained in it takes it as parent_group_id (#299). The spatial structure
  * (#326, docs/plans/2026-12-20-spatial-hierarchy-326.md) goes into model.json `hierarchy`: every IfcSite, IfcBuilding,
  * IfcFacility and IfcFacilityPart as a node with its name and GlobalId, nested as in the file, the storeys under them.
+ * Those nodes and the root (the IfcProject) carry their `classifications`; library materials theirs (#354).
  * A product whose nearest node is a site, building or facility is in a container group named after it
  * (groups/<node id>.json, listed in model.json groups); one under no node at all in the default storey: the first
  * recorded level (OEBF_Bundle.Levels), else `storey-imported`. `hierarchy` and `containerIds` are returned for a
@@ -44,7 +45,7 @@ import {
   slabOutline, bodyPoints, allBodyPoints, placeOnPath, openingRing, slabCutRings, area,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
-import { IfcClassifications, classificationsDoc } from './ifcClassifications.js';
+import { IfcClassifications, classificationsDoc, dedupe } from './ifcClassifications.js';
 import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
 import { productAttributes, loadMapping, readMappingDocument, cleanMapping, mergeMapping, mappingDocument, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { IfcAttributes, withTypePropertySets } from './ifcAttributes.js';
@@ -161,6 +162,13 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   // Collect IfcMaterial entries
   for (const [, e] of entities) {
     if (e.type === 'IFCMATERIAL' && typeof e.attrs[0] === 'string' && e.attrs[0]) addMaterial(`mat-${_slugify(e.attrs[0])}`, e.attrs[0]);
+  }
+  // their classifications (#354): the IfcMaterials of one id contribute in ascending STEP id
+  for (const stepId of [...classes.materialAssoc.keys()].sort((a, b) => a - b)) {
+    const name = entities.get(stepId).attrs[0];
+    const material = materials.find(m => m.id === `mat-${_slugify(String(name))}`);
+    const items = classes.material(stepId);
+    if (material && items.length) material.classifications = dedupe(items.map(i => ({ ...i })), material.classifications);
   }
 
   const profiles = new Profiles(adapter);
@@ -563,10 +571,6 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   await _writeMapping(adapter, fileMapping, rebuilt.added, materials, warnings);
   // georeferencing (map conversion, projected CRS, site reference) goes into model.json when the file has any
   const georeference = readGeoreference(entities, reader.scale);
-  // classifications of the IfcSite and the IfcBuilding (#322): model.json site / building, one of each
-  const siteItems = classes.site(), buildingItems = classes.building();
-  const site = siteItems.length ? { classifications: siteItems } : null;
-  const building = buildingItems.length ? { classifications: buildingItems } : null;
   // the default storey (#326): written only when something fell to it, as storeyManager writes a storey group; a
   // recorded level that is one of the file's storeys is listed already (#339)
   const storeyList = [...storeys.list];
@@ -593,7 +597,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       provenance: _provenance(sourceFile, n.entity),
     });
   }
-  const hierarchy = _hierarchy(spatial, storeys, nodes, held, fallback);
+  const hierarchy = _hierarchy(spatial, storeys, nodes, held, fallback, classes);
   let model = null;
   try { model = await adapter.readJson('model.json'); } catch { /* the caller writes model.json */ }
   if (model) {
@@ -603,12 +607,12 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     const groups = added.length ? { groups: [...new Set([...(Array.isArray(model.groups) ? model.groups : []), ...added])] } : {};
     await adapter.writeJson('model.json', {
       ...model, hierarchy: mergeHierarchy(model.hierarchy, hierarchy),
-      ...groups, ...(georeference ? { georeference } : {}), ...(site ? { site } : {}), ...(building ? { building } : {}),
+      ...groups, ...(georeference ? { georeference } : {}),
     });
   }
   return {
     projectName, elementIds, slabIds, openingIds, objectIds, symbolIds, spaceIds, groupIds, containerIds, hierarchy,
-    storeys: storeyList, materials, warnings, georeference, site, building, report: report.toDict(),
+    storeys: storeyList, materials, warnings, georeference, report: report.toDict(),
   };
 }
 
@@ -634,9 +638,12 @@ async function _writeMapping(adapter, fileMapping, added, materials, warnings) {
  * file under the project, node children first (in file order), then the ids of the products each holds (`held`); the
  * default storey, when used and not one of the file's (`fallback`), at the root after the nodes.
  */
-function _hierarchy(spatial, storeys, nodes, held, fallback) {
+function _hierarchy(spatial, storeys, nodes, held, fallback, classes) {
   const name = _text(spatial.project?.attrs[2]);
-  const root = { type: 'Project', id: 'project-root', description: name ?? 'Imported', children: [] };
+  const root = {
+    type: 'Project', id: 'project-root', description: name ?? 'Imported', ...classificationsDoc(classes, spatial.project),
+    children: [],
+  };
   const zOf = new Map(storeys.list.map(s => [s.id, s.z_m]));
   const out = new Map();   // STEP id -> node doc
   for (const n of spatial.nodes) {
@@ -647,7 +654,8 @@ function _hierarchy(spatial, storeys, nodes, held, fallback) {
     const gid = _text(n.entity.attrs[0]);
     out.set(n.entity.id, {
       type: n.type, id, name: label, description: label, ifc_type: n.ifc_type, ...(gid ? { global_id: gid } : {}),
-      ...(n.type === 'Storey' ? { elevation: zOf.get(id) } : {}), children: [],
+      // a storey's classifications are on its group, not its node
+      ...(n.type === 'Storey' ? { elevation: zOf.get(id) } : classificationsDoc(classes, n.entity)), children: [],
     });
   }
   for (const n of spatial.nodes) {
@@ -665,8 +673,9 @@ function _hierarchy(spatial, storeys, nodes, held, fallback) {
 
 /**
  * The bundle's hierarchy with an import's merged in (#326): a node the bundle already has (by id, anywhere) takes the
- * imported fields (but keeps its GlobalId, #327) and children, none twice; a new node is added under its imported parent. No bundle hierarchy: the
- * imported one.
+ * imported fields (but keeps its GlobalId, #327) and children, none twice; a new node is added under its imported parent.
+ * The root and a node already there keep their classifications and take the new ones, none twice (#354). No bundle
+ * hierarchy: the imported one.
  */
 export function mergeHierarchy(existing, imported) {
   if (!existing || typeof existing !== 'object') return structuredClone(imported);
@@ -678,6 +687,7 @@ export function mergeHierarchy(existing, imported) {
     return null;
   };
   const merge = (target, from) => {
+    if (from.classifications?.length) target.classifications = dedupe(from.classifications, [...(target.classifications ?? [])]);
     if (!Array.isArray(target.children)) target.children = [];
     for (const c of from.children ?? []) {
       if (typeof c === 'string') {
@@ -685,11 +695,11 @@ export function mergeHierarchy(existing, imported) {
         continue;
       }
       if (!c || typeof c !== 'object') continue;
-      const { children, ...fields } = c;
+      const { children, classifications, ...fields } = c;   // the lists are united by merge, not replaced
       let node = find(root, c.id);
       // a node already there keeps its GlobalId: the first import's (#327), so a later file can still find it by it
       if (node) Object.assign(node, fields, typeof node.global_id === 'string' ? { global_id: node.global_id } : {});
-      else { node = { ...fields, children: [] }; target.children.push(node); }
+      else { node = { ...fields, ...(classifications ? { classifications: [] } : {}), children: [] }; target.children.push(node); }
       merge(node, c);
     }
   };

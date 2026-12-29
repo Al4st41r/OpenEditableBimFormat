@@ -122,7 +122,7 @@ describe('Archicad facts on import (#132)', () => {
     expect(wall.properties).not.toHaveProperty('classification');
     expect(wall.properties).not.toHaveProperty('classification_system');
     expect(wall.properties).not.toHaveProperty('archicad_classification');
-    expect(wall.classifications).toEqual([{ system: 'ARCHICAD Classification', identification: 'Wall', name: 'Wall' }]);
+    expect(wall.classifications).toEqual([{ system: 'ARCHICAD Classification', system_source: 'Graphisoft', system_edition: 'v 2.0', identification: 'Wall', name: 'Wall' }]);
     expect(wall.provenance).toMatchObject({ file: 'a.ifc', application: 'ARCHICAD 26.0' });
     const slab = JSON.parse(back.store.get(`slabs/${slabIds[0]}.json`));
     expect(slab.properties.layer).toBe('OEBF - Slabs');
@@ -135,7 +135,7 @@ describe('Archicad facts on import (#132)', () => {
     const { elementIds } = await importIfcText(text, back);
     const wall = JSON.parse(back.store.get(`elements/${elementIds[0]}.json`));
     expect(wall.provenance.application).toBeUndefined();
-    expect(wall.classifications).toEqual([{ system: 'Uniclass', identification: 'Wall', name: 'Wall' }]);
+    expect(wall.classifications).toEqual([{ system: 'Uniclass', system_source: 'Graphisoft', system_edition: 'v 2.0', identification: 'Wall', name: 'Wall' }]);
     expect(wall.properties).not.toHaveProperty('classification_system');
     expect(wall.properties).not.toHaveProperty('archicad_classification');
   });
@@ -176,7 +176,7 @@ describe('Archicad proxies and the Element ID on import (#312)', () => {
     const wall = read(back, 'elements', elementIds[0]);
     expect(wall.ifc_type).toBe('IfcWall');
     expect(wall.provenance.ifc_class).toBe('IfcBuildingElementProxy');
-    expect(wall.classifications).toEqual([{ system: 'ARCHICAD Classification', identification: 'Wall', name: 'Wall' }]);
+    expect(wall.classifications).toEqual([{ system: 'ARCHICAD Classification', system_source: 'Graphisoft', system_edition: 'v 2.0', identification: 'Wall', name: 'Wall' }]);
     expect(read(back, 'profiles', wall.profile_id).assembly.map(l => l.thickness)).toEqual([0.1, 0.2]);
   });
 

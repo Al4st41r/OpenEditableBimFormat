@@ -2,7 +2,21 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4700 JS (Vitest, 297 test files) + 1540 Python (1516 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 124 Playwright e2e (run in CI)
+**Tests:** 4733 JS (Vitest, 299 test files) + 1568 Python (1544 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 126 Playwright e2e (run in CI)
+
+**IFC import: classifications on materials, the project and each site or building; the system's edition and URI (2026-12-29, #354).** Follow-up to #322. Rules: `docs/plans/2026-12-29-ifc-classifications-354.md`. Both importers and both exporters follow them, checked against `fixtures/ifc/classifications.json`.
+
+| Part | Change |
+|---|---|
+| System | An item keeps the `IfcClassification`'s Source, Edition, EditionDate and Location as `system_source`, `system_edition`, `system_edition_date` and `system_uri`. Two editions of one system stay apart on export |
+| Materials | `classifications` on a library material, read from `IfcExternalReferenceRelationship`, `IfcMaterialClassificationRelationship` and `IfcRelAssociatesClassification`. Export writes the first, the valid form in IFC4 |
+| Project | On the root of `model.json` `hierarchy` |
+| Sites, buildings, facilities | Each on its own hierarchy node (#326), no longer joined into `model.json` `site` and `building`. Those lists are still read on export |
+| Second import into a bundle | Lists on a node, the project or a material already there are united, none twice |
+
+The Python importer now writes one library material for IFC materials whose names give the same id (Brick and brick), as the browser importer does.
+
+**Viewer: a second bundle lined up by its georeference (2026-12-29, #352).** "Add second bundle" in the viewer: a second folder or archive is drawn as its own group, placed by `relativeTransform`, and the status says why when the two cannot be lined up. New validation codes `georeference-axis-zero` and `georeference-no-crs`; neither exporter writes a map conversion without a CRS name or with a zero-length x axis. e2e: `second-bundle.spec.js`.
 
 **IFC mapping kept on re-import (2026-12-29, #353).** Follow-up to #321.
 

@@ -21,6 +21,7 @@ import ifcopenshell.api.feature
 import ifcopenshell.api.pset
 import ifcopenshell.api.material
 
+from . import ifc_classifications
 from . import ifc_mapping
 from .roof_slopes import has_edge_slopes, roof_faces
 
@@ -154,8 +155,8 @@ def _part_material_set(ifc, name, parts, mat_by_id, cache, mapping=None):
     cset = ifcopenshell.api.material.add_material_set(ifc, name=name, set_type="IfcMaterialConstituentSet")
     for part, m in named:
         if m["id"] not in cache:
-            cache[m["id"]] = ifcopenshell.api.material.add_material(
-                ifc, name=ifc_mapping.material_name(mapping or ifc_mapping.EMPTY, m["id"], m))
+            cache[m["id"]] = ifc_classifications.note_material(m["id"], ifcopenshell.api.material.add_material(
+                ifc, name=ifc_mapping.material_name(mapping or ifc_mapping.EMPTY, m["id"], m)))
         constituent = ifcopenshell.api.material.add_constituent(ifc, constituent_set=cset, material=cache[m["id"]])
         constituent.Name = part.get("name") or part["shape"]
     return cset
