@@ -105,3 +105,57 @@ The example must be something a person can make in the editor, not only somethin
 ### Not fixed
 
 - **Floor build-up overlap (#114, partly).** Detail floor regions still lie inside the real slab layers. The depth precision change should stop the flicker; if it does not on a real GPU, the next step is to hide the slab layers under a placed detail.
+
+## 5. Editing the bundle
+
+The bundle is the source and is edited directly. The generator was retired on 2026-12-29 (#362). It is still in git history at commit d2fc7c1 under `scripts/nmb-example/`.
+
+After an edit, run from `ifc-tools/`:
+
+```
+uv run oebf validate ../example/nmb-two-storey.oebf
+uv run oebf check ../example/nmb-two-storey.oebf
+uv run oebf pack ../example/nmb-two-storey.oebf ../viewer/public/nmb-two-storey.oebfz
+```
+
+## 6. Conventions
+
+### Source and accuracy
+
+Details are traced from New Model Building Details v1.0 (Waugh Thistleton Architects, 2023), to about +/-10 mm. They show what the swept profiles do not (cavity barriers, firestops, sealers, brackets, columns, membranes), not every line.
+
+### Detail coordinates
+
+Units are metres.
+
+- Wall-local x runs across the wall, as in the profile: exterior negative, interior positive.
+- Section details: detail x is wall-local x, and y is up from the datum.
+- Plan details: u runs along the wall and v = -x, so the exterior is +v.
+- The datum is normally the finished floor level. For roof details it is the top face of the roof structure. For the facade penetration details, y = 0 is the pipe centre line.
+
+### Setting out in plan
+
+- External wall paths lie on the perimeter grid lines and run clockwise seen from above, so the cladding faces outwards. NMB-EW-01 is 582 mm thick (half: 291 mm).
+- East and west walls run through the corners (end offsets -0.291 m). North and south walls stop at their inner faces (end offsets +0.291 m). Upstands and parapets follow the same rule.
+- Columns against the facade have their centre 436 mm from the external wall centre line (half the wall plus 145 mm).
+
+### Key levels
+
+Levels are in metres above the ground floor finished floor level. They are stored as plain numbers in paths, slabs, profile heights (`height_limit_m`), grid elevations and storeys, so a change to one level must be carried through by hand.
+
+| Level | Z (m) | Derivation |
+|---|---|---|
+| Underside of ground slab insulation | -0.575 | finish 25, screed 95, concrete 250 and insulation 205 mm below 0.000. `profile-nmb-fl-02` totals 578 mm because it also has a 3 mm membrane, which has no slab |
+| Upstand base | -0.120 | underside of the bonded screed |
+| Top of upstands under CLT walls and columns | 0.020 | base + 140 mm; 10 mm DPC above |
+| Base of ground floor CLT walls and columns | 0.030 | 30 mm above floor level, on the DPC. The ground floor riser wall is the exception, at 0.000 |
+| Top of external upstand, base of ground floor external walls | 0.150 | base + 270 mm |
+| Top of ground floor CLT walls, underside of first floor CLT | 2.777 | 3.000 - 0.083 finishes - 0.140 CLT |
+| Top of first floor CLT, base of first floor CLT walls, columns and riser | 2.917 | 3.000 - 0.083 (finish 20, screedboard 20, insulation 35, acoustic matting 8 mm) |
+| First floor finished floor level, base of first floor external walls | 3.000 | storey height |
+| Top of first floor CLT walls, underside of roof CLT | 5.694 | 2.917 + 2.777 |
+| Top of roof CLT (roof storey and roof detail datum) | 5.902 | 5.694 + 0.208 |
+| Top of roof build-up, top of first floor external walls, base of parapets | 6.252 | 5.902 + 0.350 |
+| Top of parapets | 6.912 | 6.252 + 0.660 |
+
+The balcony deck is 120 mm thick with its top at 2.850, 150 mm below the first floor level.
