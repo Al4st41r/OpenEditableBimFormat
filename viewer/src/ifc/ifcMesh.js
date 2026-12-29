@@ -11,37 +11,17 @@
  * approximation above MAX_MESH_TRIANGLES.
  */
 
-import { apply, baseRing, boxAxis, area, bodyItems, firstUprightRing, openingRing } from './ifcShapes.js';
+import { baseRing, boxAxis, area, bodyItems, extrusionPoints, firstUprightRing, hullRing, openingRing } from './ifcShapes.js';
+import { bodyTriangles, cornerLevels, facetedTriangles, MESH_ITEMS, MAX_MESH_TRIANGLES } from './bodyTriangles.js';
 import { seedInside, pointInRing, seedInTriangles, inTriangles } from './seedInside.js';
 import { polygonTriangles3d } from '../geometry/polygonTriangles.js';
 
-/** The body items read as a mesh. */
-export const MESH_ITEMS = new Set(['IFCFACETEDBREP', 'IFCFACETEDBREPWITHVOIDS', 'IFCTRIANGULATEDFACESET', 'IFCPOLYGONALFACESET']);
-/** Above this many triangles the body keeps the old approximation. */
-export const MAX_MESH_TRIANGLES = 100000;
+export { MESH_ITEMS, MAX_MESH_TRIANGLES };
+
 /** Within this (metres) two levels or two plan points are the same, for the exactness tests. */
 export const EXACT = 1e-4;
 
 const r4 = (n) => Math.round(n * 1e4) / 1e4 + 0;
-const isFalse = (v) => v === false || v?.value === 'F';
-
-function cartesian(reader, ref) {
-  const p = reader.get(ref);
-  return p?.type === 'IFCCARTESIANPOINT' && Array.isArray(p.attrs[0]) ? p.attrs[0] : null;
-}
-
-/** Push the triangles of a planar polygon (world [[x, y, z]], convex or not) onto `out`, wound as the polygon. */
-function pushPolygon(poly, out, holes = []) {
-  const clean = (loop) => loop.filter((p, i) => {
-    const q = loop[(i + loop.length - 1) % loop.length];
-    return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) > 1e-9;
-  });
-  const pts = clean(poly);
-  if (pts.length < 3) return;
-  const inner = holes.map(clean).filter(h => h.length >= 3);
-  const all = [...pts, ...inner.flat()];
-  for (const [a, b, c] of polygonTriangles3d(pts, inner)) out.push([all[a], all[b], all[c]]);
-}
 
 /**
  * {triangles: [[p, p, p]] (world metres), itemType} of a body made only of faceted items (MESH_ITEMS); null when it
@@ -51,37 +31,7 @@ function pushPolygon(poly, out, holes = []) {
  */
 export function meshTriangles(reader, items) {
   if (!items?.length || items.some(i => !MESH_ITEMS.has(i.item.type) || i.cuts?.length)) return null;
-  const tris = [];
-  const world = (m, p) => apply(m, [p[0] * reader.scale, p[1] * reader.scale, (p[2] ?? 0) * reader.scale]);
-  for (const { item, m } of items) {
-    if (item.type === 'IFCFACETEDBREP' || item.type === 'IFCFACETEDBREPWITHVOIDS') {
-      for (const fref of reader.get(item.attrs[0])?.attrs[0] ?? []) {
-        const bounds = (reader.get(fref)?.attrs[0] ?? []).map(r => reader.get(r)).filter(Boolean);
-        const outer = bounds.find(b => b.type === 'IFCFACEOUTERBOUND')
-          ?? (bounds.length === 1 && bounds[0].type === 'IFCFACEBOUND' ? bounds[0] : null);
-        const loop = outer && reader.get(outer.attrs[0]);
-        if (loop?.type !== 'IFCPOLYLOOP') continue;
-        const pts = (loop.attrs[0] ?? []).map(r => cartesian(reader, r)).filter(Boolean).map(p => world(m, p));
-        if (isFalse(outer.attrs[1])) pts.reverse();
-        // the inner bounds are holes in the face (a ring footing's base, say), as the geometry engine cuts them
-        const holes = bounds.filter(b => b !== outer && b.type === 'IFCFACEBOUND').map(b => reader.get(b.attrs[0]))
-          .filter(l => l?.type === 'IFCPOLYLOOP')
-          .map(l => (l.attrs[0] ?? []).map(r => cartesian(reader, r)).filter(Boolean).map(p => world(m, p)));
-        pushPolygon(pts, tris, holes);
-      }
-      continue;
-    }
-    const pts = (reader.get(item.attrs[0])?.attrs[0] ?? []).map(p => world(m, p));
-    const triangulated = item.type === 'IFCTRIANGULATEDFACESET';
-    const pn = triangulated ? item.attrs[4] : item.attrs[3];
-    const at = (i) => pts[(Array.isArray(pn) ? pn[i - 1] : i) - 1];
-    const faces = triangulated ? item.attrs[3] ?? [] : (item.attrs[2] ?? []).map(r => reader.get(r)?.attrs[0] ?? []);
-    for (const f of faces) {
-      if (!Array.isArray(f) || f.length < 3) continue;
-      const poly = f.map(at);
-      if (poly.every(Boolean)) pushPolygon(poly, tris);
-    }
-  }
+  const tris = items.flatMap(({ item, m }) => facetedTriangles(reader, item, m));
   return tris.length ? { triangles: tris, itemType: items[0].item.type } : null;
 }
 
@@ -260,16 +210,33 @@ function dropCollinear(ring) {
 }
 
 /**
+ * The hull in plan of a space's body, as ifc_importer._opening_ring takes it: of its first solid extruded from a
+ * rectangle or a polyline, uncut, else of the finished body's triangles.
+ */
+function spaceHull(reader, product, items, body) {
+  if (!body || items.every(i => MESH_ITEMS.has(i.item.type) && !i.cuts?.length)) return openingRing(reader, product);
+  for (const { item, m } of items) {
+    if (item.type !== 'IFCEXTRUDEDAREASOLID') continue;
+    const profile = reader.get(item.attrs[0]);
+    const drawn = /^IFCARBITRARY/.test(profile?.type ?? '') ? reader.get(profile.attrs[2])?.type === 'IFCPOLYLINE'
+      : /^IFC(ROUNDED)?RECTANGLE/.test(profile?.type ?? '');
+    const pts = drawn ? extrusionPoints(reader, item, m) : null;
+    if (pts) return hullRing(pts);
+  }
+  return hullRing(body.triangles.flat());
+}
+
+/**
  * {seed: [x, y], inside: (point) => boolean} for an IfcSpace (#339, as ifc_importer._space_seed), or null when its
  * footprint cannot be read. The footprint is, in order: the ring of its first upright extruded solid; the one outline
- * of a faceted body's base (a level floor under any top); else (a floor in pieces, a room round a courtyard) the plan
- * projection of the body's sloping and level faces, seeded as its hull when that is inside, else on its widest chord.
- * A body that is not read as triangles keeps the hull.
+ * of the base of its body (a level floor under any top), read as triangles with its boolean cuts made (bodyTriangles,
+ * #372); else (a floor in pieces, a room round a courtyard) the plan projection of the body's sloping and level faces,
+ * seeded as its hull when that is inside, else on its widest chord. A body that is not read as triangles keeps the hull.
  */
 export function spaceSeed(reader, product) {
   const items = bodyItems(reader, product);
   let ring = firstUprightRing(reader, items);
-  const body = ring ? null : meshBody(reader, items);
+  const body = ring ? null : bodyTriangles(reader, items);
   if (body) {
     const z0 = body.triangles.reduce((z, t) => Math.min(z, t[0][2], t[1][2], t[2][2]), Infinity);
     const loop = baseRing(body.triangles, z0, EXACT, true);
@@ -279,12 +246,12 @@ export function spaceSeed(reader, product) {
     ring = clean.length >= 3 && Math.abs(area(clean)) > 1e-8 ? dropCollinear(clean) : null;
   }
   if (!ring) {
-    const hull = openingRing(reader, product);
+    const hull = spaceHull(reader, product, items, body);
     let seed = hull ? seedInside(hull) : null;
     if (body) {
       const plan = body.triangles.map(t => t.map(p => [p[0], p[1]])).filter(t => Math.abs(area(t)) > 1e-6);
       const inside = (p) => inTriangles(p, plan);
-      if (!seed || !inside(seed)) seed = seedInTriangles(plan);
+      if (!seed || !inside(seed)) seed = seedInTriangles(plan, items.some(i => i.cuts?.length) ? cornerLevels(body.triangles) : null);
       return seed ? { seed, inside } : null;
     }
     ring = hull;

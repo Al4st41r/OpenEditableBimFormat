@@ -75,10 +75,11 @@ export function inTriangles([x, y], triangles) {
 /**
  * A plan point inside the union of plan triangles: the middle of the widest horizontal chord through it (scan lines
  * as seedInside's). It depends on the union only, not on how it is cut into triangles, so both importers agree; of
- * equal chords the lowest, then the leftmost (as spaces.seed_in_triangles). null without one.
+ * equal chords the lowest, then the leftmost (as spaces.seed_in_triangles). null without one. `levels` are the heights
+ * of the union's corners, when the triangles have others besides (cornerLevels in bodyTriangles.js).
  */
-export function seedInTriangles(triangles) {
-  const ys = [...new Set(triangles.flatMap((t) => t.map((p) => Math.round(p[1] * 1e6) / 1e6)))].sort((m, n) => m - n);
+export function seedInTriangles(triangles, levels = null) {
+  const ys = [...new Set(levels ?? triangles.flatMap((t) => t.map((p) => Math.round(p[1] * 1e6) / 1e6)))].sort((m, n) => m - n);
   const step = Math.max(1, Math.ceil((ys.length - 1) / MAX_SCAN_LEVELS));
   let best = null;
   for (let k = 0; k + 1 < ys.length; k += step) {

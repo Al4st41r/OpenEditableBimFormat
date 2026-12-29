@@ -10,7 +10,8 @@
  *   a wall extruded up from a footprint of two parallel runs (an L, several legs, a curve): its centreline;
  *   an Axis representation: a polyline, an indexed poly curve or composite curve (lines and arcs), a trimmed circle;
  *   a faceted body (IfcFacetedBrep, triangulated or polygonal face set): its base outline's centreline, else its plan
- *     bounding box (the browser has no geometry engine, so other BREPs and swept bodies are not read);
+ *     bounding box (the browser has no geometry engine, so other BREPs and swept bodies are not read here; for the
+ *     footprint of a space, bodyTriangles.js reads more bodies, with their boolean cuts made);
  *   half-space clips, bounded or not: an end trimmed back to the centreline (with its angle), a level top or bottom
  *     (the height); a solid cut out of a wall (an opening made by a boolean);
  *   sections of beams and columns: I, asymmetric I, T, L, U, Z (with fillets), C, circle, hollow circle, ellipse,
@@ -26,23 +27,23 @@
 import { runsVertically, isTilted } from '../geometry/roofRead.js';
 
 const VERTICAL = 0.99;
-const ARC_STEPS = 24;
+export const ARC_STEPS = 24;
 const FILLET_STEPS = 3;
 const TOL = 1e-3;
 
 // ── vectors and matrices (4x4, row-major arrays) ─────────────────────────────
 
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+export const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a) => Math.hypot(a[0], a[1], a[2]);
-const unit = (a) => { const n = norm(a); return n > 1e-12 ? mul(a, 1 / n) : a; };
+export const unit = (a) => { const n = norm(a); return n > 1e-12 ? mul(a, 1 / n) : a; };
 
 const identity = () => [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
 
-function matMul(a, b) {
+export function matMul(a, b) {
   const out = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) out[i][j] += a[i][k] * b[k][j];
   return out;
@@ -120,7 +121,7 @@ function _unitScale(reader, kind, fallback) {
   return fallback;
 }
 
-const coords = (reader, ref) => {
+export const coords = (reader, ref) => {
   const p = reader.get(ref);
   return Array.isArray(p?.attrs[0]) ? p.attrs[0].map(Number) : null;
 };
@@ -203,7 +204,7 @@ export function bodyItems(reader, product) {
 }
 
 /** {solid, d (unit direction), depth} of an extruded solid in world metres. */
-function solidFrame(reader, item, world) {
+export function solidFrame(reader, item, world) {
   const solid = matMul(world, axis2Matrix(reader, item.attrs[1]));
   const ratios = _direction(reader, item.attrs[2], [0, 0, 1]);
   const d = rotate(solid, ratios);
@@ -341,7 +342,7 @@ export function arcPoints(a, m, b, steps = null) {
   return Array.from({ length: n + 1 }, (_, i) => [ux + r * Math.cos(a0 + sweep * i / n), uy + r * Math.sin(a0 + sweep * i / n)]);
 }
 
-const isTrue = (v) => v === true || v?.value === 'T';
+export const isTrue = (v) => v === true || v?.value === 'T';
 
 /**
  * An IfcTrimmedCurve on an IfcCircle as an arc {type, start, mid, end} through `matrix` (3D points, metres), or
@@ -420,7 +421,7 @@ export function curveSegments(reader, curve, depth = 0) {
 }
 
 /** The closed polygon (no repeated last point) of a list of segments, arcs as chords. */
-function polygonOf(segments) {
+export function polygonOf(segments) {
   const pts = [];
   for (const s of segments) {
     for (const p of (s.type === 'arc' ? arcPoints(s.start, s.mid, s.end) : [s.start, s.end])) {
@@ -449,7 +450,7 @@ function positionOf(profile) {
   return profile.attrs[2];
 }
 
-function place2(reader, profile, polys) {
+export function place2(reader, profile, polys) {
   const m = axis2Matrix(reader, positionOf(profile));
   return polys.map(poly => poly.map(p => apply(m, [p[0], p[1], 0]).slice(0, 2)));
 }
@@ -982,35 +983,41 @@ export function footprintAxis(reader, items) {
 }
 
 /**
- * The faces of an advanced BREP as world polygons when every face is a plane bounded by straight edges (a box-like
- * body written as an advanced BREP); null when any face or edge is curved, as the browser has no geometry engine to
- * mesh it (#189).
+ * [{outer, holes, turned, lone}] for the faces of an advanced BREP, as world polygons, when every face is a plane bounded
+ * by straight edges (a box-like body written as an advanced BREP); null when any face or outer edge is curved, as the
+ * browser has no geometry engine to mesh it (#189). `turned`: the outer loop is wound against the face (its bound's
+ * Orientation is false); `lone`: the face's one bound is not written as its outer bound. An inner bound that is not
+ * straight is left out.
  */
-function advancedFaces(reader, item, m) {
+export function advancedFaces(reader, item, m) {
+  const loopOf = (bound) => {
+    const loop = reader.get(bound.attrs[0]);
+    if (loop?.type !== 'IFCEDGELOOP') return null;
+    const pts = [];
+    for (const oref of loop.attrs[0] ?? []) {
+      const oriented = reader.get(oref);
+      const edge = reader.get(oriented?.attrs[2]);
+      if (edge?.type !== 'IFCEDGECURVE' || !['IFCLINE', 'IFCPOLYLINE'].includes(reader.get(edge.attrs[2])?.type)) return null;
+      const forward = isTrue(oriented.attrs[3]);
+      const vertex = reader.get(edge.attrs[forward ? 0 : 1]);
+      const p = coords(reader, vertex?.attrs[0]);
+      if (!p) return null;
+      pts.push(apply(m, p.map(v => v * reader.scale)));
+    }
+    return pts;
+  };
   const faces = [];
   for (const fref of reader.get(item.attrs[0])?.attrs[0] ?? []) {
     const face = reader.get(fref);
     if (face?.type !== 'IFCADVANCEDFACE' || reader.get(face.attrs[1])?.type !== 'IFCPLANE') return null;
-    for (const bref of face.attrs[0] ?? []) {
-      const bound = reader.get(bref);
-      if (bound?.type !== 'IFCFACEOUTERBOUND') {
-        if (bound?.type === 'IFCFACEBOUND') continue;   // a hole in the face: not needed for the base outline
-        return null;
-      }
-      const loop = reader.get(bound.attrs[0]);
-      if (loop?.type !== 'IFCEDGELOOP') return null;
-      const pts = [];
-      for (const oref of loop.attrs[0] ?? []) {
-        const oriented = reader.get(oref);
-        const edge = reader.get(oriented?.attrs[2]);
-        if (edge?.type !== 'IFCEDGECURVE' || !['IFCLINE', 'IFCPOLYLINE'].includes(reader.get(edge.attrs[2])?.type)) return null;
-        const forward = isTrue(oriented.attrs[3]);
-        const vertex = reader.get(edge.attrs[forward ? 0 : 1]);
-        const p = coords(reader, vertex?.attrs[0]);
-        if (!p) return null;
-        pts.push(apply(m, p.map(v => v * reader.scale)));
-      }
-      if (pts.length >= 3) faces.push(pts);
+    const bounds = (face.attrs[0] ?? []).map(r => reader.get(r));
+    if (bounds.some(b => b?.type !== 'IFCFACEOUTERBOUND' && b?.type !== 'IFCFACEBOUND')) return null;
+    const lone = bounds.length === 1 && bounds[0].type === 'IFCFACEBOUND';
+    const holes = lone ? [] : bounds.filter(b => b.type === 'IFCFACEBOUND').map(loopOf).filter(h => h?.length >= 3);
+    for (const bound of lone ? bounds : bounds.filter(b => b.type === 'IFCFACEOUTERBOUND')) {
+      const outer = loopOf(bound);
+      if (!outer && !lone) return null;
+      if (outer?.length >= 3) faces.push({ outer, holes, lone, turned: !isTrue(bound.attrs[1]) });
     }
   }
   return faces;
@@ -1038,7 +1045,7 @@ function bodyFaces(reader, items) {
       }
     } else if (item.type === 'IFCADVANCEDBREP' || item.type === 'IFCADVANCEDBREPWITHVOIDS') {
       const got = advancedFaces(reader, item, m);
-      if (got) faces.push(...got);
+      if (got) faces.push(...got.filter(f => !f.lone).map(f => f.outer));
     } else if (item.type === 'IFCTRIANGULATEDFACESET' || item.type === 'IFCPOLYGONALFACESET') {
       const pts = (reader.get(item.attrs[0])?.attrs[0] ?? []).map(p => apply(m, p.map(v => v * reader.scale)));
       const index = item.type === 'IFCTRIANGULATEDFACESET' ? item.attrs[3] ?? [] : (item.attrs[2] ?? []).map(r => reader.get(r)?.attrs[0] ?? []);
@@ -1233,7 +1240,7 @@ function footprintCorners(segments, thickness, z) {
 }
 
 /** World points of an extruded solid used as a cutter (or an opening's body), or null. */
-function extrusionPoints(reader, item, m) {
+export function extrusionPoints(reader, item, m) {
   if (item?.type !== 'IFCEXTRUDEDAREASOLID') return null;
   const profile = reader.get(item.attrs[0]);
   const got = profileOutlines(reader, profile);
@@ -1612,7 +1619,12 @@ export function openingRing(reader, product) {
   const upright = firstUprightRing(reader, bodyItems(reader, product));
   if (upright) return upright;
   const pts = bodyPoints(reader, product);
-  return pts ? cleanRing(hull(pts.map(p => [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6]))) : null;
+  return pts ? hullRing(pts) : null;
+}
+
+/** The convex hull in plan of world points as a ring rounded to 0.1 mm, else null. */
+export function hullRing(points) {
+  return cleanRing(hull(points.map(p => [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6])));
 }
 
 /** The plan rings (world metres) of the upright extruded solids a boolean difference cuts out of a slab's body (#258). */
