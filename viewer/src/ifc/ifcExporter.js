@@ -147,29 +147,32 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // the lists a bundle of an older import holds for all its sites and buildings (#322), on the first of each (#354)
   if (siteId !== null) gen.classify(siteId, model.site?.classifications);   // no IfcSite in a hierarchy of buildings only
   gen.classify(buildId, model.building?.classifications);
-  // One storey per bundle storey, lowest first, with its elevation and GlobalId; a bundle with none gets one "Ground
-  // Floor" (as the Python exporter, ifc_exporter._levels / _assign_storeys). A storey goes under its parent node in
-  // the hierarchy, else the first building.
+  // One storey per bundle storey, lowest first, with its elevation and GlobalId; a bundle with no storeys and no named
+  // site, building or facility gets one "Ground Floor", one with named nodes gets no storey (#359) (as the Python
+  // exporter, ifc_exporter._levels / _assign_storeys). A storey goes under its parent node in the hierarchy, else the
+  // first building.
   const levels = (await bundleLevels(adapter, model)).sort((a, b) => a.elevation - b.elevation);
   const storeyIds = new Map();   // OEBF storey id -> IFC storey id
-  for (const lv of levels.length ? levels : [{ id: null, elevation: 0.0, name: 'Ground Floor' }]) {
+  const fallback = levels.length || containers.size ? [] : [{ id: null, elevation: 0.0, name: 'Ground Floor' }];
+  for (const lv of levels.length ? levels : fallback) {
     const st = gen.storey(lv.name, lv.elevation, lv.global_id ? { provenance: { global_id: lv.global_id } } : null);
     aggregateUnder(containers.get(storeyParent.get(lv.id))?.id ?? buildId, st);
     storeyIds.set(lv.id, st);
   }
-  const defaultStorey = storeyIds.values().next().value;
+  const defaultStorey = storeyIds.values().next().value ?? buildId;   // no storeys: the first building or facility (#359)
   // where a product may be contained: a storey or a site, building or facility node (#326)
   const places = new Map(storeyIds);
   for (const [nodeId, { id }] of containers) places.set(nodeId, id);
   const members = storeyMembers(model, new Set(containers.keys()));
   // Each product goes to its parent_group_id when that is a storey or a container node, else the node whose children
-  // list it in the hierarchy, else the lowest storey
+  // list it in the hierarchy, else the lowest storey, else (no storeys, #359) the first building or facility
   const storeyOf = (entity, id) =>
     places.get(entity.parent_group_id) ?? places.get(members.get(id)) ?? defaultStorey;
 
   for (const [parent, children] of aggregates) gen.aggregate(parent, children);
 
-  const contained = new Map([...places.values()].map(s => [s, []]));
+  // defaultStorey may be an unnamed building, which is not in `places` (#359)
+  const contained = new Map([...places.values(), defaultStorey].map(s => [s, []]));
   const exported = new Map();   // OEBF id -> IFC product id, for the openings, fillings and junctions that refer back
   const bundled = { elements: {}, slabs: {}, openings: {}, paths: {}, profileIds: new Set() };   // for OEBF_Bundle
   const archicad = (id, ifcClass, props, doc = null) => {
@@ -409,8 +412,9 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
 /**
  * One IFC product per group of model.json `groups` that is not a storey (#324, docs/plans/2026-12-19-ifc-assemblies.md):
  * of the group's ifc_type when that is an IfcElement class, else an IfcElementAssembly; no shape; in the group's
- * storey (parent_group_id, else the storey of its first child). One IfcRelAggregates takes the products of its
- * children, which leave the storeys' containment lists. A child belongs to the first group that lists it.
+ * storey (parent_group_id, else the storey of its first child; with no storeys, a site, building or facility, #359).
+ * One IfcRelAggregates takes the products of its children, which leave the containment lists. A child belongs to the
+ * first group that lists it.
  */
 async function exportAssemblies(adapter, model, gen, { exported, contained, storeyIds, defaultStorey, mapping, archicad,
   containerIds = new Set() }) {
@@ -583,7 +587,8 @@ const round6 = v => Math.round(v * 1e6) / 1e6;
 
 /**
  * One IfcSpace per space model.json lists (#302), as ifc_exporter._export_spaces: aggregated by its storey
- * (IfcRelAggregates), placed at the storey's elevation. The boundary is derived from the walls of the storey
+ * (IfcRelAggregates; by the first building or facility when the bundle has no storeys, #359), placed at the storey's
+ * elevation. The boundary is derived from the walls of the storey
  * (spaces/bundleSpaces.js), never read from the bundle: the body is the net boundary extruded to the storey height
  * (the next storey's elevation, else 2.7 m), with Qto_SpaceBaseQuantities (NetFloorArea, NetPerimeter, and
  * GrossFloorArea when there is a gross boundary). Name is the space name and LongName its properties.number; the other
@@ -613,7 +618,8 @@ async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctx
     const { number, ...props } = isObj(space.properties) ? space.properties : {};
     let storey = storeyIds.get(space.storey_id);
     if (storey === undefined) {
-      console.warn(`IFC export: space ${spaceId}: storey "${space.storey_id}" is not exported; the space is placed in the lowest storey`);
+      const where = storeyIds.size ? 'lowest storey' : 'first building';   // #359
+      console.warn(`IFC export: space ${spaceId}: storey "${space.storey_id}" is not exported; the space is placed in the ${where}`);
       storey = defaultStorey;
     }
     const { x, y } = space.seed;

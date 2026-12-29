@@ -5,7 +5,7 @@
  * class); the editor validation accepts a group in a spatial container.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { importIfcText } from './ifcImporter.js';
@@ -168,7 +168,8 @@ describe('facilities and facility parts (#326)', () => {
     expect([site.attrs[0], site.attrs[2]]).toEqual(['1bSite000000000000000a', 'River site']);
     const aggs = all.filter(e => e.type === 'IFCRELAGGREGATES').map(e => [e.attrs[4].id, e.attrs[5].map(r => r.id)]);
     expect(aggs).toContainEqual([site.id, [buildings[0].id]]);
-    expect(aggs).toContainEqual([buildings[0].id, [buildings[1].id, expect.any(Number)]]);   // the part and the default storey
+    expect(aggs).toContainEqual([buildings[0].id, [buildings[1].id]]);   // the part only: no default storey (#359)
+    expect(all.filter(e => e.type === 'IFCBUILDINGSTOREY')).toEqual([]);
     // the wall is contained in the bridge part; no assembly or group is made of the container group
     const wall = all.find(e => e.type === 'IFCWALL');
     const rel = all.find(e => e.type === 'IFCRELCONTAINEDINSPATIALSTRUCTURE' && e.attrs[4].some(r => r.id === wall.id));
@@ -180,11 +181,82 @@ describe('facilities and facility parts (#326)', () => {
     const { adapter, model } = await imported(BRIDGE, 'bridge.ifc');
     const { adapter: again, res, model: model2 } = await imported(await exportBundleToIfc(adapter), 'again.ifc');
     const strip = (n) => [n.type, n.id, n.name, n.ifc_type, n.global_id];
-    const keep = (h) => Object.values(nodesById(h)).filter(n => n.type !== 'Project' && n.type !== 'Storey').map(strip);
+    const keep = (h) => Object.values(nodesById(h)).filter(n => n.type !== 'Project').map(strip);
     expect(keep(model2.hierarchy)).toEqual(keep(model.hierarchy));
+    expect(model2.storeys).toEqual([]);
     const [wallId] = res.elementIds;
     expect(read(again, `elements/${wallId}.json`)).toMatchObject({
       parent_group_id: 'facility-part-deck', provenance: { global_id: '1bWall0000000000000000' } });
+  });
+
+  /** The export's entities with their ids, and the id of the spatial element containing product `p`. */
+  const exportedEntities = async (adapter) => {
+    const all = [...parseStep(await exportBundleToIfc(adapter))].map(([id, e]) => ({ ...e, id }));
+    const containerOf = (p) => all.find(e => e.type === 'IFCRELCONTAINEDINSPATIALSTRUCTURE'
+      && e.attrs[4].some(r => r.id === p.id))?.attrs[5].id;
+    return { all, containerOf, of: (type) => all.filter(e => e.type === type) };
+  };
+
+  /** Takes element `id` out of its container group and hierarchy node. */
+  const loosen = (adapter, id) => {
+    const element = read(adapter, `elements/${id}.json`);
+    delete element.parent_group_id;
+    adapter.store.set(`elements/${id}.json`, JSON.stringify(element));
+    const model = read(adapter, 'model.json');
+    for (const node of Object.values(nodesById(model.hierarchy))) {
+      if (node.children) node.children = node.children.filter(c => c !== id);
+    }
+    adapter.store.set('model.json', JSON.stringify(model));
+  };
+
+  it('with no storeys, contains a loose element in the first facility (#359)', async () => {
+    const { adapter, res } = await imported(BRIDGE, 'bridge.ifc');
+    loosen(adapter, res.elementIds[0]);
+    const { of, containerOf } = await exportedEntities(adapter);
+    expect(containerOf(of('IFCWALL')[0])).toBe(of('IFCBUILDING')[0].id);
+    expect(of('IFCBUILDING')[0].attrs[2]).toBe('Footbridge');
+    expect(of('IFCBUILDINGSTOREY')).toEqual([]);
+  });
+
+  it('with one named site, no building and no storeys, contains a loose element in the IfcBuilding (#359)', async () => {
+    const wall = (id, extra) => ({ id, type: 'Element', description: id, ifc_type: 'IfcWall', path_id: 'path-1',
+      profile_id: null, ...extra });
+    const adapter = memoryAdapter({
+      'manifest.json': { project_name: 'A' },
+      'model.json': { elements: ['w-site', 'w-loose'], hierarchy: { type: 'Project', id: 'p', children: [
+        { type: 'Site', id: 'site-yard', name: 'Yard', children: ['w-site'] }] } },
+      'elements/w-site.json': wall('w-site', { parent_group_id: 'site-yard' }),
+      'elements/w-loose.json': wall('w-loose'),
+      'paths/path-1.json': { id: 'path-1', type: 'Path', closed: false,
+        segments: [{ type: 'line', start: { x: 0, y: 0, z: 0 }, end: { x: 4, y: 0, z: 0 } }] },
+    });
+    const { of, containerOf } = await exportedEntities(adapter);
+    const walls = Object.fromEntries(of('IFCWALL').map(e => [e.attrs[2], containerOf(e)]));
+    expect(walls).toEqual({ 'w-site': of('IFCSITE')[0].id, 'w-loose': of('IFCBUILDING')[0].id });
+    expect(of('IFCBUILDINGSTOREY')).toEqual([]);
+  });
+
+  it('with no storeys, exports an assembly and a space, both in the first facility (#359)', async () => {
+    const { adapter, res, model } = await imported(BRIDGE, 'bridge.ifc');
+    const [wallId] = res.elementIds;
+    loosen(adapter, wallId);
+    adapter.store.set('groups/group-rail.json', JSON.stringify({
+      id: 'group-rail', type: 'Group', ifc_type: 'IfcElementAssembly', name: 'Rail', children: [wallId] }));
+    adapter.store.set('spaces/space-a.json', JSON.stringify({
+      id: 'space-a', type: 'Space', name: 'Bay', storey_id: 'storey-none', seed: { x: 1, y: 1 } }));
+    const now = read(adapter, 'model.json');
+    adapter.store.set('model.json', JSON.stringify({ ...now, groups: [...model.groups, 'group-rail'], spaces: ['space-a'] }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { of, containerOf } = await exportedEntities(adapter);
+    const facility = of('IFCBUILDING')[0].id;
+    const [assembly] = of('IFCELEMENTASSEMBLY'), [space] = of('IFCSPACE');
+    expect(containerOf(assembly)).toBe(facility);
+    const aggs = of('IFCRELAGGREGATES').map(e => [e.attrs[4].id, e.attrs[5].map(r => r.id)]);
+    expect(aggs).toContainEqual([assembly.id, [of('IFCWALL')[0].id]]);
+    expect(aggs).toContainEqual([facility, [space.id]]);
+    expect(of('IFCBUILDINGSTOREY')).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the space is placed in the first building'));
+    warn.mockRestore();
   });
 
   it('exports a bundle with no named nodes as one IfcSite "Site" and one IfcBuilding "Building"', async () => {

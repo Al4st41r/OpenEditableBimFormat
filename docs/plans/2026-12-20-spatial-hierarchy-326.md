@@ -99,6 +99,9 @@ Python `ifc_exporter.py` and browser `ifcExporter.js` (both write IFC4):
 - A bundle with no named nodes (editor bundles, old imports with `site-main` / `building-main`) exports as now:
   one IfcSite "Site", one IfcBuilding "Building".
 - A container group is not exported as a group or a storey (it is the spatial element).
+- A bundle with named nodes but no storeys gets no fallback "Ground Floor" storey (#359). A product or assembly with no
+  container of its own then goes in the first Building, else the first facility; a space is aggregated by it. The
+  fallback storey is written only when the hierarchy has neither named nodes nor storeys.
 
 ## 6. Import report
 

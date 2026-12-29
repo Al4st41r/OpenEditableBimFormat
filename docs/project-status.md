@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4787 JS (Vitest, 304 test files) + 1591 Python (1567 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 130 Playwright e2e (run in CI)
+**Tests:** 4790 JS (Vitest, 304 test files) + 1595 Python (1571 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 130 Playwright e2e (run in CI)
+
+**IFC export: no made-up storey in a bundle of sites or facilities (2026-12-29, #359).** Follow-up to #326. A bundle with named sites, buildings or facilities but no storeys was exported with an empty "Ground Floor", which a re-import kept. Both exporters now write that fallback only when the bundle has neither named nodes nor storeys. A product, assembly or space with no container of its own goes in the first building, else the first facility. Follow-up: #387 (a bundle with named sites only still gets a made-up building).
 
 **IFC: a space with no boundary survives the round trip (2026-12-29, #358).** Follow-up to #325. A space the walls do not enclose, or whose seed is in a wall, was exported with no body, and the re-import dropped it and its place in any zone. Both exporters still write no body or quantities, but now place the `IfcSpace` at its seed point and set `SeedAtPlacement` in `OEBF_Element`. Both importers read the seed from that placement, in the file's units. A readable footprint still comes first, and a space with neither is skipped as before, which includes those in OEBF exports made before this change. Found on the way: #386 (the Python exporter stops on an object whose class is not in IFC4).
 

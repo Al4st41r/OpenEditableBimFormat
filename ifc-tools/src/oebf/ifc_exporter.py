@@ -80,12 +80,14 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
         ifcopenshell.api.aggregate.assign_object(ifc, relating_object=site, products=[building])
     # with no IfcSite (a hierarchy of buildings only) the map conversion is still written, without a reference point
     write_georeference(ifc, model_data.get("georeference"), body_context, site)
-    # one IfcBuildingStorey per storey in the bundle, lowest first; everything is exported into the lowest and then
-    # moved to its own (_assign_storeys). A bundle with no storeys gets one "Ground Floor" as before. A storey goes
-    # under its parent node in the hierarchy, else the first building.
+    # one IfcBuildingStorey per storey in the bundle, lowest first; everything is exported into the lowest (else the
+    # first building or facility) and then moved to its own (_assign_storeys). A bundle with no storeys and no named
+    # nodes gets one "Ground Floor"; with named nodes it gets none, so a re-import gains no empty storey (#359). A
+    # storey goes under its parent node in the hierarchy, else the first building.
     levels = sorted(_levels(oebf_dir, model_data), key=lambda lv: lv["elevation"])
     storeys = {}
-    for lv in levels or [{"id": None, "elevation": None, "name": "Ground Floor"}]:
+    fallback = [] if containers else [{"id": None, "elevation": None, "name": "Ground Floor"}]
+    for lv in levels or fallback:
         st = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcBuildingStorey", name=lv["name"])
         if lv.get("global_id"):
             st.GlobalId = ifc_openings.product_guid({"provenance": {"global_id": lv["global_id"]}}, used_ids)
@@ -94,7 +96,7 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
         parent = containers.get(storey_parent.get(lv["id"])) or building
         _aggregate_in_order(ifc, parent, st)
         storeys[lv["id"]] = st
-    storey = next(iter(storeys.values()))
+    storey = next(iter(storeys.values()), building)   # the default container of a product
     places = {**storeys, **containers}   # where a product may be contained: a storey or a container node (#326)
 
     exported = {}   # OEBF id -> IFC entity, for the property sets that refer back to elements
@@ -114,7 +116,7 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     _assign_storeys(ifc, oebf_dir, model_data, places, storey)
     # after _assign_storeys, which moves the parts to their storeys: the assemblies take them out again (#324)
     assemblies = _export_assemblies(ifc, oebf_dir, model_data, places, storey, exported, used_ids, mapping)
-    # after _assign_storeys: a space is aggregated by its storey, not contained in it
+    # after _assign_storeys: a space is aggregated by its storey (else the default), not contained in it
     spaces = _export_spaces(ifc, oebf_dir, model_data, storeys, storey, body_context, mapping, used_ids)
     # after every product, so any of them can be a member of a group or system (#325)
     members = {**exported, **assemblies,
@@ -1338,8 +1340,8 @@ def _is_element_class(schema, ifc_class) -> bool:
 
 def _export_assemblies(ifc, oebf_dir, model_data, storeys, default, exported, used, mapping) -> dict:
     """One product per assembly group model.json lists (#324): an IfcElement of the group's ifc_type (else
-    IfcElementAssembly) with no body, contained in its storey, and one IfcRelAggregates to the products of its
-    children. A part leaves the storey containment (an element is aggregated or contained, not both); an OEBF
+    IfcElementAssembly) with no body, contained in its storey or container node, and one IfcRelAggregates to the
+    products of its children. A part leaves the storey containment (an element is aggregated or contained, not both); an OEBF
     re-import finds its storey up the aggregation. Nested groups are aggregated by their parent. A group or system
     (#325) is left to _export_groups. Returns group id -> product."""
     groups = {}
@@ -1488,13 +1490,14 @@ def _is_ancestor(candidate, entity) -> bool:
 
 
 def _export_spaces(ifc, oebf_dir, model_data, storeys, default, body_context, mapping, used):
-    """One IfcSpace per space model.json lists, aggregated by its storey (IfcRelAggregates). The boundary is derived
-    from the walls of the storey (spaces.py), never read from the bundle: the body is the net boundary extruded from
-    the storey's elevation to the next storey (else 2.7 m), with Qto_SpaceBaseQuantities. Name is the space name and
-    LongName its properties.number; the other properties go into property sets as an element's do. A space the walls
-    do not enclose, or whose seed is in a wall (or whose boundary is otherwise not derived), is written with no body or
-    quantities, and a warning; its placement is then at the seed and OEBF_Element.SeedAtPlacement is true, so that an
-    import keeps it (#358). A seed that is not two numbers is placed at the origin with no marker."""
+    """One IfcSpace per space model.json lists, aggregated by its storey, else `default` (IfcRelAggregates). The
+    boundary is derived from the walls of the storey (spaces.py), never read from the bundle: the body is the net
+    boundary extruded from the storey's elevation to the next storey (else 2.7 m), with Qto_SpaceBaseQuantities. Name
+    is the space name and LongName its properties.number; the other properties go into property sets as an element's
+    do. A space the walls do not enclose, or whose seed is in a wall (or whose boundary is otherwise not derived), is
+    written with no body or quantities, and a warning; its placement is then at the seed and
+    OEBF_Element.SeedAtPlacement is true, so that an import keeps it (#358). A seed that is not two numbers is placed
+    at the origin with no marker."""
     if not model_data.get("spaces"):
         return []
     bw = oebf_spaces.BundleWalls(oebf_dir, model_data)
@@ -1528,7 +1531,8 @@ def _export_spaces(ifc, oebf_dir, model_data, storeys, default, body_context, ma
         _set_pset(ifc, entity, "OEBF_Element", marks)
         target = storeys.get(storey_id)
         if target is None:
-            print(f"  Warning: space {space_id}: storey {storey_id!r} is not exported; the space is placed in the lowest storey")
+            where = "lowest storey" if default.is_a("IfcBuildingStorey") else "first building"
+            print(f"  Warning: space {space_id}: storey {storey_id!r} is not exported; the space is placed in the {where}")
             target = default
         ifcopenshell.api.aggregate.assign_object(ifc, relating_object=target, products=[entity])
         elevation = bw.levels.get(storey_id) or 0.0
@@ -1738,8 +1742,8 @@ def _storey_members(model_data, containers=()) -> dict:
 def _assign_storeys(ifc, oebf_dir, model_data, storeys, default):
     """Move each exported product to its own storey: its parent_group_id when that is a storey (or a site, building or
     facility, #326: `storeys` holds those too), else the node whose children list it in the hierarchy, else the
-    lowest storey (where it was exported)."""
-    if len(storeys) < 2:
+    default (where it was exported: the lowest storey, else the first building or facility)."""
+    if all(place == default for place in storeys.values()):
         return
     members = _storey_members(model_data, set(storeys))
     folders = ("elements", "slabs", "objects")
