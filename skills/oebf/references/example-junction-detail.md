@@ -242,7 +242,7 @@ Detail fields:
   each side. In the model, two walls that cross in mid-run do the same when a
   `butt` junction names both; the wall first in its `priority` is the first. At
   an angle these units are cut to the other leaf's faces. The quantities count
-  the cut units. The member whose
+  these pieces as cut units. The member whose
   `role` names the through wall, else the first, runs through on the first
   course. `butt` ends every layer straight at its
   own end (a movement joint, a cavity barrier). A member's `layer_bonds` can

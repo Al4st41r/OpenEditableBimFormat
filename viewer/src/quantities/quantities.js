@@ -26,6 +26,13 @@
  *   A slab with edge slopes (#338) gives way face by face, between its two tilted planes.
  *   A slab gives no way to a wall where a slab opening has already taken the slab out.
  *
+ * The units (bricks, blocks, studs) of coursed wall layers are counted too (#367), from the pieces sweep.js lays
+ * (mesh.units): a unit is whole when it is laid and left at full size, cut when it is shortened by a corner, a T, a
+ * cross, a path end, a sloping top or an opening, or is given way to a crossing wall. A unit of which next to nothing
+ * is left (UNIT_TOL) is not counted. The counts are of pieces in the model, not of units to buy. A layer drawn whole
+ * (a fixed or twisted sweep, a vertical path, too many units) has none, with a note. The region pieces of a slab
+ * profile (eg joists) are not counted as units.
+ *
  * `parts` splits the same figures by entity, layer and material (#340, for `oebf query`); their sums by material are
  * the rows.
  *
@@ -148,6 +155,39 @@ export function partVolume(part) {
 
 /** Overlaps smaller than this (m3, a 10 mm cube) are measuring noise where faces touch on the Float32 meshes, not reported. */
 const OVERLAP_EPS = 1e-6;
+
+/** The share of its own volume a unit (#367) must lose to count as cut; with no more than this left it is not counted. */
+const UNIT_TOL = 0.002;
+/** A unit this close to a plane (m) only touches it. */
+const UNIT_TOUCH_M = 1e-5;
+
+/** One piece of a mesh's units as a mesh of its own, over the run of vertices its triangles use, and its box. */
+function unitMesh(mesh, { start, count }) {
+  let lo = Infinity, hi = -Infinity;
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = start; i < start + count; i++) {
+    const n = mesh.indices[i];
+    if (n < lo) lo = n;
+    if (n > hi) hi = n;
+    for (let k = 0; k < 3; k++) {
+      const c = mesh.vertices[n * 3 + k];
+      if (c < min[k]) min[k] = c;
+      if (c > max[k]) max[k] = c;
+    }
+  }
+  const indices = Uint32Array.from({ length: count }, (_, i) => mesh.indices[start + i] - lo);
+  const corners = [];
+  for (let c = 0; c < 8; c++) corners.push([(c & 1 ? max : min)[0], (c & 2 ? max : min)[1], (c & 4 ? max : min)[2]]);
+  return { mesh: { vertices: mesh.vertices.subarray(lo * 3, (hi + 1) * 3), indices }, min, max, corners };
+}
+
+/** How far a point is on the kept side of a plane. */
+const planeSide = ({ normal: n, origin: o }, p) => (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1] + (p[2] - o[2]) * n[2];
+/** Whether some of a unit's box may be on the cut-away side of a trim plane. */
+const planeReaches = (plane, unit) => unit.corners.some((c) => planeSide(plane, c) < -UNIT_TOUCH_M);
+/** Whether a unit's box may reach into an opening's box or a wall's prism: not when a face or a level separates them. */
+const boxReaches = (box, unit) => unit.max[2] > box.z0 + UNIT_TOUCH_M && unit.min[2] < box.z1 - UNIT_TOUCH_M
+  && !box.planes.some((p) => unit.corners.every((c) => planeSide(p, c) <= UNIT_TOUCH_M));
 
 /** Axis-aligned bounds of a list of [x, y, z] points. */
 function boundsOf(pts) {
@@ -358,34 +398,41 @@ function regionPieceInHoles(piece, holes) {
  * @param {object[]} [input.groups] - storey group files the hierarchy does not describe
  * @param {Array<{id:string, reason:string}>} [input.skipped] - entities already left out (eg files not found)
  * @returns {{ rows: Array<{ materialId: string, name: string, volumeM3: number, areaM2: number|null, massKg: number|null,
- *   carbonKg: number|null, biogenicKg: number|null }>, totals: { volumeM3: number, massKg: number, carbonKg: number,
+ *   carbonKg: number|null, biogenicKg: number|null, wholeUnits: number|null, cutUnits: number|null }>, totals: { volumeM3: number, massKg: number, carbonKg: number,
  *   biogenicKg: number }, missing: { density: string[], carbon: string[], library: string[] },
  *   skipped: Array<{ id: string, reason: string }>, notes: string[], overlaps: Array<{ from: string, by: string,
  *   kind: 'crossing'|'csg'|'slab', volumeM3: number, junctionId?: string }>, rooms: ReturnType<typeof roomSchedule>,
  *   parts: Array<{ entityId: string, table: 'elements'|'slabs'|'arrays'|'objects', layer: number|null,
- *   layerIndex: number|null, joint: boolean, materialId: string, volumeM3: number, areaM2: number|null }>,
+ *   layerIndex: number|null, joint: boolean, materialId: string, volumeM3: number, areaM2: number|null,
+ *   wholeUnits: number|null, cutUnits: number|null }>,
  *   slabAreas: Record<string, { netAreaM2: number }> }} parts: layer is the layer's number, layerIndex its place in the
  *   profile's assembly (or in the symbol's parts), both null for a plain slab; joint marks the mortar of a coursed layer.
+ *   wholeUnits and cutUnits: the units of coursed wall layers (#367), null where nothing is counted by unit; a row
+ *   sums its parts that have them.
  *   slabAreas: each slab's plan area less its openings, clipped to its outline.
  */
 export function computeQuantities({ materials = [], elements = [], profiles = [], paths = [], slabs = [], arrays = [], objects = [], symbols = [], junctions = [], openings = [], details = [], spaces = [], model = null, groups = [], skipped: given = [] } = {}) {
-  const acc = new Map();        // materialId -> { volumeM3, areaM2 }
+  const acc = new Map();        // materialId -> { volumeM3, areaM2, wholeUnits, cutUnits }
   const skipped = [...given];
   const notes = [];
   const partsBy = new Map();    // the same, by entity, layer and material
   const slabAreas = {};
-  const tallyInto = (map, key, blank, volume, area) => {
-    const a = map.get(key) ?? { ...blank, volumeM3: 0, areaM2: null };
+  const tallyInto = (map, key, blank, volume, area, units) => {
+    const a = map.get(key) ?? { ...blank, volumeM3: 0, areaM2: null, wholeUnits: null, cutUnits: null };
     a.volumeM3 += volume;
     if (area !== null) a.areaM2 = (a.areaM2 ?? 0) + area;
+    if (units) {
+      a.wholeUnits = (a.wholeUnits ?? 0) + units.whole;
+      a.cutUnits = (a.cutUnits ?? 0) + units.cut;
+    }
     map.set(key, a);
   };
   /** Count a volume of a material; `source` ({ entityId, table, layer, layerIndex, joint }) says what it is part of. */
-  const add = (source, materialId, volume, area = null) => {
+  const add = (source, materialId, volume, area = null, units = null) => {
     const id = materialId ?? 'mat-unset';
     const { entityId, table, layer = null, layerIndex = null, joint = false } = source;
-    tallyInto(acc, id, {}, volume, area);
-    tallyInto(partsBy, JSON.stringify([table, entityId, layerIndex, joint, id]), { entityId, table, layer, layerIndex, joint, materialId: id }, volume, area);
+    tallyInto(acc, id, {}, volume, area, units);
+    tallyInto(partsBy, JSON.stringify([table, entityId, layerIndex, joint, id]), { entityId, table, layer, layerIndex, joint, materialId: id }, volume, area, units);
   };
   const skip = (id, reason) => skipped.push({ id: id ?? '(no id)', reason });
   const pathPoints = (pathId) => {
@@ -469,7 +516,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
     try {
       // the joint mesh the 3D view draws (sweep.js jointShape) is not wanted: the joints are counted from the cells
       const options = { ...item.options, bonds: bonds.get(id), joints: false };
-      const meshes = sweepProfile(item.points, shapes, options);
+      const meshes = sweepProfile(item.points, shapes, { ...options, units: true });
       // a coursed layer with a joint material: the units swept again as cells a whole pitch each way, joints included
       const jointed = shapes.some((s) => s.repeat && s.jointMaterialId);
       const cells = jointed ? sweepProfile(item.points, shapes.map((s) => (s.repeat && s.jointMaterialId ? jointCells(s) : s)), options) : null;
@@ -533,11 +580,12 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       const own = boxes.get(id) ?? [];
       const cuts = cutters.get(id) ?? [];
       const layerIndices = shapeLayerIndices(item.profile);
-      const measure = (mesh, tally) => {
-        const planes = trimsFor(id, mesh);
+      const perpendicular = (item.options.sweepMode ?? 'perpendicular') === 'perpendicular';
+      // what is left of a solid inside its trim planes, less the openings' boxes and the walls it gives way to
+      const measure = (mesh, planes, holes, givesTo, tally) => {
         let volume = meshVolume(mesh, planes);
-        for (const box of own) volume -= openingVolume(mesh, planes, box);
-        for (const cut of cuts) {
+        for (const box of holes) volume -= openingVolume(mesh, planes, box);
+        for (const cut of givesTo) {
           let v = 0;
           for (const box of cut.boxes) v += openingVolume(mesh, planes, box);
           v = Math.min(v, Math.max(0, volume));
@@ -549,17 +597,40 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
         }
         return Math.max(0, volume);
       };
+      // the units of a coursed layer (#367): each as laid, unless something that cuts the layer reaches it
+      const countUnits = (mesh, planes) => {
+        const n = { whole: 0, cut: 0 };
+        for (const piece of mesh.units) {
+          let cut = piece.cut;
+          if (planes.length || own.length || cuts.length) {
+            const unit = unitMesh(mesh, piece);
+            const near = planes.filter((p) => planeReaches(p, unit));
+            const holes = own.filter((box) => boxReaches(box, unit));
+            const givesTo = cuts.map((c) => ({ ...c, boxes: c.boxes.filter((box) => boxReaches(box, unit)) })).filter((c) => c.boxes.length);
+            if (near.length || holes.length || givesTo.length) {
+              const full = meshVolume(unit.mesh);
+              const left = measure(unit.mesh, near, holes, givesTo, false);
+              if (left <= UNIT_TOL * full) continue;
+              if (full - left > UNIT_TOL * full) cut = true;
+            }
+          }
+          n[cut ? 'cut' : 'whole'] += 1;
+        }
+        return n;
+      };
       meshes.forEach((mesh, i) => {
         const shape = shapes[i];
-        const volume = measure(mesh, true);
+        const planes = trimsFor(id, mesh);
+        const volume = measure(mesh, planes, own, cuts, true);
         const source = { entityId: id, table: 'elements', layer: shape.layer, layerIndex: layerIndices[i] };
-        add(source, shape.materialId, volume, shape.width > 0 ? volume / shape.width : null);
+        add(source, shape.materialId, volume, shape.width > 0 ? volume / shape.width : null, mesh.units ? countUnits(mesh, planes) : null);
         if (!shape.repeat) return;
-        if (cells && shape.jointMaterialId) add({ ...source, joint: true }, shape.jointMaterialId, Math.max(0, measure(cells[i], false) - volume));
+        if (shape.repeat.alongRun && !mesh.units && perpendicular) notes.push(`${id}: layer ${shape.layer} is drawn whole (a vertical path, or too many units), so its units are not counted`);
+        if (cells && shape.jointMaterialId) add({ ...source, joint: true }, shape.jointMaterialId, Math.max(0, measure(cells[i], trimsFor(id, cells[i]), own, cuts, false) - volume));
         else if (shape.repeat.alongRun || shape.repeat.up) notes.push(`${item.profile.id ?? item.element.profile_id} layer ${shape.layer}: the joints between the units are not counted (no joint_material_id)`);
       });
-      if ((item.options.sweepMode ?? 'perpendicular') !== 'perpendicular' && shapes.some((s) => s.repeat)) {
-        notes.push(`${id}: a ${item.options.sweepMode} sweep draws its coursed layers whole, so they are counted whole`);
+      if (!perpendicular && shapes.some((s) => s.repeat)) {
+        notes.push(`${id}: a ${item.options.sweepMode} sweep draws its coursed layers whole, so they are counted whole, with no units`);
       }
     } catch (err) {
       skip(id, err.message);
@@ -735,7 +806,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
   const rows = [];
   const missing = { density: [], carbon: [], library: [] };
   const totals = { volumeM3: 0, massKg: 0, carbonKg: 0, biogenicKg: 0 };
-  for (const [materialId, { volumeM3, areaM2 }] of acc) {
+  for (const [materialId, { volumeM3, areaM2, wholeUnits, cutUnits }] of acc) {
     const material = lookup(materials, materialId);
     if (!material) missing.library.push(materialId);
     const f = materialFactors(material);
@@ -748,6 +819,8 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       massKg: times(f.densityKgM3),
       carbonKg: times(f.carbonKgM3),
       biogenicKg: times(f.biogenicKgM3),
+      wholeUnits,
+      cutUnits,
     };
     if (row.massKg === null) missing.density.push(materialId);
     if (row.carbonKg === null) missing.carbon.push(materialId);

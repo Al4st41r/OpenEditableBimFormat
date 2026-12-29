@@ -2,7 +2,21 @@
 
 **Date:** 2026-12-29
 **Branch:** main
-**Tests:** 4837 JS (Vitest, 305 test files) + 1639 Python (1615 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+**Tests:** 5326 JS (Vitest, 308 test files) + 1660 Python (1636 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 131 Playwright e2e (run in CI)
+
+**Quantities: units counted whole and cut (2026-12-29, #367).** The Quantities panel, its CSV and `oebf query` (`net_quantities`: `whole_units`, `cut_units`) count the pieces of coursed wall layers by material. `sweepProfile` with `units: true` reports each piece it lays (`SweptUnit` in `geometry/sweep.js`), and `computeQuantities` measures again those that a trim plane, an opening or a crossing wall reaches.
+
+| Piece | Counted as |
+|---|---|
+| Laid and left at full size, or bent less than 30 degrees on a curve | Whole |
+| Shortened or skewed at a corner, T, cross, wall end, opening or sloping top | Cut, one for each piece |
+| 0.2% of its volume or less left | Not counted |
+| In a layer drawn whole (fixed or twisted sweep, vertical path, more than 20,000 units) | Not counted, with a note |
+| Slab region pieces, arrays, objects | Not counted |
+
+The counts are pieces in the model, not units to buy. In the terraced house: 4,324 whole and 272 cut bricks.
+
+**Coursed walls that cross in the model (2026-12-29, #366).** Walls that cross in mid-run interlock in the model when a `butt` junction names both; crossing layers of unlike units meet straight; Ts and crosses near a bend are cut by region (`junctionCrosses` in `geometry/junctionBonds.js`). A random check of extreme layouts found about 20 misfits in 2,446, all with very short segments beside the junction.
 
 **e2e on the Pi: Chromium's shared memory moved out of `/tmp` (2026-12-29, #364).** The handed-over detail test in `detail-game.spec.js` failed because the browser ran out of shared memory, not because of the game. Playwright starts Chromium with `--disable-dev-shm-usage`, which puts about 130 MB per page load in `/tmp`; on the Pi that is a 2 GB tmpfs, and it was nearly full. Modules then failed with `net::ERR_INSUFFICIENT_RESOURCES`, `game.js` never ran, and the page showed its static HTML, where "Terraced house" is the first option in the menu. `playwright.local.config.js` now drops that flag, so `/dev/shm` is used. Most of `/tmp` was output kept from this project's pytest runs (about 825 MB for each full run, three runs kept), so `ifc-tools/pyproject.toml` now keeps only the folders of failed tests. No test added; the counts are unchanged.
 

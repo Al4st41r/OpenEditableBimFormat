@@ -142,7 +142,7 @@ describe('browser IFC export of spaces (#302)', () => {
     const place = f.byId.get(f.byId.get(sp.attrs[5].id).attrs[1].id);
     expect(f.byId.get(place.attrs[0].id).attrs[0]).toEqual([0, 0, 0]);
     expect(setOn(f, sp.id, 'OEBF_Element')).toEqual({ OebfId: 'space-living-gf' });
-    expect(text).not.toContain('NaN');
+    expect(text.replace(/'[^']*'/g, '')).not.toContain('NaN');   // a random GlobalId may spell it
   });
 
   it('writes no IfcSpace for a bundle with no spaces', async () => {

@@ -122,7 +122,8 @@ as `length_m`, `height_m`, `face_area_m2`, `area_m2`, `volume_m3`, `mass_kg`,
 layer and material. `--schema` lists the tables and columns. The query is read
 only, one statement. These figures are gross: each wall is measured alone along
 its path, not trimmed at junctions. For net figures, equal to the viewer's
-Quantities panel, use the `net_quantities` table, or `net_volume_m3`,
+Quantities panel, use the `net_quantities` table (with `whole_units` and
+`cut_units` for coursed wall layers: pieces in the model, not units to buy), or `net_volume_m3`,
 `net_mass_kg` and `net_carbon_kgco2e` on elements, slabs, objects and arrays
 (they need Node and the OEBF repository, else they are NULL). For example:
 `oebf query project.oebf "SELECT storey_id, count(*) FROM openings WHERE ifc_type = 'IfcDoor' GROUP BY storey_id"`.

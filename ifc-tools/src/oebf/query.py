@@ -76,7 +76,7 @@ DERIVED = {
     "symbols": [("volume_m3", R)],
     "grids": [], "details": [], "groups": [],
     "quantities": LAYER_ROW,
-    "net_quantities": [*LAYER_ROW, ("joint", I)],
+    "net_quantities": [*LAYER_ROW, ("joint", I), ("whole_units", I), ("cut_units", I)],
 }
 NET_TABLES = ("elements", "slabs", "objects", "arrays")
 
@@ -119,6 +119,9 @@ DESCRIPTIONS = {
     "net_quantities": "NET take-off, one row per entity, layer and material: trimmed at junctions and with overlaps "
                       "counted once, as the viewer's Quantities panel, whose figures these are (sum by material_id). "
                       "A coursed layer is its units; the mortar between them is a row of its own with joint = 1. "
+                      "whole_units and cut_units count the units (bricks, blocks, studs) of coursed wall layers: whole "
+                      "is laid and left at full size, cut is shortened by a corner, T, cross, wall end, opening or "
+                      "sloping top. Pieces in the model, not units to buy; NULL where not counted by unit. "
                       "Needs node; empty, with a note, where it cannot run.",
 }
 
@@ -572,7 +575,8 @@ class _Builder:
                 function = layer.get("function") if idx is not None else ent.get("function")
             row = self.quantity(eid, table, self.storey_of(eid, ent), ifc_type, p["layer"], layer.get("name"), function,
                                 p["materialId"], p["volumeM3"])
-            out.append({**row, "joint": int(p["joint"])})
+            out.append({**row, "joint": int(p["joint"]), "whole_units": p.get("wholeUnits"),
+                        "cut_units": p.get("cutUnits")})
         return out
 
     @staticmethod

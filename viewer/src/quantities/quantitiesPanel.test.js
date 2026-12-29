@@ -39,16 +39,16 @@ describe('quantitiesCsv', () => {
   it('writes a row per material and a totals row, quoting where needed', () => {
     const csv = quantitiesCsv({
       rows: [
-        { materialId: 'mat-a', name: 'Brick, common', volumeM3: 1.5, areaM2: 10, massKg: 2700, carbonKg: 645, biogenicKg: null },
+        { materialId: 'mat-a', name: 'Brick, common', volumeM3: 1.5, areaM2: 10, wholeUnits: 1200, cutUnits: 0, massKg: 2700, carbonKg: 645, biogenicKg: null },
         { materialId: 'mat-b', name: 'Board "B"', volumeM3: 1 / 3, areaM2: null, massKg: null, carbonKg: null, biogenicKg: -2 },
       ],
       totals: { volumeM3: 1.5 + 1 / 3, massKg: 2700, carbonKg: 645, biogenicKg: -2 },
     });
     expect(csv.split('\n')).toEqual([
-      'Material id,Material,Volume (m3),Area (m2),Mass (kg),A1-A3 (kgCO2e),Biogenic (kgCO2e)',
-      'mat-a,"Brick, common",1.5,10,2700,645,',
-      'mat-b,"Board ""B""",0.333333,,,,-2',
-      ',Total,1.833333,,2700,645,-2',
+      'Material id,Material,Volume (m3),Area (m2),Whole units,Cut units,Mass (kg),A1-A3 (kgCO2e),Biogenic (kgCO2e)',
+      'mat-a,"Brick, common",1.5,10,1200,0,2700,645,',
+      'mat-b,"Board ""B""",0.333333,,,,,,-2',
+      ',Total,1.833333,,,,2700,645,-2',
       '',
     ]);
   });
@@ -140,6 +140,28 @@ describe('openQuantitiesPanel busy state', () => {
       expect(withOv.some((t) => /^wall-b: .* m³ where it meets wall-a at CSG junction j-1$/.test(t))).toBe(true);
       const without = texts(openQuantitiesPanel({ parent: fakeEl('div'), result: { ...result, overlaps: [] } }).element);
       expect(without.some((t) => t.startsWith('Overlaps deducted'))).toBe(false);
+    } finally { globalThis.document = saved; }
+  });
+  it('shows the unit columns only when some material is counted by unit (#367)', async () => {
+    const saved = globalThis.document;
+    globalThis.document = { createElement: fakeEl, addEventListener() {}, removeEventListener() {} };
+    const find = (n, tag, out = []) => { if (n?.tag === tag) out.push(n); (n?.children ?? []).forEach((c) => find(c, tag, out)); return out; };
+    try {
+      const { openQuantitiesPanel } = await import('./quantitiesPanel.js');
+      const row = (materialId, wholeUnits, cutUnits) => ({ materialId, name: materialId, volumeM3: 1, areaM2: null, massKg: null, carbonKg: null, biogenicKg: null, wholeUnits, cutUnits });
+      const open = (rows) => openQuantitiesPanel({ parent: fakeEl('div'), result: { ...result, rows } }).element;
+      const cells = (root) => find(root, 'tr').map((tr) => tr.children.map((c) => c.textContent));
+      const shown = open([row('brick', 12345, 0), row('board', null, null)]);
+      expect(cells(shown)).toEqual([
+        ['Material', 'Volume (m³)', 'Area (m²)', 'Whole units', 'Cut units', 'Mass (kg)', 'A1-A3 (kgCO2e)', 'Biogenic (kgCO2e)'],
+        ['brick', '1.00', '–', '12,345', '0', '–', '–', '–'],
+        ['board', '1.00', '–', '–', '–', '–', '–', '–'],
+        ['Total', '0', '', '', '', '0', '0', '0'],
+      ]);
+      expect(shown.className).toBe('qty-panel qp-units');
+      const narrow = open([row('board', null, null)]);
+      expect(cells(narrow).map((c) => c.length)).toEqual([6, 6, 6]);
+      expect(narrow.className).toBe('qty-panel');
     } finally { globalThis.document = saved; }
   });
   it('shows the room schedule with the total net area, and none without spaces (#302)', async () => {

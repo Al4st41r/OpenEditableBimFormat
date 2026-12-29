@@ -607,7 +607,7 @@ describe('computeQuantities: parts, by entity, layer and material (#340)', () =>
     const r = computeQuantities({ slabs: [{ id: 's', boundary_path_id: 'b', thickness_m: 0.2, material_id: 'mat-conc' }],
       paths: [rect('b', 0, 0, 4, 3), rect('h', 3, 1, 5, 2)], openings: [{ id: 'o', host_element_id: 's', boundary_path_id: 'h' }] });
     expect(r.slabAreas.s.netAreaM2).toBeCloseTo(11, 9);
-    expect(r.parts).toEqual([{ entityId: 's', table: 'slabs', layer: null, layerIndex: null, joint: false, materialId: 'mat-conc', volumeM3: expect.closeTo(2.2, 9), areaM2: expect.closeTo(11, 9) }]);
+    expect(r.parts).toEqual([{ entityId: 's', table: 'slabs', layer: null, layerIndex: null, joint: false, materialId: 'mat-conc', volumeM3: expect.closeTo(2.2, 9), areaM2: expect.closeTo(11, 9), wholeUnits: null, cutUnits: null }]);
   });
 
   it('gives the mortar of a coursed layer its own part, and numbers layers past a region that is left out', () => {
@@ -645,5 +645,76 @@ describe('computeQuantities: parts, by entity, layer and material (#340)', () =>
       { shape: 'box', material_id: 'mat-steel', size_m: { x: 1, y: 1, z: 1 } }, { shape: 'box', material_id: 'mat-timber', size_m: { x: 1, y: 1, z: 2 } }] }],
     objects: [{ id: 'o', symbol_id: 'y', array: { count_along: 3 } }] });
     expect(r.parts).toMatchObject([{ entityId: 'o', table: 'objects', layer: 1, layerIndex: 0, volumeM3: 3 }, { layer: 2, layerIndex: 1, volumeM3: 6 }]);
+  });
+});
+
+describe('computeQuantities: units of coursed layers (#367)', () => {
+  // a single leaf 102.5 mm thick, centred on its path, of 215 x 65 units at 225 x 75, four courses (290 mm high)
+  const leaf = (id, extra = {}) => profile(id, [{ type: 'region', material_id: 'mat-brick', function: 'finish', ...extra,
+    vertices: [{ x: 0, y: 0 }, { x: 0.1025, y: 0 }, { x: 0.1025, y: 0.065 }, { x: 0, y: 0.065 }],
+    depth_m: 0.215, repeat_x_m: 0.225, repeat_y_m: 0.075 }], { width: 0.1025, height_limit_m: 0.3, origin: { x: 0.05125, y: 0 } });
+  const seg = (id, a, b) => ({ id, type: 'Path', segments: [line(a, b)] });
+  const el = (id, path_id, profile_id = 'leaf', extra = {}) => ({ id, path_id, profile_id, ...extra });
+  const count = (x) => [x.wholeUnits, x.cutUnits];
+  const run = (input) => computeQuantities({ materials: MATERIALS, profiles: [leaf('leaf')], ...input });
+  const L = 2.24;   // ten units and nine joints
+
+  it('counts ten whole units a course on a straight wall', () => {
+    const r = run({ elements: [el('w', 'p')], paths: [straight('p', L)] });
+    expect(count(r.rows[0])).toEqual([40, 0]);
+    expect(count(r.parts[0])).toEqual([40, 0]);
+  });
+
+  it('leaves out the units an opening takes away, and counts the ones it cuts', () => {
+    // 0.35 to 0.9 along the wall, courses 2 and 3: the second unit (0.225-0.44) is cut, the third and fourth go
+    const cut = (path_position, width_m) => run({ elements: [el('w', 'p')], paths: [straight('p', L)],
+      openings: [{ id: 'o', host_element_id: 'w', path_id: 'p', path_position, width_m, height_m: 0.15, sill_height_m: 0.075 }] });
+    expect(count(cut(0.35, 0.55).rows[0])).toEqual([34, 2]);
+    // 0.2 mm into the fifth unit (from 0.9) is under 0.2% of it: still whole
+    expect(count(cut(0.35, 0.5502).rows[0])).toEqual([34, 2]);
+    // 2 mm into it is not
+    expect(count(cut(0.35, 0.552).rows[0])).toEqual([32, 4]);
+  });
+
+  it('sums the two walls of a corner: a half unit at the free end of each stopping course', () => {
+    // through courses run from the outer face: 0.05125 + 2.18875 = 2.24, ten units. Stopping courses start a joint
+    // beyond the inner face, at 0.06125: nine units and a half
+    const r = run({
+      elements: [el('a', 'pa'), el('b', 'pb')],
+      paths: [seg('pa', { x: 0, y: 0 }, { x: 2.18875, y: 0 }), seg('pb', { x: 0, y: 0 }, { x: 0, y: 2.18875 })],
+      junctions: [{ id: 'j', elements: ['a', 'b'], rule: 'butt', priority: ['a', 'b'] }],
+    });
+    expect(r.parts.map((p) => [p.entityId, ...count(p)])).toEqual([['a', 38, 2], ['b', 38, 2]]);
+    expect(count(r.rows[0])).toEqual([76, 4]);
+  });
+
+  it('cuts the units of the wall that gives way at a cross with no junction', () => {
+    // b gives way; a's leaf takes 1.06875 to 1.17125 along b, a fifth off each of the units either side
+    const r = run({
+      elements: [el('a', 'pa'), el('b', 'pb')],
+      paths: [seg('pa', { x: 0, y: 0 }, { x: L, y: 0 }), seg('pb', { x: 1, y: -1.12 }, { x: 1, y: 1.12 })],
+    });
+    expect(r.parts.map((p) => [p.entityId, ...count(p)])).toEqual([['a', 40, 0], ['b', 32, 8]]);
+    expect(count(r.rows[0])).toEqual([72, 8]);
+  });
+
+  it('gives null for bands, mortar and slabs, and sums only the parts that are counted', () => {
+    const r = run({
+      profiles: [leaf('leaf', { joint_material_id: 'mat-timber' }), profile('solid', [band('mat-brick', 0.2), band('mat-conc', 0.1)], { height_limit_m: 1 })],
+      elements: [el('w', 'p'), el('s', 'q', 'solid')],
+      paths: [straight('p', L), seg('q', { x: 0, y: 5 }, { x: 2, y: 5 }), loop('b', [{ x: 0, y: 10 }, { x: 1, y: 10 }, { x: 1, y: 11 }])],
+      slabs: [{ id: 'sl', boundary_path_id: 'b', thickness_m: 0.2, material_id: 'mat-conc' }],
+    });
+    const row = (id) => r.rows.find((x) => x.materialId === id);
+    expect(count(row('mat-brick'))).toEqual([40, 0]);
+    expect(count(row('mat-conc'))).toEqual([null, null]);
+    expect(count(row('mat-timber'))).toEqual([null, null]);   // the mortar
+    expect(r.parts.filter((p) => p.wholeUnits !== null).map((p) => [p.entityId, p.joint])).toEqual([['w', false]]);
+  });
+
+  it('notes a coursed layer drawn whole, once, and counts no units for it', () => {
+    const r = run({ elements: [el('w', 'p', 'leaf', { sweep_mode: 'fixed' })], paths: [straight('p', L)] });
+    expect(count(r.rows[0])).toEqual([null, null]);
+    expect(r.notes.filter((n) => n.includes('units'))).toEqual([expect.stringContaining('joints between the units'), 'w: a fixed sweep draws its coursed layers whole, so they are counted whole, with no units']);
   });
 });

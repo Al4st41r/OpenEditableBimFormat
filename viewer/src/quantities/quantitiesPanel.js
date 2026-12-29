@@ -9,7 +9,7 @@
 import { icon } from '../ui/icons.js';
 import { SPACE_STATUS_TEXT } from '../spaces/bundleSpaces.js';
 
-export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings in walls and slabs, junction overlaps (CSG included), walls crossing without a junction and walls passing through slabs are deducted; mortar counted where a coursed layer has a joint material.';
+export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings in walls and slabs, junction overlaps (CSG included), walls crossing without a junction and walls passing through slabs are deducted; mortar counted where a coursed layer has a joint material. Units of coursed wall layers are pieces in the model, each cut piece counted, so not a number of units to order.';
 
 /**
  * A quantity for the table: grouped thousands, fewer decimals as the number grows, a dash for no value.
@@ -40,6 +40,9 @@ const csvCell = (v) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+/** A count of units for the table: a whole number with grouped thousands, a dash where nothing is counted by unit. */
+const formatCount = (n) => formatQty(n, { decimals: 0 });
+
 /** What the room schedule says of a space's status: nothing when its outline was traced. */
 export const roomStatusText = (status) => (status === 'ok' ? '' : (SPACE_STATUS_TEXT[status] ?? status ?? ''));
 
@@ -48,11 +51,11 @@ export const roomStatusText = (status) => (status === 'ok' ? '' : (SPACE_STATUS_
  * (#302), the room schedule follows after a blank line: a row per space and the total net area (m2, m).
  */
 export function quantitiesCsv(result) {
-  const head = ['Material id', 'Material', 'Volume (m3)', 'Area (m2)', 'Mass (kg)', 'A1-A3 (kgCO2e)', 'Biogenic (kgCO2e)'];
+  const head = ['Material id', 'Material', 'Volume (m3)', 'Area (m2)', 'Whole units', 'Cut units', 'Mass (kg)', 'A1-A3 (kgCO2e)', 'Biogenic (kgCO2e)'];
   const lines = [head];
-  for (const r of result.rows) lines.push([r.materialId, r.name, r.volumeM3, r.areaM2, r.massKg, r.carbonKg, r.biogenicKg]);
+  for (const r of result.rows) lines.push([r.materialId, r.name, r.volumeM3, r.areaM2, r.wholeUnits, r.cutUnits, r.massKg, r.carbonKg, r.biogenicKg]);
   const t = result.totals;
-  lines.push(['', 'Total', t.volumeM3, null, t.massKg, t.carbonKg, t.biogenicKg]);
+  lines.push(['', 'Total', t.volumeM3, null, null, null, t.massKg, t.carbonKg, t.biogenicKg]);
   const rooms = result.rooms?.rows ?? [];
   if (rooms.length) {
     lines.push([]);
@@ -150,9 +153,12 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
     const mu = massUnit(r, units.mass);
     const mass = (kg) => (kg === null ? null : mu === 't' ? kg / 1000 : kg);
     const table = el('table', 'qp-table');
+    // the unit columns (#367) only where some material is counted by unit, so other models keep the narrow table
+    const counted = r.rows.some((m) => (m.wholeUnits ?? null) !== null);
+    const unitCols = (...cells) => (counted ? cells : []);
     const thead = el('thead');
     const hr = el('tr');
-    for (const h of ['Material', 'Volume (m³)', 'Area (m²)', `Mass (${mu})`, 'A1-A3 (kgCO2e)', 'Biogenic (kgCO2e)']) hr.append(el('th', null, h));
+    for (const h of ['Material', 'Volume (m³)', 'Area (m²)', ...unitCols('Whole units', 'Cut units'), `Mass (${mu})`, 'A1-A3 (kgCO2e)', 'Biogenic (kgCO2e)']) hr.append(el('th', null, h));
     thead.append(hr);
     const tbody = el('tbody');
     const row = (cells, cls) => {
@@ -164,20 +170,20 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
       return tr;
     };
     for (const m of r.rows) {
-      const tr = row([m.name, formatQty(m.volumeM3), formatQty(m.areaM2), formatQty(mass(m.massKg)), formatQty(m.carbonKg), formatQty(m.biogenicKg)]);
+      const tr = row([m.name, formatQty(m.volumeM3), formatQty(m.areaM2), ...unitCols(formatCount(m.wholeUnits), formatCount(m.cutUnits)), formatQty(mass(m.massKg)), formatQty(m.carbonKg), formatQty(m.biogenicKg)]);
       tr.firstChild.title = m.materialId;
       tbody.append(tr);
     }
     if (!r.rows.length) {
       const tr = el('tr');
       const td = el('td', 'qp-empty', 'Nothing to count: the model has no elements, slabs, arrays or objects.');
-      td.colSpan = 6;
+      td.colSpan = 6;   // the unit columns are not there when there are no rows
       tr.append(td);
       tbody.append(tr);
     }
     const t = r.totals;
     const tfoot = el('tfoot');
-    tfoot.append(row(['Total', formatQty(t.volumeM3), '', formatQty(mass(t.massKg)), formatQty(t.carbonKg), formatQty(t.biogenicKg)], 'qp-total'));
+    tfoot.append(row(['Total', formatQty(t.volumeM3), '', ...unitCols('', ''), formatQty(mass(t.massKg)), formatQty(t.carbonKg), formatQty(t.biogenicKg)], 'qp-total'));
     table.append(thead, tbody, tfoot);
 
     const notes = [el('p', 'qp-note', QTY_NOTE)];
@@ -206,6 +212,7 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
       list('Overlaps deducted', (r.overlaps ?? []).map(overlapText)),
       list('Approximations', r.notes ?? []),
     ].filter(Boolean);
+    root.className = counted ? 'qty-panel qp-units' : 'qty-panel';
     body.replaceChildren(table, ...notes, ...rooms, ...blocks);
   };
   render();

@@ -234,6 +234,20 @@ def test_net_quantities_equal_the_panel(bundle):
 
 
 @needs_node
+def test_net_quantities_count_the_units_of_coursed_layers():
+    """#367: whole_units and cut_units are the panel's, by material, and NULL for a layer that is not coursed."""
+    panel = query._viewer_quantities(TH)
+    r = run_query(TH, "SELECT material_id, sum(whole_units), sum(cut_units) FROM net_quantities GROUP BY 1")
+    got = {m: (whole, cut) for m, whole, cut in r["rows"]}
+    assert got == {m["materialId"]: (m["wholeUnits"], m["cutUnits"]) for m in panel["rows"]}
+    counted = {m: n for m, n in got.items() if n[0] is not None}
+    assert counted and all(isinstance(n, int) for pair in counted.values() for n in pair)
+    assert any(pair == (None, None) for pair in got.values())
+    assert run_query(TH, "SELECT count(*) FROM net_quantities WHERE joint = 1 AND (whole_units IS NOT NULL "
+                         "OR cut_units IS NOT NULL)")["rows"] == [[0]]
+
+
+@needs_node
 def test_net_wall_is_less_than_gross_at_its_corners():
     r = run_query(TH, "SELECT sum(volume_m3), sum(net_volume_m3) FROM elements WHERE ifc_type LIKE 'IfcWall%'")
     gross, net = r["rows"][0]

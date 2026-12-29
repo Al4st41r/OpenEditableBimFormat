@@ -227,6 +227,7 @@
       border: 1px solid #555; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.5); font-size: 12px;
       overflow: hidden;
     }
+    .qty-panel.qp-units { width: 700px; }   /* two more columns: the unit counts (#367) */
     .qty-panel .qp-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 4px; }
     .qty-panel h3 { font-size: 14px; }
     .qty-panel .qp-close { background: none; border: none; color: #aaa; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; }
@@ -354,7 +355,7 @@
       #welcome-box .welcome-btns { flex-wrap: wrap; }
       #help-dialog dl { grid-template-columns: 1fr; }
       .frame-panel { left: 8px; width: auto; }
-      .qty-panel { right: 8px; width: auto; }
+      .qty-panel, .qty-panel.qp-units { right: 8px; width: auto; }
     }
   </style>
   <script>

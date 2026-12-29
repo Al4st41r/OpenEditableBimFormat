@@ -35,7 +35,7 @@
  */
 import { polygonTriangles } from './polygonTriangles.js';
 import { repeatRunSpans } from '../detail-editor/memberShapes.js';
-import { courseRows, lateralRange, pairLayer, isRightAngle, isBondableAngle, cornerEndLine, cornerCourse, endAt, bondedSpans, bandUnits, teeEndLine, teeToothed, cutSpans, cutCells, cutsCourse, lineOnSegment } from './courseBond.js';
+import { courseRows, lateralRange, pairLayer, isRightAngle, isBondableAngle, cornerEndLine, cornerCourse, endAt, bondedSpans, bandUnits, teeEndLine, teeToothed, cutSpans, cutCells, cutsCourse, lineOnSegment, MIN_CORNER_ANGLE_DEG } from './courseBond.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeightAt } from './wallTop.js';
 
 /**
@@ -63,6 +63,18 @@ import { topPlanes, insertTopBreaks, maxTopAbovePath, clampMeshToTop, pathHeight
  *   or T junction at either end of the path, and the walls that butt into this one at a T on its run or cross it, for
  *   bonding coursed layers there (junctionBonds in junctionBonds.js builds it, #191, #201, #366)
  * @property {boolean} [joints=true] - false: no joint mesh for a coursed layer with a joint material (jointShape)
+ * @property {boolean} [units=false] - true: a mesh of units laid along the run lists them in `units` (SweptUnit, #367)
+ */
+
+/**
+ * One physical piece laid in a coursed layer (#367): its triangles are mesh.indices[start .. start + count), a closed
+ * solid or abutting closed solids (the parts either side of a path vertex, the convex pieces of a cut unit).
+ *
+ * @typedef {object} SweptUnit
+ * @property {number} start
+ * @property {number} count  - a multiple of 3
+ * @property {boolean} cut   - not a full unit as made: shorter than the unit along the run, an end that is skewed, part
+ *   taken by a gap, region or end cut, bent at a vertex that turns MIN_CORNER_ANGLE_DEG or more, or lowered by the top
  */
 
 /**
@@ -195,12 +207,15 @@ function _trimEnd(pts, d, atStart) {
  * @param {Array<{x,y,z}>} pathPoints - Pre-tessellated 3D polyline.
  * @param {Array<{materialId:string, points:Array<{x,y}>}>} profileShapes - Per-layer shapes.
  * @param {SweepOptions} [options]
- * @returns {Array<{materialId:string, vertices:Float32Array, normals:Float32Array, indices:Uint32Array, bed?: object}>}
+ * @returns {Array<{materialId:string, vertices:Float32Array, normals:Float32Array, indices:Uint32Array, bed?: object,
+ *   units?: Array<SweptUnit>}>}
  *   one mesh per profile shape, in order. A band built as units (options.bonds bandUnits, #273) gives the mesh of its
  *   units, with the joint-material bed, when there is one, as the mesh's `bed`. A coursed region layer with a joint
  *   material gives its units with their joints (jointShape, flagged `joints`) as the mesh's `bed`, unless
  *   options.joints is false (the quantities, which count the joints another way). The bed never adds to the list, so
- *   the meshes stay one per shape.
+ *   the meshes stay one per shape. With options.units, the mesh of a layer whose units are laid along the run has
+ *   `units`, one entry per piece in order (#367); not a layer drawn whole, nor a bed. Triangles of an outer corner patch
+ *   belong to no unit, and a unit the sloping top takes away altogether is left out.
  */
 export function sweepProfile(pathPoints, profileShapes, options = {}) {
   profileShapes = bondedShapes(profileShapes, options.bonds);
@@ -212,10 +227,38 @@ export function sweepProfile(pathPoints, profileShapes, options = {}) {
     const raised = _raiseToTop(profileShapes, planes, offset);
     // a wall raised by bounded planes (#253) is brought back to its profile height where no plane applies
     const fallback = raised.shapes !== profileShapes ? pathHeightAt(offset, raised.profileHeight) : null;
-    const clamp = (m) => clampMeshToTop(m, planes, fallback);
+    const clamp = (m) => {
+      const c = clampMeshToTop(m, planes, fallback);
+      return c !== m && c.units ? { ...c, units: _clampedUnits(m, c) } : c;
+    };
     return _sweepProfile(pathPoints, raised.shapes, options).map(m => (m.bed ? { ...clamp(m), bed: clamp(m.bed) } : clamp(m)));
   }
   return _sweepProfile(pathPoints, profileShapes, options);
+}
+
+/**
+ * The units of a mesh once the top has clamped it (#367): a unit with any vertex lowered is cut, and one with (all but)
+ * no volume left is dropped. `before` and `after` share their indices and vertex order (clampMeshToTop).
+ */
+function _clampedUnits(before, after) {
+  const idx = before.indices;
+  const volume = (v, { start, count }) => {
+    const o = 3 * idx[start];
+    let six = 0;
+    for (let t = start; t < start + count; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => {
+        const i = 3 * idx[t + k];
+        return { x: v[i] - v[o], y: v[i + 1] - v[o + 1], z: v[i + 2] - v[o + 2] };
+      });
+      six += _dot(a, _cross(b, c));
+    }
+    return Math.abs(six) / 6;
+  };
+  return before.units.flatMap((u) => {
+    const lowered = idx.subarray(u.start, u.start + u.count).some(i => after.vertices[3 * i + 2] !== before.vertices[3 * i + 2]);
+    if (!lowered) return [u];
+    return volume(after.vertices, u) > 0.002 * volume(before.vertices, u) ? [{ ...u, cut: true }] : [];
+  });
 }
 
 /**
@@ -300,7 +343,7 @@ function _sweepProfile(pathPoints, profileShapes, options) {
   const bonds = ring ? (options.bonds?.tees ? { tees: options.bonds.tees } : {}) : (options.bonds ?? {});
   const angled = ring ? { start: false, end: false } : { start: capStart === 'angled', end: capEnd === 'angled' };
   const coursedSweep = (pts, frs, shape, index, bondsFor, endCuts) => (shape.repeat && sweepMode === 'perpendicular'
-    ? _sweepCourses(pts, frs, shape, caps, { index, bonds: bondsFor, angled, endCuts })
+    ? _sweepCourses(pts, frs, shape, caps, { index, bonds: bondsFor, angled, endCuts, units: options.units })
     : null);
   // a plain layer, swept whole; a bed of joint material is cut where the bed of a wall that crosses covers it (#366)
   const plainSweep = (pts, frs, shape, index, isBed) => (isBed && _sweepCutBed(pts, frs, shape, bonds.tees, index))
@@ -664,6 +707,9 @@ const EPS = 1e-9;
  *
  * ctx.bonds.tees (TeeBond) are the walls that butt into this one or cross it: the units are cut round them (_teeGaps).
  *
+ * With ctx.units, a layer laid along the run lists its pieces in the mesh's `units` (SweptUnit, #367), the triangles of
+ * each together; a unit that the cuts leave in separate parts is a piece each.
+ *
  * @returns {object|null} mesh data, or null to sweep the layer whole (a vertical path, or too many units)
  */
 function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {}, angled: {} }) {
@@ -715,24 +761,61 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
     return gaps.some(g => g[2]) ? { square: [], sloped: { gaps: [...gaps, ...endGaps], regions } } : { square: gaps, sloped: { gaps: endGaps, regions } };
   };
   const [cellLo, cellHi] = lateralRange(shape);
+  // the pieces laid (#367), and the parts appended of the unit being laid
+  const units = ctx.units && rep.alongRun ? [] : null;
+  let parts = [], unitCut = false;
+  const across = [cellLo, cellHi];
+  const addPart = (from, part) => { if (units) parts.push({ ...part, from, to: out.indices.length }); };
+  /** The unit that runs from a to b along the path is laid: enter its pieces, the triangles of each together. */
+  const laid = (a, b) => {
+    if (parts.length) {
+      const cut = unitCut || b - a < rep.depth - 1e-6;
+      // without a cut cell the parts follow on from one another along the path: one piece
+      const groups = parts.some(p => p.poly) ? _joinedParts(parts) : [parts];
+      let start = parts[0].from;
+      const ordered = groups.length > 1 ? groups.flatMap(g => g.flatMap(p => out.indices.slice(p.from, p.to))) : null;
+      if (ordered) ordered.forEach((v, i) => { out.indices[start + i] = v; });
+      for (const g of groups) {
+        const count = g.reduce((s, p) => s + p.to - p.from, 0);
+        if (count) units.push({ start, count, cut });
+        start += count;
+      }
+    }
+    parts = [];
+    unitCut = false;
+  };
+  const done = () => ({ ..._meshOf(out, shape.materialId), ...(units ? { units } : {}) });
   /**
-   * Append one unit, swept through frames fs, the first pair of which is on segment j0. Where a sloped gap or a region
-   * touches it (#335, #366) its plan cell on each segment is cut, and each piece is extruded on its own.
+   * Append one unit, or its part on one segment, swept through frames fs, the first pair of which is on segment j0.
+   * Where a sloped gap or a region touches it (#335, #366) its plan cell on each segment is cut, and each piece is
+   * extruded on its own.
    */
   const append = (fs, j0, pts, unitCaps, sloped) => {
+    // a skewed end, or a mitre frame of a sharp enough turn (the unit is bent there, or ends on its bisector)
+    if ([fs[0], fs[fs.length - 1]].some(f => Math.abs(f.skew ?? 0) * (cellHi - cellLo) > 1e-6)
+      || fs.some(f => f.mitre >= BENT_MITRE)) unitCut = true;
     if (sloped.gaps.length || sloped.regions.length) {
       const cells = [];
       for (let i = 0; i < fs.length - 1; i++) {
         const j = j0 + i, regions = regionsOn(sloped.regions, j);
-        const { cell, folded } = _planCell(fs[i], fs[i + 1], points[j], seg[j].tangent, dist[j], cellLo, cellHi, regions.length > 0);
-        cells.push({ j, folded, pieces: cell.length ? cutCells(cell, sloped.gaps, undefined, regions) : [] });
+        const { cell, folded, ends } = _planCell(fs[i], fs[i + 1], points[j], seg[j].tangent, dist[j], cellLo, cellHi, regions.length > 0);
+        cells.push({ j, folded, ends, pieces: cell.length ? cutCells(cell, sloped.gaps, undefined, regions) : [] });
       }
       if (cells.some(c => c.folded || c.pieces.length !== 1 || c.pieces[0].cut)) {
-        for (const { j, pieces } of cells) for (const p of pieces) _appendCell(out, { ...seg[j], origin: points[j] }, dist[j], pts, p.points);
+        unitCut = true;
+        for (const { j, ends, pieces } of cells) {
+          for (const p of pieces) {
+            const from = out.indices.length;
+            _appendCell(out, { ...seg[j], origin: points[j] }, dist[j], pts, p.points);
+            addPart(from, { first: j, last: j, poly: p.points, head: _onEnd(p.points, ends[0], across), tail: _onEnd(p.points, ends[1], across) });
+          }
+        }
         return;
       }
     }
+    const from = out.indices.length;
     _appendSweep(out, fs, pts, unitCaps, tris);
+    addPart(from, { first: j0, last: j0 + fs.length - 2, head: across, tail: across });
   };
 
   const bond = rep.alongRun ? _cornerBonds(points, seg, shape, ctx) : null;
@@ -775,10 +858,11 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
           for (; j < i1 - 1 && dist[j + 1] < b - EPS; j++) fs.push(squareAt(dist[j + 1], j + 1));
           fs.push(freeEnd ? frames[n - 1] : lineEnd ? squareAt(dist[i1] - el.v, j, -el.slope) : squareAt(b, j));
           append(fs, j0, pts, { start: !freeStart || caps.start, end: !freeEnd || caps.end }, sloped);
+          laid(a, b);
         }
       }
     });
-    const mesh = _meshOf(out, shape.materialId);
+    const mesh = done();
     return bond.junctionEnds.length ? { ...mesh, bondedEnds: bond.junctionEnds } : mesh;
   }
 
@@ -788,6 +872,7 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
     const spans = rep.alongRun ? cutSpans(repeatRunSpans(rep, [0, L], 0, r % 2 ? rep.stagger : 0), sq) : [[0, L]];
     let j = 0;
     for (let [a, b] of spans) {
+      const [from, to] = [a, b];
       while (j < n - 2 && a >= dist[j + 1] - EPS) j++;
       while (b - a > EPS) {
         const e = Math.min(b, dist[j + 1]);
@@ -798,9 +883,54 @@ function _sweepCourses(points, frames, shape, caps, ctx = { index: 0, bonds: {},
         if (a >= dist[j + 1] - EPS && j < n - 2) j++;
         else if (a >= dist[j + 1] - EPS) break;
       }
+      laid(from, to);
     }
   });
-  return _meshOf(out, shape.materialId);
+  return done();
+}
+
+/** The mitre (_computeFrames) of a turn of MIN_CORNER_ANGLE_DEG, from which a unit at the vertex is a cut one (#367). */
+const BENT_MITRE = 1 / Math.cos((MIN_CORNER_ANGLE_DEG * Math.PI) / 360) - 1e-9;
+
+/** The profile x range [from, to] over which a plan cell piece lies on a segment's end line, u = u0 at lo to u1 at hi. */
+function _onEnd(poly, [u0, u1], [lo, hi]) {
+  const xs = poly.filter(p => Math.abs(p.u - u0 - (u1 - u0) * (p.x - lo) / (hi - lo)) < 1e-7).map(p => p.x);
+  return xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 0];
+}
+
+/** Whether two plan polygons [{u, x}] have edges that run along each other for some length. */
+function _shareEdge(a, b) {
+  return a.some((p, i) => {
+    const q = a[(i + 1) % a.length];
+    const du = q.u - p.u, dx = q.x - p.x, len = Math.hypot(du, dx);
+    if (!(len > 1e-6)) return false;
+    const off = (r) => Math.abs((r.u - p.u) * dx - (r.x - p.x) * du) / len;
+    const along = (r) => ((r.u - p.u) * du + (r.x - p.x) * dx) / len;
+    return b.some((r, k) => {
+      const s = b[(k + 1) % b.length];
+      if (off(r) > 1e-7 || off(s) > 1e-7) return false;
+      return Math.min(len, Math.max(along(r), along(s))) - Math.max(0, Math.min(along(r), along(s))) > 1e-6;
+    });
+  });
+}
+
+/**
+ * The parts of one unit grouped into the pieces they make (#367): parts on one segment that share an edge (the convex
+ * pieces of a cut cell), and parts on neighbouring segments that meet on the frame between them.
+ */
+function _joinedParts(parts) {
+  const meet = (a, b) => {
+    if (a.first === b.first && a.last === b.last) return !!a.poly && !!b.poly && _shareEdge(a.poly, b.poly);
+    const [before, after] = a.last < b.first ? [a, b] : [b, a];
+    return after.first === before.last + 1
+      && Math.min(before.tail[1], after.head[1]) - Math.max(before.tail[0], after.head[0]) > 1e-6;
+  };
+  let groups = [];
+  for (const part of parts) {
+    const touching = groups.filter(g => g.some(other => meet(other, part)));
+    groups = [...groups.filter(g => !touching.includes(g)), [...touching.flat(), part]];
+  }
+  return groups;
 }
 
 /**
@@ -914,7 +1044,8 @@ function _cornerBonds(points, seg, shape, ctx) {
  * profile x from lo to hi, between the lines the frames cut. A piece shorter than its end cuts are skewed has them cross
  * within its width, and its sweep folds through itself. With `unfold` (near a bend, #366, where the fold would stand in
  * the other wall) such a piece is `folded` and its cell is the part between the lines only, empty when there is none.
- * @returns {{cell: Array<{u: number, x: number}>, folded: boolean}}
+ * `ends` are the near and far frame lines as [u at lo, u at hi].
+ * @returns {{cell: Array<{u: number, x: number}>, folded: boolean, ends: Array<[number, number]>}}
  */
 function _planCell(f0, f1, origin, tangent, u0, lo, hi, unfold = false) {
   const uAt = (f, x) => {
@@ -925,14 +1056,15 @@ function _planCell(f0, f1, origin, tangent, u0, lo, hi, unfold = false) {
     const a0 = uAt(f0, lo), a1 = uAt(f0, hi), b0 = uAt(f1, lo), b1 = uAt(f1, hi);
     const l0 = b0 - a0, l1 = b1 - a1;                             // the piece's length at either face
     if (Math.min(l0, l1) < -EPS) {
-      if (Math.max(l0, l1) <= EPS) return { cell: [], folded: true };
+      const ends = [[a0, a1], [b0, b1]];
+      if (Math.max(l0, l1) <= EPS) return { cell: [], folded: true, ends };
       const k = l0 / (l0 - l1), tip = { u: a0 + (a1 - a0) * k, x: lo + (hi - lo) * k };
-      return { cell: l0 > 0 ? [{ u: a0, x: lo }, { u: b0, x: lo }, tip] : [tip, { u: b1, x: hi }, { u: a1, x: hi }], folded: true };
+      return { cell: l0 > 0 ? [{ u: a0, x: lo }, { u: b0, x: lo }, tip] : [tip, { u: b1, x: hi }, { u: a1, x: hi }], folded: true, ends };
     }
   }
   const side = (x) => { const b = uAt(f1, x); return [Math.min(uAt(f0, x), b), b]; };
   const [a0, b0] = side(lo), [a1, b1] = side(hi);
-  return { cell: [{ u: a0, x: lo }, { u: b0, x: lo }, { u: b1, x: hi }, { u: a1, x: hi }], folded: false };
+  return { cell: [{ u: a0, x: lo }, { u: b0, x: lo }, { u: b1, x: hi }, { u: a1, x: hi }], folded: false, ends: [[a0, a1], [b0, b1]] };
 }
 
 /** The regions of a row (_teeGaps) that may cut segment j, each as its lines on that segment. */
