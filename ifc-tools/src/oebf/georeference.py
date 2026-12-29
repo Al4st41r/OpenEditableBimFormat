@@ -210,29 +210,29 @@ def write_georeference(ifc, georef, body_context, site) -> None:
         return
     conv = georef.get("map_conversion")
     crs_in = georef.get("projected_crs")
-    if conv:
+    name = crs_in.get("name") if isinstance(crs_in, dict) else None
+    if conv and not (isinstance(name, str) and name):   # TargetCRS is mandatory, and a made-up name reads back as real
+        warnings.warn("georeference has a map_conversion but no projected_crs name; no IfcMapConversion is written")
+    elif conv and math.hypot(conv.get("x_axis_abscissa", 1), conv.get("x_axis_ordinate", 0)) == 0:
+        warnings.warn("georeference map_conversion has a zero-length x axis; no IfcMapConversion is written")
+    elif conv:
         source = getattr(body_context, "ParentContext", None) or body_context
-        crs = None
-        if crs_in:
-            unit = None
-            si = _si_length(crs_in.get("map_unit"))
-            if si:
-                unit = ifc.create_entity("IfcSIUnit", UnitType="LENGTHUNIT", Prefix=si[0], Name=si[1])
-            else:
-                warnings.warn(f"georeference map_unit {crs_in.get('map_unit')!r} is not an SI length unit; "
-                              "the IfcProjectedCRS is written without a MapUnit")
-            crs = ifc.create_entity(
-                "IfcProjectedCRS", Name=crs_in.get("name") or "Unnamed", Description=crs_in.get("description"),
-                GeodeticDatum=crs_in.get("geodetic_datum"), VerticalDatum=crs_in.get("vertical_datum"),
-                MapProjection=crs_in.get("map_projection"), MapZone=crs_in.get("map_zone"), MapUnit=unit)
-        if crs is not None:
-            ifc.create_entity(
-                "IfcMapConversion", SourceCRS=source, TargetCRS=crs, Eastings=float(conv["eastings"]),
-                Northings=float(conv["northings"]), OrthogonalHeight=float(conv["orthogonal_height"]),
-                XAxisAbscissa=float(conv.get("x_axis_abscissa", 1)), XAxisOrdinate=float(conv.get("x_axis_ordinate", 0)),
-                Scale=float(conv.get("scale", 1)))
+        unit = None
+        si = _si_length(crs_in.get("map_unit"))
+        if si:
+            unit = ifc.create_entity("IfcSIUnit", UnitType="LENGTHUNIT", Prefix=si[0], Name=si[1])
         else:
-            warnings.warn("georeference has a map_conversion but no projected_crs; no IfcMapConversion is written")
+            warnings.warn(f"georeference map_unit {crs_in.get('map_unit')!r} is not an SI length unit; "
+                          "the IfcProjectedCRS is written without a MapUnit")
+        crs = ifc.create_entity(
+            "IfcProjectedCRS", Name=name, Description=crs_in.get("description"),
+            GeodeticDatum=crs_in.get("geodetic_datum"), VerticalDatum=crs_in.get("vertical_datum"),
+            MapProjection=crs_in.get("map_projection"), MapZone=crs_in.get("map_zone"), MapUnit=unit)
+        ifc.create_entity(
+            "IfcMapConversion", SourceCRS=source, TargetCRS=crs, Eastings=float(conv["eastings"]),
+            Northings=float(conv["northings"]), OrthogonalHeight=float(conv["orthogonal_height"]),
+            XAxisAbscissa=float(conv.get("x_axis_abscissa", 1)), XAxisOrdinate=float(conv.get("x_axis_ordinate", 0)),
+            Scale=float(conv.get("scale", 1)))
     elif crs_in:
         warnings.warn("georeference has a projected_crs but no map_conversion; nothing is written for it")
     s = (georef.get("site") or {}) if site is not None else {}   # no IfcSite (#326): the conversion only

@@ -150,7 +150,7 @@ export function extractFilesFromTar(tarBytes) {
  * Load an OEBF bundle from a .oebfz File object.
  *
  * @param {File} file
- * @returns {Promise<{ meshes: Array, manifest: object, junctions: Array, arrays: Array, grids: Array, spaces: Array, derivedSpaces: Array }>}
+ * @returns {Promise<{ meshes: Array, manifest: object, junctions: Array, arrays: Array, grids: Array, spaces: Array, derivedSpaces: Array, georeference: object|null }>}
  */
 export async function loadBundleZstd(file, { courses = coursingOn() } = {}) {
   const fileMap = readArchiveFiles(new Uint8Array(await file.arrayBuffer()));
@@ -311,5 +311,6 @@ export async function loadBundleZstd(file, { courses = coursingOn() } = {}) {
   // their boundaries, areas and perimeters, derived from the walls of their storeys (drawn by spaces/spaceOverlay.js)
   const derivedSpaces = spaces.length ? deriveSpaces(await readSpaceInputs(readJson, model)) : [];
 
-  return { meshes, manifest, junctions, arrays, grids, openings, objects, details, spaces, derivedSpaces, materials: materials.materials };
+  return { meshes, manifest, junctions, arrays, grids, openings, objects, details, spaces, derivedSpaces, materials: materials.materials,
+    georeference: model.georeference ?? null };
 }

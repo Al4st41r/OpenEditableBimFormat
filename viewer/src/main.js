@@ -17,24 +17,15 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadBundle }           from './loader/loadBundle.js';
 import { coursingOn, setCoursing, initCoursing, onCoursingChange } from './scene/coursing.js';
 import { loadBundleZstd }       from './loader/loadBundleZstd.js';
-import { buildThreeMesh, resetDepthBias } from './scene/buildMesh.js';
-import { applyOpacity } from './scene/materialOpacity.js';
-import { applyJunctionClipping, buildCustomJunctionMesh, buildJunctionDetailMeshes } from './junction-renderer.js';
-import { ensureDetailMaterials } from './detail/detailMaterials.js';
-import { applyCsgJunctions } from './junction-csg.js';
-import { buildObjectGroup, colourLookup, opacityLookup } from './loader/loadObject.js';
-import { cutOpenings, openingFaces } from './geometry/openingCut.js';
-import { buildOpeningOutline } from './loader/loadOpening.js';
-import { buildArrayGroup }       from './array/arrayRenderer.js';
-import { buildSymbolGeometries, symbolMaterials } from './loader/loadSymbol.js';
-import { buildGridLineSegments } from './loader/loadGrid.js';
+import { resetDepthBias } from './scene/buildMesh.js';
+import { buildBundleGroup, placeGroup, disposeGroup } from './scene/buildBundleGroup.js';
+import { alignment } from './geo/georeference.js';
 import { renderIcons } from './ui/icons.js';
 import { gridDrop } from './scene/renderMode.js';
 import { fitPerspective } from './scene/fitCamera.js';
 import { createLiveReload, formatLastUpdated } from './desktop/liveReload.js';
 import { isDesktop, initialBundle, openBundle, readBundleJson, onBundleChanged } from './desktop/tauriBridge.js';
 import { starterFor } from './editor/starters.js';
-import { buildSpaceOverlay } from './spaces/spaceOverlay.js';
 import { spacesShown, setSpacesShown, initSpacesShown } from './spaces/spacesSetting.js';
 
 renderIcons();
@@ -64,7 +55,7 @@ camera.up.set(0, 0, 1);
 const controls = new OrbitControls(camera, canvas);
 controls.target.set(2.7, 4.25, 1.2);
 controls.update();
-window.__viewer = { camera, controls, scene: () => currentGroup };
+window.__viewer = { camera, controls, scene: () => currentGroup, second: () => second?.group ?? null };
 
 // --- Ground grid (XY plane, 1 m cells, 20 m span) ---
 const grid = new THREE.GridHelper(20, 20, 0x444444, 0x333333);
@@ -72,6 +63,14 @@ grid.rotation.x = Math.PI / 2;
 scene.add(grid);
 /** The bundle's grid axes, at Z 0: lowered under the ground slab each frame, as the ground grid is (#173). */
 let referenceGrid = null;
+
+// --- A second bundle beside the first, lined up by georeference (#352); declared before the render loop reads it ---
+/** The first bundle on screen: { georeference, name, status, box }, or null. */
+let first = null;
+/** The second: { result, reload, group, referenceGrid, spaceOverlay, box }, or null. */
+let second = null;
+/** Bumped when a second bundle still loading is no longer wanted: a new first bundle, another second, or removal. */
+let secondSeq = 0;
 
 // --- Resize ---
 // ResizeObserver prevents the WebGL drawArraysInstanced viewport warning
@@ -94,6 +93,7 @@ function animate() {
   const drop = gridDrop(camera.position.distanceTo(controls.target));
   grid.position.z = -drop;   // under the ground slab's top face (#152)
   if (referenceGrid) referenceGrid.position.z = -drop;   // the bundle's grid axes too (#173)
+  if (second) second.referenceGrid.position.z = -drop;
   renderer.render(scene, camera);
 }
 animate();
@@ -112,114 +112,76 @@ let demoBundle = null;
 const editProfilesBtn = document.getElementById('edit-profiles-btn');
 
 // "Show spaces" (#339): only the overlay's visibility changes, so nothing is loaded again
-/** The space overlay of the scene on screen, or null when the model has no spaces. */
+/** The first bundle's space overlay, or null when it has no spaces. */
 let spaceOverlay = null;
 const spacesBtn = document.getElementById('spaces-btn');
 initSpacesShown();
 function _syncSpaces() {
-  if (spaceOverlay) spaceOverlay.visible = spacesShown();
-  spacesBtn.disabled = !spaceOverlay;
+  const overlays = [spaceOverlay, second?.spaceOverlay].filter(Boolean);
+  for (const o of overlays) o.visible = spacesShown();
+  spacesBtn.disabled = !overlays.length;
   spacesBtn.classList.toggle('active', spacesShown());
   spacesBtn.setAttribute('aria-pressed', String(spacesShown()));
 }
 _syncSpaces();
 spacesBtn.addEventListener('click', () => { setSpacesShown(!spacesShown()); _syncSpaces(); });
 
-function _clearScene() {
-  if (!currentGroup) return;
-  scene.remove(currentGroup);
-  currentGroup.traverse(child => {
-    if (child.geometry) child.geometry.dispose();
-    if (child.isSprite) child.material.map?.dispose();   // a space label's canvas (#302)
-    if (child.material) child.material.dispose();
-  });
-  currentGroup = null;
+// --- The first bundle, and the second ---
+const addBtn = document.getElementById('add-bundle-btn');
+
+function _drop(group) {
+  scene.remove(group);
+  disposeGroup(group);
 }
 
-function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], materials = [], objects = [], { frame = true, spaces = [] } = {}) {
-  _clearScene();
+function _removeSecond() {
+  secondSeq++;
+  if (!second) return;
+  _drop(second.group);
+  second = null;
+  _syncSpaces();
+  _syncAddPanel();
+}
 
-  currentGroup = new THREE.Group();
-  currentGroup.name = manifest.project_name;
+const _refusal = (result, reason) => `Cannot show ${result.manifest.project_name} with ${first.name}: ${reason}`;
+
+function _distance(m) {
+  return m >= 10000 ? `${(m / 1000).toFixed(1)} km` : `${m.toFixed(1)} m`;
+}
+
+function _pairStatus(result, matrix) {
+  const turn = Math.abs(Math.atan2(matrix[1], matrix[0]) * 180 / Math.PI);
+  const unnamed = !first.georeference.projected_crs?.name?.trim() && !result.georeference.projected_crs?.name?.trim();
+  return `${first.name} + ${result.manifest.project_name} — lined up by georeference: origins ${_distance(Math.hypot(matrix[12], matrix[13]))} apart, turned ${turn.toFixed(1)}°`
+    + (unnamed ? ' (neither names a CRS, so the same one was assumed)' : '');
+}
+
+/** Draw a second bundle beside the first, replacing any other; one that cannot be lined up is not drawn. */
+function _showSecond(result, reload) {
+  const { matrix, reason } = alignment(first.georeference, result.georeference);
+  if (!matrix) return reason;
+  if (second) _drop(second.group);
+  const built = buildBundleGroup(result);
+  placeGroup(built.group, matrix);
+  scene.add(built.group);
+  const box = new THREE.Box3().setFromObject(built.group);
+  if (built.spaceOverlay) built.group.add(built.spaceOverlay);
+  second = { ...built, result, reload, box };
+  _syncSpaces();
+  _syncAddPanel();
+  statusEl.textContent = _pairStatus(result, matrix);
+  return null;
+}
+
+/** keepSecond: the first bundle is the same one drawn again (coursing, desktop live reload), so a second stays. */
+function _buildScene(result, { frame = true, keepSecond = false } = {}) {
+  if (!keepSecond) _removeSecond();
+  if (currentGroup) _drop(currentGroup);
+
   resetDepthBias();
-  for (const meshData of meshes) currentGroup.add(buildThreeMesh(meshData));
-  applyJunctionClipping(currentGroup, junctions);
-  applyCsgJunctions(currentGroup, junctions);
-
-  // Build material map for custom junction rendering
-  const matMap = new Map();
-  for (const meshData of meshes) {
-    if (meshData.materialId && !matMap.has(meshData.materialId)) {
-      matMap.set(meshData.materialId, applyOpacity(new THREE.MeshLambertMaterial({
-        color: new THREE.Color(meshData.colour ?? '#888888'),
-        side: THREE.DoubleSide,
-      }), meshData.opacity));
-    }
-  }
-  for (const junction of junctions) {
-    if (junction.rule === 'custom' && junction.geomData) {
-      const customMesh = buildCustomJunctionMesh(junction.geomData, matMap);
-      currentGroup.add(customMesh);
-    }
-  }
-
-  // Junctions drawn from reusable details (junction.detailGeometry, see detail/loadDetails.js).
-  // Own material map with a polygon offset so faces flush against a wall do not z-fight.
-  const detailMatMap = new Map();
-  ensureDetailMaterials(detailMatMap, junctions, materials, (hex, m) => applyOpacity(new THREE.MeshLambertMaterial({
-    color: new THREE.Color(hex), side: THREE.DoubleSide,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  }), m?.opacity));
-  for (const group of buildJunctionDetailMeshes(junctions, detailMatMap)) currentGroup.add(group);
-
-  // Render arrays (InstancedMesh per symbol layer)
-  for (const { arrayDef, pathPoints, symbolDef } of arrays) {
-    try {
-      const symMatMap = symbolMaterials(symbolDef, materials);
-      const sourceGeometries = buildSymbolGeometries(symbolDef, symMatMap);
-      const arrayGroup = buildArrayGroup(arrayDef, pathPoints, sourceGeometries);
-      currentGroup.add(arrayGroup);
-    } catch (err) {
-      console.warn(`[OEBF] Skipping array render ${arrayDef.id}: ${err.message}`);
-    }
-  }
-
-  // Render structural grids as subtle line segments
-  referenceGrid = new THREE.Group();
-  referenceGrid.name = 'reference-grid';
-  currentGroup.add(referenceGrid);
-  for (const grid of grids) {
-    const { positions } = buildGridLineSegments(grid);
-    if (positions.length === 0) continue;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const material = new THREE.LineBasicMaterial({ color: 0x555555, opacity: 0.5, transparent: true });
-    const lines = new THREE.LineSegments(geometry, material);
-    lines.userData.gridId = grid.id;
-    referenceGrid.add(lines);
-  }
-
-  // doors and windows are holes in their walls; a slab opening is a hole through its slab (#258)
-  cutOpenings(currentGroup, openings.filter((o) => o.opening).map(({ opening, pathData }) => ({ opening, pathData })));
-
-  // Opening outlines (yellow), drawn on the wall faces round the hole now it is cut (#153), or at a slab's top and bottom
-  for (const { positions: onPath, openingId, opening, pathData } of openings) {
-    const faces = opening ? openingFaces(currentGroup, opening, pathData) : null;
-    const positions = faces ? buildOpeningOutline(opening, pathData, faces).positions : onPath;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const lines = new THREE.LineSegments(
-      geometry,
-      new THREE.LineBasicMaterial({ color: 0xddaa44, linewidth: 2 }),
-    );
-    lines.userData.openingId = openingId;
-    currentGroup.add(lines);
-  }
-
-  const objectColour = colourLookup(materials);
-  const objectOpacity = opacityLookup(materials);   // a see-through material is drawn see-through on a door or tie (#272)
-  for (const { object, placement, parts } of objects) currentGroup.add(buildObjectGroup(placement, object.id, parts, objectColour, objectOpacity));
-
+  const built = buildBundleGroup(result);
+  currentGroup = built.group;
+  referenceGrid = built.referenceGrid;
   scene.add(currentGroup);
 
   // Frame the whole model (#159); a desktop live reload keeps the user's view
@@ -227,15 +189,52 @@ function _buildScene(meshes, manifest, junctions, arrays, grids, openings = [], 
 
   // Spaces (#302): each room's outline and name on its storey, derived from the walls by the loader. Added after the
   // model is measured, so a label does not widen the framing.
-  spaceOverlay = spaces.length ? buildSpaceOverlay(spaces) : null;
+  spaceOverlay = built.spaceOverlay;
   if (spaceOverlay) currentGroup.add(spaceOverlay);
   _syncSpaces();
-  if (frame && !box.isEmpty()) {
-    fitPerspective(camera, controls.target, box.getBoundingSphere(new THREE.Sphere()));
-    controls.update();
-  }
+  if (frame) _frame(box);
 
-  statusEl.textContent = `${manifest.project_name} — ${meshes.length} mesh(es) loaded`;
+  const { manifest, meshes } = result;
+  first = { name: manifest.project_name, georeference: result.georeference, box, status: `${manifest.project_name} — ${meshes.length} mesh(es) loaded` };
+  addBtn.disabled = false;
+  statusEl.textContent = first.status;
+
+  if (second) {
+    const why = _showSecond(second.result, second.reload);   // placed again against the new georeference
+    if (why) {
+      first.status = `Second bundle removed. ${_refusal(second.result, why)}`;
+      _removeSecond();
+      statusEl.textContent = first.status;
+    } else first.status = statusEl.textContent;
+  }
+}
+
+function _frame(box) {
+  if (box.isEmpty()) return;
+  fitPerspective(camera, controls.target, box.getBoundingSphere(new THREE.Sphere()));
+  controls.update();
+}
+
+/** Load a second bundle with `reload` and show it, unless it is no longer wanted by the time it has loaded. */
+async function _addSecond(reload) {
+  const seq = ++secondSeq;
+  statusEl.textContent = 'Loading the second bundle…';
+  try {
+    let result, courses;
+    do {   // "Show coursing" may be toggled while it loads
+      courses = coursingOn();
+      result = await reload();
+      if (seq !== secondSeq) return;
+    } while (courses !== coursingOn());
+    const why = _showSecond(result, reload);
+    if (why) { statusEl.textContent = _refusal(result, why); return; }
+    first.status = statusEl.textContent;
+    _frame(first.box.clone().union(second.box));
+  } catch (err) {
+    if (seq !== secondSeq) return;
+    statusEl.textContent = `Error: could not open the second bundle: ${err.message}`;
+    console.error(err);
+  }
 }
 
 // --- Desktop (Tauri) live reload (#10) ---
@@ -249,12 +248,12 @@ let reloadSource = null;
 async function _loadDesktopBundle({ frame }) {
   reloadSource = () => loadBundle(null, { readJson: (rel) => readBundleJson(rel) });
   const r = await reloadSource();
-  _buildScene(r.meshes, r.manifest, r.junctions, r.arrays, r.grids, r.openings, r.materials, r.objects, { frame, spaces: r.derivedSpaces });
+  _buildScene(r, { frame, keepSecond: !frame });   // only a live reload keeps the view, and the second bundle
   return r;
 }
 
-function _showLoaded(r, when) {
-  statusEl.textContent = `${r.manifest.project_name} — ${r.meshes.length} mesh(es) loaded`;
+function _showLoaded(when) {
+  statusEl.textContent = first.status;
   lastUpdatedEl.textContent = formatLastUpdated(when);
 }
 
@@ -268,8 +267,8 @@ function _stopLiveReload() {
 async function _startLiveReload() {
   _stopLiveReload();
   const live = createLiveReload({
-    reload: () => _loadDesktopBundle({ frame: false }).then((r) => { live.last = r; }),
-    onReloaded: (when) => _showLoaded(live.last, when),
+    reload: () => _loadDesktopBundle({ frame: false }),
+    onReloaded: (when) => _showLoaded(when),
     onError: (err) => {
       statusEl.textContent = `Reload failed: ${err.message} (showing the last good model)`;
       console.error(err);
@@ -285,15 +284,15 @@ async function _openDesktopBundle(path) {
   try {
     const opened = await openBundle(path);
     if (!opened) {
-      statusEl.textContent = currentGroup ? `${currentGroup.name} — loaded` : 'Viewer ready — open a .oebf folder to begin';
+      statusEl.textContent = first ? first.status : 'Viewer ready — open a .oebf folder to begin';
       return;
     }
     currentDirHandle = null;
     demoBundle = null;
     editProfilesBtn.disabled = true; // the workspace cannot read a desktop folder yet
     statusEl.textContent = 'Loading…';
-    const r = await _loadDesktopBundle({ frame: true });
-    _showLoaded(r, new Date());
+    await _loadDesktopBundle({ frame: true });
+    _showLoaded(new Date());
     await _startLiveReload();
   } catch (err) {
     statusEl.textContent = `Error: ${err.message}`;
@@ -312,7 +311,7 @@ async function _loadDemo(id = null) {
     const file = new File([blob], starter.file);
     reloadSource = () => loadBundleZstd(file);
     const result = await reloadSource();
-    _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects, { spaces: result.derivedSpaces });
+    _buildScene(result);
     currentDirHandle = null;
     demoBundle = `${starter.id}.oebf`;
     editProfilesBtn.disabled = false;
@@ -336,7 +335,12 @@ onCoursingChange(async () => {
   statusEl.textContent = coursingOn() ? 'Drawing coursing…' : 'Drawing plain layers…';
   try {
     const r = await reloadSource();
-    _buildScene(r.meshes, r.manifest, r.junctions, r.arrays, r.grids, r.openings, r.materials, r.objects, { frame: false, spaces: r.derivedSpaces });
+    const other = second;
+    if (other) {
+      const again = await other.reload();
+      if (second === other) other.result = again;
+    }
+    _buildScene(r, { frame: false, keepSecond: true });
   } catch (err) {
     statusEl.textContent = `Error: ${err.message}`;
     console.error(err);
@@ -364,8 +368,7 @@ document.getElementById('open-dir-btn').addEventListener('click', async () => {
     editProfilesBtn.disabled = false;
     statusEl.textContent = 'Loading…';
     reloadSource = () => loadBundle(dirHandle);
-    const { meshes, manifest, junctions, arrays, grids, openings, objects, materials, derivedSpaces } = await reloadSource();
-    _buildScene(meshes, manifest, junctions, arrays, grids, openings, materials, objects, { spaces: derivedSpaces });
+    _buildScene(await reloadSource());
   } catch (err) {
     if (err.name !== 'AbortError') {
       statusEl.textContent = `Error: ${err.message}`;
@@ -376,21 +379,82 @@ document.getElementById('open-dir-btn').addEventListener('click', async () => {
   }
 });
 
-document.getElementById('load-demo-btn').addEventListener('click', () => _loadDemo());
+// --- "Add second bundle" (#352) ---
+const addPanel = document.getElementById('add-bundle-panel');
+const removeBtn = document.getElementById('remove-second-btn');
+// in the desktop app, opening a folder replaces the watched one, so only an archive can be added
+document.getElementById('add-folder-btn').hidden = desktop;
 
-document.getElementById('open-file-btn').addEventListener('click', () => {
+function _syncAddPanel() {
+  removeBtn.hidden = !second;
+}
+
+function _openAddPanel(open) {
+  addPanel.hidden = !open;
+  addBtn.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  // under its button, and on screen on a phone
+  addPanel.style.top = `${addBtn.offsetTop + addBtn.offsetHeight + 4}px`;
+  addPanel.style.left = `${Math.max(0, Math.min(addBtn.offsetLeft, window.innerWidth - addPanel.parentElement.offsetLeft - addPanel.offsetWidth - 8))}px`;
+  addPanel.querySelector('button:not([hidden])').focus();
+}
+
+addBtn.addEventListener('click', () => _openAddPanel(addPanel.hidden));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || addPanel.hidden) return;
+  _openAddPanel(false);
+  addBtn.focus();
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!addPanel.hidden && !addPanel.contains(e.target) && !addBtn.contains(e.target)) _openAddPanel(false);
+});
+
+document.getElementById('add-folder-btn').addEventListener('click', async () => {
+  _openAddPanel(false);
+  if (!window.showDirectoryPicker) {
+    statusEl.textContent = 'Your browser does not support folder opening (Firefox). Use "Open archive" instead.';
+    return;
+  }
+  let dirHandle;
+  try {
+    dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+  } catch (err) {
+    if (err.name !== 'AbortError') statusEl.textContent = `Error: ${err.message}`;
+    return;
+  }
+  await _addSecond(() => loadBundle(dirHandle));
+});
+
+document.getElementById('add-archive-btn').addEventListener('click', () => {
+  _openAddPanel(false);
+  _pickArchive((file) => _addSecond(() => loadBundleZstd(file)));
+});
+
+removeBtn.addEventListener('click', () => {
+  _openAddPanel(false);
+  _removeSecond();
+  first.status = `${first.name} — second bundle removed`;
+  statusEl.textContent = first.status;
+  addBtn.focus();
+});
+
+function _pickArchive(onFile) {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.oebfz,.zip';
-  input.onchange = async () => {
-    const file = input.files[0];
-    if (!file) return;
+  input.onchange = () => { if (input.files[0]) onFile(input.files[0]); };
+  input.click();
+}
+
+document.getElementById('load-demo-btn').addEventListener('click', () => _loadDemo());
+
+document.getElementById('open-file-btn').addEventListener('click', () => {
+  _pickArchive(async (file) => {
     _stopLiveReload();
     statusEl.textContent = 'Loading…';
     try {
       reloadSource = () => loadBundleZstd(file);
-      const result = await reloadSource();
-      _buildScene(result.meshes, result.manifest, result.junctions, result.arrays, result.grids, result.openings, result.materials, result.objects, { spaces: result.derivedSpaces });
+      _buildScene(await reloadSource());
       currentDirHandle = null;
       demoBundle = null;
       editProfilesBtn.disabled = true;
@@ -398,8 +462,7 @@ document.getElementById('open-file-btn').addEventListener('click', () => {
       statusEl.textContent = `Error: ${err.message}`;
       console.error(err);
     }
-  };
-  input.click();
+  });
 });
 
 editProfilesBtn.addEventListener('click', () => {

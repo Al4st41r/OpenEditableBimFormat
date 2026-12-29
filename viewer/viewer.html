@@ -27,11 +27,18 @@
     #status { margin-top: 8px; opacity: 0.6; display: inline-block; }
     #last-updated { margin-left: 8px; opacity: 0.6; }
     #last-updated:empty { display: none; }
+    #add-bundle-panel {
+      position: absolute; z-index: 1; display: flex; flex-direction: column; gap: 4px; padding: 6px;
+      background: #222; border: 1px solid #555; border-radius: 3px; white-space: nowrap;
+    }
+    #add-bundle-panel[hidden], #ui button[hidden] { display: none; }
+    #ui #add-bundle-panel button { margin-right: 0; }
     /* Phones (#160): the buttons show only their icons (each has a title), so they stay on one row. */
     @media (max-width: 699px) {
       #ui { top: 8px; left: 8px; right: 8px; }
       #ui button { padding: 6px 9px; margin-right: 4px; }
       #ui .lbl { display: none; }
+      #ui #add-bundle-panel .lbl { display: inline; }
     }
   </style>
 </head>
@@ -45,6 +52,12 @@
     <button id="edit-profiles-btn" disabled title="Open the profiles of the loaded bundle in the workspace (the demo opens there at once; open a folder or archive there again)"><i data-icon="layers"></i><span class="lbl">View profiles</span></button>
     <button id="courses-btn" aria-pressed="false" title="Show coursing: draw brick and block layers as units in courses (off: plain layers, which load faster)"><i data-icon="layers"></i><span class="lbl">Show coursing</span></button>
     <button id="spaces-btn" disabled aria-pressed="true" class="active" title="Show spaces: each room's outline and name on its storey (the model needs spaces)"><i data-icon="space"></i><span class="lbl">Show spaces</span></button>
+    <button id="add-bundle-btn" disabled aria-expanded="false" aria-controls="add-bundle-panel" title="Add second bundle: show another bundle beside this one, lined up by their georeference"><i data-icon="add"></i><span class="lbl">Add second bundle</span></button>
+    <div id="add-bundle-panel" role="group" aria-label="Add second bundle" hidden>
+      <button id="add-folder-btn" title="Add a .oebf bundle folder"><i data-icon="open"></i><span class="lbl">Folder</span></button>
+      <button id="add-archive-btn" title="Add a .oebfz or .zip archive"><i data-icon="open-archive"></i><span class="lbl">Archive</span></button>
+      <button id="remove-second-btn" hidden title="Take the second bundle off the screen"><i data-icon="delete"></i><span class="lbl">Remove second bundle</span></button>
+    </div>
     <p id="status">No project loaded</p>
     <span id="last-updated"></span>
   </div>

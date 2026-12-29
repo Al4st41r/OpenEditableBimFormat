@@ -35,7 +35,7 @@ import { deriveSpaces, readSpaceInputs } from '../spaces/bundleSpaces.js';
  * Load an OEBF bundle from a File System Access API directory handle, or through `readJson` (eg a bundle store).
  *
  * @param {FileSystemDirectoryHandle} dirHandle
- * @returns {Promise<{ meshes: Array, manifest: object, junctions: Array, arrays: Array, grids: Array, openings: Array, objects: Array, details: Array, spaces: Array, derivedSpaces: Array, materials: Array }>}
+ * @returns {Promise<{ meshes: Array, manifest: object, junctions: Array, arrays: Array, grids: Array, openings: Array, objects: Array, details: Array, spaces: Array, derivedSpaces: Array, materials: Array, georeference: object|null }>}
  */
 export async function loadBundle(dirHandle, { readJson = null, courses = coursingOn() } = {}) {
   // a reader in place of the handle: the editor reads through its bundle store, which holds unsaved edits (#223)
@@ -213,7 +213,8 @@ export async function loadBundle(dirHandle, { readJson = null, courses = coursin
   // their boundaries, areas and perimeters, derived from the walls of their storeys (drawn by spaces/spaceOverlay.js)
   const derivedSpaces = spaces.length ? deriveSpaces(await readSpaceInputs(read, model)) : [];
 
-  return { meshes, manifest, junctions, arrays, grids, openings, objects, details, spaces, derivedSpaces, materials: materials.materials };
+  return { meshes, manifest, junctions, arrays, grids, openings, objects, details, spaces, derivedSpaces, materials: materials.materials,
+    georeference: model.georeference ?? null };
 }
 
 /**

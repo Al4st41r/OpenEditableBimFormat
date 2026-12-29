@@ -728,3 +728,30 @@ def test_json_archive_invalid(tmp_path):
     assert r.exit_code == 1 and doc["ok"] is False and doc["errors"] == 1
     p = doc["problems"][0]
     assert p["code"] == "archive-invalid" and p["path"] == "" and p["pointer"] == "" and p["message"]
+
+
+_CONVERSION = {"eastings": 1, "northings": 2, "orthogonal_height": 3}
+_CRS = {"name": "EPSG:27700"}
+
+
+@pytest.mark.parametrize("georef,expected", [
+    ({"projected_crs": _CRS, "map_conversion": _CONVERSION}, []),                                      # default axis
+    ({"projected_crs": _CRS, "map_conversion": {**_CONVERSION, "x_axis_abscissa": 3, "x_axis_ordinate": 4}}, []),
+    ({"projected_crs": _CRS, "map_conversion": {**_CONVERSION, "x_axis_abscissa": 0, "x_axis_ordinate": 1}}, []),
+    ({"projected_crs": _CRS, "map_conversion": {**_CONVERSION, "x_axis_abscissa": 0}},
+     [("georeference-axis-zero", "/georeference/map_conversion", "error")]),                           # ordinate defaults to 0
+    ({"projected_crs": _CRS, "map_conversion": {**_CONVERSION, "x_axis_abscissa": 0, "x_axis_ordinate": 0.0}},
+     [("georeference-axis-zero", "/georeference/map_conversion", "error")]),
+    ({"map_conversion": _CONVERSION}, [("georeference-no-crs", "/georeference", "warning")]),
+    ({"projected_crs": {"name": ""}, "map_conversion": _CONVERSION}, [("georeference-no-crs", "/georeference", "warning")]),
+    ({"projected_crs": _CRS}, []),
+    ({"site": {"latitude_deg": 1}}, []),
+    ({"projected_crs": "EPSG:27700", "map_conversion": {**_CONVERSION, "x_axis_abscissa": False}}, []),  # wrong types
+    ({"projected_crs": _CRS, "map_conversion": {**_CONVERSION, "x_axis_abscissa": "0"}}, []),
+    ({"map_conversion": [0, 0]}, []),
+    ("here", []),
+])
+def test_georeference_codes(bundle, georef, expected):
+    edit(bundle / "model.json", lambda m: m.update(georeference=georef))
+    found = [(p.code, p.pointer, p.severity) for p in validate_bundle(bundle) if p.code.startswith("georeference")]
+    assert found == expected

@@ -226,6 +226,22 @@ function checkLayerRepeat(layer, li, rel, add) {
   }
 }
 
+/** A map_conversion needs an x direction and a named projected_crs; wrongly typed values are not judged here. */
+function checkGeoreference(georef, add) {
+  const conv = isObj(georef) ? georef.map_conversion : null;
+  if (!isObj(conv)) return;
+  const { x_axis_abscissa: a = 1, x_axis_ordinate: o = 0 } = conv;
+  if (a === 0 && o === 0) {
+    add('georeference-axis-zero', 'model.json', "map_conversion's x axis (x_axis_abscissa, x_axis_ordinate) has zero length, so there is no x direction",
+      '/georeference/map_conversion');
+  }
+  const crs = georef.projected_crs === undefined ? {} : georef.projected_crs;
+  if (isObj(crs) && (crs.name === undefined || crs.name === '')) {
+    add('georeference-no-crs', 'model.json', 'georeference has a map_conversion but no projected_crs name, so IFC export leaves the conversion out',
+      '/georeference');
+  }
+}
+
 async function listJsonNames(reader, dir) {
   let entries;
   try { entries = await reader.listDir(dir); }
@@ -273,6 +289,7 @@ export async function validateBundle(reader, { rules = true } = {}) {
   }
   if (!('model.json' in docs)) return problems;
   const model = docs['model.json'] ?? {};
+  checkGeoreference(model.georeference, add);
 
   const checkSchema = (rel, doc, sid) => {
     const found = schemaProblemList(sid, doc);

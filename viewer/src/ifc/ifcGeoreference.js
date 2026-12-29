@@ -179,20 +179,28 @@ export function siLengthParts(name) {
 }
 
 /**
- * Emits IFCPROJECTEDCRS and IFCMAPCONVERSION for `georef` (nothing without map_conversion). `gen` supplies _id, _emit and
+ * Emits IFCPROJECTEDCRS and IFCMAPCONVERSION for `georef` (nothing without map_conversion, a named projected_crs and a non-zero x axis). `gen` supplies _id, _emit and
  * _ref; `ctxId` is the top-level 3D Model context. `quote` encodes a STEP string. Returns the map conversion id or null.
  */
 export function georeferenceEntities(gen, ctxId, georef, quote) {
   const mc = georef?.map_conversion;
   if (!mc) return null;
-  const crs = georef.projected_crs ?? {};
+  const crs = georef.projected_crs;
+  if (!text(crs?.name)) {   // TargetCRS is mandatory, and a made-up name reads back as real
+    console.warn('IFC export: georeference has a map_conversion but no projected_crs name; no IfcMapConversion is written');
+    return null;
+  }
+  if ((mc.x_axis_abscissa ?? 1) === 0 && (mc.x_axis_ordinate ?? 0) === 0) {
+    console.warn('IFC export: georeference map_conversion has a zero-length x axis; no IfcMapConversion is written');
+    return null;
+  }
   const str = (v) => (typeof v === 'string' && v ? `'${quote(v)}'` : '$');
   const prefix = siLengthParts(crs.map_unit ?? 'METRE');
   let unit = '$';
   if (prefix !== undefined) {
     unit = gen._ref(gen._emit(gen._id(), 'IFCSIUNIT', '*', '.LENGTHUNIT.', prefix ? `.${prefix}.` : '$', '.METRE.'));
   }
-  const crsId = gen._emit(gen._id(), 'IFCPROJECTEDCRS', str(crs.name ?? 'Unknown'), str(crs.description), str(crs.geodetic_datum),
+  const crsId = gen._emit(gen._id(), 'IFCPROJECTEDCRS', str(crs.name), str(crs.description), str(crs.geodetic_datum),
     str(crs.vertical_datum), str(crs.map_projection), str(crs.map_zone), unit);
   return gen._emit(gen._id(), 'IFCMAPCONVERSION', gen._ref(ctxId), gen._ref(crsId), real(mc.eastings), real(mc.northings),
     real(mc.orthogonal_height), real(mc.x_axis_abscissa ?? 1), real(mc.x_axis_ordinate ?? 0), real(mc.scale ?? 1));

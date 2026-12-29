@@ -44,7 +44,8 @@ for the whole file), and `hint` says how to fix it. The codes, their severities
 and hints are listed in `spec/validation-codes.json`. Common codes: `schema`, `unlisted-file`,
 `missing-file`, `detail-missing`, `location-grid`, `location-axis`,
 `location-parallel`, `location-level`, `override-undeclared`, `override-range`,
-`profile-missing`, `material-missing`, `param-undeclared`.
+`profile-missing`, `material-missing`, `param-undeclared`,
+`georeference-axis-zero`, `georeference-no-crs`.
 
 `oebf check path/to/project.oebf` (the same as `oebf validate --rules`)
 validates the bundle, then runs design rules. It takes `--json` and prints the

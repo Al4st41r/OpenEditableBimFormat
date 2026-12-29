@@ -12,6 +12,7 @@ Severity and hint come from validation-codes.json (a copy of spec/validation-cod
 """
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -176,6 +177,21 @@ def _check_layer_repeat(layer, li, rel, add):
             add("layer-repeat-overlap", rel, f"{name}: repeat_y_m ({rows}) is smaller than the unit's height ({round(height, 4)} m), so the rows overlap", f"{base}/repeat_y_m")
 
 
+def _check_georeference(georef, add):
+    """A map_conversion needs an x direction and a named projected_crs; wrongly typed values are not judged here."""
+    conv = georef.get("map_conversion") if isinstance(georef, dict) else None
+    if not isinstance(conv, dict):
+        return
+    axis = [conv.get("x_axis_abscissa", 1), conv.get("x_axis_ordinate", 0)]
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in axis) and math.hypot(*axis) == 0:
+        add("georeference-axis-zero", "model.json", "map_conversion's x axis (x_axis_abscissa, x_axis_ordinate) has zero length, so there is no x direction",
+            "/georeference/map_conversion")
+    crs = georef.get("projected_crs", {})
+    if isinstance(crs, dict) and crs.get("name", "") == "":
+        add("georeference-no-crs", "model.json", "georeference has a map_conversion but no projected_crs name, so IFC export leaves the conversion out",
+            "/georeference")
+
+
 def validate_bundle(bundle_dir) -> list:
     bundle = Path(bundle_dir)
     problems: list[Problem] = []
@@ -195,6 +211,7 @@ def validate_bundle(bundle_dir) -> list:
     if "model.json" not in docs:
         return problems
     model = docs["model.json"]
+    _check_georeference(model.get("georeference"), add)
 
     # ── schemas the bundle carries ──
     schemas = {}

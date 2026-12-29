@@ -1363,6 +1363,12 @@ and the `IfcSite` reference point:
 - Every part is optional; `projected_crs` needs `name` and `map_conversion`
   needs `eastings`, `northings` and `orthogonal_height`. Do not move geometry
   to apply it: a view showing two bundles together uses it to line them up.
+- IFC export writes `IfcProjectedCRS` and `IfcMapConversion` only as a pair, and
+  never invents a CRS name: without a `projected_crs` name, or with a zero-length
+  x axis, neither is written and a warning is given. The `site` reference point is
+  still written. `oebf validate` reports these as `georeference-no-crs` (warning:
+  a `map_conversion` without a `projected_crs`) and `georeference-axis-zero`
+  (error: `x_axis_abscissa` and `x_axis_ordinate` are both 0).
 
 ### Mapping to IFC classes and property sets (`ifc/mapping.json`)
 
@@ -1456,7 +1462,8 @@ for the whole file), and `hint` says how to fix it. The codes, their severities
 and hints are listed in `spec/validation-codes.json`. Common codes: `schema`, `unlisted-file`,
 `missing-file`, `detail-missing`, `location-grid`, `location-axis`,
 `location-parallel`, `location-level`, `override-undeclared`, `override-range`,
-`profile-missing`, `material-missing`, `param-undeclared`.
+`profile-missing`, `material-missing`, `param-undeclared`,
+`georeference-axis-zero`, `georeference-no-crs`.
 
 `oebf check path/to/project.oebf` (the same as `oebf validate --rules`)
 validates the bundle, then runs design rules. It takes `--json` and prints the

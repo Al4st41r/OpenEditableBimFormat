@@ -3,7 +3,7 @@
  * fixtures/ifc/georeference.json (the Python importer is tested against the same file).
  */
 
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { importIfcText } from './ifcImporter.js';
@@ -116,5 +116,23 @@ describe('export', () => {
     const siteOnly = await exportBundleToIfc(bundle({ georeference: { site: { latitude_deg: -10.5 } } }));
     expect(siteOnly).not.toMatch(/IFCMAPCONVERSION/);
     expectClose(readGeoreference(parseStep(siteOnly), 1), { site: { latitude_deg: -10.5 } });
+  });
+
+  const conv = { eastings: 1, northings: 2, orthogonal_height: 3 };
+  test.each([
+    ['no CRS', { map_conversion: conv }, 'no projected_crs name'],
+    ['a nameless CRS', { projected_crs: { map_unit: 'METRE' }, map_conversion: conv }, 'no projected_crs name'],
+    ['an empty CRS name', { projected_crs: { name: '' }, map_conversion: conv }, 'no projected_crs name'],
+    ['a zero x axis', { projected_crs: { name: 'EPSG:27700' }, map_conversion: { ...conv, x_axis_abscissa: 0, x_axis_ordinate: 0 } }, 'zero-length x axis'],
+  ])('%s leaves the conversion out, warns and keeps the site', async (_name, georef, message) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const text = await exportBundleToIfc(bundle({ georeference: { ...georef, site: { latitude_deg: -10.5 } } }));
+      expect(text).not.toMatch(/IFCMAPCONVERSION|IFCPROJECTEDCRS/);
+      expectClose(readGeoreference(parseStep(text), 1), { site: { latitude_deg: -10.5 } });
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^IFC export: .*${message}`)));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

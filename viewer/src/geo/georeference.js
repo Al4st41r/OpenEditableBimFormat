@@ -67,3 +67,30 @@ export function relativeTransform(georefA, georefB) {
   const cols = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(p => g(p).map((v, i) => v - o[i]));
   return [...cols[0], 0, ...cols[1], 0, ...cols[2], 0, ...o, 1];
 }
+
+/**
+ * relativeTransform, with the reason in plain English when there is none: `{ matrix, reason }`, one of them null.
+ * "First" is bundle A, "second" bundle B.
+ */
+export function alignment(georefA, georefB) {
+  const no = (reason) => ({ matrix: null, reason });
+  const mcA = georefA?.map_conversion, mcB = georefB?.map_conversion;
+  if (!mcA && !mcB) return no('neither bundle has a map conversion in its georeference');
+  if (!mcA) return no('the first bundle has no map conversion in its georeference');
+  if (!mcB) return no('the second bundle has no map conversion in its georeference');
+  const unusable = (which) => no(`the map conversion of the ${which} bundle cannot be used (zero-length x axis, or scale not above 0)`);
+  if (!frame(georefA)) return unusable('first');
+  if (!frame(georefB)) return unusable('second');
+  const matrix = relativeTransform(georefA, georefB);
+  if (matrix) return matrix.every(Number.isFinite) ? { matrix, reason: null }
+    : no('a map conversion has no eastings, northings or height');
+  const crs = (g) => (g.projected_crs?.name ?? '').trim();
+  if (crs(georefA).toLowerCase() !== crs(georefB).toLowerCase()) {
+    return no(`their coordinate reference systems differ: ${crs(georefA) || 'none named'} (first) and ${crs(georefB) || 'none named'} (second)`);
+  }
+  for (const [g, which] of [[georefA, 'first'], [georefB, 'second']]) {
+    const unit = g.projected_crs?.map_unit ?? 'METRE';
+    if (unitMetres(unit) == null) return no(`the map unit "${unit}" of the ${which} bundle is not known`);
+  }
+  return no('their georeferences cannot be related');
+}

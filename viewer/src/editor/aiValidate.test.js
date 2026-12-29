@@ -580,3 +580,29 @@ describe('legacy oebf:// schema ids', () => {
     expect((await validateBundle(reader)).find(x => x.code === 'schema-field' && x.path === WALL)).toBeTruthy();
   });
 });
+
+describe('georeference (#352)', () => {
+  const conv = { eastings: 1, northings: 2, orthogonal_height: 3 };
+  const crs = { name: 'EPSG:27700' };
+  const AXIS = [['georeference-axis-zero', '/georeference/map_conversion', 'error']];
+  const NO_CRS = [['georeference-no-crs', '/georeference', 'warning']];
+
+  test.each([
+    ['default axis', { projected_crs: crs, map_conversion: conv }, []],
+    ['non-unit axis', { projected_crs: crs, map_conversion: { ...conv, x_axis_abscissa: 3, x_axis_ordinate: 4 } }, []],
+    ['axis along north', { projected_crs: crs, map_conversion: { ...conv, x_axis_abscissa: 0, x_axis_ordinate: 1 } }, []],
+    ['zero abscissa, default ordinate', { projected_crs: crs, map_conversion: { ...conv, x_axis_abscissa: 0 } }, AXIS],
+    ['zero axis', { projected_crs: crs, map_conversion: { ...conv, x_axis_abscissa: 0, x_axis_ordinate: 0 } }, AXIS],
+    ['no CRS', { map_conversion: conv }, NO_CRS],
+    ['empty CRS name', { projected_crs: { name: '' }, map_conversion: conv }, NO_CRS],
+    ['CRS alone', { projected_crs: crs }, []],
+    ['site alone', { site: { latitude_deg: 1 } }, []],
+    ['wrong CRS and axis types', { projected_crs: 'EPSG:27700', map_conversion: { ...conv, x_axis_abscissa: false } }, []],
+    ['string axis', { projected_crs: crs, map_conversion: { ...conv, x_axis_abscissa: '0' } }, []],
+    ['conversion not an object', { map_conversion: [0, 0] }, []],
+    ['block not an object', 'here', []],
+  ])('%s', async (_name, georeference, expected) => {
+    const problems = await validateBundle(edit('model.json', (m) => { m.georeference = georeference; }));
+    expect(problems.filter(p => p.code.startsWith('georeference')).map(p => [p.code, p.pointer, p.severity])).toEqual(expected);
+  });
+});

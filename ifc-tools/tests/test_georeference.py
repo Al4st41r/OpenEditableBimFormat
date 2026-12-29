@@ -142,3 +142,23 @@ def test_infra_style_defaults_place_local_point_at_the_origin_plus_x():
     case = next(c for c in CASES if c["file"].endswith("georef-ifc4-defaults.ifc"))
     georef = read_georeference(ifcopenshell.open(str(REPO / case["file"])))
     assert local_to_map(georef, 10, 0, 0) == pytest.approx((729021.226, 9063960.608, 0.5), abs=1e-6)
+
+
+CONVERSION = {"eastings": 1, "northings": 2, "orthogonal_height": 3}
+
+
+@pytest.mark.parametrize("extra,match", [
+    ({}, "no projected_crs name"),
+    ({"projected_crs": {"map_unit": "METRE"}}, "no projected_crs name"),
+    ({"projected_crs": {"name": ""}}, "no projected_crs name"),
+    ({"projected_crs": {"name": "EPSG:27700"},
+      "map_conversion": {**CONVERSION, "x_axis_abscissa": 0, "x_axis_ordinate": 0}}, "zero-length x axis"),
+], ids=["no-crs", "nameless-crs", "empty-name", "zero-axis"])
+def test_exporter_leaves_out_an_unusable_conversion_but_writes_the_site(tmp_path, extra, match):
+    georef = {"map_conversion": CONVERSION, "site": {"latitude_deg": -10.5}, **extra}
+    bundle = _georeferenced_bundle(tmp_path, georef)
+    with pytest.warns(UserWarning, match=match):
+        export_ifc(bundle, tmp_path / "b.ifc")
+    ifc = ifcopenshell.open(str(tmp_path / "b.ifc"))
+    assert not ifc.by_type("IfcMapConversion") and not ifc.by_type("IfcProjectedCRS")
+    assert ifc.by_type("IfcSite")[0].RefLatitude == (-10, -30, 0, 0)
