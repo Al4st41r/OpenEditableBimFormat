@@ -18,11 +18,14 @@ Everything is in world metres. Each function returns None when it cannot read th
 back to what it did before.
 """
 
+import contextlib
+import contextvars
 import math
+from collections import OrderedDict
 
 import numpy as np
 
-from .ifc_reconstruct import VERTICAL, _arc_segment, _angle_scale, _axis2_matrix, body_items, unit_scale
+from .ifc_reconstruct import VERTICAL, _arc_segment, _angle_scale, _axis2_matrix, _matrix, body_items, unit_scale
 
 UPRIGHT_SECTIONS = ("IfcColumn",)   # classes whose upright extrusion is a section, not a wall footprint
 ARC_STEPS = 24                      # chords in a full circle
@@ -1127,27 +1130,116 @@ def _shape_sources(entity):
     return [source for part in sorted(parts, key=lambda p: p.id()) for source in _shape_sources(part)]
 
 
-def _world_shape(entity):
-    """(vertices n x 3 in world metres, triangles m x 3) of the entity's body as the geometry engine builds it, the
-    bodies of its parts merged when it has none of its own; None when it, or any one of the parts, cannot be built.
-    Openings are not subtracted: they are imported on their own, and the browser importer reads none (#377)."""
+SHAPE_CACHE_BYTES = 64_000_000   # of vertices and triangles kept during an import; the least recently used go first
+_shape_cache = contextvars.ContextVar("oebf_shape_cache", default=None)   # the _ShapeCache of the import that is running
+
+
+class _ShapeCache:
+    """Bodies the geometry engine has built, by _body_key: (entity number, its placement, vertices, triangles), or
+    None for a body it cannot build."""
+
+    def __init__(self, limit=None):
+        self.kept, self.size, self.limit = OrderedDict(), 0, SHAPE_CACHE_BYTES if limit is None else limit
+
+    @staticmethod
+    def _bytes(built):
+        return built[2].nbytes + built[3].nbytes if built else 0
+
+    def add(self, key, built):
+        self.kept[key] = built
+        self.size += self._bytes(built)
+        while self.size > self.limit and len(self.kept) > 1:   # the newest stays, whatever its size
+            self.size -= self._bytes(self.kept.popitem(last=False)[1])
+
+
+@contextlib.contextmanager
+def keep_shapes():
+    """While this is open, a body is built once and used again, for the same product or for another that maps it
+    (#378). The model must not be changed meanwhile."""
+    token = _shape_cache.set(_ShapeCache())
+    try:
+        yield
+    finally:
+        _shape_cache.reset(token)
+
+
+def _body_key(source):
+    """What the shape of a product depends on, apart from its placement: its representations, with a mapped item as the
+    map and the transform it is mapped by. Products with the same key have the same body, moved."""
+    def item_key(item):
+        if not item.is_a("IfcMappedItem"):
+            return item.id()
+        return item.MappingSource.id(), repr(item.MappingTarget.get_info(recursive=True, include_identifier=False))
+
+    placement = source.ObjectPlacement
+    while placement is not None:
+        if not placement.is_a("IfcLocalPlacement"):
+            return source.id()   # on a grid, say: _matrix may not give the engine's placement, so it is not shared
+        placement = placement.PlacementRelTo
+    return tuple((rep.ContextOfItems.id() if rep.ContextOfItems else None, rep.RepresentationIdentifier,
+                  rep.RepresentationType, tuple(item_key(i) for i in rep.Items))
+                 for rep in source.Representation.Representations)
+
+
+def _build_shape(source):
+    """(world vertices, triangles) of a product with a body of its own, built by the geometry engine; None when it
+    cannot be built or is empty."""
     try:
         import ifcopenshell.geom
         settings = ifcopenshell.geom.settings()
         settings.set("use-world-coords", True)
         settings.set("disable-opening-subtractions", True)
-        verts, faces, n = [], [], 0
-        for source in _shape_sources(entity):
-            shape = ifcopenshell.geom.create_shape(settings, source)
-            v = np.array(shape.geometry.verts, dtype=float).reshape(-1, 3)
-            f = np.array(shape.geometry.faces, dtype=int).reshape(-1, 3)
-            if not len(v):
-                return None   # not a partial body
-            verts.append(v)
-            faces.append(f + n)
-            n += len(v)
+        shape = ifcopenshell.geom.create_shape(settings, source)
+        v = np.array(shape.geometry.verts, dtype=float).reshape(-1, 3)
+        f = np.array(shape.geometry.faces, dtype=int).reshape(-1, 3)
     except Exception:
         return None
+    return (v, f) if len(v) else None
+
+
+def _source_shape(source):
+    """_build_shape, or the same from a body built before in this import (keep_shapes)."""
+    cache = _shape_cache.get()
+    if cache is None:
+        return _build_shape(source)
+    try:
+        key = _body_key(source)
+        matrix = _matrix(source.ObjectPlacement, unit_scale(source))
+    except Exception:
+        return _build_shape(source)
+    if key in cache.kept:
+        cache.kept.move_to_end(key)
+        built = cache.kept[key]
+    else:
+        shape = _build_shape(source)
+        built = (source.id(), matrix, *shape) if shape else None
+        cache.add(key, built)
+    if built is None:
+        return None
+    number, placed, verts, faces = built
+    if number != source.id():
+        move = matrix @ np.linalg.inv(placed)
+        verts = verts @ move[:3, :3].T + move[:3, 3]
+    return verts, faces
+
+
+def _world_shape(entity):
+    """(vertices n x 3 in world metres, triangles m x 3) of the entity's body as the geometry engine builds it, the
+    bodies of its parts merged when it has none of its own; None when it, or any one of the parts, cannot be built.
+    Openings are not subtracted: they are imported on their own, and the browser importer reads none (#377). The arrays
+    are new ones, the caller's to change."""
+    verts, faces, n = [], [], 0
+    try:
+        sources = _shape_sources(entity)
+    except Exception:
+        return None
+    for source in sources:
+        shape = _source_shape(source)
+        if shape is None:
+            return None   # not a partial body
+        verts.append(shape[0])
+        faces.append(shape[1] + n)
+        n += len(shape[0])
     return (np.vstack(verts), np.vstack(faces)) if verts else None
 
 

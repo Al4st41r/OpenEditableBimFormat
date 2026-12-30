@@ -2,7 +2,17 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5797 JS (Vitest, 320 test files) + 1814 Python (1790 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+**Tests:** 5797 JS (Vitest, 320 test files) + 1824 Python (1800 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+
+**Python IFC import: each body is built once (2026-12-30, #378).** Follow-up to #346. The importer asked the geometry engine for the same body up to four times per product, and again for every product that maps it. During an import, `keep_shapes` in `ifc_shapes.py` now keeps the bodies built (up to 64 MB, least recently used out first). A product that maps a body already built takes its vertices, moved to its own placement. Outside an import nothing is kept.
+
+| File, on the Pi with other jobs running | Before | After |
+|---|---|---|
+| 31 MB, about 600 faceted proxies | 1140 s, 1612 builds | 89 s, 44 builds |
+| `Ifc4_Revit_ARC.ifc`, 14 MB | 206 s, 468 builds | 53 s, 176 builds |
+| `Ifc4_SampleHouse.ifc`, 2 MB | 10.5 s, 40 builds | 5.4 s, 17 builds |
+
+In these three files the bundles are as before, except that mesh coordinates halfway between two 0.1 mm steps can round the other way. No mesh vertex differs by more than 0.1 mm. A few meshes gain or lose a vertex or a sliver triangle where points are welded, and the number of mesh symbols can change (55 to 52 in the 31 MB file, #402). Tests: `test_shape_cache_378.py`.
 
 **IFC import: both importers approximate irregular bodies alike (2026-12-30, #377).** Follow-up to #346. On a local Archicad 26 project file 45 of 158 products differed in geometry or mesh material; none do now, nor in two larger files (661 and 3607 products). The skip in `test_archicad_real_346.py` is removed, so local project files are compared in full.
 
@@ -15,7 +25,7 @@
 | Both | A base outline with a thin or flat triangle at a corner lost that corner or was not read. An edge is now outline when it is used an odd number of times |
 | Both | On a square, nearly square or regular plan, rounding noise chose the axis. Equal boxes and sides are now settled by rule: the smallest angle in (-90, 90] degrees (`box_axis`, `boxAxis`) |
 
-Tests: `test_import_parity_377.py`, `test_mesh_colour_377.py`, `ifcBodies377.test.js`, `ifcMeshColour377.test.js`. Follow-ups: #400 (free-standing objects made of sweeps are a mesh in Python and a box in the browser), #401 (a cut faceted body that is no prism is approximated in the browser), #378 (speed of the Python import).
+Tests: `test_import_parity_377.py`, `test_mesh_colour_377.py`, `ifcBodies377.test.js`, `ifcMeshColour377.test.js`. Follow-ups: #400 (free-standing objects made of sweeps are a mesh in Python and a box in the browser), #401 (a cut faceted body that is no prism is approximated in the browser), #378 (speed of the Python import, done).
 
 **Detail editor: region layer settings follow their layer (2026-12-30, #376).** Follow-up to #343. When a profile's layers were renumbered, a member's settings on a region layer (`layer_starts`, `layer_bonds`, `insertion`) were dropped as if the layer had been removed. `remapDocLayers` in `viewer/src/detail-editor/layerRemap.js` now uses one map of all layers for the member settings and for `stands_for`. Layers are matched by name and kind, so a band and a region with the same name are never matched to each other. Tests: `layerRemap.test.js`.
 
@@ -198,7 +208,7 @@ On `nmb-two-storey` 69 junctions are found in place of 118. A wall that already 
 | Both | Products were read in different orders, so property keys and profile ids shared by several differed. Both now read class by class in STEP number order |
 | Both | A door or window in no opening was hung on the nearest wall in plan, so on any of the walls standing over one another (the browser also used beams). It now goes on the wall it is level with, and keeps the storey the file gives it |
 
-Follow-ups: #377 (irregular bodies approximated differently, done 2026-12-30), #378 (Python import slow with many faceted bodies).
+Follow-ups: #377 (irregular bodies approximated differently, done 2026-12-30), #378 (Python import slow with many faceted bodies, done 2026-12-30).
 
 **Junction markers: section junctions without a location (2026-12-27, #344).** Follow-up to #310. A stacked junction, wall on slab, slab on wall or slab edge at a wall with no `location` is now placed at the point `classifyPair` gives (lower wall top, slab top or slab underside), not from the path end points. `junctionPoint` takes the survey inputs as `ctx.survey`. The model editor passes them and moves these markers when a slab level, thickness, type or profile changes. The detail editor passes them to the location picker, suggestions and plan thumbnail, and now finds slabs when checking detail fit. `MEET_TOLERANCE_M` moved to `detail/meetTolerance.js` to avoid an import cycle. A junction with a `location` is placed as before.
 

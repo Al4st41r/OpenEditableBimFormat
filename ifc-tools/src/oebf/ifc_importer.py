@@ -36,6 +36,7 @@ IFC_TO_OEBF = {
 }
 
 
+@shapes.keep_shapes()   # each body is built once (#378)
 def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> ImportReport:
     """Import an IFC file into the bundle at `out_dir`. `mapping` is the ifc/mapping.json document whose property
     keys are reused (#353); by default the one already in `out_dir`."""
