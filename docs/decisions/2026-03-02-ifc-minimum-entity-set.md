@@ -24,7 +24,7 @@ All spatial entities map to OEBF `Group` entities with the corresponding `ifc_ty
 |---|---|---|
 | `IfcProject` | `IfcProject` | Root group. Always present. |
 | `IfcSite` | `IfcSite` | May be absent in interior-only models; create a synthetic site if missing. |
-| `IfcBuilding` | `IfcBuilding` | Always present. |
+| `IfcBuilding` | `IfcBuilding` | Absent when a model has named sites only (#387). |
 | `IfcBuildingStorey` | `IfcBuildingStorey` | Map `Elevation` attribute to `elevation_m`. |
 | `IfcSpace` | `IfcSpace` | Map `LongName` to `description`. Include if present; do not fail if absent. |
 

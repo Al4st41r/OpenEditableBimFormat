@@ -125,7 +125,8 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   if (model.georeference) georeferenceEntities(gen, ctxId, model.georeference, encodeStepString);
   // The named sites, buildings and facilities of the hierarchy (#326), nested as there (ifc_exporter._export_spatial_nodes);
   // a bundle with none (editor bundles, older imports with site-main / building-main) gets one IfcSite "Site" and one
-  // IfcBuilding "Building". The first IfcSite carries the georeference's reference point.
+  // IfcBuilding "Building"; one with named sites only gets that building only if something needs it (needsBuilding,
+  // #387). The first IfcSite carries the georeference's reference point.
   const aggregates = new Map();   // IFC parent id -> [IFC child ids], in order of creation
   const aggregateUnder = (parent, child) => {
     if (!aggregates.has(parent)) aggregates.set(parent, []);
@@ -136,7 +137,8 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   const all = [...containers.values()];
   let siteId = all.find(c => c.ifcClass === 'IFCSITE')?.id ?? null;
   let buildId = all.find(c => c.type === 'Building')?.id ?? all.find(c => c.ifcClass === 'IFCBUILDING')?.id ?? null;
-  if (buildId === null) {
+  const levels = (await bundleLevels(adapter, model)).sort((a, b) => a.elevation - b.elevation);
+  if (buildId === null && (siteId === null || needsBuilding(model, levels, containers, storeyParent))) {
     if (siteId === null) {
       siteId = gen.site('Site', model.georeference);
       aggregateUnder(projectId, siteId);
@@ -146,12 +148,11 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   }
   // the lists a bundle of an older import holds for all its sites and buildings (#322), on the first of each (#354)
   if (siteId !== null) gen.classify(siteId, model.site?.classifications);   // no IfcSite in a hierarchy of buildings only
-  gen.classify(buildId, model.building?.classifications);
+  if (buildId !== null) gen.classify(buildId, model.building?.classifications);   // none: the list is empty (#387)
   // One storey per bundle storey, lowest first, with its elevation and GlobalId; a bundle with no storeys and no named
   // site, building or facility gets one "Ground Floor", one with named nodes gets no storey (#359) (as the Python
   // exporter, ifc_exporter._levels / _assign_storeys). A storey goes under its parent node in the hierarchy, else the
-  // first building.
-  const levels = (await bundleLevels(adapter, model)).sort((a, b) => a.elevation - b.elevation);
+  // first building (there is one if any storey has no parent node, needsBuilding).
   const storeyIds = new Map();   // OEBF storey id -> IFC storey id
   const fallback = levels.length || containers.size ? [] : [{ id: null, elevation: 0.0, name: 'Ground Floor' }];
   for (const lv of levels.length ? levels : fallback) {
@@ -159,13 +160,15 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
     aggregateUnder(containers.get(storeyParent.get(lv.id))?.id ?? buildId, st);
     storeyIds.set(lv.id, st);
   }
-  const defaultStorey = storeyIds.values().next().value ?? buildId;   // no storeys: the first building or facility (#359)
+  // no storeys: the first building or facility (#359), else the first site (#387)
+  const defaultStorey = storeyIds.values().next().value ?? buildId ?? siteId;
   // where a product may be contained: a storey or a site, building or facility node (#326)
   const places = new Map(storeyIds);
   for (const [nodeId, { id }] of containers) places.set(nodeId, id);
   const members = storeyMembers(model, new Set(containers.keys()));
   // Each product goes to its parent_group_id when that is a storey or a container node, else the node whose children
-  // list it in the hierarchy, else the lowest storey, else (no storeys, #359) the first building or facility
+  // list it in the hierarchy, else the lowest storey, else (no storeys, #359) the first building or facility, else (no
+  // building either, #387) the first site
   const storeyOf = (entity, id) =>
     places.get(entity.parent_group_id) ?? places.get(members.get(id)) ?? defaultStorey;
 
@@ -383,7 +386,8 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
 
   // ── Spaces (#302) ──────────────────────────────────────────────────────────
   // As ifc_exporter._export_spaces: after containment, since a space is aggregated by its storey, not contained in it
-  await exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping, exported });
+  const defaultPlace = storeyIds.size ? 'lowest storey' : buildId === null ? 'first site' : 'first building';   // #359, #387
+  await exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, defaultPlace, ctxId, mapping, exported });
 
   // ── Groups and systems (#325) ──────────────────────────────────────────────
   // After the spaces, which a zone lists: one IfcGroup, IfcSystem, IfcZone... per group-family group, no placement
@@ -551,6 +555,20 @@ function exportSpatialNodes(gen, model, projectId, aggregateUnder) {
 }
 
 /**
+ * Whether a bundle with named sites but no named building or facility still needs an IfcBuilding "Building" (#387, as
+ * ifc_exporter._needs_building): a storey of `levels` has no parent node to go under, the hierarchy holds an unnamed
+ * Building, Facility or FacilityPart node, or model.building has classifications, which must have an entity to go on.
+ */
+function needsBuilding(model, levels, containers, storeyParent) {
+  if (levels.some(lv => !containers.has(storeyParent.get(lv.id)))) return true;
+  const classifications = model.building?.classifications;
+  if (Array.isArray(classifications) && classifications.length) return true;
+  const holdsBuilding = node => isObj(node) && (['Building', 'Facility', 'FacilityPart'].includes(node.type)
+    || (Array.isArray(node.children) && node.children.some(holdsBuilding)));
+  return holdsBuilding(model.hierarchy);
+}
+
+/**
  * One IFC4 group entity per group of model.json `groups` whose ifc_type is in the group family (#325,
  * docs/plans/2026-12-20-ifc-groups.md; ifcGroups.ifc4GroupClass): no placement, representation or containment;
  * Name, Description, ObjectType, LongName and PredefinedType (when a value of the class's enumeration); its property
@@ -593,8 +611,9 @@ const round6 = v => Math.round(v * 1e6) / 1e6;
 
 /**
  * One IfcSpace per space model.json lists (#302), as ifc_exporter._export_spaces: aggregated by its storey
- * (IfcRelAggregates; by the first building or facility when the bundle has no storeys, #359), placed at the storey's
- * elevation. The boundary is derived from the walls of the storey
+ * (IfcRelAggregates; by the first building or facility when the bundle has no storeys, #359, or the first site when it
+ * has no building either, #387; `defaultPlace` names which, for the warning), placed at the storey's elevation. The
+ * boundary is derived from the walls of the storey
  * (spaces/bundleSpaces.js), never read from the bundle: the body is the net boundary extruded to the storey height
  * (the next storey's elevation, else 2.7 m), with Qto_SpaceBaseQuantities (NetFloorArea, NetPerimeter, and
  * GrossFloorArea when there is a gross boundary). Name is the space name and LongName its properties.number; the other
@@ -603,7 +622,7 @@ const round6 = v => Math.round(v * 1e6) / 1e6;
  * warning; it is placed at (seed.x, seed.y, elevation) with OEBF_Element.SeedAtPlacement true, so that an import can
  * recover the seed (#358). A seed that is not two finite numbers is left at the origin, unmarked. Returns the IFC ids.
  */
-async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctxId, mapping, exported }) {
+async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, defaultPlace, ctxId, mapping, exported }) {
   if (!Array.isArray(model.spaces) || !model.spaces.length) return [];
   const inputs = await readSpaceInputs((rel) => adapter.readJson(rel), model);
   const read = new Map(inputs.spaces.map((s) => [s.id, s]));
@@ -624,8 +643,7 @@ async function exportSpaces(adapter, model, gen, { storeyIds, defaultStorey, ctx
     const { number, ...props } = isObj(space.properties) ? space.properties : {};
     let storey = storeyIds.get(space.storey_id);
     if (storey === undefined) {
-      const where = storeyIds.size ? 'lowest storey' : 'first building';   // #359
-      console.warn(`IFC export: space ${spaceId}: storey "${space.storey_id}" is not exported; the space is placed in the ${where}`);
+      console.warn(`IFC export: space ${spaceId}: storey "${space.storey_id}" is not exported; the space is placed in the ${defaultPlace}`);
       storey = defaultStorey;
     }
     const { x, y } = space.seed;

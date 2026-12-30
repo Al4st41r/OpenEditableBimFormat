@@ -218,22 +218,93 @@ describe('facilities and facility parts (#326)', () => {
     expect(of('IFCBUILDINGSTOREY')).toEqual([]);
   });
 
-  it('with one named site, no building and no storeys, contains a loose element in the IfcBuilding (#359)', async () => {
-    const wall = (id, extra) => ({ id, type: 'Element', description: id, ifc_type: 'IfcWall', path_id: 'path-1',
-      profile_id: null, ...extra });
-    const adapter = memoryAdapter({
-      'manifest.json': { project_name: 'A' },
-      'model.json': { elements: ['w-site', 'w-loose'], hierarchy: { type: 'Project', id: 'p', children: [
-        { type: 'Site', id: 'site-yard', name: 'Yard', children: ['w-site'] }] } },
-      'elements/w-site.json': wall('w-site', { parent_group_id: 'site-yard' }),
-      'elements/w-loose.json': wall('w-loose'),
-      'paths/path-1.json': { id: 'path-1', type: 'Path', closed: false,
-        segments: [{ type: 'line', start: { x: 0, y: 0, z: 0 }, end: { x: 4, y: 0, z: 0 } }] },
+  const wall = (id, extra) => ({ id, type: 'Element', description: id, ifc_type: 'IfcWall', path_id: 'path-1',
+    profile_id: null, ...extra });
+  /** A bundle of one named site "Yard" holding wall w-site, with wall w-loose in no node. `model` and `files` add to it. */
+  const yard = ({ children = [], model = {}, files = {} } = {}) => memoryAdapter({
+    'manifest.json': { project_name: 'A' },
+    'model.json': { elements: ['w-site', 'w-loose'], hierarchy: { type: 'Project', id: 'p', children: [
+      { type: 'Site', id: 'site-yard', name: 'Yard', children: ['w-site', ...children] }] }, ...model },
+    'elements/w-site.json': wall('w-site', { parent_group_id: 'site-yard' }),
+    'elements/w-loose.json': wall('w-loose'),
+    'paths/path-1.json': { id: 'path-1', type: 'Path', closed: false,
+      segments: [{ type: 'line', start: { x: 0, y: 0, z: 0 }, end: { x: 4, y: 0, z: 0 } }] },
+    ...files,
+  });
+  const wallContainers = ({ of, containerOf }) => Object.fromEntries(of('IFCWALL').map(e => [e.attrs[2], containerOf(e)]));
+  const aggregations = ({ of }) => of('IFCRELAGGREGATES').map(e => [e.attrs[4].id, e.attrs[5].map(r => r.id)]);
+
+  it('with one named site, no building and no storeys, contains a loose element in the IfcSite (#387)', async () => {
+    const out = await exportedEntities(yard());
+    const site = out.of('IFCSITE')[0].id;
+    expect(wallContainers(out)).toEqual({ 'w-site': site, 'w-loose': site });
+    expect(out.of('IFCBUILDING')).toEqual([]);
+    expect(out.of('IFCBUILDINGSTOREY')).toEqual([]);
+  });
+
+  it('re-imports an export of named sites only with no Building node (#387)', async () => {
+    const { model } = await imported(await exportBundleToIfc(yard()), 'again.ifc');
+    const types = outline(model.hierarchy).map(n => n[1]);
+    expect(types).toContain('Site');
+    expect(types).not.toContain('Building');
+  });
+
+  it('with named sites only, puts a loose assembly and a space in the site (#387)', async () => {
+    const adapter = yard({
+      model: { elements: ['w-site', 'w-loose'], groups: ['group-rail'], spaces: ['space-a'] },
+      files: {
+        'groups/group-rail.json': {
+          id: 'group-rail', type: 'Group', ifc_type: 'IfcElementAssembly', name: 'Rail', children: ['w-loose'] },
+        'spaces/space-a.json': {
+          id: 'space-a', type: 'Space', name: 'Bay', storey_id: 'storey-none', seed: { x: 1, y: 1 } },
+      },
     });
-    const { of, containerOf } = await exportedEntities(adapter);
-    const walls = Object.fromEntries(of('IFCWALL').map(e => [e.attrs[2], containerOf(e)]));
-    expect(walls).toEqual({ 'w-site': of('IFCSITE')[0].id, 'w-loose': of('IFCBUILDING')[0].id });
-    expect(of('IFCBUILDINGSTOREY')).toEqual([]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const out = await exportedEntities(adapter);
+    const site = out.of('IFCSITE')[0].id;
+    const [assembly] = out.of('IFCELEMENTASSEMBLY'), [space] = out.of('IFCSPACE');
+    expect(out.containerOf(assembly)).toBe(site);
+    expect(aggregations(out)).toContainEqual([site, [space.id]]);
+    expect(out.of('IFCBUILDING')).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the space is placed in the first site'));
+    warn.mockRestore();
+  });
+
+  it('with named sites only, aggregates a storey of the site by it, with no building (#387)', async () => {
+    const out = await exportedEntities(yard({
+      children: [{ type: 'Storey', id: 'storey-gf', description: 'Ground', elevation: 0, children: [] }] }));
+    const site = out.of('IFCSITE')[0].id;
+    const [storey] = out.of('IFCBUILDINGSTOREY');
+    expect(out.of('IFCBUILDING')).toEqual([]);
+    expect(aggregations(out)).toContainEqual([site, [storey.id]]);
+    expect(wallContainers(out)).toEqual({ 'w-site': site, 'w-loose': storey.id });
+  });
+
+  it('still writes a building for a storey with no parent node (#387)', async () => {
+    const out = await exportedEntities(yard({
+      model: { storeys: ['storey-ed'] },
+      files: { 'groups/storey-ed.json': {
+        id: 'storey-ed', type: 'Group', ifc_type: 'IfcBuildingStorey', name: 'First', z_m: 3 } },
+    }));
+    const [building] = out.of('IFCBUILDING');
+    expect(building.attrs[2]).toBe('Building');
+    expect(aggregations(out)).toContainEqual([out.of('IFCSITE')[0].id, [building.id]]);
+    expect(aggregations(out)).toContainEqual([building.id, [out.of('IFCBUILDINGSTOREY')[0].id]]);
+  });
+
+  it('still writes a building for an unnamed Building node under the site (#387)', async () => {
+    const out = await exportedEntities(yard({ children: [{ type: 'Building', id: 'building-main', children: [] }] }));
+    const [building] = out.of('IFCBUILDING');
+    expect(building.attrs[2]).toBe('Building');
+    expect(wallContainers(out)['w-loose']).toBe(building.id);
+  });
+
+  it('still writes a building to carry model.building.classifications (#387)', async () => {
+    const out = await exportedEntities(yard({ model: { building: { classifications: [
+      { system: 'Uniclass', code: 'En_45', name: 'Residential' }] } } }));
+    const [building] = out.of('IFCBUILDING');
+    const rels = out.of('IFCRELASSOCIATESCLASSIFICATION');
+    expect(rels.map(e => e.attrs[4].map(r => r.id))).toEqual([[building.id]]);
   });
 
   it('with no storeys, exports an assembly and a space, both in the first facility (#359)', async () => {

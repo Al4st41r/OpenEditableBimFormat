@@ -102,6 +102,9 @@ Python `ifc_exporter.py` and browser `ifcExporter.js` (both write IFC4):
 - A bundle with named nodes but no storeys gets no fallback "Ground Floor" storey (#359). A product or assembly with no
   container of its own then goes in the first Building, else the first facility; a space is aggregated by it. The
   fallback storey is written only when the hierarchy has neither named nodes nor storeys.
+- A bundle with named sites but no named building or facility gets an IfcBuilding "Building" only when something needs
+  it (#387): a storey with no parent node, an unnamed building or facility node, or `building.classifications`.
+  Otherwise the default container, with no storeys, is the first site.
 
 ## 6. Import report
 

@@ -424,21 +424,109 @@ def test_loose_wall_goes_in_the_first_facility(tmp_path):
     assert problems(again) == before
 
 
-def test_wall_of_a_lone_site_is_contained_in_it(tmp_path):
-    out, e = _infra_bundle(tmp_path)
-
-    def only_the_site(model):
+def _only_the_site(bundle):
+    """Cut the infra bundle down to its named site, with every element's parent set to the site."""
+    def change(model):
         (site,) = [c for c in model["hierarchy"]["children"] if isinstance(c, dict)]
         site["children"] = []
         model["groups"] = []
 
-    _edit(out / "model.json", only_the_site)
-    for element_id in _json(out / "model.json")["elements"]:
-        _edit(out / "elements" / f"{element_id}.json", lambda d: d.update(parent_group_id="site-valley"))
+    _edit(bundle / "model.json", change)
+    for element_id in _json(bundle / "model.json")["elements"]:
+        _edit(bundle / "elements" / f"{element_id}.json", lambda d: d.update(parent_group_id="site-valley"))
+
+
+def _add_loose_wall(bundle):
+    """A wall with no parent_group_id that no hierarchy node lists."""
+    loose = dict(_walls(bundle)["Parapet"], id="element-loose", description="Loose")
+    del loose["provenance"]
+    loose.pop("parent_group_id", None)
+    (bundle / "elements" / "element-loose.json").write_text(json.dumps(loose))
+    _edit(bundle / "model.json", lambda m: m["elements"].append("element-loose"))
+
+
+def _node_types(bundle):
+    return [n["type"] for n in nodes_of(_json(bundle / "model.json"))]
+
+
+def test_wall_of_a_lone_site_is_contained_in_it(tmp_path):
+    out, e = _infra_bundle(tmp_path)
+    _only_the_site(out)
+    _add_loose_wall(out)
     _, exported = _export(out, tmp_path)
+    assert exported.by_type("IfcBuilding") == []   # no made-up building (#387)
     assert exported.by_type("IfcBuildingStorey") == []
     walls = exported.by_type("IfcWall")
-    assert walls and all(w.ContainedInStructure[0].RelatingStructure.GlobalId == e["site"].GlobalId for w in walls)
+    assert "Loose" in {w.Name for w in walls} and len(walls) > 1
+    assert all(w.ContainedInStructure[0].RelatingStructure.GlobalId == e["site"].GlobalId for w in walls)
+    again = tmp_path / "rt.oebf"
+    import_ifc(tmp_path / "out.ifc", again)
+    assert "Building" not in _node_types(again)
+
+
+def test_loose_assembly_and_space_of_a_lone_site_go_in_it(tmp_path, capsys):
+    out, e = _infra_bundle(tmp_path)
+    wall_id = _walls(out)["Kerb"]["id"]
+    _only_the_site(out)
+    (out / "groups" / "group-loose.json").write_text(json.dumps(
+        {"id": "group-loose", "type": "Group", "ifc_type": "IfcElementAssembly", "name": "group-loose",
+         "children": [wall_id]}))
+    (out / "spaces").mkdir(exist_ok=True)
+    (out / "spaces" / "space-a.json").write_text(json.dumps(
+        {"id": "space-a", "type": "Space", "name": "Void", "storey_id": "storey-nowhere",
+         "seed": {"x": 50.0, "y": 50.0}}))
+    _edit(out / "model.json", lambda m: m.update(groups=["group-loose"], spaces=["space-a"]))
+    _, exported = _export(out, tmp_path)
+    assert exported.by_type("IfcBuilding") == []
+    (space,) = exported.by_type("IfcSpace")
+    assert space.Decomposes[0].RelatingObject.GlobalId == e["site"].GlobalId
+    assert "placed in the first site" in capsys.readouterr().out
+    (assembly,) = exported.by_type("IfcElementAssembly")
+    assert assembly.ContainedInStructure[0].RelatingStructure.GlobalId == e["site"].GlobalId
+
+
+def _ground_storey_node():
+    return {"type": "Storey", "id": "storey-ground", "ifc_type": "IfcBuildingStorey", "description": "Ground",
+            "elevation": 0.0, "children": []}
+
+
+def test_storey_under_a_named_site_needs_no_building(tmp_path):
+    out, e = _infra_bundle(tmp_path)
+    _only_the_site(out)
+    _add_loose_wall(out)
+    _edit(out / "model.json", lambda m: m["hierarchy"]["children"][0]["children"].append(_ground_storey_node()))
+    _, exported = _export(out, tmp_path)
+    assert exported.by_type("IfcBuilding") == []
+    (storey,) = exported.by_type("IfcBuildingStorey")
+    assert storey.Decomposes[0].RelatingObject.GlobalId == e["site"].GlobalId
+    walls = {w.Name: w for w in exported.by_type("IfcWall")}
+    assert walls["Loose"].ContainedInStructure[0].RelatingStructure == storey
+
+
+@pytest.mark.parametrize("case", ["storey with no parent node", "unnamed building node", "building classifications"])
+def test_building_is_still_written_when_something_needs_it(case, tmp_path):
+    out, e = _infra_bundle(tmp_path)
+    _only_the_site(out)
+    items = [{"system": "Uniclass 2015", "identification": "En_10", "name": "Buildings"}]
+    if case == "storey with no parent node":   # an editor storey: a group listed in model `storeys`
+        (out / "groups" / "storey-ground.json").write_text(json.dumps(
+            {"id": "storey-ground", "type": "Group", "ifc_type": "IfcBuildingStorey", "name": "Ground", "z_m": 0.0}))
+        _edit(out / "model.json", lambda m: m.update(storeys=["storey-ground"]))
+    elif case == "unnamed building node":
+        _edit(out / "model.json", lambda m: m["hierarchy"]["children"][0]["children"].append(
+            {"type": "Building", "id": "building-main", "children": []}))
+    else:
+        _edit(out / "model.json", lambda m: m.update(building={"classifications": items}))
+    _, exported = _export(out, tmp_path)
+    (building,) = exported.by_type("IfcBuilding")
+    assert building.Name == "Building"
+    assert building.Decomposes[0].RelatingObject.GlobalId == e["site"].GlobalId
+    if case == "storey with no parent node":
+        (storey,) = exported.by_type("IfcBuildingStorey")
+        assert storey.Decomposes[0].RelatingObject == building
+    if case == "building classifications":
+        (rel,) = [r for r in building.HasAssociations if r.is_a("IfcRelAssociatesClassification")]
+        assert rel.RelatingClassification.Identification == "En_10"
 
 
 def test_assemblies_and_space_in_a_bundle_with_no_storey(tmp_path, capsys):

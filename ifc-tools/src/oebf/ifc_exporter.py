@@ -69,10 +69,12 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     # the named sites, buildings and facilities of the hierarchy (#326), nested as there; a bundle with none (editor
     # bundles, older imports with site-main / building-main) gets one IfcSite "Site" and one IfcBuilding "Building"
     containers, storey_parent, node_items = _export_spatial_nodes(ifc, project, model_data, used_ids)
+    levels = sorted(_levels(oebf_dir, model_data), key=lambda lv: lv["elevation"])
     site = next((e for e in containers.values() if e.is_a("IfcSite")), None)
     building = next((containers[nid] for nid, t in _container_nodes(model_data) if t == "Building"), None) \
         or next((e for e in containers.values() if e.is_a("IfcBuilding")), None)
-    if building is None:
+    # with a named site and no named building or facility, a building is made up only if something needs it (#387)
+    if building is None and (site is None or _needs_building(model_data, levels, containers, storey_parent)):
         building = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcBuilding", name="Building")
         if site is None:
             site = ifcopenshell.api.root.create_entity(ifc, ifc_class="IfcSite", name="Site")
@@ -81,10 +83,9 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
     # with no IfcSite (a hierarchy of buildings only) the map conversion is still written, without a reference point
     write_georeference(ifc, model_data.get("georeference"), body_context, site)
     # one IfcBuildingStorey per storey in the bundle, lowest first; everything is exported into the lowest (else the
-    # first building or facility) and then moved to its own (_assign_storeys). A bundle with no storeys and no named
-    # nodes gets one "Ground Floor"; with named nodes it gets none, so a re-import gains no empty storey (#359). A
-    # storey goes under its parent node in the hierarchy, else the first building.
-    levels = sorted(_levels(oebf_dir, model_data), key=lambda lv: lv["elevation"])
+    # first building or facility, else the first site) and then moved to its own (_assign_storeys). A bundle with no
+    # storeys and no named nodes gets one "Ground Floor"; with named nodes it gets none, so a re-import gains no empty
+    # storey (#359). A storey goes under its parent node in the hierarchy, else the first building.
     storeys = {}
     fallback = [] if containers else [{"id": None, "elevation": None, "name": "Ground Floor"}]
     for lv in levels or fallback:
@@ -96,7 +97,7 @@ def export_ifc(oebf_dir: Path, ifc_path: Path, parts_per_piece: bool = False, ta
         parent = containers.get(storey_parent.get(lv["id"])) or building
         _aggregate_in_order(ifc, parent, st)
         storeys[lv["id"]] = st
-    storey = next(iter(storeys.values()), building)   # the default container of a product
+    storey = next(iter(storeys.values()), building or site)   # the default container of a product
     places = {**storeys, **containers}   # where a product may be contained: a storey or a container node (#326)
 
     exported = {}   # OEBF id -> IFC entity, for the property sets that refer back to elements
@@ -153,6 +154,23 @@ def _container_nodes(model_data) -> list:
     return out
 
 
+def _needs_building(model_data, levels, containers, storey_parent) -> bool:
+    """Whether a bundle with a named site and no named building or facility still needs an IfcBuilding (#387): a
+    storey of `levels` has no parent among the container nodes, the hierarchy holds an unnamed Building, Facility or
+    FacilityPart node, or model.building has classifications, which need an entity to go on."""
+    if any(containers.get(storey_parent.get(lv["id"])) is None for lv in levels):
+        return True
+    building = model_data.get("building")
+    if isinstance(building, dict) and building.get("classifications"):
+        return True
+
+    def holds_building(node):
+        return isinstance(node, dict) and (node.get("type") in ("Building", "Facility", "FacilityPart")
+                                           or any(holds_building(c) for c in node.get("children", []) or ()))
+
+    return holds_building(model_data.get("hierarchy"))
+
+
 def _aggregate_in_order(ifc, parent, child) -> None:
     """Aggregate `child` under `parent`, after the children it already has: assign_object keeps no order, and the
     importer reads the order of the hierarchy from the order of RelatedObjects (#326)."""
@@ -200,7 +218,8 @@ def _export_spatial_nodes(ifc, project, model_data, used) -> tuple:
 
 def _export_classifications(ifc, oebf_dir, model_data, project, node_items, storeys, site, building) -> None:
     """The `classifications` of the project, spatial nodes, storeys, products and materials as
-    IfcClassificationReferences (#322, #354). An older bundle's `site` and `building` lists go on the first of each."""
+    IfcClassificationReferences (#322, #354). An older bundle's `site` and `building` lists go on the first of each;
+    `site` or `building` is None when the export has none."""
     docs = {}   # OEBF id -> its classification items
 
     def items_of(oebf_id):
@@ -1518,7 +1537,8 @@ def _export_spaces(ifc, oebf_dir, model_data, storeys, default, body_context, ma
         _set_pset(ifc, entity, "OEBF_Element", marks)
         target = storeys.get(storey_id)
         if target is None:
-            where = "lowest storey" if default.is_a("IfcBuildingStorey") else "first building"
+            where = "lowest storey" if default.is_a("IfcBuildingStorey") \
+                else "first site" if default.is_a("IfcSite") else "first building"
             print(f"  Warning: space {space_id}: storey {storey_id!r} is not exported; the space is placed in the {where}")
             target = default
         ifcopenshell.api.aggregate.assign_object(ifc, relating_object=target, products=[entity])
@@ -1729,7 +1749,7 @@ def _storey_members(model_data, containers=()) -> dict:
 def _assign_storeys(ifc, oebf_dir, model_data, storeys, default):
     """Move each exported product to its own storey: its parent_group_id when that is a storey (or a site, building or
     facility, #326: `storeys` holds those too), else the node whose children list it in the hierarchy, else the
-    default (where it was exported: the lowest storey, else the first building or facility)."""
+    default (where it was exported: the lowest storey, else the first building or facility, else the first site)."""
     if all(place == default for place in storeys.values()):
         return
     members = _storey_members(model_data, set(storeys))

@@ -2,7 +2,18 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5893 JS (Vitest, 326 test files) + 1937 Python (1913 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+**Tests:** 5899 JS (Vitest, 326 test files) + 1942 Python (1918 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+
+**IFC export: no made-up building in a bundle of named sites (2026-12-30, #387).** Follow-up to #359. A bundle with named sites and no building or facility was exported with an `IfcBuilding` "Building" under the first site, which a re-import kept. Both exporters now write that building only when something needs it.
+
+| Case | Behaviour |
+|---|---|
+| Named sites only, no storeys | No building. A product, assembly or space with no container of its own goes in the first site |
+| Named sites, every storey under a site | No building. The storeys stay under their sites; the lowest is the default container |
+| A storey with no parent node, an unnamed building or facility node, or `building.classifications` in `model.json` | The building is written, as before |
+| No named site, building or facility | One `IfcSite` "Site" and one `IfcBuilding` "Building", as before |
+
+Code: `ifc_exporter.py` (`_needs_building`), `ifcExporter.js` (`needsBuilding`). Tests: `test_ifc_spatial_326.py`, `ifcSpatial326.test.js`.
 
 **IFC export: an object class not in IFC4 (2026-12-30, #386).** Found in #358. An object whose class is not in IFC4 (eg `IfcEarthworksFill` from an IFC4.3 file) stopped the Python export. It is now written as an `IfcBuildingElementProxy` with a warning, as the browser exporter already did.
 
@@ -215,7 +226,7 @@ The counts are pieces in the model, not units to buy. In the terraced house: 4,3
 
 The browser importer no longer overwrites the bundle's georeference with a later file's. A bundle that has content but no georeference is not given the file's one. Checked on the buildingSMART Building-Architecture and Infra-Road files (32 m and 60 degrees apart): every imported point lands within 0.001 mm of its own map position in both importers. Shared fixture: `fixtures/geo/merge-move.json`. e2e: `ifc-merge-move.spec.js`. Follow-ups: #388 (storey level and opening position on kept products), #389 (radial grid axes are not drawn).
 
-**IFC export: no made-up storey in a bundle of sites or facilities (2026-12-29, #359).** Follow-up to #326. A bundle with named sites, buildings or facilities but no storeys was exported with an empty "Ground Floor", which a re-import kept. Both exporters now write that fallback only when the bundle has neither named nodes nor storeys. A product, assembly or space with no container of its own goes in the first building, else the first facility. Follow-up: #387 (a bundle with named sites only still gets a made-up building).
+**IFC export: no made-up storey in a bundle of sites or facilities (2026-12-29, #359).** Follow-up to #326. A bundle with named sites, buildings or facilities but no storeys was exported with an empty "Ground Floor", which a re-import kept. Both exporters now write that fallback only when the bundle has neither named nodes nor storeys. A product, assembly or space with no container of its own goes in the first building, else the first facility. The made-up building of a bundle with named sites only went with #387.
 
 **IFC: a space with no boundary survives the round trip (2026-12-29, #358).** Follow-up to #325. A space the walls do not enclose, or whose seed is in a wall, was exported with no body, and the re-import dropped it and its place in any zone. Both exporters still write no body or quantities, but now place the `IfcSpace` at its seed point and set `SeedAtPlacement` in `OEBF_Element`. Both importers read the seed from that placement, in the file's units. A readable footprint still comes first, and a space with neither is skipped as before, which includes those in OEBF exports made before this change. Found on the way: #386 (the Python exporter stops on an object whose class is not in IFC4).
 
