@@ -552,7 +552,7 @@ def _faceted_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None)
         return False
     levels = shapes.upright_prism(tri[0])
     loop = shapes.base_loop(*tri, tol=shapes.MESH_TOL) if levels else None
-    ring = _drop_collinear(_clean_ring(loop)) if loop else None
+    ring = _clean_ring(_drop_collinear(loop)) if loop else None   # before the rounding, which bends a straight run
     if not ring:
         return False
     z0, z1 = levels
@@ -1918,7 +1918,7 @@ def _space_seed(entity):
         tri = None
     if tri is not None:
         loop = shapes.base_loop(*tri, tol=shapes.MESH_TOL)
-        ring = _drop_collinear(_clean_ring(loop)) if loop else None
+        ring = _clean_ring(_drop_collinear(loop)) if loop else None   # before the rounding, which bends a straight run
     if ring is None:
         hull = _opening_ring(entity)
         seed = seed_inside(hull) if hull else None

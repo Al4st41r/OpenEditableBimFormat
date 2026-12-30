@@ -47,8 +47,8 @@ import { relation, differsEntry, differsText, moveDoc, moveZ, turnRegions, sameJ
 import { parseStep } from './stepParser.js';
 import { topToJson } from '../geometry/wallTop.js';
 import {
-  makeReader, placementMatrix, bodyItems, sectionProfile, wallAxis, axisPath, clipPath, footprintAxis, meshAxis, meshPoints, boxAxis,
-  slabOutline, extrudedSolids, bodyPoints, allBodyPoints, placeOnPath, openingRing, slabCutRings, area,
+  makeReader, placementMatrix, bodyItems, sectionProfile, wallAxis, axisPath, clipPath, footprintAxis, boxAxis,
+  slabOutline, extrudedSolids, placeOnPath, slabCutRings, area,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
 import { IfcClassifications, classificationsDoc, dedupe } from './ifcClassifications.js';
@@ -56,11 +56,11 @@ import { authoringApplication, ArchicadExtras, isArchicad, description } from '.
 import { productAttributes, loadMapping, readMappingDocument, cleanMapping, mergeMapping, mappingDocument, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
 import { IfcAttributes, withTypePropertySets } from './ifcAttributes.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
-import { materialColours } from './ifcColours.js';
+import { colourIndex, materialColours } from './ifcColours.js';
 import { ImportReport, skipReason, productLabel } from './importReport.js';
 import { groupClass } from './ifcGroups.js';
 import { spatialKind, spatialName, NODE_PREFIX, CONTAINER_TYPES } from './ifcSpatial.js';
-import { freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry, spaceSeed, prismMesh } from './ifcMesh.js';
+import { bodyShape, meshAxis, meshPoints, bodyPoints, allBodyPoints, openingRing, freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry, spaceSeed, prismMesh, MAX_MESH_TRIANGLES } from './ifcMesh.js';
 import { readRoof, runsVertically, isTilted } from '../geometry/roofRead.js';
 
 // The classes read first, each with its subtypes (as IFC_TO_OEBF in ifc_importer.py): STEP type -> OEBF ifc_type
@@ -108,6 +108,7 @@ const SLAB_TYPES = new Set(['IFCSLAB', 'IFCROOF', 'IFCCOVERING']);
 
 const PLACEHOLDER_PROFILE  = 'profile-imported-placeholder';
 const PLACEHOLDER_MATERIAL = 'mat-imported';
+const SWEEP_ITEM = /^IFC(\w*AREASOLID(TAPERED)?|SWEPTDISKSOLID\w*)$/;   // IfcSweptAreaSolid and IfcSweptDiskSolid with their subtypes
 const PLACEHOLDER_THICKNESS = 0.2;   // metres, the layer given to an unread slab's material (#330)
 const GREYS = ['#8a8a8a', '#b4b4b4', '#6e6e6e', '#c8c8c8'];
 
@@ -154,7 +155,8 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const guard = new WriteGuard(bundleAdapter, warnings);
   const adapter = guard.adapter;
   const seenMatIds = new Set();
-  const colours = materialColours(entities, fileSchema(text));   // material name -> colour from surface styles
+  const colourOf = colourIndex(entities);
+  const colours = materialColours(entities, fileSchema(text), colourOf);   // material name -> colour from surface styles
   const addMaterial = (id, name) => {
     if (seenMatIds.has(id)) return;
     seenMatIds.add(id);
@@ -164,6 +166,24 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       ...(style?.opacity !== undefined ? { opacity: style.opacity } : {}),
       ifc_material_name: name, properties: {}, interactions: {},
     });
+  };
+  // a material of the colour a product is drawn in (mat-colour-rrggbb, #377, as ifc_importer._mesh_material), or null
+  const colourMaterialIds = new Set();   // not IfcMaterials, so not in the report's material colours
+  const addColourMaterial = (product) => {
+    const colour = colourOf.colourOfProduct(product.id);
+    if (!colour) return null;
+    const { colour_hex: hex, opacity } = colour;
+    const id = `mat-colour-${hex.slice(1)}${opacity !== undefined ? `-${_roundHalfEven(opacity * 100)}` : ''}`;
+    if (!seenMatIds.has(id)) {
+      seenMatIds.add(id);
+      colourMaterialIds.add(id);
+      const name = `Colour ${hex}`;
+      materials.push({
+        id, type: 'Material', name: `${name}${opacity !== undefined ? ` at ${opacity} opacity` : ''}`, category: 'imported',
+        colour_hex: hex, ...(opacity !== undefined ? { opacity } : {}), ifc_material_name: name, properties: {}, interactions: {},
+      });
+    }
+    return id;
   };
 
   // Collect IfcMaterial entries
@@ -310,7 +330,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       return true;
     }
     const objectId = await _importMeshObject(reader, adapter, e, body, {
-      idFor, properties, sourceFile, storeyIdOf, hold, schema, name, addMaterial, meshSymbols, freeSymbols, symbolIds, place,
+      idFor, properties, sourceFile, storeyIdOf, hold, schema, name, addMaterial, addColourMaterial, meshSymbols, freeSymbols, symbolIds, place,
     });
     if (!objectId) return false;
     warnings.push(`${label}: ${body.why ?? `its body (${body.itemType}) is not a sweep`}; it was kept as a mesh`);
@@ -371,6 +391,10 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
         if (body) {
           outline = prismSlab(body.triangles);
           if (!outline) slabMesh = { mesh: body };
+        } else if (!outline && items.length && !items.some(i => SWEEP_ITEM.test(i.item.type))) {
+          // a surface model, say, that is such a prism (#377, as ifc_importer._faceted_slab); otherwise an element
+          const shape = bodyShape(reader, items);
+          if (shape && !shape.unread.length && shape.triangles.length <= MAX_MESH_TRIANGLES) outline = prismSlab(shape.triangles);
         }
       } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
@@ -617,7 +641,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const dropped = report.duplicateCount();
   if (dropped.dropped) warnings.push(`${dropped.dropped} product${dropped.dropped === 1 ? ' was' : 's were'} already in the bundle from an earlier import (same GlobalId) and ${dropped.dropped === 1 ? 'was' : 'were'} not written again; the first import is kept`);
   if (dropped.merged) warnings.push(`${dropped.merged} group${dropped.merged === 1 ? ' was' : 's were'} already in the bundle from an earlier import (same GlobalId); the first is kept and takes this file's members`);
-  report.setMaterialColours(materials.filter(m => m.id !== PLACEHOLDER_MATERIAL && colours.has(m.name))
+  report.setMaterialColours(materials.filter(m => m.id !== PLACEHOLDER_MATERIAL && !colourMaterialIds.has(m.id) && colours.has(m.name))
     .map(m => ({ material: m.name, ...colours.get(m.name) })));
   // properties from other tools' sets go back to the same sets on export (as ifc_importer writes ifc/mapping.json),
   // with what an OEBF export's own mapping adds (#353)
@@ -1076,7 +1100,7 @@ async function _importMeshObject(reader, adapter, e, body, ctx) {
   const geom = meshSymbolGeometry(body.triangles, turn);
   if (!geom || Math.max(geom.width, geom.depth, geom.height) < 1e-3) return null;
   const ifcClass = ifcCase(e.type);
-  const mesh = { ...geom.mesh, material_id: _slabMaterial(reader, e, ctx.addMaterial) };
+  const mesh = { ...geom.mesh, material_id: _meshMaterial(reader, e, ctx) };
   const predefined = String(ctx.schema ?? '').startsWith('IFC2X3') ? null : _predefinedType(e);
   const key = JSON.stringify([ifcClass, predefined, mesh]);
   if (!ctx.meshSymbols.has(key)) {
@@ -1624,10 +1648,27 @@ async function _writeSymbol(adapter, id, taken, doc, symbolIds) {
   }
 }
 
+/** The one material a product names: its thickest layer's, else its single material. */
+function _oneMaterialName(reader, product) {
+  const lp = layerProfile(reader, product);
+  return lp ? lp.layers.reduce((a, b) => (b.thickness > a.thickness ? b : a)).material_name : primaryMaterial(reader, product);
+}
+
+/** The material of a mesh (#377): the product's (as a slab's), else one of the colour it is drawn in, else a slab's. */
+function _meshMaterial(reader, product, { addMaterial, addColourMaterial }) {
+  const name = _oneMaterialName(reader, product);
+  return (name && _slugify(name) ? null : addColourMaterial(product)) ?? _slabMaterial(reader, product, addMaterial);
+}
+
+/** As Python's int(round(x)): a half goes to the even number. */
+function _roundHalfEven(x) {
+  const f = Math.floor(x);
+  return x - f === 0.5 ? f + Math.abs(f % 2) : Math.round(x);
+}
+
 /** A slab has one material: its thickest layer's, else its single material, else the placeholder. */
 function _slabMaterial(reader, product, addMaterial) {
-  const lp = layerProfile(reader, product);
-  const name = lp ? lp.layers.reduce((a, b) => (b.thickness > a.thickness ? b : a)).material_name : primaryMaterial(reader, product);
+  const name = _oneMaterialName(reader, product);
   if (name && _slugify(name)) return _materialId(name, addMaterial);
   addMaterial(PLACEHOLDER_MATERIAL, 'Imported (placeholder)');
   return PLACEHOLDER_MATERIAL;
@@ -1652,6 +1693,14 @@ function _elementShape(reader, product, warnings, label, meshOk = true) {
   // a path read from the middle of the body is the wall's centreline, so its build-up is centred on it
   let centred = !drawn && (!!axis?.upright || (!axis && segments != null));
   const solids = items.filter(i => i.item.type === 'IFCEXTRUDEDAREASOLID');
+  // an approximation made without some items says so (#377)
+  const warnUnread = () => {
+    const unread = bodyShape(reader, items)?.unread;
+    if (unread?.length) {
+      warnings.push(`${label}: ${unread.join(', ')} in its body cannot be read here; its shape was read without ${unread.length > 1 ? 'them' : 'it'} `
+        + '(the Python tool, uv run oebf ifc-import, reads the whole body)');
+    }
+  };
   if (items.length && (segments == null || (thickness == null && !solids.length))) {
     // a faceted body (#328): the approximation is kept, with no warning, only when it is exact; otherwise the body is
     // kept as a mesh ({mesh}). Another body (or one of more than MAX_MESH_TRIANGLES) is approximated as before
@@ -1661,6 +1710,7 @@ function _elementShape(reader, product, warnings, label, meshOk = true) {
       if (body && !uprightPrism(body.triangles)) return { mesh: body };
       ({ segments, thickness, height } = outline);
       centred = true;
+      warnUnread();
       if (!body) warnings.push(`${label}: its body (${items[0].item.type}) was read from the outline of its base`);
     } else {
       const points = meshPoints(reader, items);
@@ -1674,6 +1724,7 @@ function _elementShape(reader, product, warnings, label, meshOk = true) {
         }
         thickness = thickness ?? box.thickness;
         height = height ?? box.height;
+        warnUnread();
       } else if (body) {
         return { mesh: body };
       }

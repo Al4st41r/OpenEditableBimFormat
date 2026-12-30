@@ -1,10 +1,11 @@
 /**
  * bodyTriangles.js — the triangles of an IFC body with its boolean cuts made (#372), for the browser importer.
  *
- * The browser's stand-in for the mesh IfcOpenShell builds, used for the footprint of an IfcSpace (spaceSeed in
- * ifcMesh.js). It reads faceted bodies, advanced BREPs of flat faces, solids extruded in any direction and solids
- * revolved about an axis, and cuts them by half-spaces and by each other (solidCsg.js). Curves are chords, ARC_STEPS to
- * a full turn. Everything is in world metres. Pure: no DOM.
+ * The browser's stand-in for the mesh IfcOpenShell builds, used for the footprint of an IfcSpace and for the
+ * approximation of an irregular body (spaceSeed, meshAxis, meshPoints and allBodyPoints in ifcMesh.js, #377). It reads
+ * faceted bodies, shell-based and face-based surface models, advanced BREPs of flat faces, solids extruded in any
+ * direction and solids revolved about an axis, and cuts them by half-spaces and by each other (solidCsg.js). Curves are
+ * chords, ARC_STEPS to a full turn. Everything is in world metres. Pure: no DOM.
  */
 
 import {
@@ -16,7 +17,7 @@ import { polygonTriangles, polygonTriangles3d } from '../geometry/polygonTriangl
 
 /** The body items read as a mesh. */
 export const MESH_ITEMS = new Set(['IFCFACETEDBREP', 'IFCFACETEDBREPWITHVOIDS', 'IFCTRIANGULATEDFACESET', 'IFCPOLYGONALFACESET']);
-/** Above this many triangles the body keeps the old approximation. */
+/** Above this many triangles the body is not kept as a mesh, nor read as a space's footprint. */
 export const MAX_MESH_TRIANGLES = 100000;
 
 const BOOLEANS = { DIFFERENCE: subtract, INTERSECTION: intersect, UNION: union };
@@ -46,27 +47,36 @@ function pushPolygon(poly, out, holes = []) {
   for (const [a, b, c] of polygonTriangles3d(pts, inner)) out.push([all[a], all[b], all[c]]);
 }
 
+const worldPoint = (reader, m) => (p) => apply(m, [p[0] * reader.scale, p[1] * reader.scale, (p[2] ?? 0) * reader.scale]);
+
+/** The world triangles of the IfcFaces `faceRefs` (CfsFaces of a shell or face set), those bounded by polyloops. */
+function faceTriangles(reader, faceRefs, m) {
+  const tris = [];
+  const world = worldPoint(reader, m);
+  const polyloop = (loop) => (loop.attrs[0] ?? []).map(r => cartesian(reader, r)).filter(Boolean).map(world);
+  for (const fref of faceRefs ?? []) {
+    const bounds = (reader.get(fref)?.attrs[0] ?? []).map(r => reader.get(r)).filter(Boolean);
+    const outer = bounds.find(b => b.type === 'IFCFACEOUTERBOUND')
+      ?? (bounds.length === 1 && bounds[0].type === 'IFCFACEBOUND' ? bounds[0] : null);
+    const loop = outer && reader.get(outer.attrs[0]);
+    if (loop?.type !== 'IFCPOLYLOOP') continue;
+    const pts = polyloop(loop);
+    if (isFalse(outer.attrs[1])) pts.reverse();
+    // the inner bounds are holes in the face (a ring footing's base, say), as the geometry engine cuts them
+    const holes = bounds.filter(b => b !== outer && b.type === 'IFCFACEBOUND').map(b => reader.get(b.attrs[0]))
+      .filter(l => l?.type === 'IFCPOLYLOOP').map(polyloop);
+    pushPolygon(pts, tris, holes);
+  }
+  return tris;
+}
+
 /** The world triangles of a faceted item (MESH_ITEMS), its cuts not made; see meshTriangles in ifcMesh.js. */
 export function facetedTriangles(reader, item, m) {
-  const tris = [];
-  const world = (p) => apply(m, [p[0] * reader.scale, p[1] * reader.scale, (p[2] ?? 0) * reader.scale]);
   if (item.type === 'IFCFACETEDBREP' || item.type === 'IFCFACETEDBREPWITHVOIDS') {
-    const polyloop = (loop) => (loop.attrs[0] ?? []).map(r => cartesian(reader, r)).filter(Boolean).map(world);
-    for (const fref of reader.get(item.attrs[0])?.attrs[0] ?? []) {
-      const bounds = (reader.get(fref)?.attrs[0] ?? []).map(r => reader.get(r)).filter(Boolean);
-      const outer = bounds.find(b => b.type === 'IFCFACEOUTERBOUND')
-        ?? (bounds.length === 1 && bounds[0].type === 'IFCFACEBOUND' ? bounds[0] : null);
-      const loop = outer && reader.get(outer.attrs[0]);
-      if (loop?.type !== 'IFCPOLYLOOP') continue;
-      const pts = polyloop(loop);
-      if (isFalse(outer.attrs[1])) pts.reverse();
-      // the inner bounds are holes in the face (a ring footing's base, say), as the geometry engine cuts them
-      const holes = bounds.filter(b => b !== outer && b.type === 'IFCFACEBOUND').map(b => reader.get(b.attrs[0]))
-        .filter(l => l?.type === 'IFCPOLYLOOP').map(polyloop);
-      pushPolygon(pts, tris, holes);
-    }
-    return tris;
+    return faceTriangles(reader, reader.get(item.attrs[0])?.attrs[0], m);
   }
+  const tris = [];
+  const world = worldPoint(reader, m);
   const pts = (reader.get(item.attrs[0])?.attrs[0] ?? []).map(world);
   const triangulated = item.type === 'IFCTRIANGULATEDFACESET';
   const pn = triangulated ? item.attrs[4] : item.attrs[3];
@@ -196,6 +206,10 @@ function solidTriangles(reader, item, m, points = [], depth = 0) {
   if (!item || depth > 20) return null;
   if (MESH_ITEMS.has(item.type)) return facetedTriangles(reader, item, m);
   switch (item.type) {
+    // surfaces, not solids: read as the geometry engine shows them, but never kept as a mesh (not MESH_ITEMS)
+    case 'IFCSHELLBASEDSURFACEMODEL':
+    case 'IFCFACEBASEDSURFACEMODEL':
+      return (item.attrs[0] ?? []).flatMap(ref => faceTriangles(reader, reader.get(ref)?.attrs[0], m));
     case 'IFCADVANCEDBREP':
     case 'IFCADVANCEDBREPWITHVOIDS': {
       const out = [];
@@ -227,24 +241,33 @@ function cutTriangles(reader, triangles, { operator, operand, m }, points, depth
   }
 }
 
+/** Item types that are no part of a body (curves and boxes), so are not reported as unread. */
+const NOT_SOLID = /^IFC(BOUNDINGBOX|POLYLINE|TRIMMEDCURVE|COMPOSITECURVE|INDEXEDPOLYCURVE|CIRCLE|LINE|GEOMETRICSET|GEOMETRICCURVESET)$/;
+
 /**
- * {triangles: [[p, p, p]]} (world metres) of the body `items` (bodyItems), with their boolean cuts made; null when none
- * can be read or there are more than MAX_MESH_TRIANGLES. An item, or a cut, that cannot be read is left out.
+ * {triangles: [[p, p, p]], unread: [type]} (world metres) of the body `items` (bodyItems), with their boolean cuts made;
+ * null when none can be read or there are more than `cap` triangles. An item, or a cut, that cannot be read is left out;
+ * `unread` names the types of the items left out.
  */
-export function bodyTriangles(reader, items) {
+export function bodyTriangles(reader, items, { cap = MAX_MESH_TRIANGLES } = {}) {
   const triangles = [];
+  const unread = new Set();
   for (const { item, m, cuts } of items ?? []) {
     let got = null;
     try { got = solidTriangles(reader, item, m); } catch { /* malformed: left out */ }
-    if (got?.length && cuts?.length) {
+    if (!got?.length) {
+      if (item && !NOT_SOLID.test(item.type)) unread.add(item.type);
+      continue;
+    }
+    if (cuts?.length) {
       // the outermost boolean is listed first, so the last is made first
       for (const cut of [...cuts].reverse()) got = cutTriangles(reader, got, cut, got.flat());
       got = got.filter(t => triangleHeight(t) > SLIVER);
     }
-    for (const t of got ?? []) triangles.push(t);
-    if (triangles.length > MAX_MESH_TRIANGLES) return null;
+    for (const t of got) triangles.push(t);
+    if (triangles.length > cap) return null;
   }
-  return triangles.length ? { triangles } : null;
+  return triangles.length ? { triangles, unread: [...unread] } : null;
 }
 
 /**

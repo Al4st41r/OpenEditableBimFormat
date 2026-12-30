@@ -5,15 +5,18 @@
  * to be approximated: read from the outline of its base, or as its plan bounding box. The importer now keeps the
  * approximation only when it is exact, and otherwise keeps the body as a mesh Symbol of a free-standing Object. This
  * module reads the body's world triangles (through mapped items and placements, as bodyItems gives them), tests
- * whether an approximation is exact, and builds the symbol's mesh in the object's turned plan frame. Pure: no DOM.
+ * whether an approximation is exact, and builds the symbol's mesh in the object's turned plan frame. It also reads the
+ * approximation itself and the points of a body (meshAxis, meshPoints, bodyPoints, allBodyPoints, openingRing) from
+ * every item bodyTriangles can read, as the Python importer reads the whole body (#377). Pure: no DOM.
  *
  * Mirrors ifc-tools (the Python importer's mesh rules): 4 dp, welded vertices, no degenerate triangles, the old
  * approximation above MAX_MESH_TRIANGLES.
  */
 
-import { baseRing, boxAxis, area, bodyItems, extrusionPoints, firstUprightRing, hullRing, openingRing } from './ifcShapes.js';
+import { baseRing, boxAxis, area, bodyItems, centreline, extrusionPoints, firstUprightRing, hullRing } from './ifcShapes.js';
 import { bodyTriangles, cornerLevels, facetedTriangles, MESH_ITEMS, MAX_MESH_TRIANGLES } from './bodyTriangles.js';
 import { seedInside, pointInRing, seedInTriangles, inTriangles } from './seedInside.js';
+import { triangleHeight } from './solidCsg.js';
 import { polygonTriangles3d } from '../geometry/polygonTriangles.js';
 
 export { MESH_ITEMS, MAX_MESH_TRIANGLES };
@@ -126,14 +129,22 @@ export function isExactTurnedBox(triangles, turnDeg) {
 }
 
 /**
+ * The outline of a body's triangles at level `z0` (baseRing), edges split at T-junctions. Triangles with no height (an
+ * ear cut from corners in a line) are left out, as the geometry engine leaves them out: split, their edges would count
+ * twice (#377).
+ */
+const triangleRing = (triangles, z0, tol) => baseRing(triangles.filter(t => triangleHeight(t) > tol), z0, tol, true);
+
+/**
  * {points: [[x, y]], thickness, elevation} of a faceted slab that is a horizontal upright prism with one outline loop:
  * the loop anticlockwise, the thickness z1 - z0, the elevation its top face z1 (as slab.schema elevation_m); else null.
  */
 export function prismSlab(triangles) {
   const prism = uprightPrism(triangles);
   if (!prism) return null;
-  const ring = baseRing(triangles, prism.z0, EXACT);
-  if (!ring || ring.length < 3) return null;
+  // corners in a line are dropped, as ifc_importer._faceted_slab
+  const ring = dropCollinear(triangleRing(triangles, prism.z0, EXACT));
+  if (!ring) return null;
   return { points: ring, thickness: prism.z1 - prism.z0, elevation: prism.z1 };
 }
 
@@ -191,6 +202,82 @@ export function meshSymbolGeometry(worldTriangles, turnDeg) {
   };
 }
 
+const shapes = new WeakMap();   // bodyItems result -> its triangles, read once
+
+/**
+ * {triangles, unread} of the whole body `items`, uncapped and with boolean cuts made (bodyTriangles), for the
+ * approximations; null when no item can be read.
+ */
+export function bodyShape(reader, items) {
+  if (!shapes.has(items)) shapes.set(items, bodyTriangles(reader, items, { cap: Infinity }));
+  return shapes.get(items);
+}
+
+/** World points (n x 3) of the body as triangles (as ifc_shapes.mesh_points, openings not subtracted), else null. */
+export function meshPoints(reader, items) {
+  const pts = bodyShape(reader, items)?.triangles.flat() ?? [];
+  return pts.length >= 4 ? pts : null;
+}
+
+/**
+ * {segments, thickness, height} of a body that is a wall standing on a flat base: the outline of its faces at the
+ * lowest level, read as two parallel runs joined by straight ends (as ifc_shapes.mesh_axis). null otherwise. The
+ * outline is taken from its corner of least x, then least y (within EXACT), so that of two equal pairs of runs (a
+ * square) both importers take the same one (#377).
+ */
+export function meshAxis(reader, items) {
+  const triangles = bodyShape(reader, items)?.triangles;
+  if (!triangles) return null;
+  let z0 = Infinity, z1 = -Infinity;
+  for (const t of triangles) for (const p of t) { z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
+  if (z1 - z0 < 1e-6) return null;
+  let ring = triangleRing(triangles, z0, 1e-6);
+  if (!ring || ring.length < 4) return null;
+  const x0 = ring.reduce((x, p) => Math.min(x, p[0]), Infinity);
+  const first = ring.map((p, i) => i).filter(i => ring[i][0] <= x0 + EXACT)
+    .reduce((a, b) => (ring[b][1] < ring[a][1] ? b : a));
+  ring = [...ring.slice(first), ...ring.slice(0, first)];
+  const got = centreline(ring.map((p, i) => ({ type: 'line', start: p, end: ring[(i + 1) % ring.length] })));
+  if (!got) return null;
+  const at = (p) => [p[0], p[1], z0];
+  return {
+    segments: got.centre.map(s => ({ type: 'line', start: at(s.start), end: at(s.end) })),
+    thickness: Math.round(got.thickness * 1e6) / 1e6, height: z1 - z0,
+  };
+}
+
+/** World points of a product's body for placing it: its first extruded solid, else its triangles; else null. */
+export function bodyPoints(reader, product) {
+  const items = bodyItems(reader, product);
+  for (const { item, m } of items) {
+    const pts = extrusionPoints(reader, item, m);
+    if (pts) return pts;
+  }
+  return meshPoints(reader, items);
+}
+
+/**
+ * World points of the whole body, for the box of a free-standing object (#316, #317): a stair flight or a table is often
+ * several solids. Its triangles' points, else the corners of its extruded solids (as ifc_shapes.mesh_points, falling
+ * back to rebuild.solid_points). null when none.
+ */
+export function allBodyPoints(reader, items) {
+  const pts = bodyShape(reader, items)?.triangles.flat()
+    ?? items.flatMap(({ item, m }) => extrusionPoints(reader, item, m) ?? []);
+  return pts.length >= 2 ? pts : null;
+}
+
+/**
+ * The plan outline (world metres) of an opening element cutting a slab (#258, as ifc_importer._opening_ring): its first
+ * upright extruded solid, else the convex hull in plan of its body's points; null when neither can be read.
+ */
+export function openingRing(reader, product) {
+  const upright = firstUprightRing(reader, bodyItems(reader, product));
+  if (upright) return upright;
+  const pts = bodyPoints(reader, product);
+  return pts ? hullRing(pts) : null;
+}
+
 /** The ring without corners that lie on the line between their neighbours, null under three (as ifc_importer._drop_collinear). */
 function dropCollinear(ring) {
   if (!ring) return null;
@@ -239,7 +326,7 @@ export function spaceSeed(reader, product) {
   const body = ring ? null : bodyTriangles(reader, items);
   if (body) {
     const z0 = body.triangles.reduce((z, t) => Math.min(z, t[0][2], t[1][2], t[2][2]), Infinity);
-    const loop = baseRing(body.triangles, z0, EXACT, true);
+    const loop = triangleRing(body.triangles, z0, EXACT);
     // rounded to 0.1 mm with repeats dropped, as ifc_importer._clean_ring
     const clean = (loop ?? []).map(p => [r4(p[0]), r4(p[1])])
       .filter((p, i, all) => { const q = all.at(i - 1); return all.length < 2 || p[0] !== q[0] || p[1] !== q[1]; });

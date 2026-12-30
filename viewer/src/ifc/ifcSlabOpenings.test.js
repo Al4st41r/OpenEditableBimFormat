@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { exportBundleToIfc, SLAB_CUT_MARGIN } from './ifcExporter.js';
 import { importIfcText } from './ifcImporter.js';
 import { parseStep } from './stepParser.js';
-import { makeReader, bodyItems, openingRing } from './ifcShapes.js';
+import { makeReader, bodyItems } from './ifcShapes.js';
+import { openingRing } from './ifcMesh.js';
 
 const EXAMPLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../example/terraced-house.oebf');
 const OUTLINE = [[4.6, 7.5], [4.9, 7.5], [4.9, 7.8], [4.6, 7.8]];   // the example's soil stack opening, in plan

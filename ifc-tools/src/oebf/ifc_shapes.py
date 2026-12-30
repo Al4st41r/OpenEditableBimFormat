@@ -8,9 +8,11 @@
   mesh_points       the world vertices of any body, through the geometry engine (BREP and the rest)
   mesh_axis         a centreline, thickness and height from the outline of such a body's base (#169)
   box_axis          a wall's axis, thickness and height from the plan bounding box of those vertices
-  mesh_triangles    the world triangles of any body, openings not subtracted, to keep as a mesh (#328)
+  mesh_triangles    the world triangles of any body, to keep as a mesh (#328)
   upright_prism     whether such a body is an upright prism (so its base outline or box reads it exactly)
   fits_box          whether its plan vertices are all corners of a rectangle along a given direction
+
+The geometry engine builds no openings into these shapes: they are imported on their own (#377).
 
 Everything is in world metres. Each function returns None when it cannot read the shape, so the importer can fall
 back to what it did before.
@@ -689,7 +691,7 @@ def centreline(segments):
         t = sum(widths) / len(widths)
         if t < TOL or max(abs(w - t) for w in widths) > max(TOL, t * 0.01):
             continue
-        if best is None or t < best[1]:
+        if best is None or t < best[1] - 1e-5:   # a thinner pair by more than noise (#377)
             mid = lambda p, q: ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
             centre = []
             for a, b in zip(a_run, b_run):
@@ -1125,16 +1127,15 @@ def _shape_sources(entity):
     return [source for part in sorted(parts, key=lambda p: p.id()) for source in _shape_sources(part)]
 
 
-def _world_shape(entity, **extra):
+def _world_shape(entity):
     """(vertices n x 3 in world metres, triangles m x 3) of the entity's body as the geometry engine builds it, the
     bodies of its parts merged when it has none of its own; None when it, or any one of the parts, cannot be built.
-    `extra` are further engine settings, their underscores read as hyphens."""
+    Openings are not subtracted: they are imported on their own, and the browser importer reads none (#377)."""
     try:
         import ifcopenshell.geom
         settings = ifcopenshell.geom.settings()
         settings.set("use-world-coords", True)
-        for name, value in extra.items():
-            settings.set(name.replace("_", "-"), value)
+        settings.set("disable-opening-subtractions", True)
         verts, faces, n = [], [], 0
         for source in _shape_sources(entity):
             shape = ifcopenshell.geom.create_shape(settings, source)
@@ -1159,7 +1160,9 @@ def mesh_points(entity):
 def mesh_axis(entity):
     """{segments, thickness, height} of a body the geometry engine builds (a BREP, say) that is a wall standing
     upright on a flat base: the outline of its downward faces at the lowest level, read as two parallel runs joined by
-    straight ends (an L, several legs) and turned into a centreline. None when the base is not one such outline."""
+    straight ends (an L, several legs) and turned into a centreline. None when the base is not one such outline. The
+    outline is taken from its corner of least x, then least y (within MESH_TOL), so that of two equal pairs of runs (a
+    square) both importers take the same one (#377)."""
     got = _world_shape(entity)
     if got is None:
         return None
@@ -1174,6 +1177,9 @@ def mesh_axis(entity):
         return None
     if _area(loop) < 0:
         loop = loop[::-1]
+    x0 = min(x for x, _ in loop)
+    first = min((i for i, (x, _) in enumerate(loop) if x <= x0 + MESH_TOL), key=lambda i: loop[i][1])
+    loop = loop[first:] + loop[:first]
     got = centreline([{"type": "line", "start": a, "end": b} for a, b in zip(loop, loop[1:] + loop[:1])])
     if got is None:
         return None
@@ -1197,13 +1203,20 @@ def _split_at(ka, kb, corners, tol):
 
 
 def base_loop(verts, faces, tol=1e-6):
-    """The outline of a mesh's downward faces at its lowest level, as one loop of plan points (x, y) rounded to 1e-6,
-    in order. None when the base is not one outline (none, several, or one that touches itself).
+    """The outline of a mesh's downward faces at its lowest level, as one loop of plan points (x, y) in order. The
+    points are matched to 1e-6 but returned as they are, so that corners in a line still test as such (#377). None when the base is not one outline (none, several, or one that touches itself).
 
     An edge with another base corner on it (a T-junction, which a file can stitch with zero-area triangles that the
     geometry engine drops, #328) is split at that corner, so the halves pair with the edges of the faces beside it."""
     z0 = float(verts[:, 2].min())
-    key = lambda i: (round(float(verts[i, 0]), 6), round(float(verts[i, 1]), 6))
+    at = {}   # rounded point -> the point itself
+
+    def key(i):
+        p = (float(verts[i, 0]), float(verts[i, 1]))
+        k = (round(p[0], 6), round(p[1], 6))
+        at[k] = p
+        return k
+
     edges = []
     for tri in faces:
         if any(abs(verts[i, 2] - z0) > tol for i in tri):
@@ -1240,7 +1253,7 @@ def base_loop(verts, faces, tol=1e-6):
             return None
     if len(loop) != len(nxt):
         return None   # several outlines
-    return loop
+    return [at[k] for k in loop]
 
 
 # ── bodies kept as meshes (#328) ─────────────────────────────────────────────
@@ -1251,8 +1264,8 @@ MESH_MAX_TRIANGLES = 100_000  # a body of more triangles keeps the old approxima
 
 def mesh_triangles(entity):
     """(vertices n x 3, triangles m x 3) of the entity's body in world metres, as the geometry engine builds it with
-    no openings subtracted (the openings are read on their own), or None."""
-    got = _world_shape(entity, disable_opening_subtractions=True)
+    no openings subtracted (_world_shape), or None."""
+    got = _world_shape(entity)
     if got is None or len(got[0]) < 3 or len(got[1]) < 1:
         return None
     return got
@@ -1313,29 +1326,48 @@ def is_box(verts, direction, tol=MESH_TOL) -> bool:
     return upright_prism(verts, tol) is not None and fits_box(verts, direction, tol)
 
 
+# Ties are settled by rule, not by floating point noise (#377, as boxAxis in ifcShapes.js): in box_axis the rectangles
+# whose area is within BOX_TIE times their half perimeter of the smallest are tied, and so are two sides of one that
+# differ by no more than BOX_TIE; the long side at the smallest angle in (-90, 90] degrees is the axis, running that way.
+BOX_TIE = 1e-5  # metres
+
+
 def box_axis(points):
     """{start, end, thickness, height} of the smallest plan rectangle round the points: the centreline along its
-    long side at the lowest point. None when the points are flat."""
+    long side at the lowest point, ties settled as above. None when the points are flat."""
     xy = np.unique(np.round(points[:, :2], 6), axis=0)
     if len(xy) < 3:
         return None
     hull = _hull([tuple(p) for p in xy])
-    best = None
+    boxes = []   # (area, side along u, side along v, u, v)
     for a, b in zip(hull, hull[1:] + hull[:1]):
         d = np.subtract(b, a)
         if np.linalg.norm(d) < 1e-9:
             continue
         u = d / np.linalg.norm(d)
         v = np.array([-u[1], u[0]])
-        pu, pv = xy @ u, xy @ v
-        area = (pu.max() - pu.min()) * (pv.max() - pv.min())
-        if best is None or area < best[0]:
-            best = (area, u, v, pu.min(), pu.max(), pv.min(), pv.max())
-    if best is None:
+        w, h = float(np.ptp(xy @ u)), float(np.ptp(xy @ v))
+        boxes.append((w * h, w, h, u, v))
+    if not boxes:
         return None
-    _, u, v, u0, u1, v0, v1 = best
-    if v1 - v0 > u1 - u0:
-        u, v, u0, u1, v0, v1 = v, -u, v0, v1, -u1, -u0
+    area, w, h = min(boxes, key=lambda box: box[0])[:3]
+    best = None   # (angle, direction)
+    for a, bw, bh, u, v in boxes:
+        if a > area + BOX_TIE * (w + h):
+            continue
+        for d in ([u] if bw >= bh - BOX_TIE else []) + ([v] if bh >= bw - BOX_TIE else []):
+            # the same line the other way, so that its angle is in (-90, 90]; just above -90 counts as +90
+            if d[0] < 0:
+                d = -d
+            angle = math.atan2(d[1], d[0])
+            if angle <= -math.pi / 2 + 1e-3:
+                d, angle = -d, angle + math.pi
+            if best is None or angle < best[0]:
+                best = (angle, d)
+    u = best[1]
+    v = np.array([-u[1], u[0]])
+    pu, pv = xy @ u, xy @ v
+    u0, u1, v0, v1 = pu.min(), pu.max(), pv.min(), pv.max()
     if u1 - u0 < 1e-6 or v1 - v0 < 1e-6:
         return None
     vm = (v0 + v1) / 2

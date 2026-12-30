@@ -1,5 +1,5 @@
 """Both IFC importers read a file Archicad itself wrote the same way (#346): the same products, kinds, types,
-descriptions, properties and classifications; and, for the committed extract, the same geometry.
+descriptions, properties and classifications, and the same geometry (#377).
 
 The committed file is a CC BY extract (fixtures/archicad/README.md). Project files can be put in the ignored folder
 fixtures/unlicensed/archicad (or $OEBF_IFC_SAMPLES/archicad); those over 8 MB run only with OEBF_SLOW=1."""
@@ -130,10 +130,8 @@ def test_both_importers_give_the_same_products_and_properties(both):
     _compare(py, js, WHAT.__contains__)
 
 
-def test_both_importers_give_the_extract_the_same_geometry(both):
-    file, py, js = both
-    if file != EXTRACT:
-        pytest.skip("irregular bodies of a whole project are approximated differently (#377)")
+def test_both_importers_give_the_same_geometry(both):
+    _, py, js = both
     _compare(py, js, lambda key: key not in WHAT)
 
 

@@ -82,11 +82,12 @@ function materialNames(get, rel) {
 }
 
 /**
+ * The colours products are drawn in, read once for the file: `colourOfProduct(id)` is as ifc_colours.product_colour,
+ * {colour_hex, opacity?} of the product's body (else its type's), or null.
+ *
  * @param {Map<number, {type:string, attrs:Array, id?:number}>} entities  the parsed STEP file
- * @param {string|null} schema  the file's FILE_SCHEMA
- * @returns {Map<string, {colour_hex:string, opacity?:number, source:'material'|'products', products:number, other_colours:Object<string,number>}>}
  */
-export function materialColours(entities, schema) {
+export function colourIndex(entities) {
   const get = (ref) => (isRef(ref) ? entities.get(ref.id) ?? null : null);
   const ids = [...entities.keys()].sort((a, b) => a - b);
   for (const i of ids) entities.get(i).id = i;
@@ -154,7 +155,17 @@ export function materialColours(entities, schema) {
     productColours.set(pid, colour);
     return colour;
   };
+  return { get, ids, typeProducts, colourOfProduct };
+}
 
+/**
+ * @param {Map<number, {type:string, attrs:Array, id?:number}>} entities  the parsed STEP file
+ * @param {string|null} schema  the file's FILE_SCHEMA
+ * @param {ReturnType<typeof colourIndex>} [index]  the file's colour index, when the caller has one
+ * @returns {Map<string, {colour_hex:string, opacity?:number, source:'material'|'products', products:number, other_colours:Object<string,number>}>}
+ */
+export function materialColours(entities, schema, index = colourIndex(entities)) {
+  const { get, ids, typeProducts, colourOfProduct } = index;
   const result = new Map();
 
   // 1. the material's own style

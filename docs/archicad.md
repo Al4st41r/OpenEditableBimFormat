@@ -83,4 +83,4 @@ The classification system is written as "ARCHICAD Classification", edition "v 2.
 
 `ifc-tools/tests/test_archicad_export.py` and `test_archicad_import.py` build Archicad-style files with IfcOpenShell. No Archicad licence is needed.
 
-`test_archicad_real_346.py` runs both importers on files that Archicad wrote and checks that they give the same elements, types, descriptions, properties and classifications (#346). A small extract of the Schependomlaan model (Archicad 18, CC BY 4.0) is in the repository: see `ifc-tools/tests/fixtures/archicad/README.md`. To check a project file, put it in the ignored folder `ifc-tools/tests/fixtures/unlicensed/archicad/`. Never commit project files.
+`test_archicad_real_346.py` runs both importers on files that Archicad wrote and checks that they give the same elements, types, descriptions, properties, classifications (#346) and geometry (#377). A small extract of the Schependomlaan model (Archicad 18, CC BY 4.0) is in the repository: see `ifc-tools/tests/fixtures/archicad/README.md`. To check a project file, put it in the ignored folder `ifc-tools/tests/fixtures/unlicensed/archicad/`. Never commit project files.

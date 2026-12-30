@@ -9,9 +9,8 @@
  *   a wall extruded up from a rectangle footprint, or swept along from a rectangle section (an OEBF export);
  *   a wall extruded up from a footprint of two parallel runs (an L, several legs, a curve): its centreline;
  *   an Axis representation: a polyline, an indexed poly curve or composite curve (lines and arcs), a trimmed circle;
- *   a faceted body (IfcFacetedBrep, triangulated or polygonal face set): its base outline's centreline, else its plan
- *     bounding box (the browser has no geometry engine, so other BREPs and swept bodies are not read here; for the
- *     footprint of a space, bodyTriangles.js reads more bodies, with their boolean cuts made);
+ *   any other body (a BREP, a surface model, a boolean result) is read as triangles by bodyTriangles.js, and its
+ *     approximation (base outline's centreline, else plan bounding box) by ifcMesh.js (#377);
  *   half-space clips, bounded or not: an end trimmed back to the centreline (with its angle), a level top or bottom
  *     (the height); a solid cut out of a wall (an opening made by a boolean);
  *   sections of beams and columns: I, asymmetric I, T, L, U, Z (with fillets), C, circle, hollow circle, ellipse,
@@ -949,7 +948,7 @@ export function centreline(segments) {
     if (!ok || !widths.length) continue;
     const t = widths.reduce((s, w) => s + w, 0) / widths.length;
     if (t < TOL || Math.max(...widths.map(w => Math.abs(w - t))) > Math.max(TOL, t * 0.01)) continue;
-    if (!best || t < best.thickness) {
+    if (!best || t < best.thickness - 1e-5) {   // a thinner pair by more than noise (#377)
       const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
       const centre = aRun.map((a, j) => ({ type: a.type, start: mid(a.start, bRun[j].start), end: mid(a.end, bRun[j].end), ...(a.type === 'arc' ? { mid: mid(a.mid, bRun[j].mid) } : {}) }));
       best = { centre, thickness: t };
@@ -1024,44 +1023,6 @@ export function advancedFaces(reader, item, m) {
 }
 
 /**
- * The faces of a faceted body as world polygons [[x, y, z]]: an IfcFacetedBrep, an IfcTriangulatedFaceSet or an
- * IfcPolygonalFaceSet (the browser has no geometry engine, so other BREPs are not read).
- */
-function bodyFaces(reader, items) {
-  const faces = [];
-  for (const { item, m } of items) {
-    if (item.type === 'IFCFACETEDBREP') {
-      for (const ref of reader.get(item.attrs[0])?.attrs[0] ?? []) {
-        for (const bref of reader.get(ref)?.attrs[0] ?? []) {
-          const bound = reader.get(bref);
-          if (bound?.type !== 'IFCFACEOUTERBOUND' && bound?.type !== 'IFCFACEBOUND') continue;
-          const loop = reader.get(bound.attrs[0]);
-          if (loop?.type !== 'IFCPOLYLOOP') continue;
-          const pts = (loop.attrs[0] ?? []).map(r => coords(reader, r)).filter(Boolean).map(p => apply(m, p.map(v => v * reader.scale)));
-          // an inner bound (a hole in the face) goes in as a loop of its own: its edges at the base are outline,
-          // so a base with a hole reads as two loops (baseRing gives null), as ifc_shapes.base_loop reads it
-          if (pts.length >= 3) faces.push(pts);
-        }
-      }
-    } else if (item.type === 'IFCADVANCEDBREP' || item.type === 'IFCADVANCEDBREPWITHVOIDS') {
-      const got = advancedFaces(reader, item, m);
-      if (got) faces.push(...got.filter(f => !f.lone).map(f => f.outer));
-    } else if (item.type === 'IFCTRIANGULATEDFACESET' || item.type === 'IFCPOLYGONALFACESET') {
-      const pts = (reader.get(item.attrs[0])?.attrs[0] ?? []).map(p => apply(m, p.map(v => v * reader.scale)));
-      const index = item.type === 'IFCTRIANGULATEDFACESET' ? item.attrs[3] ?? [] : (item.attrs[2] ?? []).map(r => reader.get(r)?.attrs[0] ?? []);
-      for (const f of index) if (f.length >= 3 && f.every(i => pts[i - 1])) faces.push(f.map(i => pts[i - 1]));
-    }
-  }
-  return faces;
-}
-
-/** World points (n x 3) of a faceted body, else null. */
-export function meshPoints(reader, items) {
-  const pts = bodyFaces(reader, items).flat();
-  return pts.length >= 4 ? pts : null;
-}
-
-/**
  * The plan outline [[x, y]] (anticlockwise) of the faces of a faceted body that lie at level `z0`: the edges used by
  * one such face only, joined into one loop. null when they do not make exactly one loop (no base, or a base with a
  * hole or in two pieces). Shared with ifcMesh.js, which reads a faceted slab's boundary the same way (#328).
@@ -1120,23 +1081,6 @@ export function baseRing(faces, z0, tol = 1e-6, splitTees = false) {
   return area(ring) < 0 ? ring.reverse() : ring;
 }
 
-/**
- * {segments, thickness, height} of a faceted body that is a wall standing on a flat base: the outline of its faces
- * at the lowest level, read as two parallel runs joined by straight ends (as ifc_shapes.mesh_axis). null otherwise.
- */
-export function meshAxis(reader, items) {
-  const faces = bodyFaces(reader, items);
-  const pts = faces.flat();
-  if (pts.length < 4) return null;
-  const z0 = Math.min(...pts.map(p => p[2])), z1 = Math.max(...pts.map(p => p[2]));
-  if (z1 - z0 < 1e-6) return null;
-  const ring = baseRing(faces, z0);
-  if (!ring || ring.length < 4) return null;
-  const got = centreline(ring.map((p, i) => line(p, ring[(i + 1) % ring.length])));
-  if (!got) return null;
-  return { segments: got.centre.map(s => line([...s.start, z0], [...s.end, z0])), thickness: Math.round(got.thickness * 1e6) / 1e6, height: z1 - z0 };
-}
-
 function hull(pts) {
   const uniq = [...new Map(pts.map(p => [`${p[0]},${p[1]}`, p])).values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   if (uniq.length < 3) return uniq;
@@ -1146,30 +1090,60 @@ function hull(pts) {
   return lower.slice(0, -1).concat(upper.slice(0, -1));
 }
 
-/** {start, end, thickness, height} of the smallest plan rectangle round the points (as ifc_shapes.box_axis), or null. */
+/**
+ * Ties are settled by rule, not by floating point noise (#377, as ifc_shapes): in boxAxis the rectangles whose area is
+ * within BOX_TIE times their half perimeter of the smallest are tied, and so are two sides of one that differ by no more
+ * than BOX_TIE; the long side at the smallest angle in (-90, 90] degrees is the axis, running that way.
+ */
+const BOX_TIE = 1e-5;   // metres
+
+/**
+ * {start, end, thickness, height} of the smallest plan rectangle round the points (as ifc_shapes.box_axis): the
+ * centreline along its long side at the lowest point, ties settled as above. null when the points are flat.
+ */
 export function boxAxis(points) {
-  const xy = points.map(p => [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6]);
+  const xy = [...new Map(points.map((p) => {
+    const q = [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6];
+    return [`${q[0]},${q[1]}`, q];
+  })).values()];
   const h = hull(xy);
   if (h.length < 3) return null;
-  let best = null;
+  const extent = (u) => {
+    let lo = Infinity, hi = -Infinity;
+    for (const p of xy) { const t = dot2(p, u); lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    return [lo, hi];
+  };
+  const across = (u) => [-u[1], u[0]];
+  const boxes = [];
   for (let i = 0; i < h.length; i++) {
     const d = [h[(i + 1) % h.length][0] - h[i][0], h[(i + 1) % h.length][1] - h[i][1]];
     const n = Math.hypot(...d);
     if (n < 1e-9) continue;
-    const u = [d[0] / n, d[1] / n], v = [-u[1], u[0]];
-    const pu = xy.map(p => dot2(p, u)), pv = xy.map(p => dot2(p, v));
-    const box = [Math.min(...pu), Math.max(...pu), Math.min(...pv), Math.max(...pv)];
-    const a = (box[1] - box[0]) * (box[3] - box[2]);
-    if (!best || a < best.a) best = { a, u, v, box };
+    const u = [d[0] / n, d[1] / n], v = across(u);
+    const [[u0, u1], [v0, v1]] = [extent(u), extent(v)];
+    boxes.push({ u, v, w: u1 - u0, h: v1 - v0, a: (u1 - u0) * (v1 - v0) });
   }
-  if (!best) return null;
-  let { u, v, box: [u0, u1, v0, v1] } = best;
-  if (v1 - v0 > u1 - u0) [u, v, u0, u1, v0, v1] = [v, [-u[0], -u[1]], v0, v1, -u1, -u0];
+  if (!boxes.length) return null;
+  const least = boxes.reduce((b, c) => (c.a < b.a ? c : b));
+  let best = null;
+  for (const box of boxes) {
+    if (box.a > least.a + BOX_TIE * (least.w + least.h)) continue;
+    const long = [...(box.w >= box.h - BOX_TIE ? [box.u] : []), ...(box.h >= box.w - BOX_TIE ? [box.v] : [])];
+    for (let [x, y] of long) {
+      // the same line the other way, so that its angle is in (-90, 90]; just above -90 counts as +90
+      if (x < 0) [x, y] = [-x, -y];
+      let angle = Math.atan2(y, x);
+      if (angle <= -Math.PI / 2 + 1e-3) [x, y, angle] = [-x, -y, angle + Math.PI];
+      if (!best || angle < best.angle) best = { angle, u: [x, y] };
+    }
+  }
+  const { u } = best, v = across(u);
+  const [[u0, u1], [v0, v1]] = [extent(u), extent(v)];
   if (u1 - u0 < 1e-6 || v1 - v0 < 1e-6) return null;
   const vm = (v0 + v1) / 2;
-  const zs = points.map(p => p[2]);
-  const z0 = Math.min(...zs);
-  return { start: [u[0] * u0 + v[0] * vm, u[1] * u0 + v[1] * vm, z0], end: [u[0] * u1 + v[0] * vm, u[1] * u1 + v[1] * vm, z0], thickness: v1 - v0, height: Math.max(...zs) - z0 };
+  let z0 = Infinity, z1 = -Infinity;
+  for (const p of points) { z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
+  return { start: [u[0] * u0 + v[0] * vm, u[1] * u0 + v[1] * vm, z0], end: [u[0] * u1 + v[0] * vm, u[1] * u1 + v[1] * vm, z0], thickness: v1 - v0, height: z1 - z0 };
 }
 
 // ── boolean clipping ─────────────────────────────────────────────────────────
@@ -1611,17 +1585,6 @@ export function firstUprightRing(reader, items) {
   return null;
 }
 
-/**
- * The plan outline (world metres) of an opening element cutting a slab (#258, as ifc_importer._opening_ring): its first
- * upright extruded solid, else the convex hull in plan of its body's points; null when neither can be read.
- */
-export function openingRing(reader, product) {
-  const upright = firstUprightRing(reader, bodyItems(reader, product));
-  if (upright) return upright;
-  const pts = bodyPoints(reader, product);
-  return pts ? hullRing(pts) : null;
-}
-
 /** The convex hull in plan of world points as a ring rounded to 0.1 mm, else null. */
 export function hullRing(points) {
   return cleanRing(hull(points.map(p => [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6])));
@@ -1638,30 +1601,6 @@ export function slabCutRings(reader, items) {
     }
   }
   return out;
-}
-
-/** World points of a product's body for placing it: its first extruded solid, else its faceted faces; else null. */
-export function bodyPoints(reader, product) {
-  const items = bodyItems(reader, product);
-  for (const { item, m } of items) {
-    const pts = extrusionPoints(reader, item, m);
-    if (pts) return pts;
-  }
-  return meshPoints(reader, items);
-}
-
-/**
- * World points of every body item the browser can read (each extruded solid's corners and each faceted face), for the
- * box of a free-standing object (#316, #317): a stair flight or a table is often several solids. null when none.
- */
-export function allBodyPoints(reader, items) {
-  const pts = [];
-  for (const { item, m } of items) {
-    const got = extrusionPoints(reader, item, m);
-    if (got) pts.push(...got);
-  }
-  pts.push(...bodyFaces(reader, items).flat());
-  return pts.length >= 2 ? pts : null;
 }
 
 /**
