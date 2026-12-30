@@ -2,7 +2,16 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5988 JS (Vitest, 332 test files) + 1996 Python (1972 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 136 Playwright e2e (run in CI)
+**Tests:** 5994 JS (Vitest, 332 test files) + 1996 Python (1972 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 136 Playwright e2e (run in CI)
+
+**Quantities: slab region pieces counted, partial counts marked (2026-12-30, #392).** Follow-up to #367.
+
+| Case | Behaviour |
+|---|---|
+| Region piece of a stacked slab profile, such as a joist | One unit, in the panel, its CSV and `oebf query`. Whole as laid across the outline; cut where slab openings take more than 0.2% of its volume (one cut unit even if split in two); not counted where 0.2% or less is left |
+| Material counted by unit in one place and not in another | The panel marks both counts with `*`, and a note under the table gives the volume not counted by unit. The CSV has a new column, `Volume not in units (m3)` |
+
+`computeQuantities` gives that volume as `notByUnitM3` on each row. In `net_quantities` the uncounted layers are the rows with NULL counts. Volumes are unchanged. A wall that passes through a slab still does not cut its region pieces. Tests: `quantities.test.js`, `quantitiesPanel.test.js`.
 
 **NMB example: riser wall upstand and flat roof structure (2026-12-30, #391).** Found in #362. Both points were checked against NMB Details v1.0.
 
@@ -234,7 +243,8 @@ The roof and wool regions missing from the soil vent pipe detail came from the r
 | Shortened or skewed at a corner, T, cross, wall end, opening or sloping top | Cut, one for each piece |
 | 0.2% of its volume or less left | Not counted |
 | In a layer drawn whole (fixed or twisted sweep, vertical path, more than 20,000 units) | Not counted, with a note |
-| Slab region pieces, arrays, objects | Not counted |
+| Arrays, objects | Not counted |
+| Slab region pieces | Not counted at first; one unit each since #392 |
 
 The counts are pieces in the model, not units to buy. In the terraced house: 4,324 whole and 272 cut bricks.
 

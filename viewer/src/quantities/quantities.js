@@ -30,8 +30,10 @@
  * (mesh.units): a unit is whole when it is laid and left at full size, cut when it is shortened by a corner, a T, a
  * cross, a path end, a sloping top or an opening, or is given way to a crossing wall. A unit of which next to nothing
  * is left (UNIT_TOL) is not counted. The counts are of pieces in the model, not of units to buy. A layer drawn whole
- * (a fixed or twisted sweep, a vertical path, too many units) has none, with a note. The region pieces of a slab
- * profile (eg joists) are not counted as units.
+ * (a fixed or twisted sweep, a vertical path, too many units) has none, with a note. Each region piece of a slab
+ * profile (eg a joist) is one unit too (#392): whole as laid across the outline, cut when slab openings take some of it
+ * (split in two, it is still one), not counted when next to nothing is left (UNIT_TOL). A row's notByUnitM3 is the
+ * volume of its material in parts that have no count (bands, mortar, slabs, symbol parts, layers drawn whole).
  *
  * `parts` splits the same figures by entity, layer and material (#340, for `oebf query`); their sums by material are
  * the rows.
@@ -398,7 +400,8 @@ function regionPieceInHoles(piece, holes) {
  * @param {object[]} [input.groups] - storey group files the hierarchy does not describe
  * @param {Array<{id:string, reason:string}>} [input.skipped] - entities already left out (eg files not found)
  * @returns {{ rows: Array<{ materialId: string, name: string, volumeM3: number, areaM2: number|null, massKg: number|null,
- *   carbonKg: number|null, biogenicKg: number|null, wholeUnits: number|null, cutUnits: number|null }>, totals: { volumeM3: number, massKg: number, carbonKg: number,
+ *   carbonKg: number|null, biogenicKg: number|null, wholeUnits: number|null, cutUnits: number|null,
+ *   notByUnitM3: number|null }>, totals: { volumeM3: number, massKg: number, carbonKg: number,
  *   biogenicKg: number }, missing: { density: string[], carbon: string[], library: string[] },
  *   skipped: Array<{ id: string, reason: string }>, notes: string[], overlaps: Array<{ from: string, by: string,
  *   kind: 'crossing'|'csg'|'slab', volumeM3: number, junctionId?: string }>, rooms: ReturnType<typeof roomSchedule>,
@@ -407,8 +410,10 @@ function regionPieceInHoles(piece, holes) {
  *   wholeUnits: number|null, cutUnits: number|null }>,
  *   slabAreas: Record<string, { netAreaM2: number }> }} parts: layer is the layer's number, layerIndex its place in the
  *   profile's assembly (or in the symbol's parts), both null for a plain slab; joint marks the mortar of a coursed layer.
- *   wholeUnits and cutUnits: the units of coursed wall layers (#367), null where nothing is counted by unit; a row
- *   sums its parts that have them.
+ *   wholeUnits and cutUnits: the units of coursed wall layers (#367) and the region pieces of slab profiles (#392), null
+ *   where nothing is counted by unit; a row sums its parts that have them.
+ *   notByUnitM3 (rows only, #392): the volume of the row's material in its parts with no count; null when the row has
+ *   no count at all.
  *   slabAreas: each slab's plan area less its openings, clipped to its outline.
  */
 export function computeQuantities({ materials = [], elements = [], profiles = [], paths = [], slabs = [], arrays = [], objects = [], symbols = [], junctions = [], openings = [], details = [], spaces = [], model = null, groups = [], skipped: given = [] } = {}) {
@@ -752,7 +757,11 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
         for (const piece of pieces) {
           const len = Math.hypot(piece.end.x - piece.start.x, piece.end.y - piece.start.y);
           const whole = polygonArea(piece.section) * len;
-          add(sourceOf(piece.layer), piece.materialId ?? slab.material_id, Math.max(0, whole - regionPieceInHoles(piece, holes)));
+          const inHoles = regionPieceInHoles(piece, holes);
+          // each piece is one unit (#392), however many parts an opening leaves it in
+          const n = { whole: 0, cut: 0 };
+          if (whole - inHoles > UNIT_TOL * whole) n[inHoles > UNIT_TOL * whole ? 'cut' : 'whole'] = 1;
+          add(sourceOf(piece.layer), piece.materialId ?? slab.material_id, Math.max(0, whole - inHoles), null, n);
         }
         continue;
       }
@@ -803,6 +812,10 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
     }
   }
 
+  // by material, the volume in parts with no count (#392)
+  const uncounted = new Map();
+  for (const p of partsBy.values()) if (p.wholeUnits === null) uncounted.set(p.materialId, (uncounted.get(p.materialId) ?? 0) + p.volumeM3);
+
   const rows = [];
   const missing = { density: [], carbon: [], library: [] };
   const totals = { volumeM3: 0, massKg: 0, carbonKg: 0, biogenicKg: 0 };
@@ -821,6 +834,7 @@ export function computeQuantities({ materials = [], elements = [], profiles = []
       biogenicKg: times(f.biogenicKgM3),
       wholeUnits,
       cutUnits,
+      notByUnitM3: wholeUnits === null ? null : (uncounted.get(materialId) >= 1e-9 ? uncounted.get(materialId) : 0),
     };
     if (row.massKg === null) missing.density.push(materialId);
     if (row.carbonKg === null) missing.carbon.push(materialId);

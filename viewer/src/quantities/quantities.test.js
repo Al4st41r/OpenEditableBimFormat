@@ -717,4 +717,52 @@ describe('computeQuantities: units of coursed layers (#367)', () => {
     expect(count(r.rows[0])).toEqual([null, null]);
     expect(r.notes.filter((n) => n.includes('units'))).toEqual([expect.stringContaining('joints between the units'), 'w: a fixed sweep draws its coursed layers whole, so they are counted whole, with no units']);
   });
+
+  // 2 x 1 m, a 100 mm band over two 200 x 200 joists running y, at x 0.4 to 0.6 and 1.4 to 1.6 (#392)
+  const joisted = (holeAt, joist = 'mat-timber') => ({
+    slabs: [{ id: 's', thickness_m: 0.3, material_id: 'mat-conc', profile_id: 'sp', boundary_path_id: 'b', elevation_m: 0 }],
+    profiles: [{ id: 'sp', profile_type: 'slab', alignment: 'top-face', width: 1, assembly: [band('mat-conc', 0.1),
+      { type: 'region', material_id: joist, vertices: [{ x: 0.4, y: 0.1 }, { x: 0.6, y: 0.1 }, { x: 0.6, y: 0.3 }, { x: 0.4, y: 0.3 }] }] }],
+    paths: [loop('b', [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 1 }, { x: 0, y: 1 }]),
+      ...(holeAt ? [loop('h', [{ x: holeAt[0], y: holeAt[1] }, { x: holeAt[2], y: holeAt[1] }, { x: holeAt[2], y: holeAt[3] }, { x: holeAt[0], y: holeAt[3] }])] : [])],
+    openings: holeAt ? [{ id: 'o', host_element_id: 's', boundary_path_id: 'h' }] : [],
+  });
+  const of = (r, id) => r.rows.find((x) => x.materialId === id);
+
+  it('counts each joist of a slab as a unit, cut where an opening takes some of it, and no units for a band', () => {
+    expect(count(of(run(joisted()), 'mat-timber'))).toEqual([2, 0]);
+    // the hole splits the first joist in two: still one cut unit
+    const r = run(joisted([0.3, 0.2, 0.7, 0.5]));
+    expect(count(of(r, 'mat-timber'))).toEqual([1, 1]);
+    expect(of(r, 'mat-timber').volumeM3).toBeCloseTo(0.08 - 0.012, 6);
+    expect(of(r, 'mat-timber').notByUnitM3).toBe(0);
+    expect(count(of(r, 'mat-conc'))).toEqual([null, null]);
+    expect(of(r, 'mat-conc').notByUnitM3).toBeNull();
+  });
+
+  it('does not count a joist that an opening takes away', () => {
+    const r = run(joisted([0.3, -0.1, 0.7, 1.1]));
+    expect(count(of(r, 'mat-timber'))).toEqual([1, 0]);
+    expect(of(r, 'mat-timber').volumeM3).toBeCloseTo(0.04, 6);
+  });
+
+  it('gives the volume of a counted material that is in plain bands: a coursed wall and a solid one', () => {
+    const r = run({
+      profiles: [leaf('leaf'), profile('solid', [band('mat-brick', 0.2)], { height_limit_m: 1 })],
+      elements: [el('w', 'p'), el('s', 'q', 'solid')],
+      paths: [straight('p', L), seg('q', { x: 0, y: 5 }, { x: 2, y: 5 })],
+    });
+    expect(count(r.rows[0])).toEqual([40, 0]);
+    expect(r.rows[0].notByUnitM3).toBeCloseTo(2 * 0.2 * 1, 6);
+    expect(run({ elements: [el('w', 'p')], paths: [straight('p', L)] }).rows[0].notByUnitM3).toBe(0);
+    expect(r.parts.some((p) => 'notByUnitM3' in p)).toBe(false);
+  });
+
+  it('gives the volume of a joist material that is also a plain wall band', () => {
+    const input = joisted();
+    const r = run({ ...input, profiles: [...input.profiles, profile('solid', [band('mat-timber', 0.1)], { height_limit_m: 1 })],
+      elements: [el('s', 'q', 'solid')], paths: [...input.paths, seg('q', { x: 0, y: 5 }, { x: 2, y: 5 })] });
+    expect(count(of(r, 'mat-timber'))).toEqual([2, 0]);
+    expect(of(r, 'mat-timber').notByUnitM3).toBeCloseTo(2 * 0.1 * 1, 6);
+  });
 });

@@ -121,7 +121,9 @@ DESCRIPTIONS = {
                       "A coursed layer is its units; the mortar between them is a row of its own with joint = 1. "
                       "whole_units and cut_units count the units (bricks, blocks, studs) of coursed wall layers: whole "
                       "is laid and left at full size, cut is shortened by a corner, T, cross, wall end, opening or "
-                      "sloping top. Pieces in the model, not units to buy; NULL where not counted by unit. "
+                      "sloping top. Each region piece of a slab profile (joists) is one unit, cut where a slab "
+                      "opening takes part of it. Pieces in the model, not units to buy; NULL where not counted by "
+                      "unit, so a material with NULL rows beside counted ones is counted only in part. "
                       "Needs node; empty, with a note, where it cannot run.",
 }
 

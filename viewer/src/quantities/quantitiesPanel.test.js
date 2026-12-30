@@ -39,18 +39,26 @@ describe('quantitiesCsv', () => {
   it('writes a row per material and a totals row, quoting where needed', () => {
     const csv = quantitiesCsv({
       rows: [
-        { materialId: 'mat-a', name: 'Brick, common', volumeM3: 1.5, areaM2: 10, wholeUnits: 1200, cutUnits: 0, massKg: 2700, carbonKg: 645, biogenicKg: null },
+        { materialId: 'mat-a', name: 'Brick, common', volumeM3: 1.5, areaM2: 10, wholeUnits: 1200, cutUnits: 0, notByUnitM3: 0.25, massKg: 2700, carbonKg: 645, biogenicKg: null },
         { materialId: 'mat-b', name: 'Board "B"', volumeM3: 1 / 3, areaM2: null, massKg: null, carbonKg: null, biogenicKg: -2 },
       ],
       totals: { volumeM3: 1.5 + 1 / 3, massKg: 2700, carbonKg: 645, biogenicKg: -2 },
     });
     expect(csv.split('\n')).toEqual([
-      'Material id,Material,Volume (m3),Area (m2),Whole units,Cut units,Mass (kg),A1-A3 (kgCO2e),Biogenic (kgCO2e)',
-      'mat-a,"Brick, common",1.5,10,1200,0,2700,645,',
-      'mat-b,"Board ""B""",0.333333,,,,,,-2',
-      ',Total,1.833333,,,,2700,645,-2',
+      'Material id,Material,Volume (m3),Area (m2),Whole units,Cut units,Volume not in units (m3),Mass (kg),A1-A3 (kgCO2e),Biogenic (kgCO2e)',
+      'mat-a,"Brick, common",1.5,10,1200,0,0.25,2700,645,',
+      'mat-b,"Board ""B""",0.333333,,,,,,,-2',
+      ',Total,1.833333,,,,,2700,645,-2',
       '',
     ]);
+  });
+  it('gives the volume not in units its own column, 0 kept and null left empty (#392)', () => {
+    const row = (materialId, notByUnitM3) => ({ materialId, name: materialId, volumeM3: 2, areaM2: 1, wholeUnits: 4, cutUnits: 1, notByUnitM3, massKg: 3, carbonKg: 5, biogenicKg: 6 });
+    const lines = quantitiesCsv({ rows: [row('part', 1.2), row('all', 0), row('none', null)], totals: { volumeM3: 6, massKg: 9, carbonKg: 15, biogenicKg: 18 } }).split('\n');
+    const col = lines[0].split(',').indexOf('Volume not in units (m3)');
+    expect(lines[0].split(',')[col - 1]).toBe('Cut units');
+    expect(lines.slice(1, 5).map((l) => l.split(',')[col])).toEqual(['1.2', '0', '', '']);
+    expect(new Set(lines.slice(0, 5).map((l) => l.split(',').length)).size).toBe(1);
   });
   it('adds the room schedule after a blank line when the model has spaces (#302)', () => {
     const csv = quantitiesCsv({
@@ -162,6 +170,37 @@ describe('openQuantitiesPanel busy state', () => {
       const narrow = open([row('board', null, null)]);
       expect(cells(narrow).map((c) => c.length)).toEqual([6, 6, 6]);
       expect(narrow.className).toBe('qty-panel');
+    } finally { globalThis.document = saved; }
+  });
+  it('marks a material counted by unit only in part, and says how much is not (#392)', async () => {
+    const saved = globalThis.document;
+    globalThis.document = { createElement: fakeEl, addEventListener() {}, removeEventListener() {} };
+    const find = (n, test, out = []) => { if (n && test(n)) out.push(n); (n?.children ?? []).forEach((c) => find(c, test, out)); return out; };
+    try {
+      const { openQuantitiesPanel } = await import('./quantitiesPanel.js');
+      const row = (name, volumeM3, wholeUnits, notByUnitM3) => ({ materialId: name, name, volumeM3, areaM2: null, massKg: null, carbonKg: null, biogenicKg: null, wholeUnits, cutUnits: wholeUnits === null ? null : 0, notByUnitM3 });
+      const open = (rows) => openQuantitiesPanel({ parent: fakeEl('div'), result: { ...result, rows } }).element;
+      const unitCells = (root) => find(root, (n) => n.tag === 'tbody')[0].children.map((tr) => tr.children.slice(3, 5));
+      const notes = (root) => find(root, (n) => n.tag === 'p' && n.className.startsWith('qp-note')).map((n) => n.className);
+
+      const shown = open([row('Brick, common', 5.6, 4324, 1.2), row('Oak', 0.5, 12, 0.3), row('Block', 2, 100, 0), row('Board', 1, null, null)]);
+      expect(unitCells(shown).map((c) => c.map((td) => td.textContent))).toEqual([['4,324 *', '0 *'], ['12 *', '0 *'], ['100', '0'], ['–', '–']]);
+      expect(unitCells(shown).map((c) => c.map((td) => td.title))).toEqual([
+        Array(2).fill('1.20 m³ of 5.60 m³ is not counted by unit'),
+        Array(2).fill('0.3 m³ of 0.5 m³ is not counted by unit'),
+        [undefined, undefined],
+        [undefined, undefined],
+      ]);
+      expect(notes(shown)).toEqual(['qp-note qp-part-note', 'qp-note']);
+      expect(find(shown, (n) => n.className === 'qp-note qp-part-note')[0].textContent)
+        .toBe('* Counted by unit only in part. Not counted by unit: Brick, common 1.20 m³ of 5.60 m³; Oak 0.3 m³ of 0.5 m³.');
+
+      // all of it in units, nothing counted by unit, and rows without the field: no mark and no paragraph
+      for (const rows of [[row('Block', 2, 100, 0)], [row('Board', 1, null, null)], [row('Block', 2, 100, undefined)]]) {
+        const root = open(rows);
+        expect(find(root, (n) => String(n.textContent).includes('*'))).toEqual([]);
+        expect(notes(root)).toEqual(['qp-note']);
+      }
     } finally { globalThis.document = saved; }
   });
   it('shows the room schedule with the total net area, and none without spaces (#302)', async () => {

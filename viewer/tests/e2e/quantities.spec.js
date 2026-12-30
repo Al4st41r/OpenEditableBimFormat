@@ -23,7 +23,7 @@ test('Quantities: opens a table by material with totals, refreshes and closes (#
   await expect(materials.locator('tbody')).toContainText('Common Brick');
   await expect(materials.locator('thead')).toContainText('Whole units');   // the brick leaves are coursed (#367)
   await expect(materials.locator('tfoot')).toContainText('Total');
-  await expect(panel.locator('.qp-note')).toHaveText(/^A1-A3 \(cradle to gate\)\. Measured on the 3D model: openings/);
+  await expect(panel.locator('.qp-note:not(.qp-part-note)')).toHaveText(/^A1-A3 \(cradle to gate\)\. Measured on the 3D model: openings/);
 
   await panel.getByRole('button', { name: 'Refresh' }).click();
   await page.waitForFunction(() => window.__editor.status() === 'Quantities recomputed', null, { timeout: 30_000 });

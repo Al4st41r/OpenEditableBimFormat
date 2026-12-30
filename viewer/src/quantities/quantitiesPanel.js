@@ -9,7 +9,7 @@
 import { icon } from '../ui/icons.js';
 import { SPACE_STATUS_TEXT } from '../spaces/bundleSpaces.js';
 
-export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings in walls and slabs, junction overlaps (CSG included), walls crossing without a junction and walls passing through slabs are deducted; mortar counted where a coursed layer has a joint material. Units of coursed wall layers are pieces in the model, each cut piece counted, so not a number of units to order.';
+export const QTY_NOTE = 'A1-A3 (cradle to gate). Measured on the 3D model: openings in walls and slabs, junction overlaps (CSG included), walls crossing without a junction and walls passing through slabs are deducted; mortar counted where a coursed layer has a joint material. Units are pieces in the model (those of coursed wall layers, and the region pieces of slab profiles, eg joists, each counted as one unit), each cut piece counted, so not a number of units to order.';
 
 /**
  * A quantity for the table: grouped thousands, fewer decimals as the number grows, a dash for no value.
@@ -43,6 +43,12 @@ const csvCell = (v) => {
 /** A count of units for the table: a whole number with grouped thousands, a dash where nothing is counted by unit. */
 const formatCount = (n) => formatQty(n, { decimals: 0 });
 
+/** Whether a material is counted by unit only in part (#392): some of its volume is not in the unit counts. */
+const partlyCounted = (m) => (m.notByUnitM3 ?? 0) > 0;
+
+/** The volume of a partly counted material that is not in units, against all of it. */
+const notByUnitText = (m) => `${formatQty(m.notByUnitM3)} m³ of ${formatQty(m.volumeM3)} m³`;
+
 /** What the room schedule says of a space's status: nothing when its outline was traced. */
 export const roomStatusText = (status) => (status === 'ok' ? '' : (SPACE_STATUS_TEXT[status] ?? status ?? ''));
 
@@ -51,11 +57,11 @@ export const roomStatusText = (status) => (status === 'ok' ? '' : (SPACE_STATUS_
  * (#302), the room schedule follows after a blank line: a row per space and the total net area (m2, m).
  */
 export function quantitiesCsv(result) {
-  const head = ['Material id', 'Material', 'Volume (m3)', 'Area (m2)', 'Whole units', 'Cut units', 'Mass (kg)', 'A1-A3 (kgCO2e)', 'Biogenic (kgCO2e)'];
+  const head = ['Material id', 'Material', 'Volume (m3)', 'Area (m2)', 'Whole units', 'Cut units', 'Volume not in units (m3)', 'Mass (kg)', 'A1-A3 (kgCO2e)', 'Biogenic (kgCO2e)'];
   const lines = [head];
-  for (const r of result.rows) lines.push([r.materialId, r.name, r.volumeM3, r.areaM2, r.wholeUnits, r.cutUnits, r.massKg, r.carbonKg, r.biogenicKg]);
+  for (const r of result.rows) lines.push([r.materialId, r.name, r.volumeM3, r.areaM2, r.wholeUnits, r.cutUnits, r.notByUnitM3, r.massKg, r.carbonKg, r.biogenicKg]);
   const t = result.totals;
-  lines.push(['', 'Total', t.volumeM3, null, null, null, t.massKg, t.carbonKg, t.biogenicKg]);
+  lines.push(['', 'Total', t.volumeM3, null, null, null, null, t.massKg, t.carbonKg, t.biogenicKg]);
   const rooms = result.rooms?.rows ?? [];
   if (rooms.length) {
     lines.push([]);
@@ -170,8 +176,12 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
       return tr;
     };
     for (const m of r.rows) {
-      const tr = row([m.name, formatQty(m.volumeM3), formatQty(m.areaM2), ...unitCols(formatCount(m.wholeUnits), formatCount(m.cutUnits)), formatQty(mass(m.massKg)), formatQty(m.carbonKg), formatQty(m.biogenicKg)]);
+      const part = partlyCounted(m);
+      const count = (n) => `${formatCount(n)}${part ? ' *' : ''}`;
+      const tr = row([m.name, formatQty(m.volumeM3), formatQty(m.areaM2), ...unitCols(count(m.wholeUnits), count(m.cutUnits)), formatQty(mass(m.massKg)), formatQty(m.carbonKg), formatQty(m.biogenicKg)]);
       tr.firstChild.title = m.materialId;
+      // the whole and cut unit cells follow the name, volume and area
+      if (part) for (const td of [tr.children[3], tr.children[4]]) td.title = `${notByUnitText(m)} is not counted by unit`;
       tbody.append(tr);
     }
     if (!r.rows.length) {
@@ -187,6 +197,10 @@ export function openQuantitiesPanel({ parent, result, units = {}, onClose, onRef
     table.append(thead, tbody, tfoot);
 
     const notes = [el('p', 'qp-note', QTY_NOTE)];
+    const parts = r.rows.filter(partlyCounted);
+    if (parts.length) {
+      notes.unshift(el('p', 'qp-note qp-part-note', `* Counted by unit only in part. Not counted by unit: ${parts.map((m) => `${m.name} ${notByUnitText(m)}`).join('; ')}.`));
+    }
     const rooms = roomTable(r.rooms);
     const nameOf = (id) => r.rows.find((x) => x.materialId === id)?.name ?? id;
     const list = (title, items) => {
