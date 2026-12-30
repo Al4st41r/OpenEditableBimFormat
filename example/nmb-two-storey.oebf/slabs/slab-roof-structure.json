@@ -1,12 +1,12 @@
 {
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json",
-  "id": "slab-roof-clt",
+  "id": "slab-roof-structure",
   "type": "Slab",
-  "description": "NMB-RF-01: CLT roof panel, 208 mm",
+  "description": "NMB-RF-01: lightweight timber roof structure, 208 mm",
   "ifc_type": "IfcRoof",
   "boundary_path_id": "path-slab-perimeter",
   "thickness_m": 0.208,
-  "material_id": "mat-nmb-clt",
+  "material_id": "mat-nmb-roof-structure",
   "elevation_m": 5.902,
   "parent_group_id": "storey-ff",
   "properties": {

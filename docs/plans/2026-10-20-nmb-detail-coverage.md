@@ -64,7 +64,7 @@ Every junction is at a distinct grid point and level, so no two details overlap.
 ## 3. Outcome
 
 - 28 of the 31 details are placed on 41 junctions. The three in "Not filled" remain library details.
-- The model gained: 4 external and 2 CLT upstands, 4 glulam columns (8 storey pieces, with 4 ground floor upstands), a riser wall at each storey, 4 parapets, a balcony deck and two balcony doors, a roof storey, a full height window, and two more ground floor windows.
+- The model gained: 4 external and 2 CLT upstands (a third, under the riser wall, since #391), 4 glulam columns (8 storey pieces, with 4 ground floor upstands), a riser wall at each storey, 4 parapets, a balcony deck and two balcony doors, a roof storey, a full height window, and two more ground floor windows.
 - While adding the roof storey, two level errors in the earlier model were found and fixed: the first floor CLT walls started 223 mm too high (they now stand on the CLT floor at 2.917 m), and the roof levels were derived from a wrong formula (the roof panel now runs 5.694 m to 5.902 m, with the build-up to 6.252 m).
 - A test checks that no two junction details share a grid point, level and offset, that the three unplaced details are exactly those named above, and that every element and slab loads into a mesh.
 
@@ -152,13 +152,13 @@ Levels are in metres above the ground floor finished floor level. They are store
 | Underside of ground slab insulation | -0.575 | finish 25, screed 95, concrete 250 and insulation 205 mm below 0.000. `profile-nmb-fl-02` totals 578 mm because it also has a 3 mm membrane, which has no slab |
 | Upstand base | -0.120 | underside of the bonded screed |
 | Top of upstands under CLT walls and columns | 0.020 | base + 140 mm; 10 mm DPC above |
-| Base of ground floor CLT walls and columns | 0.030 | 30 mm above floor level, on the DPC. The ground floor riser wall is the exception, at 0.000 |
+| Base of ground floor CLT walls and columns | 0.030 | 30 mm above floor level, on the DPC. The riser wall follows the same rule since #391 |
 | Top of external upstand, base of ground floor external walls | 0.150 | base + 270 mm |
 | Top of ground floor CLT walls, underside of first floor CLT | 2.777 | 3.000 - 0.083 finishes - 0.140 CLT |
 | Top of first floor CLT, base of first floor CLT walls, columns and riser | 2.917 | 3.000 - 0.083 (finish 20, screedboard 20, insulation 35, acoustic matting 8 mm) |
 | First floor finished floor level, base of first floor external walls | 3.000 | storey height |
-| Top of first floor CLT walls, underside of roof CLT | 5.694 | 2.917 + 2.777 |
-| Top of roof CLT (roof storey and roof detail datum) | 5.902 | 5.694 + 0.208 |
+| Top of first floor CLT walls, underside of the roof structure | 5.694 | 2.917 + 2.777 |
+| Top of the lightweight timber roof structure (roof storey and roof detail datum) | 5.902 | 5.694 + 0.208 |
 | Top of roof build-up, top of first floor external walls, base of parapets | 6.252 | 5.902 + 0.350 |
 | Top of parapets | 6.912 | 6.252 + 0.660 |
 

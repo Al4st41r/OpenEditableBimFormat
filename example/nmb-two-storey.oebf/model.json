@@ -30,6 +30,7 @@
                   "element-upstand-west",
                   "element-upstand-clt-2",
                   "element-upstand-clt-3",
+                  "element-upstand-shaft",
                   "element-column-int-gf",
                   "element-upstand-column-int",
                   "element-column-north-gf",
@@ -67,7 +68,7 @@
                   "slab-ff-insulation",
                   "slab-ff-acoustic",
                   "slab-ff-clt",
-                  "slab-roof-clt",
+                  "slab-roof-structure",
                   "slab-roof-buildup",
                   "slab-balcony-ff"
                 ]
@@ -109,6 +110,7 @@
     "element-upstand-west",
     "element-upstand-clt-2",
     "element-upstand-clt-3",
+    "element-upstand-shaft",
     "element-column-int-gf",
     "element-column-int-ff",
     "element-upstand-column-int",
@@ -138,7 +140,7 @@
     "slab-ff-insulation",
     "slab-ff-acoustic",
     "slab-ff-clt",
-    "slab-roof-clt",
+    "slab-roof-structure",
     "slab-roof-buildup",
     "slab-balcony-ff"
   ],

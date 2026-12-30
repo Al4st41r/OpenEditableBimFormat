@@ -2,7 +2,16 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5979 JS (Vitest, 330 test files) + 1996 Python (1972 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 136 Playwright e2e (run in CI)
+**Tests:** 5988 JS (Vitest, 332 test files) + 1996 Python (1972 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 136 Playwright e2e (run in CI)
+
+**NMB example: riser wall upstand and flat roof structure (2026-12-30, #391).** Found in #362. Both points were checked against NMB Details v1.0.
+
+| Point | Source | Change |
+|---|---|---|
+| Ground floor riser wall at 0.000 with no upstand | Pp. 66-67: internal load-bearing timber walls stand on a brick, block or concrete upstand with a DPC | New `element-upstand-shaft` (-0.120 to 0.020). The wall starts at 0.030 with the new 2.747 m `profile-nmb-iw-05-a-gf`; its top stays at 2.777 |
+| Roof slabs labelled NMB-RF-01 but made of CLT | "General approach" of the roof chapter: flat roofs (under 10 degrees) must be a lightweight timber system; CLT is for pitched roofs | The label was right and the material wrong. `slab-roof-clt` is now `slab-roof-structure`, in `mat-nmb-roof-structure`, still 208 mm. All levels stay the same |
+
+The slab now agrees with the six roof details, which all use `profile-nmb-rf-01`. `oebf check` still gives the 8 accepted warnings. The benchmark's NMB fixture is a frozen copy and is unchanged. Tests: `nmbRiser391.test.js`, `nmbRoof391.test.js`.
 
 **Radial and arc grid axes drawn and used (2026-12-30, #389).** Found in #360. The schema allowed `radial` and `arc` axes, but only `x` and `y` axes were drawn or could place a junction.
 

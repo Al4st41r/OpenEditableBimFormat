@@ -20,7 +20,7 @@ describe('nmb-two-storey: details for a layered floor or roof (#379)', () => {
 
   test.each([
     ['detail-nmb-ew-slab-edge-section', 'slab-ff-clt', ['east', 'north', 'south', 'west'].map((side) => `element-wall-${side}-gf`)],
-    ['detail-nmb-roof-parapet-section', 'slab-roof-clt', []],   // drawn with the ground floor's wall profile
+    ['detail-nmb-roof-parapet-section', 'slab-roof-structure', []],   // drawn with the ground floor's wall profile
   ])('%s is suggested for junctions with the whole build-up', async (id, layer, fits) => {
     const detail = await adapter.readJson(`details/${id}.json`);
     const layered = findCandidates(detail, found, elements).filter((j) => j.elements.includes(layer) && j.elements.length > 2);
