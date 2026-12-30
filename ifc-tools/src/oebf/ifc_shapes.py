@@ -1241,7 +1241,8 @@ def base_loop(verts, faces, tol=1e-6):
         for a, b in _split_at(ka, kb, near(ka, kb), tol):
             edge = (min(a, b), max(a, b))
             count[edge] = count.get(edge, 0) + 1
-    boundary = [e for e, n in count.items() if n == 1]
+    # used an odd number of times: a triangle with no height has the pieces of its split edge twice (#377)
+    boundary = [e for e, n in count.items() if n % 2]
     if len(boundary) < 3:
         return None
     nxt = {}

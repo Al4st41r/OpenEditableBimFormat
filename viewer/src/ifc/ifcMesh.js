@@ -16,7 +16,6 @@
 import { baseRing, boxAxis, area, bodyItems, centreline, extrusionPoints, firstUprightRing, hullRing } from './ifcShapes.js';
 import { bodyTriangles, cornerLevels, facetedTriangles, MESH_ITEMS, MAX_MESH_TRIANGLES } from './bodyTriangles.js';
 import { seedInside, pointInRing, seedInTriangles, inTriangles } from './seedInside.js';
-import { triangleHeight } from './solidCsg.js';
 import { polygonTriangles3d } from '../geometry/polygonTriangles.js';
 
 export { MESH_ITEMS, MAX_MESH_TRIANGLES };
@@ -129,13 +128,6 @@ export function isExactTurnedBox(triangles, turnDeg) {
 }
 
 /**
- * The outline of a body's triangles at level `z0` (baseRing), edges split at T-junctions. Triangles with no height (an
- * ear cut from corners in a line) are left out, as the geometry engine leaves them out: split, their edges would count
- * twice (#377).
- */
-const triangleRing = (triangles, z0, tol) => baseRing(triangles.filter(t => triangleHeight(t) > tol), z0, tol, true);
-
-/**
  * {points: [[x, y]], thickness, elevation} of a faceted slab that is a horizontal upright prism with one outline loop:
  * the loop anticlockwise, the thickness z1 - z0, the elevation its top face z1 (as slab.schema elevation_m); else null.
  */
@@ -143,7 +135,7 @@ export function prismSlab(triangles) {
   const prism = uprightPrism(triangles);
   if (!prism) return null;
   // corners in a line are dropped, as ifc_importer._faceted_slab
-  const ring = dropCollinear(triangleRing(triangles, prism.z0, EXACT));
+  const ring = dropCollinear(baseRing(triangles, prism.z0, EXACT, true));
   if (!ring) return null;
   return { points: ring, thickness: prism.z1 - prism.z0, elevation: prism.z1 };
 }
@@ -231,7 +223,7 @@ export function meshAxis(reader, items) {
   let z0 = Infinity, z1 = -Infinity;
   for (const t of triangles) for (const p of t) { z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
   if (z1 - z0 < 1e-6) return null;
-  let ring = triangleRing(triangles, z0, 1e-6);
+  let ring = baseRing(triangles, z0, 1e-6, true);
   if (!ring || ring.length < 4) return null;
   const x0 = ring.reduce((x, p) => Math.min(x, p[0]), Infinity);
   const first = ring.map((p, i) => i).filter(i => ring[i][0] <= x0 + EXACT)
@@ -326,7 +318,7 @@ export function spaceSeed(reader, product) {
   const body = ring ? null : bodyTriangles(reader, items);
   if (body) {
     const z0 = body.triangles.reduce((z, t) => Math.min(z, t[0][2], t[1][2], t[2][2]), Infinity);
-    const loop = triangleRing(body.triangles, z0, EXACT);
+    const loop = baseRing(body.triangles, z0, EXACT, true);
     // rounded to 0.1 mm with repeats dropped, as ifc_importer._clean_ring
     const clean = (loop ?? []).map(p => [r4(p[0]), r4(p[1])])
       .filter((p, i, all) => { const q = all.at(i - 1); return all.length < 2 || p[0] !== q[0] || p[1] !== q[1]; });

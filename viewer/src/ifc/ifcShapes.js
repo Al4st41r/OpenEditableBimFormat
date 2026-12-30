@@ -1024,7 +1024,7 @@ export function advancedFaces(reader, item, m) {
 
 /**
  * The plan outline [[x, y]] (anticlockwise) of the faces of a faceted body that lie at level `z0`: the edges used by
- * one such face only, joined into one loop. null when they do not make exactly one loop (no base, or a base with a
+ * one such face only (or an odd number), joined into one loop. null when they do not make exactly one loop (no base, or a base with a
  * hole or in two pieces). Shared with ifcMesh.js, which reads a faceted slab's boundary the same way (#328).
  * With `splitTees` an edge with another base corner on it (within `tol`) is split there, as ifc_shapes.base_loop.
  */
@@ -1073,7 +1073,8 @@ export function baseRing(faces, z0, tol = 1e-6, splitTees = false) {
       count.set(e, (count.get(e) ?? 0) + 1);
     }
   }
-  const boundary = [...count].filter(([, c]) => c === 1).map(([e]) => e.split('|'));
+  // used an odd number of times: a triangle with no height has the pieces of its split edge twice (#377)
+  const boundary = [...count].filter(([, c]) => c % 2 === 1).map(([e]) => e.split('|'));
   if (boundary.length < 3) return null;
   const nxt = new Map();
   for (const [a, b] of boundary) { nxt.set(a, [...(nxt.get(a) ?? []), b]); nxt.set(b, [...(nxt.get(b) ?? []), a]); }

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5797 JS (Vitest, 320 test files) + 1811 Python (1787 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+**Tests:** 5797 JS (Vitest, 320 test files) + 1814 Python (1790 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
 
 **IFC import: both importers approximate irregular bodies alike (2026-12-30, #377).** Follow-up to #346. On a local Archicad 26 project file 45 of 158 products differed in geometry or mesh material; none do now, nor in two larger files (661 and 3607 products). The skip in `test_archicad_real_346.py` is removed, so local project files are compared in full.
 
@@ -12,6 +12,7 @@
 | Browser | A mesh of a product with no material had the grey placeholder. It now has a material of the colour the body is drawn in (`mat-colour-rrggbb`), as in Python |
 | Python | Openings were subtracted from a body before its outline was read. They are imported on their own, so they no longer are |
 | Python | Base outlines were rounded before corners in a line were dropped, so a wall or slab turned in plan could keep extra corners or be read as its bounding box |
+| Both | A base outline with a thin or flat triangle at a corner lost that corner or was not read. An edge is now outline when it is used an odd number of times |
 | Both | On a square, nearly square or regular plan, rounding noise chose the axis. Equal boxes and sides are now settled by rule: the smallest angle in (-90, 90] degrees (`box_axis`, `boxAxis`) |
 
 Tests: `test_import_parity_377.py`, `test_mesh_colour_377.py`, `ifcBodies377.test.js`, `ifcMeshColour377.test.js`. Follow-ups: #400 (free-standing objects made of sweeps are a mesh in Python and a box in the browser), #401 (a cut faceted body that is no prism is approximated in the browser), #378 (speed of the Python import).

@@ -220,3 +220,16 @@ def test_both_importers_read_points_along_the_base_of_a_wall_alike(tmp_path, mak
     _product(ifc, context, storey, [make(ifc, ring)], PLACES["placed and turned"])
     points, width, _ = _same(tmp_path, ifc)
     assert len(points) == 4 and width == pytest.approx(0.3, abs=1e-3)
+
+
+@pytest.mark.parametrize("off", [1e-5, 2e-5, 5e-5])
+def test_both_importers_keep_a_slab_corner_that_is_just_off_the_line(tmp_path, off):
+    """A corner nearer the line than the tolerance: the thin triangle at it must neither drop it nor break the outline."""
+    ifc, context, _, storey = _file()
+    ring = [(0, 0), (4, -off), *SLAB[1:]]
+    _product(ifc, context, storey, [_prism(ifc, ring, 0.0, 0.2)], PLACES["placed and turned"], cls="IfcSlab")
+    counts = []
+    for bundle in _both(tmp_path, ifc):
+        (slab,) = _docs(bundle, "slabs").values()
+        counts.append(len(_docs(bundle, "paths")[slab["boundary_path_id"]]["segments"]))
+    assert counts == [len(ring)] * 2
