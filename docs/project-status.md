@@ -2,7 +2,18 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5999 JS (Vitest, 333 test files) + 1996 Python (1972 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 137 Playwright e2e (run in CI)
+**Tests:** 6020 JS (Vitest, 334 test files) + 2012 Python (1988 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 137 Playwright e2e (run in CI)
+
+**IFC export: openings on curved walls (2026-12-30, #394).** Found in #371. Both exporters measured `path_position` along the straight chord of each segment, so an opening, door or window on an arc, or on a segment after one, was exported in another place than the viewer draws it.
+
+| Case | Behaviour |
+|---|---|
+| Opening or hosted object on an arc | Placed along the arc, with its rise, and turned to the arc's tangent there |
+| Segment after an arc | Measured from the true end of the arc |
+| Rising straight segment | The tangent is a unit vector in plan; before, it was shorter, which reduced the shift from the path to the wall's centre |
+| Python: straight wall whose first segment has no length, or is vertical | Exported from its one plan piece. Before, it was written 1 m long or skipped |
+
+Code: `point_along` (`ifc_openings.py`), `pointAlong` (`ifcExporter.js`); `_path_length_and_tangent` is removed. Shared fixture: `fixtures/path-position/points.json`. Tests: `test_path_position_394.py`, `pathPosition394.test.js`. Follow-ups: #414 (both importers leave arcs out when they read the position back), #415 (a straight opening box on a tight curve), #416 (Bezier and spline paths).
 
 **Attached wall tops in the workspace (2026-12-30, #393).** Found in #370. A wall whose top comes from `top_attach` was cut in the model but stood at full height in the workspace's detail view, its 3D pane and its DXF. `loadDetailContext` (`viewer/src/detail-editor/detailStore.js`) now resolves the attachment on load, as `loadDetails.js` does for the model. An attachment that cannot be resolved is a warning when the bundle opens. The resolved `top` is for drawing only and is never written to the element. The other part of #393, stacked walls in a plan, was fixed with #375. Tests: `attachedTops393.test.js`; e2e `workspace-attached-tops.spec.js`.
 

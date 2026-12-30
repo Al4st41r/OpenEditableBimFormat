@@ -8,7 +8,7 @@
  */
 
 import { planPieces, offsetChain, tangent, ringArea, reverseChain, endAngles, runOn, chordPieces } from './ifcWallPlan.js';
-import { offsetPath } from './ifcOffsetPath.js';
+import { offsetPath, arcGeom, segKind } from './ifcOffsetPath.js';
 import { topPlanes, insertTopBreaks, maxTopAbovePath, profileHeightCaps } from '../geometry/wallTop.js';
 import { usesStackedProfile, stackedSlabLayers, slabRegionPieces, slabPolygon, depthToZ } from '../geometry/slabProfile.js';
 import { loadMapping, hasMappingEntries, mappedClass, propertySets, quantitySets, typedValue, materialName, productAttributes, isA as isAInPsets } from './ifcPsets.js';
@@ -779,23 +779,34 @@ async function wallAcross(adapter, element) {
 }
 
 /**
- * [x, y, z, tangent x, tangent y] at an arc length along the path's straight chords (a spline from its first point
- * to its last), clamped to the last point past the end; null for a path of no length (ifc_openings.point_along).
+ * [x, y, z, tangent x, tangent y] at a distance along the path, measured along each arc with its rise (#394) and along
+ * the straight chord of every other segment (a spline from its first point to its last; an arc without a mid point or
+ * with its three points in line is its chord). An arc's z runs evenly from start.z to end.z (mid.z is not used). The
+ * tangent is a unit vector in plan, in the direction of travel; a vertical segment has the previous segment's, else
+ * (1, 0). Clamped to the last point past the end; null for a path of no length (ifc_openings.point_along).
  */
 export function pointAlong(path, distance) {
-  let remaining = distance, last = null;
+  let remaining = distance, last = null, tx = 1, ty = 0;
   for (const seg of path?.segments ?? []) {
     const s = seg.start ?? seg.points?.[0], e = seg.end ?? seg.points?.at(-1);
     if (!s || !e) continue;
-    const dx = e.x - s.x, dy = e.y - s.y, dz = (e.z ?? 0) - (s.z ?? 0);
-    const length = Math.hypot(dx, dy, dz);
+    const z0 = s.z ?? 0, z1 = e.z ?? 0;
+    const arc = seg.start && seg.end && segKind(seg) === 'arc' ? arcGeom(seg) : null;
+    const dx = e.x - s.x, dy = e.y - s.y, dz = z1 - z0;
+    const length = arc ? arc.length : Math.hypot(dx, dy, dz);
     if (length < 1e-9) continue;
-    const tx = dx / length, ty = dy / length;
-    last = [e.x, e.y, e.z ?? 0, tx, ty];
-    if (remaining <= length) {
-      const t = remaining / length;
-      return [s.x + dx * t, s.y + dy * t, (s.z ?? 0) + dz * t, tx, ty];
+    const t = Math.min(remaining / length, 1);
+    if (arc) {
+      const a = arc.a0 + arc.sweep * t, turn = Math.sign(arc.sweep);
+      tx = -Math.sin(a) * turn;
+      ty = Math.cos(a) * turn;
+      last = [arc.c[0] + arc.r * Math.cos(a), arc.c[1] + arc.r * Math.sin(a), z0 + dz * t, tx, ty];
+    } else {
+      const plan = Math.hypot(dx, dy);
+      if (plan >= 1e-9) { tx = dx / plan; ty = dy / plan; }
+      last = [s.x + dx * t, s.y + dy * t, z0 + dz * t, tx, ty];
     }
+    if (remaining <= length) return last;
     remaining -= length;
   }
   return last;

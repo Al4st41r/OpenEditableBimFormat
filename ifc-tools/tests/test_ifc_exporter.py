@@ -191,7 +191,7 @@ def test_export_skips_an_element_with_a_vertical_path_instead_of_failing(minimal
     export_ifc(minimal_oebf_bundle, out)
     model = ifcopenshell.open(str(out))
     assert len(model.by_type("IfcWall")) == 0
-    assert "vertical" in capsys.readouterr().out
+    assert "its path has no length in plan" in capsys.readouterr().out
 
 
 # ── ifc/mapping.json (design section 2.9) ──────────────────────────────────────

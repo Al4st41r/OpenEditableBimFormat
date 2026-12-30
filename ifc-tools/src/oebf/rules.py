@@ -45,9 +45,9 @@ def _num(v) -> bool:
 
 
 def path_length(path: dict):
-    """The length of a path along the straight chord of each segment, as ifc_openings.point_along measures an
-    opening's path_position; an arc segment is measured along its arc when it gives a centre or a mid point, with its
-    rise (#371). None when a segment cannot be read."""
+    """The length of a path as ifc_openings.point_along measures an opening's path_position: a segment along its
+    straight chord; an arc segment along its arc when it gives a mid point, with its rise (#371, #394). None when a
+    segment cannot be read."""
     total = 0.0
     for seg in path.get("segments", []):
         pts = [seg.get("start"), seg.get("end")] if "start" in seg else [(seg.get("points") or [None])[0], (seg.get("points") or [None])[-1]]

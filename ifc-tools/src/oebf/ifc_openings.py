@@ -35,23 +35,41 @@ def _read(path: Path):
 
 
 def point_along(path_data: dict, distance: float):
-    """(x, y, z, tangent_x, tangent_y) at an arc length along the path's straight chords.
+    """(x, y, z, tangent_x, tangent_y) at a path_position: a distance along the path, a line along its length and an
+    arc along its true arc, both with their rise (#394), as rules.path_length measures them. Beziers, splines and an
+    arc with no circle through its points are their chords, as the wall is exported.
 
-    Past the end it clamps to the last point."""
+    The arc's z runs evenly from start to end (mid.z is not used). The tangent is the unit plan tangent in the
+    direction of travel; a vertical segment has none, so it takes the one before it, else (1, 0). Past the end it
+    clamps to the last point, with the tangent there."""
+    from .ifc_exporter import _arc_geom, _seg_kind   # late: ifc_exporter imports this module
     remaining = distance
     last = None
+    tx, ty = 1.0, 0.0
     for seg in path_data.get("segments", []):
-        # the wall is exported as the chord of each segment; a spline has no start and end of its own
-        s, e = seg.get("start") or seg["points"][0], seg.get("end") or seg["points"][-1]
-        dx, dy, dz = e["x"] - s["x"], e["y"] - s["y"], e.get("z", 0.0) - s.get("z", 0.0)
-        length = math.sqrt(dx * dx + dy * dy + dz * dz)
+        arc = _seg_kind(seg) == "arc"
+        if arc:
+            (cx, cy), r, a0, sweep, z0, z1, length = _arc_geom(seg)
+        else:
+            # a spline has no start and end of its own
+            s, e = seg.get("start") or seg["points"][0], seg.get("end") or seg["points"][-1]
+            dx, dy, dz = e["x"] - s["x"], e["y"] - s["y"], e.get("z", 0.0) - s.get("z", 0.0)
+            length = math.sqrt(dx * dx + dy * dy + dz * dz)
         if length < 1e-9:
             continue
-        tx, ty = dx / length, dy / length
-        last = (e["x"], e["y"], e.get("z", 0.0), tx, ty)
+        t = min(remaining / length, 1.0)
+        if arc:
+            angle = a0 + sweep * t
+            turn = math.copysign(1.0, sweep)
+            tx, ty = -math.sin(angle) * turn, math.cos(angle) * turn
+            last = (cx + r * math.cos(angle), cy + r * math.sin(angle), float(z0 + (z1 - z0) * t), tx, ty)
+        else:
+            plan = math.hypot(dx, dy)
+            if plan > 1e-9:
+                tx, ty = dx / plan, dy / plan
+            last = (s["x"] + dx * t, s["y"] + dy * t, s.get("z", 0.0) + dz * t, tx, ty)
         if remaining <= length:
-            t = remaining / length
-            return (s["x"] + dx * t, s["y"] + dy * t, s.get("z", 0.0) + dz * t, tx, ty)
+            return last
         remaining -= length
     return last
 

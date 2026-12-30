@@ -14,13 +14,13 @@ const norm = (a) => Math.hypot(a[0], a[1], a[2]);
 const along = (a, t, d) => [a[0] + t[0] * d, a[1] + t[1] * d, a[2] + t[2] * d];
 const unit = (a) => { const n = Math.max(norm(a), 1e-12); return [a[0] / n, a[1] / n, a[2] / n]; };
 
-function segKind(seg) {
+export function segKind(seg) {
   if (seg.type === 'arc' && seg.mid && circleThrough([+seg.start.x, +seg.start.y], [+seg.mid.x, +seg.mid.y], [+seg.end.x, +seg.end.y])) return 'arc';
   return seg.points?.length ? 'points' : 'line';
 }
 
 /** { c, r, a0, sweep (signed), z0, z1, length } of an arc segment. */
-function arcGeom(seg) {
+export function arcGeom(seg) {
   const [a, m, b] = [seg.start, seg.mid, seg.end].map(v);
   const piece = { start: a, mid: m, end: b };
   const { c, r } = circleThrough(a.slice(0, 2), m.slice(0, 2), b.slice(0, 2));

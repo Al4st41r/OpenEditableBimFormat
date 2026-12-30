@@ -266,15 +266,15 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
     # sloping top (#187) stays on the whole path, as in the viewer
     whole_path = path_data
     path_data = _offset_path(path_data, elem.get("start_offset") or 0.0, elem.get("end_offset") or 0.0)
-    path_length, tangent = _path_length_and_tangent(path_data)
     regions = [l for l in profile_data["assembly"] if l.get("type") == "region" and len(l.get("vertices") or []) >= 3]
     # A section (a beam or column: regions only) is swept as solids per region; a wall with bands keeps its layer
     # set, its region layers (e.g. a DPC in one leaf, #127) left out of it. A wall of coursed regions only (a brick
     # gable, #253) is a wall too, its courses written as layers across their width (#257).
     layers, origin_x = _wall_layers(profile_data)
     section = bool(regions) and not layers
-    if not section and abs(tangent["x"]) + abs(tangent["y"]) < 1e-9:
-        print(f"  Warning: skipping {element_id}: its path is vertical, which the wall exporter cannot sweep")
+    pieces = _plan_pieces(path_data)
+    if not section and not pieces:   # empty or vertical, as the browser exporter skips it
+        print(f"  Warning: skipping {element_id}: its path has no length in plan")
         return None
 
     entity = ifcopenshell.api.root.create_entity(
@@ -283,14 +283,11 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
     entity.GlobalId = ifc_openings.product_guid(elem, set() if used is None else used)
     _set_pset(ifc, entity, "OEBF_Element", {"OebfId": element_id})
 
-    first = path_data["segments"][0]
-    start = first.get("start") or first["points"][0]
     if section:
         made = _assign_region_body(ifc, entity, body_context, path_data, profile_data)
         _assign_profile_set(ifc, entity, elem["description"], made, mat_by_id, mapping)
     else:
         total_width = sum(layer["thickness"] for layer in layers)
-        pieces = _plan_pieces(path_data)
         height = _wall_height(profile_data)
         tops = _top_planes(elem, whole_path)
         if tops:   # a sloping top (#187) sets the height: the body reaches its highest point and is clipped to it
@@ -308,8 +305,12 @@ def _export_element(ifc, oebf_dir, element_id, storey, body_context, mat_by_id, 
                 height = above + 0.01
             # only bounded planes under the profile height (#222): the body keeps its profile height
         if len(pieces) == 1 and pieces[0]["type"] == "line":
+            # the one straight piece, not the first segment, which may have no length or only rise (#394)
+            a, b = pieces[0]["start"], pieces[0]["end"]
+            path_length = math.dist(a, b)
+            tangent = {k: (b[i] - a[i]) / path_length for i, k in enumerate("xyz")}
             _assign_body_geometry(ifc, entity, body_context,
-                                  start, tangent, path_length, total_width, origin_x, height,
+                                  dict(zip("xyz", a)), tangent, path_length, total_width, origin_x, height,
                                   _end_angles(elem))
         else:
             _assign_footprint_body(ifc, entity, body_context, axis_context or body_context, element_id, path_data,
@@ -429,20 +430,6 @@ def _offset_path(path_data, start_offset=0.0, end_offset=0.0):
     out = {**path_data, "segments": segs}
     out.pop("closed", None)
     return out
-
-
-def _path_length_and_tangent(path_data):
-    """Return (length, normalised tangent dict) from the first segment of the path."""
-    seg = path_data["segments"][0]
-    # a spline has no start and end of its own: they are its first and last points
-    s, e = seg.get("start") or seg["points"][0], seg.get("end") or seg["points"][-1]
-    dx = e["x"] - s["x"]
-    dy = e["y"] - s["y"]
-    dz = e.get("z", 0.0) - s.get("z", 0.0)
-    length = math.sqrt(dx * dx + dy * dy + dz * dz)
-    if length < 1e-9:
-        return 1.0, {"x": 1.0, "y": 0.0, "z": 0.0}
-    return length, {"x": dx / length, "y": dy / length, "z": dz / length}
 
 
 def _wall_height(profile_data):

@@ -161,9 +161,9 @@ const ids = (folder) => Object.keys(folder).sort((a, b) => {
 // ── geometry ─────────────────────────────────────────────────────────────────
 
 /**
- * The length of a path along the straight chord of each segment, as ifc_openings.point_along measures an opening's
- * path_position; an arc segment is measured along its arc when it gives a centre or a mid point. Null when a segment
- * cannot be read.
+ * The length of a path as ifc_openings.point_along measures an opening's path_position: an arc segment with a mid
+ * point along its arc with its rise (#394), every other segment along its straight chord. Null when a segment cannot
+ * be read.
  */
 export function pathLength(path) {
   let total = 0;
