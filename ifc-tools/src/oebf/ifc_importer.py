@@ -1166,18 +1166,36 @@ def _copy_schemas(out_dir: Path) -> None:
     }, indent=2))
 
 
+_BUNDLE_TYPES = {"Details": dict, "Grids": list, "Levels": list, "Elements": dict, "Slabs": dict, "Openings": dict,
+                 "Objects": dict, "Symbols": dict, "Paths": dict, "Profiles": dict, "Materials": list, "Mapping": dict}
+
+
 def _bundle_props(project) -> dict:
-    """The OEBF_Bundle property set decoded: each key holds JSON text (empty when absent or unreadable)."""
+    """The OEBF_Bundle property set decoded: each key holds JSON text. A key is left out when absent, unreadable or not
+    of its JSON type; so are entries that are not objects (in an array: objects with a string id), except those of
+    Mapping, which ifc_mapping.sanitise checks. Each is warned about."""
     props = _psets(project).get("OEBF_Bundle", {}) if project else {}
     out = {}
-    for key in ("Details", "Grids", "Levels", "Elements", "Slabs", "Openings", "Objects", "Symbols", "Paths", "Profiles", "Materials",
-                "Mapping"):
+    for key, kind in _BUNDLE_TYPES.items():
         if not props.get(key):
             continue
         try:
-            out[key] = json.loads(props[key])
+            value = json.loads(props[key])
         except (ValueError, TypeError, RecursionError):
             print(f"  Warning: OEBF_Bundle.{key} is not valid JSON; ignored")
+            continue
+        if not isinstance(value, kind):
+            print(f"  Warning: OEBF_Bundle.{key} is not a JSON {'object' if kind is dict else 'array'}; ignored")
+            continue
+        if key != "Mapping":
+            count = len(value)
+            if kind is dict:
+                value = {k: v for k, v in value.items() if isinstance(v, dict)}
+            else:
+                value = [v for v in value if isinstance(v, dict) and isinstance(v.get("id"), str)]
+            if n := count - len(value):
+                print(f"  Warning: OEBF_Bundle.{key}: {n} {'entry' if n == 1 else 'entries'} of the wrong type ignored")
+        out[key] = value
     return out
 
 
@@ -1190,7 +1208,8 @@ def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None
         doc = (bundle.get(key) or {}).get(entity_id)
         if not isinstance(doc, dict):
             continue
-        path = (bundle.get("Paths") or {}).get(doc.get(path_key))
+        ref = doc.get(path_key)
+        path = (bundle.get("Paths") or {}).get(ref) if isinstance(ref, str) else None
         if not isinstance(path, dict):
             return None
         # The id names the file written below, so it must be a plain slug and the one the element refers to.
@@ -1203,10 +1222,12 @@ def _restore_entity(bundle: dict, entity_id: str, out_dir: Path, provenance=None
         if remap and isinstance(doc.get("properties"), dict):
             doc = {**doc, "properties": remap(doc["properties"])}
         if attributes:
-            doc = {**doc, "properties": {**(doc.get("properties") or {}), **attributes}}
+            properties = doc.get("properties") if isinstance(doc.get("properties"), dict) else {}
+            doc = {**doc, "properties": {**properties, **attributes}}
         (out_dir / folder / f"{entity_id}.json").write_text(json.dumps(doc, indent=2))
         (out_dir / "paths" / f"{path['id']}.json").write_text(json.dumps(path, indent=2))
-        return kind, doc.get("parent_group_id") or DEFAULT_GROUP
+        parent = doc.get("parent_group_id")
+        return kind, parent if isinstance(parent, str) and parent else DEFAULT_GROUP
     return None
 
 
@@ -1222,7 +1243,7 @@ def _write_profiles(bundle: dict, out_dir: Path) -> None:
         if not isinstance(doc, dict) or not isinstance(doc.get("json"), dict) or not _SLUG.match(str(profile_id)):
             continue
         (out_dir / "profiles" / f"{profile_id}.json").write_text(json.dumps(doc["json"], indent=2))
-        if doc.get("svg"):
+        if isinstance(doc.get("svg"), str) and doc["svg"]:
             (out_dir / "profiles" / f"{profile_id}.svg").write_text(doc["svg"])
 
 
@@ -1274,16 +1295,14 @@ def _restore_junctions(imported: dict, out_dir: Path) -> list:
 def _restore_bundle_extensions(bundle: dict, out_dir: Path):
     """Details, grids and levels from the project's OEBF_Bundle property set (empty when it has none)."""
     details, grids, levels = bundle.get("Details", {}), bundle.get("Grids", []), bundle.get("Levels", [])
+    written = {"details": [], "grids": []}
     for sub, docs in (("details", details.values()), ("grids", grids)):
         for doc in docs:
-            if isinstance(doc, dict) and _SLUG.match(str(doc.get("id", ""))):
+            if isinstance(doc, dict) and isinstance(doc.get("id"), str) and _SLUG.match(doc["id"]):
                 (out_dir / sub).mkdir(exist_ok=True)
                 (out_dir / sub / f"{doc['id']}.json").write_text(json.dumps(doc, indent=2))
-    return (
-        [d["id"] for d in details.values() if isinstance(d, dict) and "id" in d],
-        [g["id"] for g in grids if isinstance(g, dict) and "id" in g],
-        levels,
-    )
+                written[sub].append(doc["id"])
+    return written["details"], written["grids"], levels
 
 
 
@@ -1448,11 +1467,12 @@ def _warn_if_moved(entity, element_id, out_dir, kind):
         doc = json.loads((out_dir / folder / f"{element_id}.json").read_text())
         segs = json.loads((out_dir / "paths" / f"{doc[key]}.json").read_text())["segments"]
         a, b = segs[0]["start"], segs[-1]["end"]
-    except (FileNotFoundError, KeyError, IndexError, json.JSONDecodeError):
+        start, end = (axis["segments"][0][0], axis["segments"][-1][1]) if axis.get("segments") else (axis["start"], axis["end"])
+        moved = kind == "element" and max(abs(start[0] - a["x"]), abs(start[1] - a["y"]),
+                                          abs(end[0] - b["x"]), abs(end[1] - b["y"])) > 0.001
+    except (FileNotFoundError, KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError):
         return
-    start, end = (axis["segments"][0][0], axis["segments"][-1][1]) if axis.get("segments") else (axis["start"], axis["end"])
-    if kind == "element" and max(abs(start[0] - a["x"]), abs(start[1] - a["y"]),
-                                 abs(end[0] - b["x"]), abs(end[1] - b["y"])) > 0.001:
+    if moved:
         print(f"  Warning: {element_id} was moved or reshaped in the other tool; its position in the OEBF record was kept")
 
 def _pt(p) -> dict:
@@ -2311,14 +2331,15 @@ def _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance=None,
     doc = ((bundle or {}).get("Openings") or {}).get(opening_id)
     if not isinstance(doc, dict) or doc.get("id") != opening_id or doc.get("host_element_id") != slab_id:
         return False
-    path = ((bundle or {}).get("Paths") or {}).get(doc.get("boundary_path_id"))
+    ref = doc.get("boundary_path_id")
+    path = ((bundle or {}).get("Paths") or {}).get(ref) if isinstance(ref, str) else None
     if not isinstance(path, dict) or not _SLUG.match(str(path.get("id", ""))) or path["id"] != doc.get("boundary_path_id"):
         return False
     if provenance:
         doc = {**doc, "provenance": provenance}
     doc = _replace_classifications(doc, classifications)
-    props = doc.get("properties")
-    if rebuilt is not None and isinstance(props, dict):
+    props = doc.get("properties") if isinstance(doc.get("properties"), dict) else None
+    if rebuilt is not None and props is not None:
         props = rebuilt.restored_properties(opening, props, file_mapping)
     attributes = ifc_attributes.attributes(opening) if opening is not None else {}
     if attributes:

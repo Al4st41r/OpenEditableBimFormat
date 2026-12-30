@@ -2,7 +2,18 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5870 JS (Vitest, 324 test files) + 1859 Python (1835 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 134 Playwright e2e (run in CI)
+**Tests:** 5870 JS (Vitest, 324 test files) + 1909 Python (1885 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 134 Playwright e2e (run in CI)
+
+**Python IFC import: wrong types in `OEBF_Bundle` (2026-12-30, #382).** Follow-up to #353. A value that was valid JSON of the wrong type (eg `Details` as a list) could stop the import. It is now ignored with a warning, as invalid JSON is.
+
+| Case | Behaviour |
+|---|---|
+| Value that is not the object or array its key needs, `null` included | Ignored with a warning; products are read from their IFC geometry |
+| Entry that is not an object, or in an array has no text `id` | Left out, and counted in a warning; the other entries are restored |
+| Record whose path reference is not text | Not restored; the product is read from its IFC geometry |
+| Profile `svg` that is not text | The profile is restored without its SVG |
+
+Code: `ifc_importer.py` (`_BUNDLE_TYPES`, `_bundle_props`). Tests: `test_ifc_bundle_types_382.py`. Other malformed records, and junctions that refer to a detail, grid or level that was not restored, are in #407.
 
 **Browser IFC import: material ids kept on re-import (2026-12-30, #381).** Follow-up to #353. The browser importer made each material id from the IFC name, so `mat-brick` exported as "Clay brick" came back as `mat-clay-brick` and its mapping entry was dropped. It now finds the material in the `Materials` record of `OEBF_Bundle` by the name the export wrote.
 
