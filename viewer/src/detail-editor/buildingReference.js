@@ -17,6 +17,7 @@
  */
 
 import { junctionPoint } from '../detail/junctionPosition.js';
+import { isDrawable, isOrthogonal, axisOrigin, axisPolyline, intersectAxes } from '../grid/gridAxis.js';
 
 export const CURRENT_COLOUR = '#0a6cff';
 export const NONE_COLOUR = '#888888';
@@ -41,6 +42,30 @@ function boundsOf(points) {
     b.max.x = Math.max(b.max.x, p.x); b.max.y = Math.max(b.max.y, p.y);
   }
   return b;
+}
+
+/** Where the axes of a grid meet one another. */
+function meetingPoints(grid) {
+  if (grid.axes.every(isOrthogonal)) {
+    const ns = grid.axes.filter((a) => a.direction === 'y'), ew = grid.axes.filter((a) => a.direction === 'x');
+    return ns.flatMap((a) => ew.map((b) => ({ x: a.offset_m, y: b.offset_m })));
+  }
+  const out = [];
+  const axes = grid.axes.filter(isDrawable);
+  axes.forEach((a, i) => {
+    for (const b of axes.slice(i + 1)) {
+      try { out.push(intersectAxes(a, b)); } catch { /* they do not meet at one point */ }
+    }
+  });
+  return out;
+}
+
+/** A radial or arc axis as a run of points. A radial is labelled at its outer end, clear of the other radials. */
+function curvedEntry(axis, axes) {
+  const points = axisPolyline(axis, axes, { margin: MARGIN_M });
+  const a = points[0], b = points.at(-1), o = axisOrigin(axis);
+  const far = (p) => Math.hypot(p.x - o.x, p.y - o.y);
+  return { id: axis.id, direction: axis.direction, label: axis.id, a, b, points, labelAt: axis.direction === 'radial' && far(b) >= far(a) ? b : a };
 }
 
 /**
@@ -86,13 +111,15 @@ export function buildBuildingReference({
     ...others.filter((id) => count(id) > 0).map((id) => ({ detailId: id, colour: colourOf(id), count: count(id), current: false })),
   ];
 
-  // Grid: straight axes only. Intersections count towards the extent so the thumbnail frames the grid.
-  const straight = grids.flatMap((g) => g.axes.filter((a) => a.direction === 'x' || a.direction === 'y').map((a) => ({ grid: g.id, ...a })));
-  const intersections = grids.flatMap((g) => {
-    const ns = g.axes.filter((a) => a.direction === 'y'), ew = g.axes.filter((a) => a.direction === 'x');
-    return ns.flatMap((a) => ew.map((b) => ({ x: a.offset_m, y: b.offset_m })));
-  });
-  const content = boundsOf([...walls.flatMap((w) => w.points), ...markers, ...intersections]);
+  // Grid. Intersections and arcs count towards the extent so the thumbnail frames the grid.
+  const straight = grids.flatMap((g) => g.axes.filter(isOrthogonal));
+  const curved = grids.flatMap((g) => g.axes.filter((a) => isDrawable(a) && !isOrthogonal(a))
+    .map((a) => ({ axis: a, axes: g.axes })));
+  const intersections = grids.flatMap(meetingPoints);
+  const arcPoints = curved.filter((c) => c.axis.direction === 'arc').flatMap((c) => axisPolyline(c.axis, c.axes));
+  // radial axes that nothing else frames (nothing meets them) still have to be seen
+  const content = boundsOf([...walls.flatMap((w) => w.points), ...markers, ...intersections, ...arcPoints])
+    ?? boundsOf(curved.flatMap((c) => axisPolyline(c.axis, c.axes)));
 
   let grid = [];
   if (content) {
@@ -101,6 +128,7 @@ export function buildBuildingReference({
     grid = straight.map((a) => (a.direction === 'y'
       ? { id: a.id, direction: 'y', label: a.id, a: { x: a.offset_m, y: y0 }, b: { x: a.offset_m, y: y1 } }
       : { id: a.id, direction: 'x', label: a.id, a: { x: x0, y: a.offset_m }, b: { x: x1, y: a.offset_m } }));
+    grid.push(...curved.map(({ axis, axes }) => curvedEntry(axis, axes)));
   }
 
   let viewBox = { x: -1, y: -1, width: 2, height: 2 };

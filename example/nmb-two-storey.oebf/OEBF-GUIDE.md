@@ -655,6 +655,16 @@ system.
 - `direction: "arc"` with `radius_m` — a concentric arc at the given radius
   from an origin.
 
+`origin` is `{ "x", "y" }` and defaults to (0, 0). A junction's `location`
+can name one north-south and one east-west axis, a radial axis and an arc,
+or a radial axis and any other straight axis not parallel to it. Straight
+axes meet as endless lines; against an arc a radial axis is a ray from its
+origin. The two axes must meet at exactly one point, so two arcs, or an arc
+and an axis that cuts it twice, are not allowed. A radial axis is drawn from
+the centre to the outermost arc. An arc is drawn between the radial axes
+about its origin, or as a full circle when they go all round or there are
+none.
+
 **Step 2.** Register in `model.json`: add `"grid-structural"` to `grids[]`.
 
 ---
@@ -1106,10 +1116,12 @@ to `details[]`.
 ```
 
 - `detail_id` — the detail to use.
-- `location` — `axes` are `[north-south axis, east-west axis]` of a grid, plus
-  `level_id` (a storey) and an optional `level_offset_m`. Grid axis rule:
-  `direction: "y"` runs north-south at `x = offset_m`; `direction: "x"` runs
-  east-west at `y = offset_m`. In the example grid, `["2", "B"]` is the corner at
+- `location` — `axes` are two axes of a grid that meet at exactly one point,
+  usually `[north-south axis, east-west axis]`, plus `level_id` (a storey) and
+  an optional `level_offset_m`. Grid axis rule: `direction: "y"` runs
+  north-south at `x = offset_m`; `direction: "x"` runs east-west at
+  `y = offset_m`. Radial and arc axes may be named too, eg a radial axis and
+  an arc (see the structural grid example). In the example grid, `["2", "B"]` is the corner at
   (5.4, 8.5). Use axes and levels, not world coordinates, so the detail stays
   attached if the grid moves.
 - `detail_overrides` — values for this junction only. Every name must be a
@@ -1492,7 +1504,8 @@ an agent or CI to act on:
 for the whole file), and `hint` says how to fix it. The codes, their severities
 and hints are listed in `spec/validation-codes.json`. Common codes: `schema`, `unlisted-file`,
 `missing-file`, `detail-missing`, `location-grid`, `location-axis`,
-`location-parallel`, `location-level`, `override-undeclared`, `override-range`,
+`location-parallel`, `location-axes`, `location-level`, `override-undeclared`,
+`override-range`,
 `profile-missing`, `material-missing`, `param-undeclared`,
 `georeference-axis-zero`, `georeference-no-crs`.
 

@@ -18,6 +18,7 @@ import { checkRules } from './aiRules.js';
 import { checkMemberOverlaps } from './aiMemberOverlaps.js';
 import { checkDetailEnds } from '../detail-editor/detailEnds.js';
 import { CONTAINER_TYPES, isContainerIfcType } from '../ifc/ifcSpatial.js';
+import { axesProblem } from '../grid/gridAxis.js';
 import { hasEdgeSlopes, roofFaces } from '../geometry/roofSlopes.js';
 import { schemaId, canonicalSchemaId, isOebfSchemaId } from '../schemaId.js';
 
@@ -607,14 +608,17 @@ export async function validateBundle(reader, { rules = true } = {}) {
         add('location-grid', rel, `grid "${py(loc.grid_id)}" does not exist`, '/location/grid_id');
       } else {
         const axes = {};
-        for (const a of grid.axes ?? []) axes[a.id] = a;
+        for (const a of Array.isArray(grid.axes) ? grid.axes : []) if (isObj(a) && typeof a.id === 'string') axes[a.id] = a;
         const found = [];
-        (loc.axes ?? []).forEach((aid, i) => {
-          if (!has(axes, aid)) add('location-axis', rel, `axis "${aid}" is not in grid "${loc.grid_id}"`, `/location/axes/${i}`);
+        (Array.isArray(loc.axes) ? loc.axes : []).forEach((aid, i) => {
+          if (typeof aid !== 'string' || !has(axes, aid)) add('location-axis', rel, `axis "${aid}" is not in grid "${loc.grid_id}"`, `/location/axes/${i}`);
           else found.push(axes[aid]);
         });
-        if (found.length === 2 && found[0].direction === found[1].direction) {
+        const problem = found.length === 2 ? axesProblem(found[0], found[1]) : null;
+        if (problem?.endsWith('are parallel and do not intersect')) {
           add('location-parallel', rel, `axes "${found[0].id}" and "${found[1].id}" are parallel and do not intersect`, '/location/axes');
+        } else if (problem) {
+          add('location-axes', rel, problem, '/location/axes');
         }
       }
       if (!storeys.has(loc.level_id)) add('location-level', rel, `level "${py(loc.level_id)}" is not a storey in model.json`, '/location/level_id');

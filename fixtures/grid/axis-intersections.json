@@ -1,0 +1,28 @@
+{
+  "$comment": "Where two grid axes meet (#389): the point, or a part of the reason. Shared by ifc-tools/tests/test_grid_axis_389.py and viewer/src/grid/gridAxisShared389.test.js.",
+  "cases": [
+    {"name": "x and y", "a": {"id": "1", "direction": "y", "offset_m": 5.4}, "b": {"id": "A", "direction": "x", "offset_m": 8.5}, "point": [5.4, 8.5]},
+    {"name": "y and x in either order", "a": {"id": "A", "direction": "x", "offset_m": -2}, "b": {"id": "1", "direction": "y", "offset_m": -3}, "point": [-3, -2]},
+    {"name": "radial and concentric arc", "a": {"id": "R", "direction": "radial", "angle_deg": 30}, "b": {"id": "C", "direction": "arc", "radius_m": 10}, "point": [8.660254038, 5]},
+    {"name": "arc first, radial beyond 180 degrees", "a": {"id": "C", "direction": "arc", "radius_m": 10}, "b": {"id": "R", "direction": "radial", "angle_deg": 210}, "point": [-8.660254038, -5]},
+    {"name": "radial and arc about an off-centre origin", "a": {"id": "R", "direction": "radial", "angle_deg": 90, "origin": {"x": 2, "y": 3}}, "b": {"id": "C", "direction": "arc", "radius_m": 4, "origin": {"x": 2, "y": 3}}, "point": [2, 7]},
+    {"name": "radial and x axis", "a": {"id": "R", "direction": "radial", "angle_deg": 45}, "b": {"id": "A", "direction": "x", "offset_m": 4}, "point": [4, 4]},
+    {"name": "radial and y axis", "a": {"id": "R", "direction": "radial", "angle_deg": 45}, "b": {"id": "1", "direction": "y", "offset_m": 4}, "point": [4, 4]},
+    {"name": "turned x/y grid, point behind both origins (y at x = -2 and x at y = -3, turned 30 degrees)", "a": {"id": "1", "direction": "radial", "angle_deg": 120, "origin": {"x": -1.732050808, "y": -1}}, "b": {"id": "A", "direction": "radial", "angle_deg": 30, "origin": {"x": 1.5, "y": -2.598076211}}, "point": [-0.232050808, -3.598076211]},
+    {"name": "x axis tangent to an arc", "a": {"id": "A", "direction": "x", "offset_m": 4}, "b": {"id": "C", "direction": "arc", "radius_m": 4}, "point": [0, 4]},
+    {"name": "radial tangent to an off-centre arc", "a": {"id": "R", "direction": "radial", "angle_deg": 0}, "b": {"id": "C", "direction": "arc", "radius_m": 2, "origin": {"x": 5, "y": 2}}, "point": [5, 0]},
+    {"name": "off-centre arc, one ray hit from inside", "a": {"id": "R", "direction": "radial", "angle_deg": 180}, "b": {"id": "C", "direction": "arc", "radius_m": 4, "origin": {"x": 1, "y": 0}}, "point": [-3, 0]},
+    {"name": "off-centre arc, two ray hits", "a": {"id": "R", "direction": "radial", "angle_deg": 0}, "b": {"id": "C", "direction": "arc", "radius_m": 2, "origin": {"x": 5, "y": 0}}, "problem": "two points"},
+    {"name": "x axis cuts an arc twice", "a": {"id": "A", "direction": "x", "offset_m": 0}, "b": {"id": "C", "direction": "arc", "radius_m": 4}, "problem": "two points"},
+    {"name": "x axis misses an arc", "a": {"id": "A", "direction": "x", "offset_m": 9}, "b": {"id": "C", "direction": "arc", "radius_m": 4}, "problem": "do not intersect"},
+    {"name": "arc behind the ray", "a": {"id": "R", "direction": "radial", "angle_deg": 0, "origin": {"x": 5, "y": 0}}, "b": {"id": "C", "direction": "arc", "radius_m": 4}, "problem": "do not intersect"},
+    {"name": "arc with arc", "a": {"id": "a", "direction": "arc", "radius_m": 3}, "b": {"id": "b", "direction": "arc", "radius_m": 4}, "problem": "both arcs"},
+    {"name": "parallel radials", "a": {"id": "a", "direction": "radial", "angle_deg": 30}, "b": {"id": "b", "direction": "radial", "angle_deg": 210, "origin": {"x": 1, "y": 0}}, "problem": "parallel"},
+    {"name": "the same radial twice", "a": {"id": "a", "direction": "radial", "angle_deg": 30}, "b": {"id": "a", "direction": "radial", "angle_deg": 30}, "problem": "parallel"},
+    {"name": "two x axes", "a": {"id": "A", "direction": "x", "offset_m": 0}, "b": {"id": "B", "direction": "x", "offset_m": 3}, "problem": "parallel"},
+    {"name": "radial along a y axis", "a": {"id": "R", "direction": "radial", "angle_deg": 90}, "b": {"id": "1", "direction": "y", "offset_m": 2}, "problem": "parallel"},
+    {"name": "unknown direction", "a": {"id": "q", "direction": "spiral"}, "b": {"id": "A", "direction": "x", "offset_m": 0}, "problem": "not a usable"},
+    {"name": "radial without an angle", "a": {"id": "q", "direction": "radial"}, "b": {"id": "A", "direction": "x", "offset_m": 0}, "problem": "not a usable"},
+    {"name": "x axis with a text offset", "a": {"id": "q", "direction": "x", "offset_m": "3"}, "b": {"id": "1", "direction": "y", "offset_m": 0}, "problem": "not a usable"}
+  ]
+}

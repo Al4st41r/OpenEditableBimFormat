@@ -30,7 +30,7 @@ The move is a turn of `t` about Z, a scale `k` and a shift `(dx, dy, dz)`: `x' =
 | Object or opening with a `path_position` | `path_position` times `k` |
 | Space | `seed` moved in plan |
 | Storey and container groups | `z_m`, `elevation_m` as z; the hierarchy node's `elevation` too. The made-up storey `storey-imported` stays at its height |
-| Grid | `elevations[].z_m` as z. Axes: at a quarter turn an `x` or `y` axis stays one with its new `offset_m`; at any other turn it becomes a `radial` axis (`angle_deg` = `t`, plus 90 for a `y` axis, in (-180, 180]; `origin` = the moved point `(0, offset_m)` for `x`, `(offset_m, 0)` for `y`), and a junction's `location` on that grid is dropped, with a warning. Radial: `angle_deg` turned, `origin` moved (absent counts as 0, 0). Arc: `origin` moved, `radius_m` times `k` |
+| Grid | `elevations[].z_m` as z. Axes: at a quarter turn an `x` or `y` axis stays one with its new `offset_m`; at any other turn it becomes a `radial` axis (`angle_deg` = `t`, plus 90 for a `y` axis, in (-180, 180]; `origin` = the moved point `(0, offset_m)` for `x`, `(offset_m, 0)` for `y`). A junction's `location` is kept: the turned axes meet at the moved grid point (#389). Radial: `angle_deg` turned, `origin` moved (absent counts as 0, 0). Arc: `origin` moved, `radius_m` times `k` |
 
 Storeys are matched by name and elevation after the move, so two files whose origins are at different heights share a storey at the same real height.
 

@@ -49,6 +49,8 @@ Three axis `direction` values are supported:
 
 Rectilinear grids use `"x"` and `"y"` only. Radial and arc grids use `"radial"` and `"arc"`, typically together (angular rays + concentric arcs). The `origin` field defaults to `{x: 0, y: 0}` when absent.
 
+Two axes name a junction's point only when they meet exactly once: straight axes (radial included) meet as endless lines, a radial axis is a ray against an arc, and two arcs are not allowed (#389).
+
 This covers the full range of structural grid configurations used in practice:
 - Rectangular buildings: `"x"` + `"y"` axes.
 - Circular buildings (e.g. cylindrical towers): `"radial"` + `"arc"` axes.

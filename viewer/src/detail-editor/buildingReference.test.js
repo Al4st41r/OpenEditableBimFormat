@@ -133,9 +133,25 @@ describe('walls, grid and view box', () => {
     expect(line('B').label).toBe('B');
   });
 
-  test('radial and arc axes are left out', async () => {
-    const r = buildBuildingReference({ ...(await input()), grids: [{ id: 'g', axes: [{ id: 'R', direction: 'radial', angle_deg: 0 }, { id: 'A', direction: 'x', offset_m: 1 }] }] });
-    expect(r.grid.map((g) => g.id)).toEqual(['A']);
+  test('radial and arc axes are runs of points, a radial labelled at its outer end', async () => {
+    const axes = [
+      { id: 'R1', direction: 'radial', angle_deg: 0 }, { id: 'R2', direction: 'radial', angle_deg: 90 },
+      { id: 'C1', direction: 'arc', radius_m: 20 },
+    ];
+    const r = buildBuildingReference({ ...(await input()), grids: [{ id: 'g', axes }] });
+    expect(r.grid.map((g) => g.id)).toEqual(['R1', 'R2', 'C1']);
+    const [r1, , c1] = r.grid;
+    expect(r1.a).toEqual(r1.points[0]); expect(r1.b).toEqual(r1.points.at(-1));
+    close(r1.labelAt.x, 20.5); close(r1.labelAt.y, 0);
+    expect(c1.points.length).toBeGreaterThan(10);
+    expect(r.viewBox.x + r.viewBox.width).toBeGreaterThan(20);
+    expect(r.viewBox.y + r.viewBox.height).toBeGreaterThan(20);
+  });
+
+  test('a whole circle with nothing else still fits the view box', () => {
+    const r = buildBuildingReference({ detailId: 'd', grids: [{ id: 'g', axes: [{ id: 'C', direction: 'arc', radius_m: 3 }] }] });
+    expect(r.grid).toHaveLength(1);
+    expect(r.viewBox.x).toBeLessThan(-3); expect(r.viewBox.width).toBeGreaterThan(6); expect(r.viewBox.width).toBeLessThan(10);
   });
 
   test('the view box holds every wall, marker and grid line, with a margin', async () => {

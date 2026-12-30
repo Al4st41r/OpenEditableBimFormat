@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { validateLocation, nearestGridLocation, suggestLocation, assignDetail, unassignDetail, setOverride, setMirrored, setLocation, detailFit } from './junctionAssign.js';
 import { loadDetailContext } from './detailStore.js';
+import { resolveLocation } from '../detail/locationResolver.js';
 import { makeFsAdapter, exampleDetail, deepFreeze } from './testUtils.js';
 
 const ctx = () => loadDetailContext(makeFsAdapter());
@@ -25,9 +26,17 @@ describe('validateLocation', () => {
     expect(validateLocation({ ...LOC, axes: ['1', '2'] }, c).join(' ')).toMatch(/parallel/i);
     expect(validateLocation({ ...LOC, axes: ['A', 'B'] }, c).join(' ')).toMatch(/parallel/i);
   });
-  test('radial and arc axes are reported as unsupported', () => {
-    const grids = [{ id: 'g', axes: [{ id: 'R', direction: 'radial', angle_deg: 0 }, { id: 'A', direction: 'x', offset_m: 0 }] }];
-    expect(validateLocation({ grid_id: 'g', axes: ['R', 'A'], level_id: 'l' }, { grids, levels: [{ id: 'l', elevation: 0 }] }).join(' ')).toMatch(/not supported/i);
+  test('radial and arc axes are accepted where they meet at one point', () => {
+    const grids = [{ id: 'g', axes: [
+      { id: 'R', direction: 'radial', angle_deg: 0 }, { id: 'A', direction: 'x', offset_m: 0 },
+      { id: 'C', direction: 'arc', radius_m: 4 }, { id: '1', direction: 'y', offset_m: 1 }, { id: 'bad', direction: 'arc' },
+    ] }];
+    const at = (axes) => validateLocation({ grid_id: 'g', axes, level_id: 'l' }, { grids, levels: [{ id: 'l', elevation: 0 }] }).join(' ');
+    expect(at(['R', '1'])).toBe('');
+    expect(at(['R', 'C'])).toBe('');
+    expect(at(['R', 'A'])).toMatch(/parallel/);
+    expect(at(['C', '1'])).toMatch(/two points/);
+    expect(at(['R', 'bad'])).toMatch(/not a usable/);
   });
   test('missing grids or levels lists report rather than throw', () => {
     expect(validateLocation(LOC, {}).length).toBeGreaterThan(0);
@@ -211,5 +220,33 @@ describe('detailFit (risk X4)', () => {
       const none = floor({ 'slab-finish': { profile_id: 'profile-other' }, 'slab-bearing': { profile_id: 'profile-other' } });
       expect(detailFit(d, wallFloor, none)).toEqual(['Member "floor" uses profile profile-floor but the build-up slab-finish, slab-insulation, slab-bearing uses profile-other']);
     });
+  });
+});
+
+describe('a radial and arc grid (#389)', () => {
+  const grid = { id: 'fan', axes: [
+    { id: 'C1', direction: 'arc', radius_m: 4 }, { id: 'C2', direction: 'arc', radius_m: 8 },
+    { id: 'R1', direction: 'radial', angle_deg: 0 }, { id: 'R2', direction: 'radial', angle_deg: 90 },
+  ] };
+  const levels = [{ id: 'l', elevation: 0 }];
+
+  test('nearestGridLocation takes the nearest meeting point, radial before arc', () => {
+    expect(nearestGridLocation({ x: 0.1, y: 7.9, z: 0 }, { grids: [grid], levels })).toMatchObject({ axes: ['R2', 'C2'], exact: true });
+  });
+
+  test('a turned grid (all radial) gives the radial pair', () => {
+    const turned = { id: 't', axes: [
+      { id: '1', direction: 'radial', angle_deg: 120 }, { id: 'A', direction: 'radial', angle_deg: 30 },
+    ] };
+    expect(nearestGridLocation({ x: 0, y: 0, z: 0 }, { grids: [turned], levels })).toMatchObject({ axes: ['1', 'A'], distance: 0 });
+  });
+
+  test('the location resolves to the origin of the detail frame', () => {
+    const at = nearestGridLocation({ x: 0, y: 4, z: 0 }, { grids: [grid], levels });
+    const model = { hierarchy: { type: 'Project', id: 'p', children: [{ type: 'Storey', id: 'l', elevation: 0.5, children: [] }] } };
+    const origin = resolveLocation(at, { model, grids: [grid] });
+    expect(origin.x).toBeCloseTo(0);
+    expect(origin.y).toBeCloseTo(4);
+    expect(origin.z).toBeCloseTo(0.5);   // the storey's height in the model
   });
 });

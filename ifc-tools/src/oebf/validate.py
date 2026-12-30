@@ -19,6 +19,7 @@ from pathlib import Path
 
 import jsonschema
 
+from .grid_axis import axes_problem
 from .roof_slopes import has_edge_slopes, roof_faces
 from .spaces import SpacePlan, space_walls
 
@@ -521,21 +522,25 @@ def validate_bundle(bundle_dir) -> list:
                     add("override-range", rel, f'override "{name}" = {value} is outside the range of detail "{detail_id}"', _pointer("detail_overrides", name))
 
         loc = j.get("location")
-        if loc:
+        if loc and isinstance(loc, dict):
             grid = grids.get(loc.get("grid_id"))
             if grid is None:
                 add("location-grid", rel, f'grid "{loc.get("grid_id")}" does not exist', "/location/grid_id")
             else:
-                axes = {a["id"]: a for a in grid.get("axes", [])}
+                listed, named = grid.get("axes"), loc.get("axes")
+                axes = {a["id"]: a for a in (listed if isinstance(listed, list) else [])
+                        if isinstance(a, dict) and isinstance(a.get("id"), str)}
                 found = []
-                for ai, aid in enumerate(loc.get("axes", [])):
-                    if aid not in axes:
+                for ai, aid in enumerate(named if isinstance(named, list) else []):
+                    if not isinstance(aid, str) or aid not in axes:
                         add("location-axis", rel, f'axis "{aid}" is not in grid "{loc["grid_id"]}"', f"/location/axes/{ai}")
                     else:
                         found.append(axes[aid])
-                dirs = [a.get("direction") for a in found]
-                if len(found) == 2 and dirs[0] == dirs[1]:
+                problem = axes_problem(*found) if len(found) == 2 else None
+                if problem and problem.endswith("are parallel and do not intersect"):
                     add("location-parallel", rel, f'axes "{found[0]["id"]}" and "{found[1]["id"]}" are parallel and do not intersect', "/location/axes")
+                elif problem:
+                    add("location-axes", rel, problem, "/location/axes")
             if loc.get("level_id") not in storeys:
                 add("location-level", rel, f'level "{loc.get("level_id")}" is not a storey in model.json', "/location/level_id")
 

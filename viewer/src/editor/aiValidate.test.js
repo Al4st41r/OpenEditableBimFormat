@@ -300,6 +300,28 @@ describe('problem shape and pointers', () => {
     expect(find(problems, 'location-level').pointer).toBe('/location/level_id');
   });
 
+  test.each([
+    ['two radial axes at different angles', ['R', 'S'], [0, 45], null],
+    ['parallel radial axes', ['R', 'S'], [30, 210], ['location-parallel', 'axes "R" and "S" are parallel and do not intersect']],
+    ['an arc that an x axis cuts twice', ['C', 'A'], [0, 45], ['location-axes', 'Axes "C" and "A" meet at two points, so they do not name one place']],
+    ['two arcs', ['C', 'D'], [0, 45], ['location-axes', 'Axes "C" and "D" are both arcs; a point needs a straight or radial axis']],
+  ])('junction location: %s (#389)', async (_name, ids, [r, s], want) => {
+    const files = edit('grids/grid-structural.json', (g, map) => {
+      g.axes.push({ id: 'R', direction: 'radial', angle_deg: r }, { id: 'S', direction: 'radial', angle_deg: s },
+        { id: 'C', direction: 'arc', radius_m: 40 }, { id: 'D', direction: 'arc', radius_m: 50 });
+      const junction = readMap(map, 'junctions/junction-ne-corner.json');
+      junction.location.axes = ids;
+      setJson(map, 'junctions/junction-ne-corner.json', junction);
+    });
+    const found = (await validateBundle(files)).filter((p) => p.code.startsWith('location-'));
+    expect(found.map((p) => [p.code, p.message, p.pointer])).toEqual(want ? [[...want, '/location/axes']] : []);
+  });
+
+  test.each([5, [5, null, { direction: 'radial' }, { id: 3 }]])('grid axes that break the schema do not stop the checks: %j (#389)', async (axes) => {
+    const problems = await validateBundle(edit('grids/grid-structural.json', (g) => { g.axes = axes; }));
+    expect(find(problems, 'schema', 'grids/grid-structural.json')).toBeTruthy();
+  });
+
   test('a junction may join a slab (#310)', async () => {
     const problems = await validateBundle(edit('junctions/junction-ne-corner.json', (d) => { d.elements = ['element-wall-north-gf', 'slab-gf']; d.priority = ['slab-gf']; }));
     expect(find(problems, 'element-missing')).toBeUndefined();

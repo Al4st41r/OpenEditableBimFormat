@@ -48,14 +48,17 @@ describe('resolveGridPoint', () => {
     expect(() => resolveGridPoint(GRID, ['1', '2', 'A'])).toThrow(/two axes/i);
   });
 
-  test('radial and arc axes throw a not-supported error', () => {
+  test('radial and arc axes meet the axes they cross; an arc that meets twice does not name a point', () => {
     const g = { id: 'g', axes: [
       { id: 'R1', direction: 'radial', angle_deg: 30 },
       { id: 'C1', direction: 'arc', radius_m: 5 },
       { id: 'A', direction: 'x', offset_m: 0 },
     ] };
-    expect(() => resolveGridPoint(g, ['R1', 'A'])).toThrow(/not supported/i);
-    expect(() => resolveGridPoint(g, ['C1', 'A'])).toThrow(/not supported/i);
+    expect(resolveGridPoint(g, ['R1', 'A'])).toEqual({ x: 0, y: 0 });
+    const p = resolveGridPoint(g, ['R1', 'C1']);
+    expect(p.x).toBeCloseTo(5 * Math.cos(Math.PI / 6), 8);
+    expect(p.y).toBeCloseTo(2.5, 8);
+    expect(() => resolveGridPoint(g, ['C1', 'A'])).toThrow(/two points/);
   });
 
   test('negative and fractional offsets are preserved exactly', () => {

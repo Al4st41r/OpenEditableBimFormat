@@ -10,6 +10,8 @@
 
 import { FsaAdapter, MemoryAdapter } from '../editor/storageAdapter.js';
 import { setUnit, getUnit, toDisplay, fromDisplay } from '../editor/units.js';
+import { axisChoices, isTurnedGrid, meetingAxis, pickerOrder } from '../editor/junctionModel.js';
+import { axesProblem, describeAxis } from '../grid/gridAxis.js';
 import * as D from './detailDocument.js';
 import * as AN from './annotationOps.js';
 import * as RF from './referenceOps.js';
@@ -1129,19 +1131,37 @@ export function startDetailEditor(hooks = {}) {
     const ok = mk('button', { className: 'primary', textContent: mode === 'assign' ? 'Assign' : 'Move' });
     const cancel = mk('button', { textContent: 'Cancel' });
 
+    const nsRow = row('N-S axis', ns);
+    const ewRow = row('E-W axis', ew);
+    const gridNow = () => grids.find((x) => x.id === grid.value);
+    const axisNow = (sel) => gridNow().axes.find((a) => a.id === sel.value);
+    // the second axis follows the first when the two do not meet
+    const meetSecond = () => {
+      const a = axisNow(ns), b = axisNow(ew);
+      if (a && b && !axesProblem(a, b)) return;
+      const next = meetingAxis(a, axisChoices(gridNow()).second);
+      if (next) ew.value = next.id;
+    };
     const fillAxes = () => {
-      const g = grids.find((x) => x.id === grid.value);
-      const pick = (sel, dir, keep) => { sel.replaceChildren(...g.axes.filter((a) => a.direction === dir).map((a) => opt(a.id, `${a.id} (${dir === 'y' ? 'x' : 'y'} = ${toDisplay(a.offset_m)} ${getUnit()})`))); if (keep) sel.value = keep; };
-      pick(ns, 'y', start.axes[0]); pick(ew, 'x', start.axes[1]);
+      const g = gridNow();
+      const { first, second } = axisChoices(g);
+      const keep = pickerOrder(g, start.axes);
+      const fill = (sel, axes, id) => { sel.replaceChildren(...axes.map((a) => opt(a.id, `${a.id} (${describeAxis(a, (m) => `${toDisplay(m)} ${getUnit()}`)})`))); if (id) sel.value = id; };
+      fill(ns, first, keep[0]); fill(ew, second, keep[1]);
+      if (!keep[1]) meetSecond();
+      nsRow.firstChild.textContent = isTurnedGrid(g) ? 'First axis' : 'N-S axis';
+      ewRow.firstChild.textContent = isTurnedGrid(g) ? 'Second axis' : 'E-W axis';
     };
     const current = () => ({ grid_id: grid.value, axes: [ns.value, ew.value], level_id: level.value, level_offset_m: fromDisplay(parseFloat(offset.value) || 0) });
     const check = () => {
-      const problems = ns.value && ew.value ? validateLocation(current(), bundle.ctx) : ['This grid needs a north-south and an east-west axis.'];
+      const problems = ns.value && ew.value ? validateLocation(current(), bundle.ctx)
+        : [isTurnedGrid(gridNow()) ? 'This grid needs two axes that meet.' : 'This grid needs a north-south and an east-west axis.'];
       msg.textContent = problems.join(' ');
       ok.disabled = problems.length > 0;
     };
     fillAxes(); check();
     grid.addEventListener('change', () => { fillAxes(); check(); });
+    ns.addEventListener('change', meetSecond);
     for (const c of [ns, ew, level, offset]) c.addEventListener('change', check);
 
     ok.addEventListener('click', () => {
@@ -1155,7 +1175,7 @@ export function startDetailEditor(hooks = {}) {
     dlg.replaceChildren(
       mk('h3', { textContent: mode === 'assign' ? `Assign ${st.doc.id} to ${junctionId}` : `Move ${junctionId}` }),
       mk('div', { className: 'note', textContent: start.exact === false ? 'Suggested from where the walls meet; the nearest grid point is more than 300 mm away, so check it.' : 'The grid point and level the junction sits at.' }),
-      row('Grid', grid), row('N-S axis', ns), row('E-W axis', ew), row('Level', level), row(`Offset (${getUnit()})`, offset),
+      row('Grid', grid), nsRow, ewRow, row('Level', level), row(`Offset (${getUnit()})`, offset),
       ...(mode === 'assign' ? [row('Mirrored', mirrored)] : []),
       ...(fitted ? [mk('div', { className: 'note', textContent: MIRROR_FITTED_NOTE })] : []),
       msg, ok, cancel);

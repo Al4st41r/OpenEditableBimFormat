@@ -7,14 +7,16 @@
  *   direction 'y' - axis runs north-south, positioned at x = offset_m
  *   direction 'x' - axis runs east-west,   positioned at y = offset_m
  *
- * The convention lives in grid/gridAxis.js and is shared with the renderers (#102).
+ * Radial and arc axes: see intersectAxes. The convention lives in grid/gridAxis.js and is shared with the renderers (#102).
  */
+
+import { intersectAxes } from '../grid/gridAxis.js';
 
 /**
  * @param {{ id: string, axes: Array }} grid - parsed OEBF grid entity
- * @param {string[]} axisIds - exactly two axis ids, one per direction
+ * @param {string[]} axisIds - exactly two axis ids
  * @returns {{ x: number, y: number }}
- * @throws {Error} unknown id, wrong count, parallel axes, unsupported axis type
+ * @throws {Error} unknown id, wrong count, axes that do not meet at one point
  */
 export function resolveGridPoint(grid, axisIds) {
   if (!Array.isArray(axisIds) || axisIds.length !== 2) {
@@ -24,21 +26,10 @@ export function resolveGridPoint(grid, axisIds) {
     throw new Error(`Axis "${axisIds[0]}" given twice; a point needs two different axes`);
   }
 
-  const axes = axisIds.map((id) => {
-    const axis = (grid?.axes ?? []).find((a) => a.id === id);
+  const [a, b] = axisIds.map((id) => {
+    const axis = (grid?.axes ?? []).find((x) => x.id === id);
     if (!axis) throw new Error(`Axis "${id}" not found in grid "${grid?.id}"`);
-    if (axis.direction !== 'x' && axis.direction !== 'y') {
-      throw new Error(`Axis "${id}" is ${axis.direction}; radial and arc axes are not supported yet`);
-    }
     return axis;
   });
-
-  const [a, b] = axes;
-  if (a.direction === b.direction) {
-    throw new Error(`Axes "${a.id}" and "${b.id}" are parallel (both direction ${a.direction}) and do not intersect`);
-  }
-
-  const north = a.direction === 'y' ? a : b; // fixes x
-  const east  = a.direction === 'x' ? a : b; // fixes y
-  return { x: north.offset_m, y: east.offset_m };
+  return intersectAxes(a, b);
 }

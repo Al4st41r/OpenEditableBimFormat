@@ -32,7 +32,7 @@
             "required": ["id", "direction", "angle_deg"],
             "properties": {
               "id":        { "type": "string" },
-              "direction": { "type": "string", "const": "radial" },
+              "direction": { "type": "string", "const": "radial", "description": "A line from origin (default 0, 0) at angle_deg, anticlockwise from +X. Meets straight axes as an endless line, and an arc as a ray from its origin." },
               "angle_deg": { "type": "number" },
               "origin":    { "$ref": "#/definitions/point2" }
             },
@@ -43,7 +43,7 @@
             "required": ["id", "direction", "radius_m"],
             "properties": {
               "id":        { "type": "string" },
-              "direction": { "type": "string", "const": "arc" },
+              "direction": { "type": "string", "const": "arc", "description": "A circle about origin (default 0, 0) of radius radius_m. Drawn between the radial axes about the same origin, or in full when they go all round or there are none." },
               "radius_m":  { "type": "number", "exclusiveMinimum": 0 },
               "origin":    { "$ref": "#/definitions/point2" }
             },

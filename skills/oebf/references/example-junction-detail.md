@@ -372,10 +372,12 @@ to `details[]`.
 ```
 
 - `detail_id` — the detail to use.
-- `location` — `axes` are `[north-south axis, east-west axis]` of a grid, plus
-  `level_id` (a storey) and an optional `level_offset_m`. Grid axis rule:
-  `direction: "y"` runs north-south at `x = offset_m`; `direction: "x"` runs
-  east-west at `y = offset_m`. In the example grid, `["2", "B"]` is the corner at
+- `location` — `axes` are two axes of a grid that meet at exactly one point,
+  usually `[north-south axis, east-west axis]`, plus `level_id` (a storey) and
+  an optional `level_offset_m`. Grid axis rule: `direction: "y"` runs
+  north-south at `x = offset_m`; `direction: "x"` runs east-west at
+  `y = offset_m`. Radial and arc axes may be named too, eg a radial axis and
+  an arc (see the structural grid example). In the example grid, `["2", "B"]` is the corner at
   (5.4, 8.5). Use axes and levels, not world coordinates, so the detail stays
   attached if the grid moves.
 - `detail_overrides` — values for this junction only. Every name must be a

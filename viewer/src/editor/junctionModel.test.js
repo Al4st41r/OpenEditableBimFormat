@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { nextJunctionId, axisChoices, validateNewJunction, buildJunction, withJunctionRegistered, JUNCTION_RULES } from './junctionModel.js';
+import { nextJunctionId, axisChoices, isTurnedGrid, meetingAxis, pickerOrder, validateNewJunction, buildJunction, withJunctionRegistered, JUNCTION_RULES } from './junctionModel.js';
 
 const grid = { id: 'grid-s', axes: [
   { id: '1', direction: 'y', offset_m: 0 }, { id: '2', direction: 'y', offset_m: 3 },
@@ -19,12 +19,28 @@ describe('nextJunctionId', () => {
 });
 
 describe('axisChoices', () => {
-  test('splits the drawable axes by direction and ignores radial ones', () => {
-    expect(axisChoices(grid)).toEqual({
-      northSouth: [{ id: '1', offset_m: 0 }, { id: '2', offset_m: 3 }],
-      eastWest: [{ id: 'A', offset_m: 0 }],
-    });
-    expect(axisChoices(undefined)).toEqual({ northSouth: [], eastWest: [] });
+  const ids = (c) => ({ first: c.first.map((a) => a.id), second: c.second.map((a) => a.id) });
+  const arc = { id: 'C', direction: 'arc', radius_m: 5 };
+
+  test('an x/y grid offers north-south then east-west', () => {
+    expect(ids(axisChoices({ axes: grid.axes.slice(0, 3) }))).toEqual({ first: ['1', '2'], second: ['A'] });
+    expect(axisChoices(undefined)).toEqual({ first: [], second: [] });
+    expect(isTurnedGrid({ axes: grid.axes.slice(0, 3) })).toBe(false);
+  });
+  test('radial axes are in both lists, arcs in the second; unusable axes in neither', () => {
+    const g = { axes: [arc, ...grid.axes, { id: 'bad', direction: 'arc' }] };
+    expect(ids(axisChoices(g))).toEqual({ first: ['1', '2', 'R'], second: ['A', 'C', 'R'] });
+    expect(isTurnedGrid(g)).toBe(true);
+  });
+  test('meetingAxis skips parallels; pickerOrder puts y or radial first', () => {
+    const g = { axes: [arc, ...grid.axes] };
+    const c = axisChoices(g);
+    expect(meetingAxis(c.first[2], [c.second[2], c.second[0]]).id).toBe('A');
+    expect(meetingAxis(undefined, c.second)).toBeNull();
+    expect(pickerOrder(g, ['A', '2'])).toEqual(['2', 'A']);
+    expect(pickerOrder(g, ['C', 'R'])).toEqual(['R', 'C']);
+    expect(pickerOrder(g, ['R', 'A'])).toEqual(['R', 'A']);
+    expect(pickerOrder(g, [])).toEqual([]);
   });
 });
 
@@ -47,6 +63,14 @@ describe('validateNewJunction', () => {
     expect(validateNewJunction({ ...good, location: { ...good.location, axes: ['2'] } }, ctx)[0].message).toMatch(/one axis running each way/);
     expect(validateNewJunction({ ...good, location: { ...good.location, level_id: 'storey-x' } }, ctx)[0].message).toMatch(/Level/);
     expect(validateNewJunction({ ...good, location: { ...good.location, level_offset_m: NaN } }, ctx)[0].message).toMatch(/number/);
+  });
+  test('radial and arc axes: any two that meet at one point', () => {
+    const g = { id: 'grid-s', axes: [...grid.axes, { id: 'C', direction: 'arc', radius_m: 5 }] };
+    const at = (axes) => validateNewJunction({ ...good, location: { ...good.location, axes } }, { ...ctx, grids: [g] });
+    expect(at(['R', 'C'])).toEqual([]);
+    expect(at(['R', '2'])).toEqual([]);
+    expect(at(['C', 'A'])[0].message).toMatch(/two points/);
+    expect(at(['R', 'R'])[0].message).toMatch(/parallel/);
   });
   test('a detail needs a location', () => {
     expect(validateNewJunction({ ...good, location: null }, ctx)[0].field).toBe('location');

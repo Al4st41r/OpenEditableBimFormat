@@ -2,7 +2,19 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5920 JS (Vitest, 328 test files) + 1963 Python (1939 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+**Tests:** 5979 JS (Vitest, 330 test files) + 1996 Python (1972 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 136 Playwright e2e (run in CI)
+
+**Radial and arc grid axes drawn and used (2026-12-30, #389).** Found in #360. The schema allowed `radial` and `arc` axes, but only `x` and `y` axes were drawn or could place a junction.
+
+| Case | Behaviour |
+|---|---|
+| Viewer, model editor, plan thumbnail of the detail editor | Radial and arc axes are drawn. A radial axis runs as far as the axes that cross it, from the centre in a fan. An arc spans the radial axes about its origin, or the full circle when they go all round or there are none |
+| Junction `location` | Any two axes that meet at exactly one point. Straight axes, radial included, meet as endless lines; against an arc a radial axis is a ray from its origin |
+| Two axes that do not meet, meet twice, or are both arcs | Reported by both validators as `location-axes` (new code); parallel axes stay `location-parallel` |
+| Python IFC merge that turns the grid by other than a quarter turn | Junction locations are kept, at the moved grid point. Before, they were dropped with a warning |
+| Editor | Radial and arc axes are listed, hidden, edited, removed and snapped to, and offered in the junction and detail location pickers |
+
+Code: `gridAxis.js` (`intersectAxes`, `axisPolyline`), `grid_axis.py`, `gridSet.js`, `gridOverlayManager.js`, `snapEngine.js`, `junctionModel.js`, `bundle_move.py`. Shared fixture: `fixtures/grid/axis-intersections.json`. Tests: `gridAxisRadial.test.js`, `gridAxisShared389.test.js`, `test_grid_axis_389.py`; e2e `grid-radial.spec.js`. Follow-up: #412 (add these axes from the dialog; check edits of an axis that a junction uses).
 
 **IFC merge: storey level and opening position on kept products (2026-12-30, #388).** Follow-up to #360. Rules: `docs/plans/2026-12-29-ifc-merge-map-conversion.md`.
 
@@ -237,7 +249,7 @@ The counts are pieces in the model, not units to buy. In the terraced house: 4,3
 | Not moved, with a warning | CRS differs, a map conversion is missing or unusable, or the scale is more than 1% from the bundle's |
 | Report | `georeference_differs` gives the move or the reason |
 
-The browser importer no longer overwrites the bundle's georeference with a later file's. A bundle that has content but no georeference is not given the file's one. Checked on the buildingSMART Building-Architecture and Infra-Road files (32 m and 60 degrees apart): every imported point lands within 0.001 mm of its own map position in both importers. Shared fixture: `fixtures/geo/merge-move.json`. e2e: `ifc-merge-move.spec.js`. Follow-ups: #388 (storey level and opening position on kept products), #389 (radial grid axes are not drawn).
+The browser importer no longer overwrites the bundle's georeference with a later file's. A bundle that has content but no georeference is not given the file's one. Checked on the buildingSMART Building-Architecture and Infra-Road files (32 m and 60 degrees apart): every imported point lands within 0.001 mm of its own map position in both importers. Shared fixture: `fixtures/geo/merge-move.json`. e2e: `ifc-merge-move.spec.js`. Follow-ups: #388 (storey level and opening position on kept products), #389 (radial grid axes are not drawn; done).
 
 **IFC export: no made-up storey in a bundle of sites or facilities (2026-12-29, #359).** Follow-up to #326. A bundle with named sites, buildings or facilities but no storeys was exported with an empty "Ground Floor", which a re-import kept. Both exporters now write that fallback only when the bundle has neither named nodes nor storeys. A product, assembly or space with no container of its own goes in the first building, else the first facility. The made-up building of a bundle with named sites only went with #387.
 

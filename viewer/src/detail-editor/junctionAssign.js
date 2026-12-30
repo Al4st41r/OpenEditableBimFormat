@@ -10,6 +10,7 @@
 import { applyJunctionFields, validateJunctionFields, DETAIL_FIELDS } from './junctionFields.js';
 import { junctionPoint } from '../detail/junctionPosition.js';
 import { junctionReadings, matchKinds } from '../detail/junctionMembers.js';
+import { isDrawable, isOrthogonal, axesProblem, intersectAxes } from '../grid/gridAxis.js';
 
 const tidy = (x) => Math.round(x * 1e9) / 1e9 + 0;
 const argmin = (items, key) => items.reduce((best, it) => (best === null || key(it) < key(best) ? it : best), null);
@@ -23,20 +24,45 @@ export function validateLocation(location, { grids = [], levels = [] } = {}) {
     const axes = location.axes.map((id) => {
       const a = grid.axes.find((x) => x.id === id);
       if (!a) problems.push(`Axis "${id}" not found in grid "${grid.id}"`);
-      else if (a.direction !== 'x' && a.direction !== 'y') problems.push(`Axis "${id}" (${a.direction}) is not supported yet`);
       return a;
     });
-    if (axes.every((a) => a && (a.direction === 'x' || a.direction === 'y')) && axes[0].direction === axes[1].direction) {
-      problems.push(`Axes "${axes[0].id}" and "${axes[1].id}" are parallel and do not intersect`);
-    }
+    const problem = axes.length === 2 && axes.every(Boolean) ? axesProblem(...axes) : null;
+    if (problem) problems.push(problem);
   }
   if (!levels.some((l) => l.id === location.level_id)) problems.push(`Level "${location.level_id}" not found`);
   return problems;
 }
 
+const RANK = { y: 0, radial: 1, x: 2, arc: 3 };
+
+/** The nearest place on an x/y grid: the nearest axis each way. */
+function nearestCrossing(point, axes) {
+  const ns = axes.filter((a) => a.direction === 'y');   // runs north-south, at x = offset
+  const ew = axes.filter((a) => a.direction === 'x');   // runs east-west, at y = offset
+  if (!ns.length || !ew.length) return null;
+  const a = argmin(ns, (ax) => Math.abs(point.x - ax.offset_m));
+  const b = argmin(ew, (ax) => Math.abs(point.y - ax.offset_m));
+  return { axes: [a.id, b.id], distance: Math.hypot(point.x - a.offset_m, point.y - b.offset_m) };
+}
+
+/** The nearest place on a grid with radial or arc axes: every pair of axes that meets. */
+function nearestMeeting(point, axes) {
+  const ranked = axes.filter(isDrawable).sort((a, b) => RANK[a.direction] - RANK[b.direction]);
+  let best = null;
+  ranked.forEach((a, i) => {
+    for (const b of ranked.slice(i + 1)) {
+      let q;
+      try { q = intersectAxes(a, b); } catch { continue; }
+      const distance = Math.hypot(point.x - q.x, point.y - q.y);
+      if (!best || distance < best.distance - 1e-9) best = { axes: [a.id, b.id], distance };
+    }
+  });
+  return best;
+}
+
 /**
  * The grid intersection and level nearest to a point.
- * Axis order is [north-south axis, east-west axis], eg ["2", "B"].
+ * Axis order is [north-south axis, east-west axis], eg ["2", "B"]; a radial axis comes before an arc or an x axis.
  *
  * @returns {{ grid_id, axes, level_id, level_offset_m, distance, exact }|null} exact: within `tolerance` metres
  */
@@ -44,13 +70,8 @@ export function nearestGridLocation(point, { grids = [], levels = [] } = {}, tol
   if (levels.length === 0) return null;
   let best = null;
   for (const grid of grids) {
-    const ns = grid.axes.filter((a) => a.direction === 'y');   // runs north-south, at x = offset
-    const ew = grid.axes.filter((a) => a.direction === 'x');   // runs east-west, at y = offset
-    if (!ns.length || !ew.length) continue;
-    const a = argmin(ns, (ax) => Math.abs(point.x - ax.offset_m));
-    const b = argmin(ew, (ax) => Math.abs(point.y - ax.offset_m));
-    const distance = Math.hypot(point.x - a.offset_m, point.y - b.offset_m);
-    if (!best || distance < best.distance) best = { grid_id: grid.id, axes: [a.id, b.id], distance };
+    const found = (grid.axes.every(isOrthogonal) ? nearestCrossing : nearestMeeting)(point, grid.axes);
+    if (found && (!best || found.distance < best.distance)) best = { grid_id: grid.id, ...found };
   }
   if (!best) return null;
   const level = argmin(levels, (l) => Math.abs((point.z ?? 0) - l.elevation));

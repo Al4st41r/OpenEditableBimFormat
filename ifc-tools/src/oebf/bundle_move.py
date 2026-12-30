@@ -320,24 +320,13 @@ def move_bundle(bundle_dir: Path, move: "Move | dict") -> list:
     if isinstance(move, dict):
         move = Move.from_report(move)
     before = {(folder, f.stem): json.loads(f.read_text())
-              for folder in (*_FOLDERS, "junctions") for f in sorted((bundle_dir / folder).glob("*.json"))}
+              for folder in _FOLDERS for f in sorted((bundle_dir / folder).glob("*.json"))}
     files = dict(before)
     boundaries = {doc["boundary_path_id"] for (folder, _), doc in files.items()
                   if folder in ("slabs", "openings") and doc.get("boundary_path_id")}
     warnings = _turn_columns(bundle_dir, files, move)
-    radial = {}   # grid id -> ids of the axes that stopped being x or y axes
     for (folder, stem), doc in list(files.items()):
-        if folder not in _FOLDERS:
-            continue
         files[(folder, stem)] = move_doc(folder, doc, move, folder == "paths" and stem in boundaries)
-        if folder == "grids" and _quarter(move) is None:
-            radial[stem] = {a.get("id") for a in doc.get("axes") or [] if a.get("direction") in ("x", "y")}
-    for (folder, stem), doc in list(files.items()):
-        location = doc.get("location") if folder == "junctions" else None
-        if location and radial.get(location.get("grid_id"), set()) & set(location.get("axes") or ()):
-            files[(folder, stem)] = {k: v for k, v in doc.items() if k != "location"}
-            warnings.append(f"{stem}: its location on grid {location['grid_id']} was dropped, as the grid's axes are "
-                            "turned by other than a quarter turn")
     for (folder, stem), doc in files.items():
         if doc != before[(folder, stem)]:
             (bundle_dir / folder / f"{stem}.json").write_text(json.dumps(doc, indent=2))

@@ -16,6 +16,8 @@
  *   scene.segments   [{a: {x, y}, b: {x, y}}]    edges
  *   scene.axes       [{orientation: 'vertical'|'horizontal', offset, label?}]
  *                    a vertical axis is the line x = offset, a horizontal one y = offset
+ *                    or {line: {p, d}, label?}: an endless line, d a unit vector
+ *                    or {centre: {x, y}, radius, label?}: a circle
  *   scene.lastPoint  {x, y} | null               the previous point while drawing
  *   scene.step       number                      ruler step in metres, 0 for none
  *
@@ -44,6 +46,7 @@ function nearestOnSegment(p, a, b) {
 // Lines for intersection tests: finite segments and infinite axes.
 function lineOf(item) {
   if (item.a) return { p: item.a, d: { x: item.b.x - item.a.x, y: item.b.y - item.a.y }, finite: true, ref: item };
+  if (item.line) return { p: item.line.p, d: item.line.d, finite: false, ref: item };
   return item.orientation === 'vertical'
     ? { p: { x: item.offset, y: 0 }, d: { x: 0, y: 1 }, finite: false, ref: item }
     : { p: { x: 0, y: item.offset }, d: { x: 1, y: 0 }, finite: false, ref: item };
@@ -58,6 +61,21 @@ function intersect(l1, l2) {
   if (l1.finite && (t < -EPS || t > 1 + EPS)) return null;
   if (l2.finite && (u < -EPS || u > 1 + EPS)) return null;
   return { x: l1.p.x + t * l1.d.x, y: l1.p.y + t * l1.d.y };
+}
+
+/** Where a line or segment meets a circle: up to two points. */
+function circleCrossings(l, { centre, radius }) {
+  const len = Math.hypot(l.d.x, l.d.y);
+  if (len < EPS) return [];
+  const u = { x: l.d.x / len, y: l.d.y / len };
+  const wx = centre.x - l.p.x, wy = centre.y - l.p.y;
+  const mid = wx * u.x + wy * u.y;                       // distance along to the foot of the centre
+  const off = Math.abs(wx * u.y - wy * u.x);
+  if (off > radius + EPS) return [];
+  const half = Math.sqrt(Math.max(0, radius * radius - off * off));
+  return (half > EPS ? [mid - half, mid + half] : [mid])
+    .filter((t) => !l.finite || (t >= -EPS && t <= len + EPS))
+    .map((t) => ({ x: l.p.x + t * u.x, y: l.p.y + t * u.y }));
 }
 
 const none = (cursor) => ({ point: pt(cursor), kind: 'none', label: '', source: null, guides: [], snapped: false });
@@ -90,12 +108,17 @@ export function snapPoint(cursor, scene = {}, options = {}) {
   if (kinds.has('endpoint')) for (const p of points) if (!p.alignOnly) add('endpoint', p, 'Endpoint', null, [], !!p.own);
 
   if (kinds.has('intersection')) {
-    const lines = [...segments.map(lineOf), ...axes.map(lineOf)];
+    const lines = [...segments.map(lineOf), ...axes.filter((a) => !a.centre).map(lineOf)];
     for (let i = 0; i < lines.length; i++) {
       for (let j = i + 1; j < lines.length; j++) {
         const x = intersect(lines[i], lines[j]);
         if (x) add('intersection', x, 'Intersection');
       }
+    }
+    for (const c of axes) {
+      // a crossing within reach of the cursor needs the circle to be: skip the rest, as this runs per mouse move
+      if (!c.centre || Math.abs(dist(cursor, c.centre) - c.radius) > tolerance + EPS) continue;
+      for (const l of lines) for (const x of circleCrossings(l, c)) add('intersection', x, 'Intersection');
     }
   }
 
@@ -142,7 +165,17 @@ export function snapPoint(cursor, scene = {}, options = {}) {
 
   if (kinds.has('grid-axis')) {
     for (const ax of axes) {
-      const p = ax.orientation === 'vertical' ? { x: ax.offset, y: cursor.y } : { x: cursor.x, y: ax.offset };
+      let p;
+      if (ax.centre) {
+        const d = dist(cursor, ax.centre);
+        if (d < EPS) continue;
+        const k = ax.radius / d;
+        p = { x: ax.centre.x + k * (cursor.x - ax.centre.x), y: ax.centre.y + k * (cursor.y - ax.centre.y) };
+      } else if (ax.line) {
+        const { p: o, d } = ax.line;
+        const t = (cursor.x - o.x) * d.x + (cursor.y - o.y) * d.y;
+        p = { x: o.x + t * d.x, y: o.y + t * d.y };
+      } else p = ax.orientation === 'vertical' ? { x: ax.offset, y: cursor.y } : { x: cursor.x, y: ax.offset };
       add('grid-axis', p, ax.label ? `On grid line ${ax.label}` : 'On grid line', { axis: ax.label ?? null });
     }
   }

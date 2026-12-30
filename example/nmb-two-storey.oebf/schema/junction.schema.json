@@ -37,7 +37,7 @@
     "detail_id": { "type": "string", "description": "ID of the Detail this junction is an instance of." },
     "location": {
       "type": "object",
-      "description": "Where the junction sits: the intersection of two grid axes (one per direction) at a level.",
+      "description": "Where the junction sits: the point where two axes of a grid meet, at a level. The axes must meet at exactly one point, eg one north-south (y) and one east-west (x), a radial axis and an arc, or a radial axis and another straight axis not parallel to it.",
       "required": ["grid_id", "axes", "level_id"],
       "additionalProperties": false,
       "properties": {

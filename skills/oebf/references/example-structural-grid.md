@@ -44,4 +44,14 @@ system.
 - `direction: "arc"` with `radius_m` — a concentric arc at the given radius
   from an origin.
 
+`origin` is `{ "x", "y" }` and defaults to (0, 0). A junction's `location`
+can name one north-south and one east-west axis, a radial axis and an arc,
+or a radial axis and any other straight axis not parallel to it. Straight
+axes meet as endless lines; against an arc a radial axis is a ray from its
+origin. The two axes must meet at exactly one point, so two arcs, or an arc
+and an axis that cuts it twice, are not allowed. A radial axis is drawn from
+the centre to the outermost arc. An arc is drawn between the radial axes
+about its origin, or as a full circle when they go all round or there are
+none.
+
 **Step 2.** Register in `model.json`: add `"grid-structural"` to `grids[]`.

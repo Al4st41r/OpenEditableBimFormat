@@ -6,14 +6,21 @@
 
 import { setSegmentLength, findConnectedEnds } from '../snap/lineEdit.js';
 import { setPathNodeAxis } from './entityFields.js';
+import { axisLine, axisOrigin, isOrthogonal } from '../grid/gridAxis.js';
 
 const flat = (p) => ({ x: p.x, y: p.y });
+
+function snapAxis(a) {
+  if (isOrthogonal(a)) return { orientation: a.direction === 'y' ? 'vertical' : 'horizontal', offset: a.offset_m, label: a.label };
+  if (a.direction === 'arc') return { centre: axisOrigin(a), radius: a.radius_m, label: a.label };
+  return { line: axisLine(a), label: a.label };
+}
 
 /**
  * @param {object} input
  * @param {Array<{id: string, segments: object[]}>} [input.paths]
- * @param {Array<{label?: string, direction: 'x'|'y', offset_m: number, visible?: boolean}>} [input.axes]
- *        grid axes: direction 'y' is the line x = offset, 'x' is the line y = offset
+ * @param {Array<{label?: string, direction: string, offset_m?: number, visible?: boolean}>} [input.axes]
+ *        grid axes (grid/gridAxis.js): x, y, radial or arc
  * @param {Array<{segments?: object[], visible?: boolean, isZGuide?: boolean}>} [input.guides] reference lines (plan view)
  * @param {string} [input.excludePathId] a path being edited (left out)
  * @param {{x, y}|null} [input.lastPoint]
@@ -41,9 +48,7 @@ export function buildPlanSnapScene({ paths = [], axes = [], guides = [], exclude
   const scene = {
     points,
     segments,
-    axes: axes.filter((a) => a.visible !== false).map((a) => ({
-      orientation: a.direction === 'y' ? 'vertical' : 'horizontal', offset: a.offset_m, label: a.label,
-    })),
+    axes: axes.filter((a) => a.visible !== false).map(snapAxis),
     lastPoint: lastPoint ? flat(lastPoint) : null,
     step,
   };

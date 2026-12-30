@@ -14,16 +14,17 @@ const secondary = {
 };
 
 describe('loadGridSet', () => {
-  test('keeps each grid separate and draws only the orthogonal axes', () => {
+  test('keeps each grid separate, radial axes included', () => {
     const set = loadGridSet([structural, secondary]);
     expect(set.grids.map((g) => g.id)).toEqual(['grid-structural', 'grid-secondary']);
-    expect(set.grids[0].axes.map((a) => a.id)).toEqual(['1', 'A']);
+    expect(set.grids[0].axes.map((a) => a.id)).toEqual(['1', 'A', 'R1']);
+    expect(set.grids[0].axes[2]).toEqual({ id: 'R1', label: 'R1', direction: 'radial', angle_deg: 30 });
     expect(set.activeId).toBe('grid-structural');
   });
 
   test('axes with the same id in two grids stay distinct when flattened', () => {
     const flat = flattenAxes(loadGridSet([structural, secondary]));
-    expect(flat.map((a) => a.key)).toEqual(['grid-structural/1', 'grid-structural/A', 'grid-secondary/1', 'grid-secondary/1-2']);
+    expect(flat.map((a) => a.key)).toEqual(['grid-structural/1', 'grid-structural/A', 'grid-structural/R1', 'grid-secondary/1', 'grid-secondary/1-2']);
   });
 
   test('no grids: nothing is drawn and the first axis makes a default grid', () => {
@@ -38,7 +39,7 @@ describe('editing', () => {
   test('a new axis goes into the active grid; the active grid can be changed', () => {
     const set = loadGridSet([structural, secondary]);
     addAxis(set, activeGrid(set).id, { label: 'B', direction: 'x', offset_m: 6 });
-    expect(set.grids[0].axes.map((a) => a.id)).toEqual(['1', 'A', 'B']);
+    expect(set.grids[0].axes.map((a) => a.id)).toEqual(['1', 'A', 'R1', 'B']);
     setActiveGrid(set, 'grid-secondary');
     addAxis(set, activeGrid(set).id, { label: '2-3', direction: 'y', offset_m: 4.5 });
     expect(set.grids[1].axes.map((a) => a.id)).toEqual(['1', '1-2', '2-3']);
@@ -73,7 +74,7 @@ describe('editing', () => {
 });
 
 describe('serialiseGrid', () => {
-  test('keeps description, elevations, IFC type and axes the editor cannot draw', () => {
+  test('keeps description, elevations, IFC type and unedited radial axes', () => {
     const set = loadGridSet([structural]);
     addAxis(set, 'grid-structural', { label: 'B', direction: 'x', offset_m: 6 });
     updateAxis(set, 'grid-structural', '1', { offset_m: 0.25 });
@@ -110,5 +111,59 @@ describe('serialiseGrid', () => {
     addAxis(set, 'grid-secondary', { label: '3', direction: 'y', offset_m: 6 });
     commitGrid(set, 'grid-secondary');
     expect(set.grids[0].entity.axes.map((a) => a.id)).toEqual(['1', '1-2', '3']);
+  });
+});
+
+describe('radial and arc axes', () => {
+  const fan = {
+    id: 'grid-fan', type: 'Grid',
+    axes: [
+      { id: 'R1', direction: 'radial', angle_deg: 0 },
+      { id: 'bad', direction: 'arc', radius_m: 0, note: 'kept' },
+      { id: '1', direction: 'y', offset_m: 2 },
+      { direction: 'arc', label: 'C1', radius_m: 6, origin: { x: 1, y: 2 }, note: 'extra' },
+      { id: 'odd', direction: 'spiral' },
+    ],
+  };
+  const load = () => loadGridSet([structuredClone(fan)]);
+  const out = (set) => serialiseGrid(set, 'grid-fan').axes;
+
+  test('drawable ones are records; the others stay unread', () => {
+    const set = load();
+    expect(set.grids[0].axes.map((a) => a.id)).toEqual(['R1', '1', 'C1']);
+    expect(set.grids[0].axes[2]).toEqual({ id: 'C1', label: 'C1', direction: 'arc', radius_m: 6, origin: { x: 1, y: 2 } });
+  });
+
+  test('an unedited grid writes them back exactly as found, x/y first', () => {
+    expect(out(load())).toEqual([fan.axes[2], fan.axes[0], fan.axes[1], fan.axes[3], fan.axes[4]]);
+  });
+
+  test('an edited axis keeps its other fields; an origin of (0, 0) is not added', () => {
+    const set = load();
+    updateAxis(set, 'grid-fan', 'R1', { angle_deg: 45, origin: { x: 0, y: 0 } });
+    updateAxis(set, 'grid-fan', 'C1', { radius_m: 7, origin: { x: 3, y: 2 } });
+    expect(out(set)[1]).toEqual({ id: 'R1', direction: 'radial', angle_deg: 45 });
+    expect(out(set)[3]).toEqual({ id: 'C1', label: 'C1', direction: 'arc', radius_m: 7, origin: { x: 3, y: 2 }, note: 'extra' });
+  });
+
+  test('rename, a second edit after commit, and removal', () => {
+    const set = load();
+    updateAxis(set, 'grid-fan', 'R1', { id: 'R2', label: 'R2' });
+    commitGrid(set, 'grid-fan');
+    updateAxis(set, 'grid-fan', 'R2', { angle_deg: 10 });
+    expect(out(set)[1]).toEqual({ id: 'R2', direction: 'radial', angle_deg: 10 });
+    removeAxis(set, 'grid-fan', 'R2');
+    expect(out(set).map((a) => a.id ?? a.label)).toEqual(['1', 'bad', 'C1', 'odd']);
+    commitGrid(set, 'grid-fan');
+    expect(set.grids[0].entity.axes).toHaveLength(4);
+  });
+
+  test('bad values and a change of direction are refused', () => {
+    const set = load();
+    expect(() => updateAxis(set, 'grid-fan', 'R1', { angle_deg: NaN })).toThrow(/angle/);
+    expect(() => updateAxis(set, 'grid-fan', 'C1', { radius_m: 0 })).toThrow(/radius/);
+    expect(() => updateAxis(set, 'grid-fan', 'C1', { origin: { x: NaN, y: 0 } })).toThrow(/centre/);
+    expect(() => updateAxis(set, 'grid-fan', 'R1', { direction: 'x' })).toThrow(/direction/);
+    expect(() => updateAxis(set, 'grid-fan', '1', { direction: 'radial' })).toThrow(/x or y/);
   });
 });

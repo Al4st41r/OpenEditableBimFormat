@@ -43,7 +43,8 @@ an agent or CI to act on:
 for the whole file), and `hint` says how to fix it. The codes, their severities
 and hints are listed in `spec/validation-codes.json`. Common codes: `schema`, `unlisted-file`,
 `missing-file`, `detail-missing`, `location-grid`, `location-axis`,
-`location-parallel`, `location-level`, `override-undeclared`, `override-range`,
+`location-parallel`, `location-axes`, `location-level`, `override-undeclared`,
+`override-range`,
 `profile-missing`, `material-missing`, `param-undeclared`,
 `georeference-axis-zero`, `georeference-no-crs`.
 

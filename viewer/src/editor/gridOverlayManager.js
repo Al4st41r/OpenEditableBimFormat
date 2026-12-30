@@ -3,7 +3,7 @@
  *
  * Each grid axis is rendered as:
  *   - Plan view: dashed pink fat line (fatLine.js)
- *   - 3D view:   translucent pink PlaneGeometry
+ *   - 3D view:   translucent pink plane, curved for an arc
  */
 
 import * as THREE from 'three';
@@ -13,7 +13,9 @@ import { wireRow, makeRemoveButton, treeItemMeta } from './treeMenu.js';
 import { askForm, ask, confirmDialog, notify } from '../ui/dialog.js';
 import { fatSegments } from './fatLine.js';
 import { gridDrop } from '../scene/renderMode.js';
-import { axisEndpoints, axisPlaneGeometry, axisPlaneExtent, axisLabel } from '../grid/gridAxis.js';
+import {
+  axisEndpoints, axisPlaneGeometry, axisPlaneExtent, axisLabel, isOrthogonal, axisOrigin, axisPolyline, sheetGeometry, describeAxis,
+} from '../grid/gridAxis.js';
 import {
   loadGridSet, flattenAxes, activeGrid, setActiveGrid, addGrid as addGridTo, addAxis as addAxisTo,
   updateAxis as updateAxisIn, removeAxis as removeAxisFrom, serialiseGrid, commitGrid,
@@ -23,6 +25,7 @@ const GRID_COLOUR   = 0xe87070;
 const GRID_OPACITY  = 0.05;   // faint: a dozen planes add up
 const GRID_LINE_PX  = 1.5;    // width of the dashed axis line, screen pixels
 const GRID_HEIGHT   = 8;      // metres tall in 3D
+const GRID_MARGIN   = 1.5;    // metres a radial or arc axis runs past its last crossing
 
 /**
  * @typedef {object} GridAxis
@@ -30,8 +33,11 @@ const GRID_HEIGHT   = 8;      // metres tall in 3D
  * @property {string} gridId
  * @property {string} id
  * @property {string} label
- * @property {'x'|'y'} direction
- * @property {number} offset_m
+ * @property {'x'|'y'|'radial'|'arc'} direction
+ * @property {number} [offset_m]  x, y
+ * @property {number} [angle_deg] radial
+ * @property {number} [radius_m]  arc
+ * @property {{x: number, y: number}} [origin] radial, arc; (0, 0) when absent
  * @property {boolean} visible
  * @property {THREE.Object3D} object3d
  */
@@ -81,7 +87,7 @@ export class GridOverlayManager {
   _rebuildAll() {
     for (const a of this._axes) {
       this._overlayGroup.remove(a.object3d);
-      a.object3d = this._buildAxisObject(a.direction, a.offset_m);
+      a.object3d = this._buildAxisObject(a);
       a.object3d.visible = a.visible;
       this._overlayGroup.add(a.object3d);
     }
@@ -99,7 +105,7 @@ export class GridOverlayManager {
     this._set = loadGridSet(gridEntities);
 
     for (const a of flattenAxes(this._set)) {
-      this._drawAxis(a.gridId, a.id, a.label, a.direction, a.offset_m, true);
+      this._drawAxis(a.gridId, a, true);
     }
     this._rebuildAll();
     this._renderList();
@@ -110,15 +116,33 @@ export class GridOverlayManager {
    * grid; `own` is the axis being edited, whose own label is allowed.
    */
   _axisFields(gridId, { label, direction, offset }, own = null) {
-    const taken = (l) => l !== own && this._axes.some((x) => x.gridId === gridId && x.id === l);
     return [
-      { name: 'label', label: 'Label', value: label, required: true, hint: 'Junction locations name the axis by this label.',
-        validate: (v) => (taken(v.trim()) ? `This grid already has an axis ${v.trim()}.` : null) },
+      this._labelField(gridId, label, own),
       { name: 'direction', label: 'Runs', type: 'select', value: direction, options: [
         { value: 'y', label: 'North-south (placed at an X value)' },
         { value: 'x', label: 'East-west (placed at a Y value)' },
       ] },
       { name: 'offset', label: `Offset (${unitLabel()})`, type: 'number', value: offset, required: true },
+    ];
+  }
+
+  _labelField(gridId, label, own) {
+    const taken = (l) => l !== own && this._axes.some((x) => x.gridId === gridId && x.id === l);
+    return { name: 'label', label: 'Label', value: label, required: true, hint: 'Junction locations name the axis by this label.',
+      validate: (v) => (taken(v.trim()) ? `This grid already has an axis ${v.trim()}.` : null) };
+  }
+
+  /** The fields of the dialog for a radial or arc axis. */
+  _curvedFields(a) {
+    const o = axisOrigin(a);
+    const length = (name, label, metres, more) => ({ name, label: `${label} (${unitLabel()})`, type: 'number', value: String(toDisplay(metres)), required: true, ...more });
+    return [
+      this._labelField(a.gridId, a.label, a.id),
+      a.direction === 'radial'
+        ? { name: 'angle', label: 'Angle (degrees anticlockwise from east)', type: 'number', value: String(a.angle_deg), required: true }
+        : length('radius', 'Radius', a.radius_m, { validate: (v) => (Number(v) > 0 ? null : 'Radius must be above 0.') }),
+      length('cx', 'Centre X', o.x),
+      length('cy', 'Centre Y', o.y),
     ];
   }
 
@@ -175,27 +199,35 @@ export class GridOverlayManager {
 
   getAxes() { return this._axes; }
 
-  /** Prompt for new label, direction and offset of an axis, then save. */
+  /** Prompt for new values of an axis, then save. A radial or arc axis keeps its kind. */
   async editAxis(key) {
     const a = this._axes.find(x => x.key === key);
     if (!a) return;
-    const v = await askForm({
-      title: `Edit axis ${a.label}`,
-      ok: 'Save',
-      fields: this._axisFields(a.gridId, { label: a.label, direction: a.direction, offset: String(toDisplay(a.offset_m)) }, a.id),
-    });
+    const curved = !isOrthogonal(a);
+    const fields = curved
+      ? this._curvedFields(a)
+      : this._axisFields(a.gridId, { label: a.label, direction: a.direction, offset: String(toDisplay(a.offset_m)) }, a.id);
+    const v = await askForm({ title: `Edit axis ${a.label}`, ok: 'Save', fields });
     if (!v) return;
-    const label = v.label;
-    const dir = v.direction;
-    const offset = fromDisplay(Number(v.offset));
-    if (label !== a.id && this.isAxisUsed?.(a.gridId, a.id)) {
+    const id = v.label === a.label ? a.id : v.label;   // the id changes only when the label does
+    let patch;
+    if (!curved) patch = { direction: v.direction, offset_m: fromDisplay(Number(v.offset)) };
+    else {
+      // an untouched field keeps its exact value, not the displayed one
+      const value = (name, metres) => (v[name] === String(toDisplay(metres)) ? metres : fromDisplay(Number(v[name])));
+      const o = axisOrigin(a);
+      patch = { origin: { x: value('cx', o.x), y: value('cy', o.y) } };
+      if (a.direction === 'radial') patch.angle_deg = Number(v.angle);
+      else patch.radius_m = value('radius', a.radius_m);
+    }
+    if (id !== a.id && this.isAxisUsed?.(a.gridId, a.id)) {
       await notify(`Junctions place details at axis ${a.id}. Move them first, then rename it.`, { title: 'Axis in use' });
       return;
     }
+    if (id !== a.id) Object.assign(patch, { id, label: v.label });
     this._overlayGroup.remove(a.object3d);
-    const direction = dir;
-    updateAxisIn(this._set, a.gridId, a.id, { id: label, label, direction, offset_m: offset });
-    Object.assign(a, { id: label, key: `${a.gridId}/${label}`, label, direction, offset_m: offset });
+    const record = updateAxisIn(this._set, a.gridId, a.id, patch);
+    Object.assign(a, record, { key: `${a.gridId}/${record.id}` });
     this._rebuildAll();
     this._renderList();
     await this._saveGrid(a.gridId);
@@ -226,21 +258,41 @@ export class GridOverlayManager {
       await notify(err.message, { title: 'Axis not added' });
       return;
     }
-    this._drawAxis(grid.id, label, label, direction, offset_m, true);
+    this._drawAxis(grid.id, { id: label, label, direction, offset_m }, true);
     this._rebuildAll();
     this._renderList();
     await this._saveGrid(grid.id);
   }
 
-  _drawAxis(gridId, id, label, direction, offset_m, visible) {
-    const object3d = this._buildAxisObject(direction, offset_m);
-    object3d.visible = visible;
-    this._overlayGroup.add(object3d);
-    this._axes.push({ key: `${gridId}/${id}`, gridId, id, label, direction, offset_m, visible, object3d });
+  _drawAxis(gridId, record, visible) {
+    const { id, label, direction, offset_m, angle_deg, radius_m, origin } = record;
+    const axis = { key: `${gridId}/${id}`, gridId, id, label, direction, visible };
+    Object.assign(axis, isOrthogonal(record) ? { offset_m } : direction === 'radial' ? { angle_deg } : { radius_m });
+    if (origin) axis.origin = { ...origin };
+    this._axes.push(axis);
+    axis.object3d = this._buildAxisObject(axis);
+    axis.object3d.visible = visible;
+    this._overlayGroup.add(axis.object3d);
   }
 
-  _buildAxisObject(direction, offset_m) {
+  /** The plan run of an axis (segment pairs, flat) and its plane. */
+  _axisShape(axis) {
+    if (isOrthogonal(axis)) {
+      const { direction, offset_m } = axis;
+      const { min, max } = axisPlaneExtent(direction, this._axes);
+      const geometry = axisPlaneGeometry(direction, offset_m, max - min, GRID_HEIGHT);
+      geometry.translate(direction === 'x' ? (min + max) / 2 : 0, direction === 'y' ? (min + max) / 2 : 0, 0);
+      const { a, b } = axisEndpoints(direction, offset_m, -50, 50);
+      return { geometry, positions: [a.x, a.y, 0, b.x, b.y, 0] };
+    }
+    const run = axisPolyline(axis, this._axes.filter((x) => x.gridId === axis.gridId), { margin: GRID_MARGIN });
+    const positions = run.slice(1).flatMap((p, i) => [run[i].x, run[i].y, 0, p.x, p.y, 0]);
+    return { geometry: sheetGeometry(run, GRID_HEIGHT), positions };
+  }
+
+  _buildAxisObject(axis) {
     const group = new THREE.Group();
+    const { geometry, positions } = this._axisShape(axis);
 
     // 3D translucent vertical plane (world-space geometry; see grid/gridAxis.js)
     const mat = new THREE.MeshBasicMaterial({
@@ -250,9 +302,6 @@ export class GridOverlayManager {
       // faces always show the model, instead of fighting the plane and flickering as the camera moves.
       polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3,
     });
-    const { min, max } = axisPlaneExtent(direction, this._axes);
-    const geometry = axisPlaneGeometry(direction, offset_m, max - min, GRID_HEIGHT);
-    geometry.translate(direction === 'x' ? (min + max) / 2 : 0, direction === 'y' ? (min + max) / 2 : 0, 0);
     const plane = new THREE.Mesh(geometry, mat);
     plane.renderOrder = -1;   // drawn before the model, so transparent sorting cannot make the planes and the model swap as the camera moves
     plane.userData.gridPlane = true;
@@ -260,8 +309,7 @@ export class GridOverlayManager {
     group.add(plane);
 
     // Dashed line at Z=0, a fixed number of pixels wide at any zoom; placed for the view by placeLines (#173)
-    const { a, b } = axisEndpoints(direction, offset_m, -50, 50);
-    const line = fatSegments([a.x, a.y, 0, b.x, b.y, 0], { color: GRID_COLOUR, widthPx: GRID_LINE_PX, dash: 0.5, gap: 0.25 });
+    const line = fatSegments(positions, { color: GRID_COLOUR, widthPx: GRID_LINE_PX, dash: 0.5, gap: 0.25 });
     group.add(line);
     group.userData.axisLine = line;
     this._placeLine(line);
@@ -291,8 +339,12 @@ export class GridOverlayManager {
 
         const nameSpan = document.createElement('span');
         nameSpan.className = 'tree-item-name';
-        const { coord, value } = axisLabel(a.direction, a.offset_m);
-        nameSpan.append(`${a.label} `, treeItemMeta(`(${coord}=${toDisplay(value)} ${unitLabel()})`));
+        let meta;
+        if (isOrthogonal(a)) {
+          const { coord, value } = axisLabel(a.direction, a.offset_m);
+          meta = `${coord}=${toDisplay(value)} ${unitLabel()}`;
+        } else meta = describeAxis(a, (m) => `${toDisplay(m)} ${unitLabel()}`);
+        nameSpan.append(`${a.label} `, treeItemMeta(`(${meta})`));
 
         const eyeBtn = document.createElement('button');
         eyeBtn.className = 'tree-item-eye';
@@ -311,7 +363,7 @@ export class GridOverlayManager {
     }
   }
 
-  /** Write one grid: its own fields and non-orthogonal axes are kept as found (see grid/gridSet.js). */
+  /** Write one grid: its own fields, and any axis not edited, are kept as found (see grid/gridSet.js). */
   async _saveGrid(gridId) {
     if (!this._adapter) return;
     await writeEntity(this._adapter, `grids/${gridId}.json`, serialiseGrid(this._set, gridId));

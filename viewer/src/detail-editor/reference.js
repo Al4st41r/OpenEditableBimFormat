@@ -33,6 +33,12 @@ export function drawReference(ref, { highlight = null, width = 316, maxHeight = 
   svg.appendChild(el('rect', { width, height, fill: '#f2f1ed', stroke: '#d6d4cc' }));
 
   for (const g of ref.grid) {
+    if (g.points) {
+      svg.appendChild(el('polyline', { points: pts(g.points), fill: 'none', stroke: '#e9a3a3', 'stroke-width': 1, 'stroke-dasharray': '4 3' }));
+      const s = px(g.labelAt);
+      svg.appendChild(el('text', { x: s.x, y: s.y - 3, 'font-size': 10, fill: '#c97b7b', 'text-anchor': 'middle' }, g.label));
+      continue;
+    }
     const a = px(g.a), b = px(g.b);
     svg.appendChild(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: '#e9a3a3', 'stroke-width': 1, 'stroke-dasharray': '4 3' }));
     const at = g.direction === 'y' ? { x: a.x - 3, y: a.y - 3 } : { x: a.x + 3, y: a.y - 3 };

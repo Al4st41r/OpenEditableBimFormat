@@ -7,6 +7,8 @@
  * No DOM, so it is unit-testable.
  */
 
+import { isDrawable, isOrthogonal, axesProblem } from '../grid/gridAxis.js';
+
 export const JUNCTION_RULES = ['butt', 'mitre', 'lap', 'halving', 'notch', 'custom'];
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -22,16 +24,30 @@ export function nextJunctionId(existingIds, { elements = [], detail_id, location
   return id;
 }
 
+const axisOfId = (grid, id) => (grid?.axes ?? []).find((a) => a.id === id);
+const FIRST = ['y', 'radial'];
+const SECOND = ['x', 'arc', 'radial'];   // radial in both: a turned x/y grid is all radial
+
 /**
- * The axes of a grid grouped for a picker: a place on a grid is one axis running each way.
- * 'y' axes run north-south (they sit at an X value); 'x' axes run east-west (at a Y value).
+ * The axes of a grid for the two selects of a picker. In an x/y grid these are the north-south ('y', at an X
+ * value) and east-west ('x', at a Y value) axes.
  */
 export function axisChoices(grid) {
-  const axes = (grid?.axes ?? []).filter((a) => a.direction === 'x' || a.direction === 'y');
-  return {
-    northSouth: axes.filter((a) => a.direction === 'y').map((a) => ({ id: a.id, offset_m: a.offset_m })),
-    eastWest: axes.filter((a) => a.direction === 'x').map((a) => ({ id: a.id, offset_m: a.offset_m })),
-  };
+  const axes = (grid?.axes ?? []).filter(isDrawable);
+  const of = (directions) => directions.flatMap((d) => axes.filter((a) => a.direction === d));
+  return { first: of(FIRST), second: of(SECOND) };
+}
+
+/** Has radial or arc axes, so "north-south" and "east-west" do not describe the two selects. */
+export const isTurnedGrid = (grid) => (grid?.axes ?? []).some((a) => isDrawable(a) && !isOrthogonal(a));
+
+/** The first of `choices` that meets `axis` at one point, or null. */
+export const meetingAxis = (axis, choices) => (axis ? choices.find((b) => !axesProblem(axis, b)) ?? null : null);
+
+/** A stored pair of axis ids in the order of the two selects. */
+export function pickerOrder(grid, ids = []) {
+  const [a, b] = ids.map((id) => axisOfId(grid, id)?.direction);
+  return a === 'x' || a === 'arc' || b === 'y' ? [ids[1], ids[0]] : [...ids];
 }
 
 /**
@@ -61,10 +77,14 @@ export function validateNewJunction(spec, ctx) {
     const grid = (ctx.grids ?? []).find((g) => g.id === loc.grid_id);
     if (!grid) add('location', `Grid "${loc.grid_id}" does not exist.`);
     else {
-      const found = (loc.axes ?? []).map((id) => (grid.axes ?? []).find((a) => a.id === id));
+      const found = (loc.axes ?? []).map((id) => axisOfId(grid, id));
       if ((loc.axes ?? []).length !== 2) add('location', 'Pick one axis running each way.');
       else if (found.some((a) => !a)) add('location', `An axis is not in grid "${loc.grid_id}".`);
-      else if (found[0].direction === found[1].direction) add('location', 'Pick one north-south and one east-west axis; these run the same way.');
+      else {
+        const problem = axesProblem(...found);
+        const sameWay = isOrthogonal(found[0]) && found[0].direction === found[1].direction;
+        if (problem) add('location', sameWay ? 'Pick one north-south and one east-west axis; these run the same way.' : `${problem}.`);
+      }
     }
     if (![...(ctx.levelIds ?? [])].includes(loc.level_id)) add('location', `Level "${loc.level_id}" does not exist.`);
     if (loc.level_offset_m !== undefined && !Number.isFinite(loc.level_offset_m)) add('location', 'The level offset must be a number.');

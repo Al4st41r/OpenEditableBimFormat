@@ -93,8 +93,9 @@ import {
   nextSlabOpeningId, newSlabOpening, closedOutlinePath, slabOpeningProblems,
 } from './openingModel.js';
 import {
-  JUNCTION_RULES, nextJunctionId, axisChoices, validateNewJunction, buildJunction, withJunctionRegistered,
+  JUNCTION_RULES, nextJunctionId, axisChoices, isTurnedGrid, meetingAxis, validateNewJunction, buildJunction, withJunctionRegistered,
 } from './junctionModel.js';
+import { intersectAxes, axesProblem, describeAxis } from '../grid/gridAxis.js';
 import { createNewBundle } from './newBundle.js';
 import { openLibraryBrowser, setAdapter as setLibraryAdapter } from './libraryBrowser.js';
 import { setUnit, getUnit, toDisplay, fromDisplay, unitLabel } from './units.js';
@@ -3274,7 +3275,7 @@ async function _openJunctionDialog() {
   try { model = await readEntity(adapter, 'model.json'); } catch { /* new bundle */ }
   const elementIds = [..._elementRegistry].filter(([, r]) => r.kind === 'element').map(([id]) => id);
   const grids = gridManager.getGrids().map((g) => ({
-    ...g, axes: gridManager.getAxes().filter((a) => a.gridId === g.id).map((a) => ({ id: a.id, direction: a.direction, offset_m: a.offset_m })),
+    ...g, axes: gridManager.getAxes().filter((a) => a.gridId === g.id).map(({ key, gridId, visible, object3d, ...axis }) => axis),
   }));
   const levels = storeyManager.getAll();
   const detailIds = model.details ?? [];
@@ -3312,12 +3313,31 @@ async function _openJunctionDialog() {
   const where = mk('div', { id: 'jd-where' }, 'opacity:0.65;margin:2px 0 6px');
   const errors = mk('div', { id: 'jd-errors' }, 'color:#fc6;margin:8px 0;min-height:16px');
 
+  const nsRow = row('North-south axis', nsSel);
+  const ewRow = row('East-west axis', ewSel);
+  const gridNow = () => grids.find((x) => x.id === gridSel.value);
+  const axisNow = (sel) => gridNow()?.axes.find((a) => a.id === sel.value);
+  const axisText = (a) => {
+    if (a.direction === 'x' || a.direction === 'y') return `${a.id} (${a.direction === 'y' ? 'x' : 'y'}=${toDisplay(a.offset_m)} ${unitLabel()})`;
+    return `${a.id} (${describeAxis(a, (m) => `${toDisplay(m)} ${unitLabel()}`)})`;
+  };
+  // the second axis follows the first when the two do not meet
+  const meetSecond = () => {
+    const a = axisNow(nsSel), b = axisNow(ewSel);
+    if (a && b && !axesProblem(a, b)) return;
+    const next = meetingAxis(a, axisChoices(gridNow()).second);
+    if (next) ewSel.value = next.id;
+  };
   const fillAxes = () => {
-    const g = grids.find((x) => x.id === gridSel.value);
-    const { northSouth, eastWest } = axisChoices(g);
+    const g = gridNow();
+    const { first, second } = axisChoices(g);
     nsSel.replaceChildren(); ewSel.replaceChildren();
-    options(nsSel, northSouth.map((a) => [a.id, `${a.id} (x=${toDisplay(a.offset_m)} ${unitLabel()})`]));
-    options(ewSel, eastWest.map((a) => [a.id, `${a.id} (y=${toDisplay(a.offset_m)} ${unitLabel()})`]));
+    options(nsSel, first.map((a) => [a.id, axisText(a)]));
+    options(ewSel, second.map((a) => [a.id, axisText(a)]));
+    const turned = isTurnedGrid(g);
+    nsRow.firstChild.textContent = turned ? 'First axis' : 'North-south axis';
+    ewRow.firstChild.textContent = turned ? 'Second axis' : 'East-west axis';
+    meetSecond();
   };
   const spec = () => {
     const picked = [...elementSel.selectedOptions].map((o) => o.value);
@@ -3338,16 +3358,20 @@ async function _openJunctionDialog() {
   };
   const refresh = () => {
     const s = spec();
-    const ns = nsSel.value ? grids.find((g) => g.id === gridSel.value)?.axes.find((a) => a.id === nsSel.value) : null;
-    const ew = ewSel.value ? grids.find((g) => g.id === gridSel.value)?.axes.find((a) => a.id === ewSel.value) : null;
+    const ns = axisNow(nsSel), ew = axisNow(ewSel);
     const lv = levels.find((l) => l.id === levelSel.value);
-    where.textContent = ns && ew && lv && s.location && Number.isFinite(s.location.level_offset_m)
-      ? `At x ${toDisplay(ns.offset_m)}, y ${toDisplay(ew.offset_m)}, z ${toDisplay(lv.z_m + s.location.level_offset_m)} ${unitLabel()}`
-      : '';
+    where.textContent = '';
+    if (ns && ew && lv && s.location && Number.isFinite(s.location.level_offset_m)) {
+      try {
+        const at = intersectAxes(ns, ew);
+        where.textContent = `At x ${toDisplay(at.x)}, y ${toDisplay(at.y)}, z ${toDisplay(lv.z_m + s.location.level_offset_m)} ${unitLabel()}`;
+      } catch (err) { where.textContent = err.message; }
+    }
     if (!idInp.dataset.touched) idInp.value = nextJunctionId(existingIds, s);
   };
   gridSel.addEventListener('change', () => { fillAxes(); refresh(); });
   elementSel.addEventListener('change', () => { fillPrimary(); refresh(); });
+  nsSel.addEventListener('change', meetSecond);
   for (const c of [primarySel, ruleSel, detailSel, nsSel, ewSel, levelSel, offsetInp]) c.addEventListener('change', refresh);
   offsetInp.addEventListener('input', refresh);
   idInp.addEventListener('input', () => { idInp.dataset.touched = '1'; });
@@ -3359,7 +3383,7 @@ async function _openJunctionDialog() {
     row('Rule', ruleSel),
     row('Detail', detailSel),
     mk('h3', { textContent: 'Place on a grid' }, 'margin:10px 0 4px;font-size:12px;opacity:0.7'),
-    row('Grid', gridSel), row('North-south axis', nsSel), row('East-west axis', ewSel),
+    row('Grid', gridSel), nsRow, ewRow,
     row('Level', levelSel), row(`Offset (${unitLabel()})`, offsetInp), where,
     row('ID', idInp), errors,
   );

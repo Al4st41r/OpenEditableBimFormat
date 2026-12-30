@@ -221,3 +221,34 @@ describe('ranking and options', () => {
     expect(r.source).toMatchObject({ axis: '2' });
   });
 });
+
+describe('radial and arc axes (#389)', () => {
+  const d = Math.SQRT1_2;
+  const scene = {
+    axes: [{ line: { p: { x: 0, y: 0 }, d: { x: d, y: d } }, label: 'R1' }, { centre: { x: 0, y: 0 }, radius: 5, label: 'C1' }],
+  };
+
+  test('nearest point on a radial line and on an arc, labelled', () => {
+    const r = snapPoint({ x: 2.02, y: 1.98 }, scene, { kinds: ['grid-axis'] });
+    expect(r).toMatchObject({ kind: 'grid-axis', label: 'On grid line R1', point: { x: 2, y: 2 } });
+    const c = snapPoint({ x: 0, y: 5.03 }, scene, { kinds: ['grid-axis'] });
+    expect(c).toMatchObject({ label: 'On grid line C1', point: { x: 0, y: 5 } });
+  });
+
+  test('a radial axis and an arc intersect', () => {
+    const r = snapPoint({ x: 3.55, y: 3.52 }, scene, { kinds: ['intersection'] });
+    expect(r.point.x).toBeCloseTo(5 * d, 6);
+    expect(r.point.y).toBeCloseTo(5 * d, 6);
+  });
+
+  test('an arc meets a segment only on the segment', () => {
+    const arc = { centre: { x: 0, y: 0 }, radius: 5 };
+    const on = { segments: [{ a: { x: 3, y: 0 }, b: { x: 3, y: 6 } }], axes: [arc] };
+    expect(snapPoint({ x: 3.01, y: 4.01 }, on, { kinds: ['intersection'] }).point).toEqual({ x: 3, y: 4 });
+    expect(snapPoint({ x: 3.01, y: -3.99 }, on, { kinds: ['intersection'] }).snapped).toBe(false);
+  });
+
+  test('the centre of an arc snaps to nothing', () => {
+    expect(snapPoint({ x: 0, y: 0 }, { axes: [{ centre: { x: 0, y: 0 }, radius: 0.01 }] }, { kinds: ['grid-axis'] }).snapped).toBe(false);
+  });
+});

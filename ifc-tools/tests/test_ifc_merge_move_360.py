@@ -18,6 +18,7 @@ from click.testing import CliRunner
 from oebf.bundle_move import Move, move_bundle, move_doc, relation
 from oebf.cli import cli
 from oebf.georeference import local_to_map, write_georeference
+from oebf.grid_axis import intersect_axes
 from oebf.ifc_importer import import_ifc
 from oebf.ifc_shapes import section_frame
 from oebf.spaces import point_in_polygon
@@ -151,17 +152,24 @@ def test_a_section_only_columns_use_is_turned_in_place_and_bands_give_a_warning(
     assert _json(shifted / "profiles" / "sec.json") == _section("sec")
 
 
-def test_a_grid_turned_off_the_quarter_drops_junction_locations(tmp_path):
-    grid = {"id": "g", "axes": [{"id": "A", "direction": "y", "offset_m": 2}, {"id": "1", "direction": "x", "offset_m": 3}]}
-    junction = {"id": "j", "elements": ["a", "b"], "location": {"grid_id": "g", "axes": ["A", "1"], "level_id": "l"}}
-    files = {("grids", "g"): grid, ("junctions", "j"): junction}
-    bundle = _bundle(tmp_path / "b", files)
-    (warning,) = move_bundle(bundle, {**QUARTER, "turn_deg": 30})
-    assert "j" in warning and "grid g" in warning
-    assert "location" not in _json(bundle / "junctions" / "j.json")
-    quarter = _bundle(tmp_path / "c", files)
-    assert move_bundle(quarter, QUARTER) == []
-    assert _json(quarter / "junctions" / "j.json") == junction
+@pytest.mark.parametrize("turn", [30, 90, 200])
+def test_junction_locations_stay_on_a_turned_grid(tmp_path, turn):
+    # negative offsets: the point lies behind the origin of each axis that becomes a radial one
+    grid = {"id": "g", "axes": [{"id": "A", "direction": "y", "offset_m": -2}, {"id": "1", "direction": "x", "offset_m": -3},
+                                {"id": "B", "direction": "y", "offset_m": 4}, {"id": "2", "direction": "x", "offset_m": 5}]}
+    junctions = {("junctions", f"j-{a}-{n}"): {"id": f"j-{a}-{n}", "elements": ["a", "b"],
+                                               "location": {"grid_id": "g", "axes": [a, n], "level_id": "l"}}
+                 for a in "AB" for n in "12"}
+    bundle = _bundle(tmp_path / "b", {("grids", "g"): grid, **junctions})
+    move = {**QUARTER, "turn_deg": turn, "dx_m": 10, "dy_m": -7, "scale": 1.005}
+    assert move_bundle(bundle, move) == []
+    moved = {a["id"]: a for a in _json(bundle / "grids" / "g.json")["axes"]}
+    before = {a["id"]: a for a in grid["axes"]}
+    for (_, name), junction in junctions.items():
+        assert _json(bundle / "junctions" / f"{name}.json") == junction
+        a, n = junction["location"]["axes"]
+        want = Move.from_report(move).plan(*intersect_axes(before[a], before[n]))
+        assert intersect_axes(moved[a], moved[n]) == pytest.approx(want, abs=1e-5)
 
 
 # ── end to end ───────────────────────────────────────────────────────────────

@@ -207,3 +207,11 @@ describe('setPathNodeWithFollowers', () => {
     expect(paths[0].segments[0].end.x).toBe(5);
   });
 });
+
+test('buildPlanSnapScene passes a radial axis as a line and an arc as a circle (#389)', () => {
+  const s2 = buildPlanSnapScene({ axes: [{ label: 'R', direction: 'radial', angle_deg: 90, origin: { x: 1, y: 2 } }, { label: 'C', direction: 'arc', radius_m: 4 }] });
+  expect(s2.axes[0].orientation).toBeUndefined();
+  expect(s2.axes[0].line.p).toEqual({ x: 1, y: 2 });
+  expect(s2.axes[0].line.d.y).toBeCloseTo(1);
+  expect(s2.axes[1]).toEqual({ centre: { x: 0, y: 0 }, radius: 4, label: 'C' });
+});
