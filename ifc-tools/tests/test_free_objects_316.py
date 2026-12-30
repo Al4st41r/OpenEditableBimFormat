@@ -198,9 +198,10 @@ def test_an_exported_free_object_round_trips_with_its_id_position_and_rotation(t
     assert obj["rotation_deg"] == 30.0
     sym = json.loads((out / "symbols" / f"{obj['symbol_id']}.json").read_text())
     assert sym["parameters"] == {"width_m": 1.2, "depth_m": 0.6, "height_m": 0.75}
-    # the second instance of the array is reported, not imported as an object of its own
+    assert obj["symbol_id"] == "symbol-table" and obj["array"] == {"count_along": 2, "spacing_along_m": 1.5}
+    # the second instance of the array is folded into the object (#349), not imported as one of its own
     furniture = {c["ifc_class"]: c for c in report["classes"]}["IfcFurniture"]
-    assert furniture["imported"] == {"object": 1} and furniture["skipped"] == 1
+    assert furniture["imported"] == {"object": 1} and furniture["folded"] == 1
     assert not (out / "objects" / "object-table-2.json").exists()
     assert not [p for p in _errors(out) if p.path.startswith("objects/") or p.path.startswith("symbols/")]
 

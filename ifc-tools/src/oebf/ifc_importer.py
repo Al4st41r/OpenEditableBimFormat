@@ -74,6 +74,13 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
     slab_cuts = {}        # slab id -> plan rings (world metres) of the upright solids a boolean cut out of it (#258)
     report = ImportReport(str(source_file), model.schema)
     source_file.report = report
+    used_element_ids = {lv["id"] for lv in storeys.levels} | set(storeys.nodes) | {DEFAULT_GROUP}
+    # free-standing objects an OEBF export recorded (#349): their products are claimed before any other path reads them,
+    # and their ids and symbol ids are reserved before anything else is given one
+    records = [r for r in _recorded_objects(model, bundle) if r[0] not in used_element_ids]
+    used_element_ids |= {r[0] for r in records}
+    claimed = {e.id() for r in records for _, e in r[3]}
+    recorded_symbols = {r[2]["id"] for r in records}
     proxies = ([(p, archicad.proxy_type(p)) for p in _by_number(model, "IfcBuildingElementProxy")] if from_archicad else [])
     proxies = [(p, t) for p, t in proxies if t]
     groups_of_work = [(ifc_type, oebf_type, _by_number(model, ifc_type)) for ifc_type, oebf_type in IFC_TO_OEBF.items()]
@@ -81,12 +88,14 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
                        for oebf_type in dict.fromkeys(t for _, t in proxies)]
     done = {e.id() for _, _, entities in groups_of_work for e in entities}
     # every other element with a body of its own: footings, stairs, railings, members, plates, furniture... (#298)
-    groups_of_work += [(None, None, [e for e in _other_elements(model, done, report)])]
-    used_element_ids, seen = {lv["id"] for lv in storeys.levels} | set(storeys.nodes) | {DEFAULT_GROUP}, set()
+    groups_of_work += [(None, None, [e for e in _other_elements(model, done | claimed, report)])]
+    seen = set(claimed)
     for node_id, node in storeys.containers().items():   # sites, buildings and facilities are kept (#326)
         report.imported(node["entity"], "spatial", node_id)
     assemblies = []   # (whole, group id): aggregates with no body of their own, written as groups below (#324)
     free_objects, free_symbols, free_hosts = [], {}, {}   # free-standing objects (#316), their symbols, IFC id -> object id
+    # a restored symbol's id is taken, so that no generated symbol overwrites it (#349)
+    free_symbols.update({("recorded", sid): sid for sid in recorded_symbols})
     mesh_objects = set()   # the ids of the free-standing objects whose body was kept as a mesh (#328)
 
     def keep_free(entity, object_id, mesh):
@@ -170,11 +179,27 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
         done = sum(1 for p, _ in proxies if p in imported.values())
         print(f"  Archicad IFC detected ({source_file.application or 'application not named'}): {done} proxies imported by classification")
 
+    # after the elements, so that they keep their place in their storey's children (#349)
+    written_symbols = set()
+    for object_id, record, symbol, instances in records:
+        lead = instances[0][1]
+        if symbol["id"] not in written_symbols:
+            written_symbols.add(symbol["id"])
+            _write_recorded_symbol(symbol, out_dir)
+        _restore_free_object(object_id, record, instances, storeys.of(lead), out_dir, rebuilt, file_mapping, source_file)
+        free_objects.append(object_id)
+        free_hosts[lead.id()] = object_id
+        groups.setdefault(storeys.of(lead), []).append(object_id)
+        report.imported(lead, "object", object_id, mesh=symbol.get("geometry_definition") == "mesh")
+        for n, instance in instances[1:]:
+            report.folded(instance, f"object {object_id} (instance {n} of its array)")
+
     junctions = _restore_junctions(imported, out_dir)
     openings, objects = _import_openings(model, imported, out_dir, groups, group_id, rebuilt, cut_boxes, source_file,
                                          bundle, slab_cuts, used_ids=set(free_objects), free_hosts=free_hosts,
                                          mesh_ids=mesh_objects, storeys=storeys,
-                                         file_mapping=file_mapping)
+                                         file_mapping=file_mapping, claimed=claimed,
+                                         recorded_ids={r[0] for r in records}, recorded_symbols=recorded_symbols)
     objects = free_objects + objects
 
     part_ids = {entity.id(): eid for eid, entity in imported.items()}
@@ -270,6 +295,128 @@ def _array_instance(entity) -> int:
     """The instance number an OEBF export gave one of an arrayed object's IFC products (OEBF_Element.Instance), else 1."""
     value = (_psets(entity).get("OEBF_Element") or {}).get("Instance")
     return value if isinstance(value, int) and not isinstance(value, bool) else 1
+
+
+# ── free-standing objects recorded in OEBF_Bundle (#349) ──────────────────────
+
+def _is_number(value, limit=1e9) -> bool:
+    """A finite JSON number of a believable size (the file is untrusted; bool is not a number)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and -limit <= value <= limit
+
+
+def _is_id(value) -> bool:
+    return isinstance(value, str) and len(value) <= 200 and _SLUG.fullmatch(value) is not None
+
+
+def _usable_object(record, object_id, symbols) -> bool:
+    """Whether a recorded Object can be restored (#349): the record and its symbol name plain ids (they name the files
+    written), and its position, turn and array are finite numbers within the schema's limits."""
+    if not (isinstance(record, dict) and _is_id(object_id) and record.get("id") == object_id):
+        return False
+    position, symbol_id = record.get("position"), record.get("symbol_id")
+    if not (isinstance(position, dict) and set(position) == {"x", "y", "z"} and all(map(_is_number, position.values()))):
+        return False
+    if not (_is_id(symbol_id) and isinstance(symbols.get(symbol_id), dict) and symbols[symbol_id].get("id") == symbol_id):
+        return False
+    if "rotation_deg" in record and not _is_number(record["rotation_deg"]):
+        return False
+    if "array" not in record:
+        return True
+    grid = record["array"]
+    if not isinstance(grid, dict):
+        return False
+    counts = (grid.get("count_along", 1), grid.get("count_up", 1))
+    spacings = (grid.get("spacing_along_m", 0), grid.get("spacing_up_m", 0))
+    return (all(isinstance(c, int) and not isinstance(c, bool) and 1 <= c <= 500 for c in counts)
+            and all(_is_number(s) and s >= 0 for s in spacings))
+
+
+def _recorded_objects(model, bundle: dict) -> list:
+    """[(object id, record, symbol, [(instance, product)])] for the objects of OEBF_Bundle that have products in the
+    file (#349), whatever their class. Instances are in ascending order, so the first is the lead; a second product of
+    one (id, instance) is a copy made in another tool and is not claimed. Objects in their leads' STEP order."""
+    objects, symbols = bundle.get("Objects"), bundle.get("Symbols")
+    if not isinstance(objects, dict) or not isinstance(symbols, dict):
+        return []
+    found = {}
+    for entity in _by_number(model, "IfcElement"):
+        if entity.is_a("IfcFeatureElementSubtraction"):
+            continue
+        object_id = _oebf_id(entity)
+        if object_id in objects and _usable_object(objects[object_id], object_id, symbols):
+            found.setdefault(object_id, {}).setdefault(max(_array_instance(entity), 1), entity)
+    out = [(oid, objects[oid], symbols[objects[oid]["symbol_id"]], sorted(by_n.items(), key=lambda i: i[0]))
+           for oid, by_n in found.items()]
+    return sorted(out, key=lambda r: r[3][0][1].id())
+
+
+def _array_offset(record, instance, turn_deg):
+    """Where the exporter puts instance n of an array from the first: n = j * count_along + i + 1, i along the turned
+    width and j up."""
+    grid = record.get("array") or {}
+    j, i = divmod(instance - 1, grid.get("count_along", 1))
+    along = i * grid.get("spacing_along_m", 0)
+    r = math.radians(turn_deg)
+    return np.array([math.cos(r) * along, math.sin(r) * along, j * grid.get("spacing_up_m", 0)], dtype=float)
+
+
+def _origin(entity):
+    """The world origin of the product's ObjectPlacement in metres, or None."""
+    if getattr(entity, "ObjectPlacement", None) is None:
+        return None
+    try:
+        m = ifcopenshell.util.placement.get_local_placement(entity.ObjectPlacement)
+        return np.array([float(m[k][3]) for k in range(3)]) * rebuild.unit_scale(entity)
+    except Exception:
+        return None
+
+
+def _write_recorded_symbol(symbol, out_dir) -> None:
+    mesh = symbol.get("mesh")
+    compact = isinstance(mesh, dict) and isinstance(mesh.get("vertices"), list) and isinstance(mesh.get("triangles"), list)
+    (out_dir / "symbols" / f"{symbol['id']}.json").write_text(
+        _symbol_text(symbol) + "\n" if compact else json.dumps(symbol, indent=2))
+
+
+def _restore_free_object(object_id, record, instances, group_id, out_dir, rebuilt, file_mapping, source_file) -> None:
+    """Write the Object an OEBF export recorded (#349). Its recorded position and turn are kept while the lead product
+    stands there; else they are read from the IFC, so that a move made in another tool is not lost. The array is
+    always the record's."""
+    lead_n, lead = instances[0]
+    position, turn = record["position"], record.get("rotation_deg", 0.0)
+    moved = False
+    origin = _origin(lead)
+    if origin is not None:
+        ifc_turn = _plan_turn(lead)
+        expected = np.array([position["x"], position["y"], position["z"]]) + _array_offset(record, lead_n, turn)
+        if np.linalg.norm(origin - expected) > 1e-3 or abs((ifc_turn - turn + 180) % 360 - 180) > 0.01:
+            moved, turn = True, ifc_turn
+            at = origin - _array_offset(record, lead_n, turn)
+            position = {k: round(float(v), 4) + 0.0 for k, v in zip("xyz", at)}
+            print(f"  Warning: {object_id} was moved or turned in the other tool; its position in the IFC was taken")
+    grid = record.get("array") or {}
+    astray = len(instances) != grid.get("count_along", 1) * grid.get("count_up", 1)
+    for n, entity in instances[1:]:
+        at = _origin(entity)
+        if origin is not None and at is not None:
+            expected = origin + _array_offset(record, n, turn) - _array_offset(record, lead_n, turn)
+            astray = astray or np.linalg.norm(at - expected) > 1e-3
+    if astray:
+        print(f"  Warning: {object_id}: its instances in the file differ from its array (missing, added or moved); "
+              "the array in the OEBF record was kept")
+    doc = {**record, "position": position, "parent_group_id": group_id}
+    if moved and ("rotation_deg" in record or turn != 0):
+        doc["rotation_deg"] = turn
+    if source_file:
+        doc["provenance"] = _provenance(lead, source_file)
+    doc = _replace_classifications(doc, _cls(lead).get("classifications"))
+    if isinstance(doc.get("properties"), dict):
+        doc["properties"] = rebuilt.restored_properties(lead, doc["properties"], file_mapping)
+    attributes = ifc_attributes.attributes(lead)
+    if attributes:
+        properties = doc.get("properties") if isinstance(doc.get("properties"), dict) else {}
+        doc["properties"] = {**properties, **attributes}
+    (out_dir / "objects" / f"{object_id}.json").write_text(json.dumps(doc, indent=2))
 
 
 def _plan_turn(entity) -> float:
@@ -1023,7 +1170,8 @@ def _bundle_props(project) -> dict:
     """The OEBF_Bundle property set decoded: each key holds JSON text (empty when absent or unreadable)."""
     props = _psets(project).get("OEBF_Bundle", {}) if project else {}
     out = {}
-    for key in ("Details", "Grids", "Levels", "Elements", "Slabs", "Openings", "Paths", "Profiles", "Materials", "Mapping"):
+    for key in ("Details", "Grids", "Levels", "Elements", "Slabs", "Openings", "Objects", "Symbols", "Paths", "Profiles", "Materials",
+                "Mapping"):
         if not props.get(key):
             continue
         try:
@@ -2205,7 +2353,7 @@ def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file, rebu
 
 def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None, source_file=None,
                      bundle=None, slab_cuts=None, used_ids=None, free_hosts=None, mesh_ids=None, storeys=None,
-                     file_mapping=None):
+                     file_mapping=None, claimed=(), recorded_ids=(), recorded_symbols=()):
     """Openings cut in imported walls and slabs become Opening entities; the doors and windows that fill wall openings
     become Objects.
 
@@ -2214,20 +2362,22 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
     written. A door or window that is in no opening is hung on the wall it stands in, without an opening; one that
     stands in no imported wall has no host and is skipped with a warning. An opening in a free-standing object
     (`free_hosts`, IFC entity id -> object id, #316) is folded into it; `mesh_ids` are those of the objects kept as a
-    mesh (#328). A door or window is on its own storey in the file (`storeys`), else on its wall's (#346). Returns
+    mesh (#328). The products in `claimed` are those of recorded objects, already imported (#349): `recorded_ids` are
+    those objects and `recorded_symbols` their symbol ids, which no door or window symbol takes. A door or window is on its own storey in the file (`storeys`), else on its wall's (#346). Returns
     (opening ids, object ids)."""
     def parent_of(filler, wall):
         on_wall = wall.get("parent_group_id", group_id)
         return storeys.of(filler, on_wall) if storeys is not None else on_wall
 
     host_id = {e.id(): eid for eid, e in imported.items()}
-    openings, objects, symbols, placed_fillers = [], [], {}, set()
+    openings, objects, symbols, placed_fillers = [], [], {}, set(claimed)
     used_ids = set(used_ids or ())   # ids taken already (free-standing objects, #316)
     for rel in _by_number(model, "IfcRelVoidsElement"):
         free_id = (free_hosts or {}).get(rel.RelatingBuildingElement.id())
         if free_id is not None:   # a recess or sink hole in furniture (#316): the object is a box, so it holds the void
             if getattr(source_file, "report", None) is not None:
-                shape = "a mesh" if free_id in (mesh_ids or ()) else "a box"
+                shape = ("its recorded symbol" if free_id in recorded_ids
+                         else "a mesh" if free_id in (mesh_ids or ()) else "a box")
                 source_file.report.folded(rel.RelatedOpeningElement, f"free-standing object {free_id} ({shape}; the void is not cut)")
             continue
         wall_id = host_id.get(rel.RelatingBuildingElement.id())
@@ -2253,7 +2403,8 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
         if not placed or placed["width"] < 1e-3 or placed["height"] < 1e-3:
             _skip(source_file, opening, "its shape is not a box the importer can place")
             continue
-        fillers = [f.RelatedBuildingElement for f in (getattr(opening, "HasFillings", None) or []) if f.RelatedBuildingElement.is_a() in _FILLERS]
+        fillers = [f.RelatedBuildingElement for f in (getattr(opening, "HasFillings", None) or []) if f.RelatedBuildingElement.is_a() in _FILLERS
+                   and f.RelatedBuildingElement.id() not in claimed]
         opening_id = _unused_id(_oebf_id(opening), f"opening-{_slugify(opening.GlobalId or str(uuid.uuid4()))}", used_ids, opening)
         _write_opening(out_dir, opening_id, opening.Name, wall_id, wall, placed, fillers[0].is_a() if fillers else None,
                        _provenance(opening, source_file) if source_file else None, _cls(opening).get("classifications"),
@@ -2262,7 +2413,8 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
         _record(source_file, opening, "opening", opening_id)
         for filler in fillers:
             parent = parent_of(filler, wall)
-            object_id = _import_filler(filler, opening_id, placed, wall_id, wall, path, symbols, out_dir, parent, source_file, used_ids, rebuilt)
+            object_id = _import_filler(filler, opening_id, placed, wall_id, wall, path, symbols, out_dir, parent, source_file, used_ids, rebuilt,
+                                       recorded_symbols)
             if object_id:
                 _record(source_file, filler, "object", object_id)
                 placed_fillers.add(filler.id())
@@ -2301,7 +2453,8 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
         wall_id, placed = host
         wall, path = walls[wall_id]
         parent = parent_of(filler, wall)
-        object_id = _import_filler(filler, None, placed, wall_id, wall, path, symbols, out_dir, parent, source_file, used_ids, rebuilt)
+        object_id = _import_filler(filler, None, placed, wall_id, wall, path, symbols, out_dir, parent, source_file, used_ids, rebuilt,
+                                   recorded_symbols)
         if object_id:
             _record(source_file, filler, "object", object_id)
             objects.append(object_id)
@@ -2342,7 +2495,8 @@ def _host_wall(points, walls, rebuilt, out_dir):
     return best
 
 
-def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols, out_dir, parent, source_file=None, used_ids=None, rebuilt=None):
+def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols, out_dir, parent, source_file=None, used_ids=None, rebuilt=None,
+                   recorded_symbols=()):
     """A door or window as an Object on its wall, with a box Symbol of its own size. Returns the object id.
     Without an opening, `opening_box` is where the filler itself stands, and its height above the path is kept."""
     scale = rebuild.unit_scale(filler)
@@ -2360,6 +2514,8 @@ def _import_filler(filler, opening_id, opening_box, wall_id, wall, path, symbols
         symbol_id = f"symbol-imported-{kind}-{int(round(width * 1000))}x{int(round(height * 1000))}"
         if symbol_id in {v for v in symbols.values()}:
             symbol_id += f"-{int(round(depth * 1000))}"
+        if symbol_id in recorded_symbols:   # a restored symbol is not overwritten (#349)
+            symbol_id = _fresh(symbol_id, set(recorded_symbols) | set(symbols.values()))
         symbols[key] = symbol_id
         sym = {
             "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/symbol.schema.json", "id": symbol_id, "type": "Symbol",

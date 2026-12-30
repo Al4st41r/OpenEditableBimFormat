@@ -174,7 +174,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
   // defaultStorey may be an unnamed building, which is not in `places` (#359)
   const contained = new Map([...places.values(), defaultStorey].map(s => [s, []]));
   const exported = new Map();   // OEBF id -> IFC product id, for the openings, fillings and junctions that refer back
-  const bundled = { elements: {}, slabs: {}, openings: {}, paths: {}, profileIds: new Set() };   // for OEBF_Bundle
+  const bundled = { elements: {}, slabs: {}, openings: {}, objects: {}, symbols: {}, paths: {}, profileIds: new Set() };   // for OEBF_Bundle
   const archicad = (id, ifcClass, props, doc = null) => {
     archicadItems.push({ id, ifcClass, props: props ?? {}, classifications: doc?.classifications });
     gen.classify(id, doc?.classifications);   // the entity's own classification references (#322)
@@ -364,6 +364,11 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
       }
     }
     if (cset && ids.length) gen.associateMaterial(ids, cset);
+    // a free-standing object and its symbol are recorded, so a re-import restores its parts and array (#349)
+    if (free && ids.length) {
+      bundled.objects[objectId] = obj;
+      bundled.symbols[obj.symbol_id] = symbol;
+    }
   }
 
   // ── Assemblies (#324) ──────────────────────────────────────────────────────
@@ -686,7 +691,9 @@ export function junctionProperties(junction) {
 /**
  * The project's OEBF_Bundle values, as ifc_exporter._export_bundle_extensions: the details, grids and storeys, the
  * exported elements, slabs and slab openings with their paths, the profiles (with their SVG) that elements, slabs and
- * details use (members and regions' stands_for), and the materials, then ifc/mapping.json (#353). Each key only when it has something in it. `bundled` holds what the export wrote.
+ * details use (members and regions' stands_for), and the materials, then ifc/mapping.json (#353). Each key only when it has
+ * something in it. `bundled` holds what the export wrote; its `objects` and `symbols` (#349: the exported free-standing
+ * objects and the symbols they name; hosted objects are not recorded) may be left out.
  */
 export async function bundleExtensions(adapter, model, bundled) {
   const details = {};
@@ -717,7 +724,8 @@ export async function bundleExtensions(adapter, model, bundled) {
   const materials = (await readOptional(adapter, 'materials/library.json'))?.materials ?? [];
   const out = {};
   for (const [key, value] of [['Details', details], ['Grids', grids], ['Levels', levels], ['Elements', bundled.elements],
-    ['Slabs', bundled.slabs], ['Openings', bundled.openings], ['Paths', bundled.paths], ['Profiles', profiles],
+    ['Slabs', bundled.slabs], ['Openings', bundled.openings], ['Objects', bundled.objects ?? {}], ['Symbols', bundled.symbols ?? {}],
+    ['Paths', bundled.paths], ['Profiles', profiles],
     ['Materials', materials]]) {
     if (Array.isArray(value) ? value.length : Object.keys(value).length) out[key] = value;
   }

@@ -58,6 +58,7 @@ import { IfcAttributes, withTypePropertySets } from './ifcAttributes.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
 import { colourIndex, materialColours } from './ifcColours.js';
 import { ImportReport, skipReason, productLabel } from './importReport.js';
+import { claimObjects, objectPlacement } from './ifcObjectRecords.js';
 import { groupClass } from './ifcGroups.js';
 import { spatialKind, spatialName, NODE_PREFIX, CONTAINER_TYPES } from './ifcSpatial.js';
 import { bodyShape, meshAxis, meshPoints, bodyPoints, allBodyPoints, openingRing, freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry, spaceSeed, prismMesh, MAX_MESH_TRIANGLES } from './ifcMesh.js';
@@ -168,7 +169,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     });
   };
   // a material of the colour a product is drawn in (mat-colour-rrggbb, #377, as ifc_importer._mesh_material), or null
-  const colourMaterialIds = new Set();   // not IfcMaterials, so not in the report's material colours
+  const colourMaterialIds = new Set();   // not IfcMaterials (or restored, #349), so not in the report's material colours
   const addColourMaterial = (product) => {
     const colour = colourOf.colourOfProduct(product.id);
     if (!colour) return null;
@@ -344,6 +345,36 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const meshBodyOf = (e) => {
     try { return meshBody(reader, bodyItems(reader, e)); } catch { return null; }
   };
+
+  // The free-standing objects an OEBF export recorded in OEBF_Bundle (#349): their products are claimed before the
+  // class loops, their ids reserved before anything else is given one, and their symbols written first
+  const byNumber = [...entities.values()].sort((a, b) => a.id - b.id);
+  const claimed = new Set();   // STEP ids of the products of a recorded object: no later path reads them
+  const restored = [];         // the recorded objects to write, once the elements are in
+  const restoredSymbols = new Map();   // recorded symbol id -> the id it was written as
+  let library = null;
+  try { library = (await adapter.readJson('materials/library.json')).materials; } catch { /* none */ }
+  for (const group of claimObjects(byNumber, psets, bundle, schema)) {
+    const lead = group.lead.e;
+    const fallback = `object-${_slugify(_text(lead.attrs[0]) ?? '')}`;
+    const k = await keptOf(lead, 'objects', group.id) ?? await keptOf(lead, 'objects', fallback);
+    let id = k?.id;
+    if (k) dropDuplicate(lead, k);   // kept from an earlier import (#327), its instances not imported either
+    else {
+      id = await idFor(lead, 'objects', fallback, `${lead.type} ${_text(lead.attrs[2]) ?? group.id}`);
+      const { id: symbolId, ...symbol } = group.symbol;
+      if (!restoredSymbols.has(symbolId)) {
+        restoredSymbols.set(symbolId, await _writeSymbol(adapter, symbolId, new Set(restoredSymbols.values()), symbol, symbolIds));
+        _restoreMaterials(group.symbol, bundle.Materials, library, { materials, seenMatIds, colourMaterialIds });
+      }
+      restored.push({ ...group, objectId: id });
+    }
+    freeHosts.set(lead.id, id);
+    for (const { n, e } of group.instances) {
+      claimed.add(e.id);
+      if (e !== lead) report.folded(e, `object ${id} (instance ${n} of its array)`);
+    }
+  }
 
   /**
    * One element or slab. `kind` is the STEP class it is read as (IFC_TO_OEBF_TYPE), or null for an element of another
@@ -536,10 +567,10 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     && parts.some(p => isA(p.type, 'IfcElement', schema));
   // Read class by class, then the classified proxies, each in STEP number order, as the Python importer does (#346): the
   // first product read gets a property key two sets share and a profile id two build-ups share.
-  const byNumber = [...entities.values()].sort((a, b) => a.id - b.id);
   const byKind = new Map(Object.keys(IFC_TO_OEBF_TYPE).map(k => [k, []]));   // kind -> products of the class
   const proxies = new Map();                                                 // kind -> proxies classified as it
   for (const e of byNumber) {
+    if (claimed.has(e.id)) continue;
     const own = Object.keys(IFC_TO_OEBF_TYPE).find(k => isA(e.type, k, schema));
     if (own) { byKind.get(own).push(e); continue; }
     const kind = fromArchicad ? extras.proxyType(e, e.id) : null;
@@ -564,7 +595,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   // a body (folded into it). One with no body at all is skipped.
   const others = [];
   for (const e of byNumber) {
-    if (done.has(e.id) || !isA(e.type, 'IfcElement', schema) || HANDLED_LATER.some(c => isA(e.type, c, schema))) continue;
+    if (done.has(e.id) || claimed.has(e.id) || !isA(e.type, 'IfcElement', schema) || HANDLED_LATER.some(c => isA(e.type, c, schema))) continue;
     const reason = skipReason(e.type, schema);
     if (reason) { report.skipped(e, reason); continue; }
     const whole = wholeOf.get(e.id);
@@ -617,13 +648,33 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     await importElement(e, null);
   }
 
+  // the recorded objects (#349), held under their storeys after the elements, so those keep their places
+  for (const group of restored) {
+    const lead = group.lead.e;
+    const { placement, moved, arrayKept } = objectPlacement(reader, group);
+    if (moved) warnings.push(`object ${group.objectId}: it was moved or turned in another tool since the OEBF export; its position and rotation are taken from the IFC`);
+    if (arrayKept) warnings.push(`object ${group.objectId}: its instances in the file are not all where its array puts them; the array in the OEBF record was kept`);
+    // a free-standing object has no host; the properties rebuilt from the IFC replace the record's, as a slab opening's
+    const { properties: _, host_element_id: _h, path_id: _p, path_position: _a, opening_id: _o, base_height_m: _b, ...record } = group.record;
+    const parent = storeyIdOf(lead);
+    hold(parent, group.objectId);
+    await adapter.writeJson(`objects/${group.objectId}.json`, place('objects', {
+      ...record, ...placement, id: group.objectId, symbol_id: restoredSymbols.get(record.symbol_id), parent_group_id: parent,
+      ..._openingProperties({ properties }, lead),
+      provenance: _provenance(sourceFile, lead),
+      ...classificationsDoc(classes, lead),
+    }));
+    objectIds.push(group.objectId);
+    report.imported(lead, 'object', group.objectId, { mesh: group.symbol.geometry_definition === 'mesh' });
+  }
+
   const groupIds = await _importAssemblies(adapter, assemblies, {
     partsOf, wholeOf, childIds: new Map([...importedIds, ...freeHosts]), idFor, properties, sourceFile, storeyIdOf, report, keptOf, guard,
     taken: [...storeys.list.map(s => s.id), ...nodes.list.map(n => n.id), ...reserved],
   });
 
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
-    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, partsOf, keptOf, dropDuplicate, guard, place });
+    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, claimed, partsOf, keptOf, dropDuplicate, guard, place });
   const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf: spaceStoreyOf, report, keptOf, dropDuplicate, place });
   // IFC groups and systems (#325): after every entity they may list as a member
   const ifcGroupIds = await _importGroups(entities, adapter, {
@@ -1374,7 +1425,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
   for (const [, e] of reader.entities) {
     if (e.type !== 'IFCRELFILLSELEMENT') continue;
     const filler = reader.get(e.attrs[5]);
-    if (filler && (filler.type === 'IFCDOOR' || filler.type === 'IFCWINDOW')) {
+    if (filler && !ctx.claimed?.has(filler.id) && (filler.type === 'IFCDOOR' || filler.type === 'IFCWINDOW')) {
       fillers.set(e.attrs[4]?.id, filler.type === 'IFCDOOR' ? 'IfcDoor' : 'IfcWindow');
       fillerEntities.set(e.attrs[4]?.id, [...(fillerEntities.get(e.attrs[4]?.id) ?? []), filler]);
     }
@@ -1396,10 +1447,12 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
   for (const e of byNumber) {
     if (e.type !== 'IFCRELVOIDSELEMENT') continue;
     const voiding = reader.get(e.attrs[5]);
+    if (ctx.claimed?.has(voiding?.id)) continue;
     let hostId = e.attrs[4]?.id;
     const freeId = ctx.freeHosts?.get(hostId);
     if (freeId && voiding) {   // a recess or sink hole in furniture (#316): the object is a box, so it holds the void
-      report?.folded(voiding, `free-standing object ${freeId} (a box; the void is not cut)`);
+      const as = ctx.claimed?.has(hostId) ? 'its recorded symbol' : 'a box';
+      report?.folded(voiding, `free-standing object ${freeId} (${as}; the void is not cut)`);
       continue;
     }
     if (ctx.importedIds && !ctx.importedIds.has(hostId)) {
@@ -1471,7 +1524,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
   // a door or window that is in no opening is hung on the wall it stands in, without an opening: of the walls standing
   // over one another on several storeys, the one its middle is level with, then the nearest in plan (#346)
   for (const filler of ['IFCDOOR', 'IFCWINDOW'].flatMap(type => byNumber.filter(e => e.type === type))) {
-    if (placedFillers.has(filler.id)) continue;
+    if (placedFillers.has(filler.id) || ctx.claimed?.has(filler.id)) continue;
     let host = null;
     try {
       const pts = bodyPoints(reader, filler);
@@ -1509,13 +1562,13 @@ function _openingProperties(ctx, product) {
 
 /**
  * The project's OEBF_Bundle set decoded (#106): { key: parsed JSON } for the keys the browser reads (Openings and
- * Paths, #258; Mapping, #353); a key that is not valid JSON is left out with a warning.
+ * Paths, #258; Mapping, #353; Objects, Symbols and Materials, #349); a key that is not valid JSON is left out with a warning.
  */
 function _bundleProps(entities, psets, warnings) {
   const project = [...entities.values()].find(e => e.type === 'IFCPROJECT');
   const props = (project && psets.get(project.id)?.OEBF_Bundle) ?? {};
   const out = {};
-  for (const key of ['Openings', 'Paths', 'Levels', 'Elements', 'Mapping']) {
+  for (const key of ['Openings', 'Paths', 'Levels', 'Elements', 'Mapping', 'Objects', 'Symbols', 'Materials']) {
     if (typeof props[key] !== 'string' || !props[key]) continue;
     try { out[key] = JSON.parse(props[key]); } catch { warnings.push(`OEBF_Bundle.${key} is not valid JSON; ignored`); }
   }
@@ -1640,11 +1693,32 @@ async function _writeSymbol(adapter, id, taken, doc, symbolIds) {
     const full = { $schema: doc.$schema, id, ...doc };
     let have = null;
     try { have = await adapter.readJson(`symbols/${id}.json`); } catch { /* free */ }
-    if (have && JSON.stringify(have) === JSON.stringify(full)) return id;
+    // in any order of keys (#349): a recorded symbol need not list them as the bundle's does
+    if (have && sameJson(have, JSON.parse(JSON.stringify(full)))) return id;
     if (have) continue;
     await adapter.writeJson(`symbols/${id}.json`, full);
     symbolIds.push(id);
     return id;
+  }
+}
+
+/**
+ * The materials a restored symbol's parts and mesh name (#349), as the export recorded them, unless the bundle's
+ * library has them. One already made from an IfcMaterial of that name gives way to its record (the export writes no
+ * colour for it), but keeps the file's classifications (#354).
+ */
+function _restoreMaterials(symbol, recorded, library, { materials, seenMatIds, colourMaterialIds }) {
+  const parts = Array.isArray(symbol.parts) ? symbol.parts : [];
+  for (const id of [...parts, symbol.mesh].map(p => p?.material_id)) {
+    if (typeof id !== 'string' || colourMaterialIds.has(id)) continue;
+    if (Array.isArray(library) && library.some(m => m?.id === id)) continue;
+    const material = Array.isArray(recorded) ? recorded.find(m => m?.id === id) : null;
+    if (!material) continue;
+    seenMatIds.add(id);
+    colourMaterialIds.add(id);
+    const at = materials.findIndex(m => m.id === id);
+    if (at < 0) materials.push({ ...material });
+    else materials[at] = { ...material, ...(materials[at].classifications ? { classifications: materials[at].classifications } : {}) };
   }
 }
 

@@ -2,7 +2,21 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5822 JS (Vitest, 322 test files) + 1824 Python (1800 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 133 Playwright e2e (run in CI)
+**Tests:** 5850 JS (Vitest, 323 test files) + 1859 Python (1835 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 133 Playwright e2e (run in CI)
+
+**IFC round trip of free-standing objects (2026-12-30, #349).** Follow-up to #316. An exported free-standing object came back as a box, without its symbol or `array`. Both exporters now record these objects and their symbols in `OEBF_Bundle` (`Objects`, `Symbols`), and both importers restore them, whatever their IFC class.
+
+| Case | Behaviour |
+|---|---|
+| Array | One object with its `array`. Instances 2 and later are reported as folded into it, not skipped |
+| Materials | The browser importer also restores the materials the symbol names. A material already in the bundle's library is kept |
+| Moved or turned in another tool | Position and turn are read from the IFC, with a warning |
+| Instances moved one by one, added or removed | The array of the record is kept, with a warning |
+| Resized in another tool | Not read back: the recorded symbol is kept, with no warning |
+| Merge into a bundle (browser) | An equal symbol is reused; a different one of the same id gets `-2` |
+| Record missing or malformed | The product is read from its shape, as before |
+
+Code: `viewer/src/ifc/ifcObjectRecords.js`, `ifc_importer.py` (`_recorded_objects`, `_restore_free_object`). Tests: `ifcFreeObjects349.test.js`, `test_ifc_free_objects_349.py`, and `test_import_parity_349.py` (each exporter with each importer). Follow-ups: #404 (hosted objects such as wall ties), #405 (voids in objects).
 
 **Path edit: a dragged node keeps its level (2026-12-30, #347).** Dragging a node projected the mouse onto z = 0 and wrote that height, so a node on an upper storey dropped to the ground. The drag now uses the horizontal plane at the node's own z, so the node follows the mouse in the 3D view, and its z changes only through the Z field. Snapping takes x and y only. Tests: `pathEditTool.test.js`, and `path-edit-level.spec.js` on an upper wall of the NMB example. Follow-up: #403 (a slab's handles are drawn at its path's z, not at its elevation).
 

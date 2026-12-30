@@ -1788,7 +1788,8 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
     """Details, grids, levels and the entities IFC cannot express, as JSON text on the project.
 
     An OEBF import restores a complete bundle from these (issue #106): the element, slab, slab opening (#258) and
-    path files, the profiles (with their SVG) that elements and details use
+    path files, the free-standing objects and their symbols (#349; a hosted object is read back from its product), the
+    profiles (with their SVG) that elements and details use
     (members and regions' stands_for), the materials and ifc/mapping.json (#353)."""
     details = {}
     for detail_id in model_data.get("details", []):
@@ -1799,6 +1800,7 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
     levels = _levels(oebf_dir, model_data)
 
     elements, slabs, openings, paths, profile_ids = {}, {}, {}, {}, set()
+    objects, symbols = {}, {}
     for entity_id in (exported or {}):
         element = _read_json(oebf_dir / "elements" / f"{entity_id}.json")
         slab = None if element else _read_json(oebf_dir / "slabs" / f"{entity_id}.json")
@@ -1817,6 +1819,13 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
             profile_ids.add(slab.get("profile_id"))   # a slab laid up from a profile (#221)
             path_id = slab.get("boundary_path_id")
         else:
+            # a free-standing object (#349): its symbol's parts and its array are not read back from its products
+            obj = None if opening else _read_json(oebf_dir / "objects" / f"{entity_id}.json")
+            if obj and isinstance(obj.get("position"), dict):
+                objects[entity_id] = obj
+                symbol = _read_json(oebf_dir / "symbols" / f"{obj.get('symbol_id')}.json")
+                if symbol:
+                    symbols[obj["symbol_id"]] = symbol
             continue
         path = _read_json(oebf_dir / "paths" / f"{path_id}.json")
         if path:
@@ -1836,7 +1845,8 @@ def _export_bundle_extensions(ifc, project, oebf_dir, model_data, exported=None)
 
     props = {}
     for key, value in (("Details", details), ("Grids", grids), ("Levels", levels), ("Elements", elements), ("Slabs", slabs),
-                       ("Openings", openings), ("Paths", paths), ("Profiles", profiles), ("Materials", materials),
+                       ("Openings", openings), ("Objects", objects),
+                       ("Symbols", symbols), ("Paths", paths), ("Profiles", profiles), ("Materials", materials),
                        ("Mapping", mapping if ifc_mapping.has_entries(mapping) else None)):
         if value:
             props[key] = ifc.create_entity("IfcText", wrappedValue=json.dumps(value, ensure_ascii=False))

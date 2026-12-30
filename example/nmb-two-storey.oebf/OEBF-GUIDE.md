@@ -1149,13 +1149,17 @@ that other IFC tools ignore and an OEBF import restores:
 |--------------|----|------------|
 | `OEBF_Element` | every exported element and slab | `OebfId` |
 | `OEBF_Junction_<id>` | each member element of a junction | `JunctionId` `Rule` `Priority` `Elements` `DetailId` `GridId` `AxisA` `AxisB` `LevelId` `LevelOffsetM` `Mirrored` `Override_<parameter>` |
-| `OEBF_Bundle` | the project | `Details` `Grids` `Levels` `Elements` `Slabs` `Openings` (slab openings) `Paths` `Profiles` `Materials` `Mapping` (JSON text) |
+| `OEBF_Bundle` | the project | `Details` `Grids` `Levels` `Elements` `Slabs` `Openings` (slab openings) `Objects` (free-standing objects) `Symbols` (theirs) `Paths` `Profiles` `Materials` `Mapping` (JSON text) |
 
 Importing an IFC file written by OEBF restores element ids, junctions with their
 `detail_id`, `location`, overrides and mirror flag, and the detail, grid and
 level data they refer to. The bundle is restored complete: the element, slab and
 path files, the profiles (with their SVG) and the materials come back as they were,
 and the schemas are copied in, so `oebf validate` passes on the imported bundle.
+A free-standing object comes back as one `Object` with its own symbol (parts or mesh, and their
+materials) and its `array`, whatever its IFC class. If another tool moved or turned it, its position
+and turn are read from the IFC. A resized body is not read back, and an array whose instances were
+moved one by one, added or removed keeps the array of the record, with a warning.
 Georeferencing is kept both ways: the import fills `model.json` `georeference` from
 `IfcMapConversion` and `IfcProjectedCRS` (IFC4, IFC4.3) or from the `ePSet_MapConversion`
 and `ePSet_ProjectedCRS` property sets (IFC2X3), and from the first `IfcSite` with a
