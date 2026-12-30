@@ -305,6 +305,11 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
         step_along, step_up = float(grid.get("spacing_along_m", 0.0)), float(grid.get("spacing_up_m", 0.0))
         ifc_class = ifc_mapping.ifc_class(mapping, obj.get("ifc_type") or symbol.get("ifc_type", "IfcBuildingElementProxy"))
         many = n_along * n_up > 1
+        # a class the schema cannot create, eg one of IFC4X3 only, is written as a proxy (#386)
+        canonical = ifc_attributes.product_class(ifc.schema, ifc_class)
+        if canonical is None:
+            print(f"  Warning: object {object_id}: {ifc_class} is not an IFC4 product class; written as an IfcBuildingElementProxy")
+        ifc_class = canonical or "IfcBuildingElementProxy"
         # free text in the symbol (#385): written only when the class's enumeration has it
         predefined = symbol.get("ifc_predefined_type")
         predefined = "" if predefined is None else str(predefined).strip().upper()

@@ -154,11 +154,6 @@ def test_round_trip_keeps_both_zone_members_of_the_buildingsmart_house(schema, t
     """The spaces stand in no walls that enclose them; they keep their seed through the export (#358)."""
     bundle, ifc_path, again = tmp_path / "first.oebf", tmp_path / "round.ifc", tmp_path / "again.oebf"
     import_ifc(BSDL / f"{schema}-Building-Architecture.ifc", bundle)
-    # the export is IFC4, which has no IfcEarthworksFill (the ifc4x3 house's sand bedding): leave that object out
-    model = json.loads((bundle / "model.json").read_text())
-    model["objects"] = [o for o in model.get("objects", [])
-                        if json.loads((bundle / "objects" / f"{o}.json").read_text()).get("ifc_type") != "IfcEarthworksFill"]
-    (bundle / "model.json").write_text(json.dumps(model))
     export_ifc(bundle, ifc_path)
     import_ifc(ifc_path, again)
     first, second = _groups(bundle), _groups(again)

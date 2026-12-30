@@ -74,6 +74,15 @@ def enum_values(schema, ifc_class, attribute):
     return None
 
 
+def product_class(schema, ifc_class) -> str | None:
+    """The canonical name of `ifc_class` when it is a concrete subtype of IfcProduct in `schema`, else None."""
+    decl = _declaration(schema, ifc_class) if isinstance(ifc_class, str) else None
+    decl = decl.as_entity() if decl is not None else None
+    if decl is None or decl.is_abstract() or not _is_subtype(decl, "IfcProduct"):
+        return None
+    return decl.name()
+
+
 def has_attribute(entity, name) -> bool:
     try:
         return any(a.name() == name for a in entity.wrapped_data.declaration().as_entity().all_attributes())

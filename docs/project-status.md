@@ -2,7 +2,17 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5893 JS (Vitest, 326 test files) + 1926 Python (1902 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+**Tests:** 5893 JS (Vitest, 326 test files) + 1937 Python (1913 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+
+**IFC export: an object class not in IFC4 (2026-12-30, #386).** Found in #358. An object whose class is not in IFC4 (eg `IfcEarthworksFill` from an IFC4.3 file) stopped the Python export. It is now written as an `IfcBuildingElementProxy` with a warning, as the browser exporter already did.
+
+| Case | Behaviour |
+|---|---|
+| Class not in IFC4, abstract, or not a product | Written as `IfcBuildingElementProxy`. Python: one warning per object. Browser: one warning per product written |
+| Class that `ifc/mapping.json` maps to an IFC4 class | The mapped class is written; the check comes after any mapping |
+| Symbol's PredefinedType on such an object | Checked against the proxy |
+
+Code: `ifc_openings.py`, `ifc_attributes.py` (`product_class`). Tests: `test_object_class_386.py`; the workaround in `test_ifc_groups.py` is removed. Elements and slabs with such a class are not covered (#409).
 
 **IFC export: a symbol's PredefinedType checked (2026-12-30, #385).** Follow-up to #357. `ifc_predefined_type` is free text in a symbol. A value the object's class does not have stopped the Python export and gave an invalid file from the browser. Both exporters now check it against the IFC4 enumeration of the class written, after any IFC mapping.
 
@@ -10,7 +20,7 @@
 |---|---|
 | Value in the class's enumeration, `USERDEFINED` and `NOTDEFINED` included | Written, in upper case |
 | Value not in it, or a class with no PredefinedType (eg `IfcFurnishingElement`) | Left out, with one warning per object |
-| Object whose class is not in IFC4 | Browser: checked as the `IfcBuildingElementProxy` it is written as. Python: the export still stops (#386) |
+| Object whose class is not in IFC4 | Both exporters check it as the `IfcBuildingElementProxy` it is written as (Python since #386) |
 
 Code: `ifcExporter.js` (`objectPredefined`), `ifc_openings.py`, `ifc_attributes.py` (`enum_values`, moved from `ifc_exporter.py`). Tests: `ifcObjectPredefined385.test.js`, `test_object_predefined_385.py`.
 
