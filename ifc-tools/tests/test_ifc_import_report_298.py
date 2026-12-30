@@ -274,7 +274,7 @@ def test_local_sample_report_is_complete(ifc_path, tmp_path):
     if ifc_path.stem.startswith("Ifc2x3_Duplex"):
         # the 10 voids in kitchen cabinets and worktops are folded into their free-standing objects (#316); the site
         # and the building are hierarchy nodes (#326), the four storeys folded into their storey groups
-        assert report["totals"] == {"found": 295, "imported": 281, "folded": 14, "skipped": 0, "groups": 0, "meshes": 67}
+        assert report["totals"] == {"found": 295, "imported": 279, "folded": 14, "skipped": 2, "groups": 0, "meshes": 67}
         assert classes["IfcSite"]["imported"] == {"spatial": 1} and classes["IfcBuilding"]["imported"] == {"spatial": 1}
         assert classes["IfcStairFlight"]["imported"] == {"object": 2}   # free-standing (#316)
         assert classes["IfcStair"]["imported"] == {"group": 2}   # assemblies of flights (#324)
@@ -285,10 +285,11 @@ def test_local_sample_report_is_complete(ifc_path, tmp_path):
         assert classes["IfcFurnishingElement"]["imported"] == {"object": 61}
         assert classes["IfcSpace"]["imported"] == {"space": 21} and classes["IfcSpace"]["skipped"] == 0   # #302
         assert classes["IfcDoor"]["imported"] == {"object": 14}
-        assert classes["IfcWindow"]["imported"] == {"object": 24} and classes["IfcWindow"]["skipped"] == 0
+        # two windows fill openings in rectangle-profile roof slabs, which are Slabs (#384): not imported yet
+        assert classes["IfcWindow"]["imported"] == {"object": 22} and classes["IfcWindow"]["skipped"] == 2
         assert classes["IfcOpeningElement"]["imported"] == {"opening": 40} and classes["IfcOpeningElement"]["skipped"] == 0
         assert classes["IfcOpeningElement"]["folded"] == 10
-        assert classes["IfcSlab"]["imported"] == {"element": 9, "slab": 12}
+        assert classes["IfcSlab"]["imported"] == {"slab": 21}   # rectangle profiles too (#384)
         assert classes["IfcWallStandardCase"]["imported"] == {"element": 56}
 
 

@@ -67,7 +67,7 @@ def _foreign(path, ifc_class="IfcWall", sets=None):
 
 
 def _only_properties(out):
-    (f,) = (out / "elements").glob("*.json")
+    (f,) = [*(out / "elements").glob("*.json"), *(out / "slabs").glob("*.json")]   # a rectangle IfcSlab is a Slab (#384)
     return _json(f)["properties"]
 
 

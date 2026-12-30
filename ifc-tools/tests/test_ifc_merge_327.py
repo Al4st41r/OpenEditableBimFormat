@@ -125,7 +125,8 @@ def test_a_shared_global_id_keeps_the_first_file_and_is_reported(merged):
     # the dropped copy's path is not left behind as an orphan, and the kept wall's path is the first file's
     path = _json(out / "paths" / f"{wall['path_id']}.json")
     assert path["segments"][0]["end"]["x"] == pytest.approx(5.0, abs=0.01)
-    assert len(list((out / "paths").glob("*.json"))) == len(list((out / "elements").glob("*.json")))
+    # one path each for the elements and the slabs (the roof's rectangle IfcSlabs, #384)
+    assert len(list((out / "paths").glob("*.json"))) == sum(len(list((out / f).glob("*.json"))) for f in ("elements", "slabs"))
 
 
 def test_the_assembly_group_holds_the_children_of_both_files(merged):
@@ -134,7 +135,8 @@ def test_the_assembly_group_holds_the_children_of_both_files(merged):
     assert len(roofs) == 1
     roof = roofs[0]
     assert roof["provenance"]["file"] == "architecture.ifc"
-    kinds = sorted(_json(out / "elements" / f"{c}.json")["ifc_type"] for c in roof["children"])
+    docs = {f.stem: f for folder in ("elements", "slabs") for f in (out / folder).glob("*.json")}
+    kinds = sorted(_json(docs[c])["ifc_type"] for c in roof["children"])
     assert kinds == ["IfcBeam", "IfcBeam", "IfcSlab", "IfcSlab"]
     assert any(d["global_id"] == ROOF_GID for d in doc["merge"]["duplicates"])
 

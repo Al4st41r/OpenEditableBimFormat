@@ -428,7 +428,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     if (SLAB_TYPES.has(kind)) {
       try {
         items = bodyItems(reader, e);
-        outline = slabOutline(reader, items);
+        outline = slabOutline(reader, items, { covering });
         rings = outline ? slabCutRings(reader, items) : [];
         // tilted solids: a roof with edge slopes when that reproduces them exactly, else a mesh (#371)
         const solids = outline ? [] : extrudedSolids(reader, items);

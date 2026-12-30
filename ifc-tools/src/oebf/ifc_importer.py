@@ -1627,9 +1627,9 @@ def _is_membrane_covering(entity) -> bool:
 
 
 def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None, slab_cuts=None) -> bool:
-    """A foreign IfcSlab with a polyline outline becomes a Slab with a closed boundary path, and tilted solids that a
-    roof with edge slopes reproduces exactly become a Slab with `edge_slopes_deg` (#371). The upright solids a boolean
-    cuts out of its body go into `slab_cuts`, to become slab openings (#258)."""
+    """A foreign IfcSlab with a polyline or rectangle-profile outline becomes a Slab with a closed boundary path, and
+    tilted solids that a roof with edge slopes reproduces exactly become a Slab with `edge_slopes_deg` (#371). The
+    upright solids a boolean cuts out of its body go into `slab_cuts`, to become slab openings (#258)."""
     outline, slopes = _slab_outline(entity), None
     if outline is None:
         got = _roof_outline(entity)
@@ -1779,9 +1779,10 @@ def _slab_material(entity, rebuilt) -> str:
 
 
 def _slab_outline(entity):
-    """(points, thickness, elevation, cuts) of a slab extruded from a closed polyline, else None.
+    """(points, thickness, elevation, cuts) of a slab extruded from a closed polyline or a rectangle profile (#384), else
+    None.
 
-    The outline is that of the largest upright extrusion of a closed polyline, in world plan coordinates. The
+    The outline is that of the largest such upright extrusion, in world plan coordinates. The
     thickness and the elevation (of the top face) come from the union of all the body's extruded solids, so a slab
     written as one solid per band and per region piece (#221, by OEBF's exporters or another tool) keeps its whole
     depth, not the first band's (#251). A boolean difference is read through to its first operand; `cuts` are the plan
@@ -1803,7 +1804,7 @@ def _slab_outline(entity):
         for item in items:
             if not item.is_a("IfcExtrudedAreaSolid"):
                 continue
-            solid = _extrusion_extent(item)
+            solid = _extrusion_extent(item, entity.is_a("IfcCovering"))
             if solid is None:
                 continue
             ring, lo, hi, upright = solid
@@ -1825,14 +1826,24 @@ def _slab_outline(entity):
     return None
 
 
-def _extrusion_extent(item):
-    """(ring, z_min, z_max, upright) of an IfcExtrudedAreaSolid with a polyline outline, in the product's frame and
-    file units: the outline's points placed in plan, the solid's vertical extent, and whether it runs up or down
-    (an outline in plan) rather than across (a section swept along a span). None for any other outline."""
-    curve = getattr(item.SweptArea, "OuterCurve", None)
-    if curve is None or not curve.is_a("IfcPolyline"):
-        return None
-    local = [(float(p.Coordinates[0]), float(p.Coordinates[1])) for p in curve.Points]
+def _extrusion_extent(item, covering=False):
+    """(ring, z_min, z_max, upright) of an IfcExtrudedAreaSolid with a polyline outline or an IfcRectangleProfileDef
+    (#384), in the product's frame and file units: the outline's points placed in plan, the solid's vertical extent,
+    and whether it runs up or down (an outline in plan) rather than across (a section swept along a span). None for any
+    other outline. For a `covering`, a rectangle extruded further than its shorter side is a wall lining stood on its
+    footprint, not a plan outline: it is reported as not upright."""
+    profile, lining = item.SweptArea, False
+    if profile.is_a() == "IfcRectangleProfileDef":   # not the rounded or hollow subtypes
+        x, y = float(profile.XDim) / 2, float(profile.YDim) / 2
+        at = rebuild._axis2_matrix(profile.Position)
+        local = [tuple(float(v) for v in (at @ np.array([a, b, 0.0, 1.0]))[:2])
+                 for a, b in ((-x, -y), (x, -y), (x, y), (-x, y))]
+        lining = covering and float(item.Depth) > 2 * min(x, y)
+    else:
+        curve = getattr(profile, "OuterCurve", None)
+        if curve is None or not curve.is_a("IfcPolyline"):
+            return None
+        local = [(float(p.Coordinates[0]), float(p.Coordinates[1])) for p in curve.Points]
     if len(local) > 1 and local[0] == local[-1]:
         local = local[:-1]
     if not local:
@@ -1845,7 +1856,7 @@ def _extrusion_extent(item):
     ends = [m @ np.array([x + run[0], y + run[1], run[2], 1.0]) for x, y in local]
     zs = [float(p[2]) for p in pts + ends]
     world_run = m[:3, :3] @ np.array(run)
-    upright = abs(world_run[0]) + abs(world_run[1]) < 1e-9 * max(1.0, float(item.Depth))
+    upright = not lining and abs(world_run[0]) + abs(world_run[1]) < 1e-9 * max(1.0, float(item.Depth))
     return [(float(p[0]), float(p[1])) for p in pts], min(zs), max(zs), upright
 
 

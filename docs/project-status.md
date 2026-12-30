@@ -2,7 +2,20 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5872 JS (Vitest, 324 test files) + 1909 Python (1885 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+**Tests:** 5881 JS (Vitest, 325 test files) + 1917 Python (1893 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+
+**IFC import: slabs drawn as a rectangle profile (2026-12-30, #384).** Follow-up to #355. Both importers read a Slab only from an arbitrary closed profile, so an `IfcSlab` extruded from an `IfcRectangleProfileDef` became an Element, and an opening in it a wall-type opening. Both now read the rectangle as the slab's outline.
+
+| Case | Behaviour |
+|---|---|
+| Level slab, roof or covering extruded from a rectangle | A Slab with a four-sided boundary path; the profile's own position and rotation are applied |
+| `IfcOpeningElement` in it | A slab opening with a boundary path |
+| Covering whose rectangle is extruded further than its shorter side (a wall lining) | Stays an Element |
+| Rectangle section extruded horizontally | Stays an Element |
+| Rounded or hollow rectangle | Unchanged |
+| Door or window in such an opening | Skipped and listed in the import report, as for other slabs (#408). In the Duplex sample this applies to two skylights, which were placed wrongly before |
+
+Code: `ifcShapes.js` (`slabOutline`), `ifc_importer.py` (`_extrusion_extent`, `_slab_outline`). Shared fixture: `fixtures/ifc/slab-rectangle.ifc`. Tests: `ifcSlabRectangle384.test.js`, `test_slab_rectangle_384.py`.
 
 **Editor: an opening's properties shown (2026-12-30, #383).** Follow-up to #355. The Openings fold of a wall or slab (Element tab) now lists each opening's `properties` under that opening, read-only, with the same headings as an element's: "IFC attributes", each property set, then "Other". The groups are closed at first, since a wall can have many openings. Opening or closing one is remembered by its heading, for all openings.
 

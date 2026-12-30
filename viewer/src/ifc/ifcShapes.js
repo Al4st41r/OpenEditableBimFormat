@@ -1523,21 +1523,26 @@ export function extrudedSolids(reader, items) {
 }
 
 /**
- * {points: [[x, y]], thickness, elevation} of a slab extruded from a closed outline (lines; arcs as chords), in
- * world metres, as the Python importer's _slab_outline; else null. The outline is that of the largest level solid running
- * straight up or down; the thickness and the elevation (of the top face) come from all the body's extruded solids.
- * A body with a tilted face extruded vertically (a roof pitch, #371, #390) is not a level slab.
+ * {points: [[x, y]], thickness, elevation} of a slab extruded from a closed outline (lines; arcs as chords) or a plain
+ * rectangle profile (#384), in world metres, as the Python importer's _slab_outline; else null. The outline is that of
+ * the largest level solid running straight up or down; the thickness and the elevation (of the top face) come from all
+ * the body's extruded solids. A body with a tilted face extruded vertically (a roof pitch, #371, #390) is not a level slab. With `covering`, a
+ * rectangle extruded further than its shorter side is no plan outline: an upright wall lining (#384).
  */
-export function slabOutline(reader, items) {
+export function slabOutline(reader, items, { covering = false } = {}) {
   if (extrudedSolids(reader, items).some(s => runsVertically(s.run) && isTilted(s.normal))) return null;
   let best = null, zLo = Infinity, zHi = -Infinity;
   for (const { item, m } of items) {
     if (item.type !== 'IFCEXTRUDEDAREASOLID') continue;
     const profile = reader.get(item.attrs[0]);
-    if (!/^IFCARBITRARY/.test(profile?.type ?? '')) continue;
-    const segs = curveSegments(reader, reader.get(profile.attrs[2]));
-    const pts = segs ? polygonOf(segs) : [];
-    if (!pts.length) continue;
+    const rectangle = profile?.type === 'IFCRECTANGLEPROFILEDEF';
+    let pts;
+    if (rectangle) pts = profileOutlines(reader, profile)?.polys[0];
+    else if (/^IFCARBITRARY/.test(profile?.type ?? '')) {
+      const segs = curveSegments(reader, reader.get(profile.attrs[2]));
+      pts = segs ? polygonOf(segs) : null;
+    }
+    if (!pts?.length) continue;
     const { solid, d, depth } = solidFrame(reader, item, m);
     const at = matMul(solid, axis2Matrix(reader, positionOf(profile)));
     const base = pts.map(([x, y]) => apply(at, [x, y, 0]));
@@ -1546,6 +1551,7 @@ export function slabOutline(reader, items) {
     }
     // no plan outline from a solid running across or at a slope, or drawn in a tilted plane (a roof pitch, #338)
     if (Math.hypot(d[0], d[1]) > 1e-6 || Math.abs(solid[2][2]) < 1 - 1e-6 || base.length < 3) continue;
+    if (covering && rectangle && depth > Math.min(profile.attrs[3], profile.attrs[4]) * reader.scale) continue;
     const points = base.map(p => p.slice(0, 2));
     const size = Math.abs(area(points));
     if (!best || size > best.size) best = { size, points };

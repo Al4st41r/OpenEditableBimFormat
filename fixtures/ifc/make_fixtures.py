@@ -415,6 +415,20 @@ def slab_bands():
     return ifc, [], [{"points": [[x, y] for x, y in outline], "thickness_m": 0.25, "elevation_m": 3.25, "material_id": "mat-concrete"}]
 
 
+def slab_rectangle():
+    """A slab in a millimetre file, 200 mm thick with its top at 3 m, extruded downwards from a 4 m x 2 m
+    IfcRectangleProfileDef whose own Position moves and turns it, with a 0.4 m x 0.6 m IfcOpeningElement about (4, 2)
+    (#384)."""
+    ifc, body, _, storey = _file(millimetres=True)
+    profile = _rect(ifc, 4000.0, 2000.0, (3000, 2000))
+    profile.Position.RefDirection = _dir(ifc, 0.6, 0.8)
+    slab = _product(ifc, storey, body, "IfcSlab", [_extrusion(ifc, profile, 200.0, direction=(0, 0, -1))], "Rectangle floor", at=(1000, 0, 3000))
+    _material(ifc, slab, "Concrete")
+    opening = _product(ifc, storey, body, "IfcOpeningElement", [_extrusion(ifc, _rect(ifc, 400.0, 600.0), 400.0, _place(ifc, (4000, 2000, 2700)))], "Riser")
+    ifc.create_entity("IfcRelVoidsElement", GlobalId=ifcopenshell.guid.new(), RelatingBuildingElement=slab, RelatedOpeningElement=opening)
+    return ifc, [], [{"points": [[3.6, -0.2], [6, 3], [4.4, 4.2], [2, 1]], "thickness_m": 0.2, "elevation_m": 3.0, "material_id": "mat-concrete"}]
+
+
 def wall_opening():
     """A 5 m x 0.3 m wall, 3 m high, with an IfcOpeningElement (IfcRelVoidsElement): a box 1 m wide and 1.2 m high
     through the wall, from 2 m along it and 0.9 m up."""
@@ -778,6 +792,7 @@ FIXTURES = {
     "slab-outline.ifc": slab_outline,
     "slab-upward.ifc": slab_upward,
     "slab-bands.ifc": slab_bands,
+    "slab-rectangle.ifc": slab_rectangle,
     "wall-opening.ifc": wall_opening,
     "wall-legs-no-axis.ifc": wall_legs_no_axis,
     "wall-sloping-l-no-axis.ifc": wall_sloping_l_no_axis,
