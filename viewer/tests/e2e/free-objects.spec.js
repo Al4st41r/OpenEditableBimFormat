@@ -4,6 +4,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { autoAnswerDialogs } from './dialogAnswers.js';
+import { withoutPickers } from './savedArchive.js';
 
 test.describe.configure({ timeout: 150_000 });
 
@@ -141,5 +142,50 @@ test('the storey is changed in the panel, in one undo step (#350)', async ({ pag
   expect(await storeysOf(page, id)).toEqual(['storey-gf']);
   expect((await readJson(page, `objects/${id}.json`)).parent_group_id).toBe('storey-gf');
   await expect(storey).toHaveValue('storey-gf');
+  expect(errors).toEqual([]);
+});
+
+test('a storey kept only as a group file lists the object through rename, level change and remove (#380)', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const answer = await autoAnswerDialogs(page);
+  await withoutPickers(page);
+  await page.goto('editor.html');
+  await page.waitForFunction(() => window.__editor);
+  await answer('Group file storey');
+  await page.locator('#welcome-new').click();
+  await page.waitForFunction(() => window.__editor.adapter() && !document.getElementById('add-storey-btn').disabled);
+  expect((await readJson(page, 'model.json')).hierarchy).toBeUndefined();
+  await page.evaluate(() => window.__editor.adapter().writeJson('symbols/symbol-box.json', {
+    id: 'symbol-box', type: 'Symbol', description: 'Box', ifc_type: 'IfcBuildingElementProxy',
+    parameters: { width_m: 0.5, depth_m: 0.5, height_m: 0.5 }, geometry_definition: 'box',
+  }));
+
+  await page.locator('#add-free-object-btn').click();
+  const dlg = page.locator('#object-dialog');
+  await dlg.locator('button.primary').click();
+  await expect(dlg).toBeHidden();
+  await expect.poll(() => selected(page)).toBe('object-box');
+  const storey = () => readJson(page, 'groups/storey-ground.json');
+  await expect.poll(async () => (await storey()).children).toEqual(['object-box']);
+
+  await page.locator('#storeys-list .tree-item-name').click();
+  await page.locator('#field-name').fill('Entrance');
+  await page.locator('#field-name').press('Tab');
+  await expect.poll(async () => (await storey()).name).toBe('Entrance');
+  await page.locator('#field-z_m').fill('150');
+  await page.locator('#field-z_m').press('Tab');
+  await expect.poll(async () => (await storey()).z_m).toBeCloseTo(0.15);
+  expect(await storey()).toMatchObject({ name: 'Entrance', children: ['object-box'] });
+
+  await undo(page);
+  expect(await storey()).toMatchObject({ name: 'Entrance', z_m: 0, children: ['object-box'] });
+  await undo(page);
+  expect(await storey()).toMatchObject({ name: 'Ground', z_m: 0, children: ['object-box'] });
+
+  await page.locator('#free-objects-list .tree-item[data-object-id="object-box"]').click();
+  await page.locator('#remove-object-btn').click();
+  await expect(page.locator('#free-objects-list .tree-item[data-object-id="object-box"]')).toHaveCount(0);
+  await expect.poll(async () => (await storey()).children).toEqual([]);
   expect(errors).toEqual([]);
 });

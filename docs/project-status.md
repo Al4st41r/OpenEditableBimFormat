@@ -2,7 +2,19 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5850 JS (Vitest, 323 test files) + 1859 Python (1835 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 133 Playwright e2e (run in CI)
+**Tests:** 5859 JS (Vitest, 323 test files) + 1859 Python (1835 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 134 Playwright e2e (run in CI)
+
+**Storey rename or level change keeps the group file's other fields (2026-12-30, #380).** Follow-up to #350. The editor wrote `groups/<storey>.json` from scratch, so `children`, properties, classifications and provenance were lost. It now reads the file and changes only its own fields.
+
+| Case | Behaviour |
+|---|---|
+| Description | Follows the name when the two were alike or it was empty; otherwise kept |
+| Level given only as `elevation_m` | Loaded as the storey's level (it was read as 0), and kept in step with `z_m` |
+| File that cannot be read | Nothing is written |
+| New storey with the id of a leftover file | Written fresh: it does not take over the old children |
+| Placing an object, free-standing or on a wall | Also listed in the storey's group file when the hierarchy does not hold the storey |
+
+Code: `storeyManager.js` (`_writeStorey`), `editor.js` (`_listInGroupFile`). Tests: `storeyManager.test.js`, and `free-objects.spec.js` on a new bundle without a hierarchy.
 
 **IFC round trip of free-standing objects (2026-12-30, #349).** Follow-up to #316. An exported free-standing object came back as a box, without its symbol or `array`. Both exporters now record these objects and their symbols in `OEBF_Bundle` (`Objects`, `Symbols`), and both importers restore them, whatever their IFC class.
 

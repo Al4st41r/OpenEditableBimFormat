@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { writeEntity } from './bundleWriter.js';
+import { readJsonOr } from './storageAdapter.js';
 import { toDisplay, unitLabel, fromDisplay } from './units.js';
 import { askForm } from '../ui/dialog.js';
 import { treeItemMeta } from './treeMenu.js';
@@ -37,6 +38,8 @@ export class StoreyManager {
     this._adapter       = null;
     /** (storeyId) => Promise, set by the editor: called after a storey file is written. */
     this.onWritten      = null;
+    /** Set by the editor: runs the read and write of a storey file in turn with its other edits of model.json and the group files. */
+    this.queue          = (fn) => fn();
   }
 
   setAdapter(adapter) {
@@ -55,7 +58,7 @@ export class StoreyManager {
     this._activeId = null;
 
     for (const g of storeyGroups) {
-      this._addStorey(g.id, g.name, g.z_m ?? 0, true);
+      this._addStorey(g.id, g.name, g.z_m ?? g.elevation_m ?? 0, true);
     }
     if (this._storeys.length > 0) this._setActive(this._storeys[0].id);
   }
@@ -80,7 +83,7 @@ export class StoreyManager {
     }
     this._addStorey(id, name, z, true);
     this._setActive(id);
-    if (this._adapter) await this._writeStorey(id);
+    if (this._adapter) await this._writeStorey(id, { fresh: true });
   }
 
   /** Update storey name or Z in properties panel. */
@@ -167,14 +170,26 @@ export class StoreyManager {
 
   refreshList() { this._renderList(); }
 
-  async _writeStorey(id) {
+  /** Write the storey's group file, keeping what else it holds (children, properties, ...) unless `fresh`. */
+  async _writeStorey(id, { fresh = false } = {}) {
     const s = this._storeys.find(x => x.id === id);
     if (!s) return;
-    await writeEntity(this._adapter, `groups/${s.id}.json`, {
-      '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json',
-      id: s.id, type: 'Group', ifc_type: 'IfcBuildingStorey',
-      name: s.name, z_m: s.z_m, description: s.name ?? '',
+    const path = `groups/${s.id}.json`;
+    await this.queue(async () => {
+      // A failed read throws, so a file that could not be read is never overwritten
+      const existing = fresh ? null : await readJsonOr(this._adapter, path, null);
+      // A description written alike to the name follows it; any other is kept
+      const ownDescription = existing?.description && existing.description !== existing.name;
+      const data = {
+        '$schema': 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json',
+        type: 'Group', ifc_type: 'IfcBuildingStorey',
+        ...existing,
+        id: s.id, name: s.name, z_m: s.z_m,
+        description: ownDescription ? existing.description : s.name ?? '',
+      };
+      if (existing && 'elevation_m' in existing) data.elevation_m = s.z_m;
+      await writeEntity(this._adapter, path, data);
     });
-    await this.onWritten?.(id);
+    await this.onWritten?.(id);   // outside the queue: it queues itself
   }
 }

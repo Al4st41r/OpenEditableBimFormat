@@ -187,6 +187,8 @@ storeyManager.onWritten = async () => {
     });
   } catch (e) { _reportError(`The storey was not registered in model.json: ${e.message}`); }
 };
+// A storey file is read and written in turn with the other edits of model.json and the group files (#380).
+storeyManager.queue = (fn) => _editModelJson(fn);
 
 document.getElementById('add-storey-btn').addEventListener('click', () => {
   if (!adapter) return;   // no bundle yet: the button is disabled until one has loaded
@@ -4243,6 +4245,13 @@ async function _unlistFromGroupFile(groupId, id) {
   if (group?.children?.includes(id)) await writeEntity(adapter, `groups/${groupId}.json`, { ...group, children: group.children.filter((c) => c !== id) });
 }
 
+/** List an id in groups/<groupId>.json, when the hierarchy has no node for that group (#380). */
+async function _listInGroupFile(model, groupId, id) {
+  if (!groupId || hierarchyHasNode(model.hierarchy, groupId)) return;
+  const group = await readJsonOr(adapter, `groups/${groupId}.json`, null);
+  if (group && !group.children?.includes(id)) await writeEntity(adapter, `groups/${groupId}.json`, { ...group, children: [...(group.children ?? []), id] });
+}
+
 /**
  * Put a free-standing object on another storey (#350): its parent_group_id, and its id moved from the old parent's
  * children to the new storey's, in the model hierarchy or else the storey's group file. It does not move.
@@ -4254,9 +4263,7 @@ function _reparentObject(id, groupId) {
     await writeEntity(adapter, `objects/${id}.json`, { ...object, parent_group_id: groupId });
     if (object.parent_group_id !== groupId) await _unlistFromGroupFile(object.parent_group_id, id);
     if (model.hierarchy) await writeEntity(adapter, 'model.json', withObjectReparented(model, id, groupId));
-    if (hierarchyHasNode(model.hierarchy, groupId)) return;
-    const group = await readJsonOr(adapter, `groups/${groupId}.json`, null);
-    if (group) await writeEntity(adapter, `groups/${groupId}.json`, { ...group, children: [...new Set([...(group.children ?? []), id])] });
+    await _listInGroupFile(model, groupId, id);
   });
 }
 
@@ -4648,7 +4655,10 @@ async function _openPlaceFreeObject() {
     const id = nextFreeObjectId([..._objects.keys(), ...await _bundleIds()], symbol.value);
     const entity = newFreeObject({ id, symbolId: symbol.value, symbol: symbols[symbol.value], parentGroupId: storey.id, position, rotationDeg: rotation, array: grid });
     await writeEntity(adapter, `objects/${id}.json`, entity);
-    await _updateModelJson((m) => withObjectRegistered(m, id, storey.id));
+    await _updateModelJson(async (m) => {
+      await _listInGroupFile(m, storey.id, id);
+      return withObjectRegistered(m, id, storey.id);
+    });
     dlg.close();
     await _reloadObjects();
     statusBar.textContent = `Placed ${id}${instanceCount(entity.array) > 1 ? ` (${instanceCount(entity.array)} instances)` : ''}.`;
@@ -4717,7 +4727,10 @@ async function _openPlaceObject(hostId) {
     const id = nextObjectId([..._objects.keys(), ...(model.objects ?? [])], hostId, symbol.value);
     const entity = newObject({ id, symbolId: symbol.value, symbol: symbols[symbol.value], hostId, pathId: reg.pathData.id, parentGroupId: host.parent_group_id, position: pos, baseHeight, array: grid });
     await writeEntity(adapter, `objects/${id}.json`, entity);
-    await _updateModelJson((m) => withObjectRegistered(m, id, host.parent_group_id));
+    await _updateModelJson(async (m) => {
+      await _listInGroupFile(m, host.parent_group_id, id);
+      return withObjectRegistered(m, id, host.parent_group_id);
+    });
     dlg.close();
     await _reloadObjects();
     statusBar.textContent = `Placed ${id}${instanceCount(entity.array) > 1 ? ` (${instanceCount(entity.array)} instances)` : ''}.`;
@@ -4883,7 +4896,7 @@ function _showStoreyProps(id) {
   const panel = props.begin('Storey').fold('properties', 'storey.main', 'General', { open: true });
   _propRow(panel, 'ID', s.id, true);
   _fieldRows(panel, storeyFieldSpecs(), { name: s.name, z_m: s.z_m }, async (key, value) => {
-    await storeyManager.updateStorey(id, { [key]: value });
+    await journal.track(storeyManager.updateStorey(id, { [key]: value }));   // the group file and model.json: one undo step
     statusBar.textContent = `${key === 'z_m' ? 'Elevation' : 'Name'} saved`;
     _showStoreyProps(id);
   });
