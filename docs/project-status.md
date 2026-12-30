@@ -1,8 +1,25 @@
 # OEBF Project Status
 
-**Date:** 2026-12-29
+**Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5690 JS (Vitest, 314 test files) + 1726 Python (1702 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+**Tests:** 5767 JS (Vitest, 318 test files) + 1726 Python (1702 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+
+**NMB details checked against the source drawings (2026-12-30, #375).** Follow-up to #342, #363, #369 and #370. Dimensions were measured from the PDF vectors of NMB Details v1.0. Each detail's description says what the book shows that is left out.
+
+| Detail | Change |
+|---|---|
+| `roof-core-section` (p. 75) | The CLT stops at the roof structure and the light steel frame stands on it, with one continuous internal lining. The insulation upstand carries the waterproofing up the wall, more than 150 mm above the finish. Cladding starts at 0.50 m, with the cavity barrier at 0.61 to 0.70 m. |
+| `core-floor-plan` (p. 57) | Now a T-junction of two walls, as the book draws, not a wall and a floor. Gap sealers are 10 x 30 mm. Brackets are dashed. |
+| `balcony-door-plan` (p. 91) | 1.2 m door, with every wall layer drawn beyond both jambs. |
+| `ew-corner-butt` | Each layer turns the corner, so the cavity barrier lies inside the wall. |
+| `gs-glulam-column-section`, `gs-clt-wall-section` (pp. 65, 67) | The slab layers run through under the upstand. The DPC turns down each side of it. Brackets reach 435 mm (300 mm on the left of the CLT wall). End-grain sealer is drawn under the timber. |
+| `penetration-party-wall-section` (p. 99) | The CLT floor runs through the wall. The soffit boards run over the wall boards, with gap sealer at their head. |
+| `penetration-roof-svp-section`, `penetration-roof-rwp-section` (pp. 111, 113) | Gravel and green roof are inside the build-up. The soil vent pipe has a sleeve, an upturn 77 mm clear of it and an apron flashing. The build-up falls to the rainwater outlet. |
+| 11 details with full-fill insulation | The insulation reaches the inner face of the frame layer, except at the glulam column, where it stops at the fire board. |
+
+Acoustic strips on pages 65, 67 and 99 have a foot under the floor build-up. Pipe sizes stay at the stated maximum; the book draws them smaller. In the detail editor, a reference wall now cuts the dashed outline of a reference floor, as a column does (`canvasModel.js`). `oebf check` gives 8 warnings on the bundle, from 10. The demo archive is re-packed. Tests: `nmbRoof375.test.js`, `nmbPlans375.test.js`, `nmbFloors375.test.js` in `viewer/src/detail/`. Follow-up: #399 (core floor, shaft and roof edge sections).
+
+**Stacked walls in a plan (#393, in part).** Plan details at walls one above the other lost the regions in the lower wall's share of the plan, in the workspace's detail view and in the model, because that wall's top is at or below the datum. A wall that ends at or below the datum now gives way to a wall standing over it along the same line (`standingWalls` in `viewer/src/detail/regionWalls.js`). Three NMB plan details are drawn whole as a result. Tests: `stackedWalls393.test.js`. Attached wall tops in the workspace are still open in #393.
 
 **Detail region priority: one order in every detail view (2026-12-29, #374).** The 2D drawing, its SVG and the detail carbon total already stacked solids by `priority` and then by size (`paintOrder` in `viewer/src/detail-review/visibleArea.js`). The detail editor canvas and the depth order of the detail 3D view did not. Both now use the same order.
 

@@ -78,9 +78,9 @@ describe('the NMB details with a slab or roof member (#250)', () => {
   const withSlab = details.filter((d) => d.members.some((m) => isStackedSlab(profiles.get(m.profile_id))));
   const slabOf = (d) => d.members.find((m) => isStackedSlab(profiles.get(m.profile_id)));
 
-  test('there are 22 of them: 19 sections and 3 plans', () => {
-    expect(withSlab).toHaveLength(22);
-    expect(withSlab.filter((d) => d.plane === 'plan')).toHaveLength(3);
+  test('there are 21 of them: 19 sections and 2 plans', () => {
+    expect(withSlab).toHaveLength(21);
+    expect(withSlab.filter((d) => d.plane === 'plan')).toHaveLength(2);
   });
 
   test('no region of a slab layer\'s material overlaps that layer: each layer is drawn once', () => {

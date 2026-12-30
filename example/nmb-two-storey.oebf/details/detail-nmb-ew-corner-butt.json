@@ -2,7 +2,7 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-ew-corner-butt",
   "type": "Detail",
-  "description": "Plan detail: NMB-EW-01 external wall corner, east/west wall running through, north/south wall butting. Source: NMB Details v1.0 (2023), pp. 34-37. Checklist: timber encapsulation REI 60 and K2-60 (311) fitted before the internal lining; intumescent sealant at plasterboard junctions (312); AVCL sealed to the engineered timber (352)",
+  "description": "Plan detail: NMB-EW-01 external wall corner, east/west wall running through, north/south wall butting. Source: NMB Details v1.0 (2023), pp. 34-37, which show no external corner without a column. Each layer turns the corner onto the same layer of the other wall, as the building model draws it, so the corner is closed and the vertical cavity barrier sits within the wall. Checklist: timber encapsulation REI 60 and K2-60 (311) fitted before the internal lining; intumescent sealant at plasterboard junctions (312); AVCL sealed to the engineered timber (352). Left out: the studs at the corner.",
   "condition": {
     "rule": "butt",
     "member_count": 2,
@@ -22,7 +22,49 @@
         "offset_y_m": 0.0,
         "rotation_deg": 0
       },
-      "extent": "forward"
+      "extent": "forward",
+      "layer_ends": [
+        {
+          "layer": 1,
+          "near_m": 0.291
+        },
+        {
+          "layer": 2,
+          "near_m": 0.271
+        },
+        {
+          "layer": 3,
+          "near_m": 0.206
+        },
+        {
+          "layer": 4,
+          "near_m": -0.094
+        },
+        {
+          "layer": 5,
+          "near_m": -0.095
+        },
+        {
+          "layer": 6,
+          "near_m": -0.107
+        },
+        {
+          "layer": 7,
+          "near_m": -0.257
+        },
+        {
+          "layer": 8,
+          "near_m": -0.258
+        },
+        {
+          "layer": 9,
+          "near_m": -0.273
+        },
+        {
+          "layer": 10,
+          "near_m": -0.288
+        }
+      ]
     },
     {
       "role": "butting-wall",
@@ -34,7 +76,49 @@
         "offset_y_m": -0.291,
         "rotation_deg": 90
       },
-      "extent": "backward"
+      "extent": "backward",
+      "layer_ends": [
+        {
+          "layer": 1,
+          "near_m": 0.562
+        },
+        {
+          "layer": 2,
+          "near_m": 0.497
+        },
+        {
+          "layer": 3,
+          "near_m": 0.197
+        },
+        {
+          "layer": 4,
+          "near_m": 0.196
+        },
+        {
+          "layer": 5,
+          "near_m": 0.184
+        },
+        {
+          "layer": 6,
+          "near_m": 0.034
+        },
+        {
+          "layer": 7,
+          "near_m": 0.033
+        },
+        {
+          "layer": 8,
+          "near_m": 0.018
+        },
+        {
+          "layer": 9,
+          "near_m": 0.003
+        },
+        {
+          "layer": 10,
+          "near_m": -0.0
+        }
+      ]
     }
   ],
   "datum": {

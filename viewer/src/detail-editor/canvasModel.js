@@ -235,13 +235,13 @@ export function buildCanvasModel(doc, ctx = {}) {
   });
 
   // A reference member's dashed outline stops where it passes inside another drawn member (#279), eg a floor drawn
-  // on both sides of a wall. A reference floor also stops at a reference column, which the regions draw (#332). In a section the 2D drawing starts a wall at the datum, but the 3D view runs it through
+  // on both sides of a wall. A reference floor also stops at a reference column or wall, which the regions draw (#332, #375). In a section the 2D drawing starts a wall at the datum, but the 3D view runs it through
   // the regions' height (0.15 m beyond them, as buildAxoModel does), so the cutters do too.
   const refs = primitives.filter((p) => p.reference);
   if (refs.length) {
     const cutters = new Map();   // role -> polygons
     for (const m0 of doc.members ?? []) {
-      if (m0.draw === false && m0.kind !== 'column') continue;
+      if (m0.draw === false && m0.kind !== 'column' && m0.kind !== 'wall') continue;
       const m = resolveMember(doc, m0);
       const profile = profiles[m.profile_id];
       const opts = plane === 'section' ? drawnOptsFor(m, profile) : optsFor(m);

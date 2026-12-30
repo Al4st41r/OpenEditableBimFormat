@@ -50,7 +50,7 @@ import { buildDetailFrame } from './detailFrame.js';
 import { cornerContext } from './cornerContext.js';
 import { mitreSectors, wallArms } from '../geometry/mitreSectors.js';
 import { resolveMember } from '../detail-editor/referenceOps.js';
-import { planAxes } from './regionWalls.js';
+import { planAxes, standingWalls } from './regionWalls.js';
 
 const get = (src, id) => (src instanceof Map ? src.get(id) : src?.[id]);
 const EPS = 1e-6;
@@ -189,19 +189,22 @@ export function memberTops(detail, junction, ctx = {}) {
   const upright = plane === 'plan' ? frame.w.z > UPRIGHT : frame.v.z > UPRIGHT;
   const toPlan = upright ? planAxes(frame, plane) : null;
   if (toPlan) {
-    const walls = elementIds.filter((id) => pathOf(id)?.length).map((id) => ({ id, points: pathOf(id).map((p) => toPlan([p.x, p.y])) }));
+    // in a plan, a wall with no top stands at its profile's height, as the model gives it (withProfileTop in
+    // loadDetails.js); a section is cut by own tops only (#370)
+    const regionTopOf = (id) => {
+      const h = profileHeight(id);
+      return topOf(id) ?? (plane === 'plan' && h !== null ? topOf(id, topPlanes({ height_at_start_m: h, height_at_end_m: h }, pathOf(id))) : null);
+    };
+    const all = elementIds.filter((id) => pathOf(id)?.length).map((id) => ({ id, points: pathOf(id).map((p) => toPlan([p.x, p.y])), top: regionTopOf(id) }));
+    const walls = plane === 'plan' ? standingWalls(all, { x: 0, y: 0 }, (w) => w.top?.heightM) : all;   // #393
     const sectors = plane === 'plan' && walls.length >= 2 ? mitreSectors(walls, { x: 0, y: 0 }) : null;
     if (walls.length) {
       const extrusion = detail.geometry?.extrusion_m;
       const byWall = {};
-      for (const { id } of walls) {
+      for (const { id, top } of walls) {
         const h = profileHeight(id);
         // where its top sets no height, a plan region stands at the wall's profile height, else at extrusion_m (#278)
         const standing = h ?? (extrusion > 0 ? extrusion : null);
-        const own = topOf(id);
-        // in a plan, a wall with no top stands at its profile's height, as the model gives it (withProfileTop in
-        // loadDetails.js); a section is cut by own tops only (#370)
-        const top = own ?? (plane === 'plan' && h !== null ? topOf(id, topPlanes({ height_at_start_m: h, height_at_end_m: h }, pathOf(id))) : null);
         if (top) byWall[id] = { ...top, ...(standing !== null ? { standing } : {}) };
       }
       out.mitres = sectors

@@ -2,7 +2,7 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-balcony-door-plan",
   "type": "Detail",
-  "description": "External balcony door threshold in NMB-EW-01, plan. NMB Details v1.0 (2023), pp. 90-91. Cavity barriers around the door coordinated with the primary bracket barriers for a continuous line of compartmentation. Balcony bracketry coordinated with door openings and facade connectors.",
+  "description": "External balcony door threshold in NMB-EW-01, plan. NMB Details v1.0 (2023), pp. 90-91. The door is drawn 1.2 m wide, as in the model (the book's opening is wider and has a break line). At each jamb: the wall build-up for 0.35 m; the window cavity barrier (344) between the sheathing and the cladding; EPDM lapping from the frame along the barrier and onto the breather membrane (351); the breather membrane turned round the sheathing and the vapour control layer (352) round the end stud; lining boards (311) returned to the frame; a reveal trim in the cladding material. Dashed: the balcony fixing by the supplier and the zone of the internal brackets, both below the floor. Cavity barriers around the door are coordinated with those to the primary brackets for a continuous line of compartmentation (324, 344); internal brackets are encapsulated K2-60 (326). Left out: the door's frame sections, meeting stile and swing, the seal at the lining return, and the fixing bolts.",
   "condition": {
     "rule": "butt",
     "member_count": 2,
@@ -31,9 +31,10 @@
       "drawn_for": { "width_m": 1.0, "layers": [0.02, 0.02, 0.035, 0.008, 0.14, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
-        "offset_y_m": -0.8,
+        "offset_y_m": -0.791,
         "rotation_deg": 0
-      }
+      },
+      "length_m": 1.9
     }
   ],
   "datum": {
@@ -46,44 +47,23 @@
     "extrusion_m": 0.3,
     "regions": [
       {
-        "material_id": "mat-nmb-cavity-barrier-window",
+        "material_id": "mat-nmb-window-frame",
         "vertices": [
           {
-            "x": -0.55,
-            "y": -0.062
+            "x": -0.54,
+            "y": -0.135
           },
           {
-            "x": -0.47,
-            "y": -0.062
+            "x": 0.54,
+            "y": -0.135
           },
           {
-            "x": -0.47,
-            "y": 0.27
+            "x": 0.54,
+            "y": -0.1
           },
           {
-            "x": -0.55,
-            "y": 0.27
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-cavity-barrier-window",
-        "vertices": [
-          {
-            "x": 0.47,
-            "y": -0.062
-          },
-          {
-            "x": 0.55,
-            "y": -0.062
-          },
-          {
-            "x": 0.55,
-            "y": 0.27
-          },
-          {
-            "x": 0.47,
-            "y": 0.27
+            "x": -0.54,
+            "y": -0.1
           }
         ]
       },
@@ -91,20 +71,141 @@
         "material_id": "mat-nmb-window-frame",
         "vertices": [
           {
-            "x": -0.47,
-            "y": -0.04
+            "x": -0.54,
+            "y": -0.094
           },
           {
-            "x": 0.47,
-            "y": -0.04
+            "x": -0.6,
+            "y": -0.094
           },
           {
-            "x": 0.47,
-            "y": 0.04
+            "x": -0.6,
+            "y": -0.229
           },
           {
-            "x": -0.47,
-            "y": 0.04
+            "x": -0.54,
+            "y": -0.229
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-cladding",
+        "vertices": [
+          {
+            "x": -0.6,
+            "y": 0.291
+          },
+          {
+            "x": -0.95,
+            "y": 0.291
+          },
+          {
+            "x": -0.95,
+            "y": 0.271
+          },
+          {
+            "x": -0.6,
+            "y": 0.271
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-cladding",
+        "vertices": [
+          {
+            "x": -0.596,
+            "y": 0.291
+          },
+          {
+            "x": -0.6,
+            "y": 0.291
+          },
+          {
+            "x": -0.6,
+            "y": -0.094
+          },
+          {
+            "x": -0.596,
+            "y": -0.094
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-fixing-system",
+        "vertices": [
+          {
+            "x": -0.69,
+            "y": 0.271
+          },
+          {
+            "x": -0.95,
+            "y": 0.271
+          },
+          {
+            "x": -0.95,
+            "y": 0.206
+          },
+          {
+            "x": -0.69,
+            "y": 0.206
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-cavity-barrier-window",
+        "vertices": [
+          {
+            "x": -0.605,
+            "y": 0.096
+          },
+          {
+            "x": -0.6,
+            "y": 0.096
+          },
+          {
+            "x": -0.6,
+            "y": 0.271
+          },
+          {
+            "x": -0.69,
+            "y": 0.271
+          },
+          {
+            "x": -0.69,
+            "y": -0.089
+          },
+          {
+            "x": -0.605,
+            "y": -0.089
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-rainscreen-insulation",
+        "vertices": [
+          {
+            "x": -0.69,
+            "y": 0.206
+          },
+          {
+            "x": -0.95,
+            "y": 0.206
+          },
+          {
+            "x": -0.95,
+            "y": -0.094
+          },
+          {
+            "x": -0.79,
+            "y": -0.094
+          },
+          {
+            "x": -0.79,
+            "y": -0.089
+          },
+          {
+            "x": -0.69,
+            "y": -0.089
           }
         ]
       },
@@ -112,20 +213,378 @@
         "material_id": "mat-nmb-epdm",
         "vertices": [
           {
-            "x": -0.47,
-            "y": 0.1
+            "x": -0.6,
+            "y": 0.096
           },
           {
-            "x": -0.465,
-            "y": 0.1
+            "x": -0.605,
+            "y": 0.096
           },
           {
-            "x": -0.465,
+            "x": -0.605,
+            "y": -0.089
+          },
+          {
+            "x": -0.79,
+            "y": -0.089
+          },
+          {
+            "x": -0.79,
+            "y": -0.094
+          },
+          {
+            "x": -0.605,
+            "y": -0.094
+          },
+          {
+            "x": -0.605,
+            "y": -0.11
+          },
+          {
+            "x": -0.6,
+            "y": -0.11
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-breather-membrane",
+        "vertices": [
+          {
+            "x": -0.61,
+            "y": -0.094
+          },
+          {
+            "x": -0.95,
+            "y": -0.094
+          },
+          {
+            "x": -0.95,
+            "y": -0.095
+          },
+          {
+            "x": -0.611,
+            "y": -0.095
+          },
+          {
+            "x": -0.611,
+            "y": -0.145
+          },
+          {
+            "x": -0.61,
+            "y": -0.145
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-sheathing-board",
+        "vertices": [
+          {
+            "x": -0.611,
+            "y": -0.095
+          },
+          {
+            "x": -0.95,
+            "y": -0.095
+          },
+          {
+            "x": -0.95,
+            "y": -0.107
+          },
+          {
+            "x": -0.611,
+            "y": -0.107
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-lsf",
+        "vertices": [
+          {
+            "x": -0.621,
+            "y": -0.107
+          },
+          {
+            "x": -0.693,
+            "y": -0.107
+          },
+          {
+            "x": -0.693,
+            "y": -0.257
+          },
+          {
+            "x": -0.621,
+            "y": -0.257
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-full-fill-insulation",
+        "vertices": [
+          {
+            "x": -0.693,
+            "y": -0.107
+          },
+          {
+            "x": -0.95,
+            "y": -0.107
+          },
+          {
+            "x": -0.95,
+            "y": -0.257
+          },
+          {
+            "x": -0.693,
+            "y": -0.257
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-vapour-barrier",
+        "vertices": [
+          {
+            "x": -0.62,
+            "y": -0.107
+          },
+          {
+            "x": -0.621,
+            "y": -0.107
+          },
+          {
+            "x": -0.621,
+            "y": -0.257
+          },
+          {
+            "x": -0.95,
+            "y": -0.257
+          },
+          {
+            "x": -0.95,
+            "y": -0.258
+          },
+          {
+            "x": -0.62,
+            "y": -0.258
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": -0.594,
+            "y": -0.247
+          },
+          {
+            "x": -0.609,
+            "y": -0.247
+          },
+          {
+            "x": -0.609,
+            "y": -0.258
+          },
+          {
+            "x": -0.95,
+            "y": -0.258
+          },
+          {
+            "x": -0.95,
+            "y": -0.273
+          },
+          {
+            "x": -0.594,
+            "y": -0.273
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": -0.579,
+            "y": -0.247
+          },
+          {
+            "x": -0.594,
+            "y": -0.247
+          },
+          {
+            "x": -0.594,
+            "y": -0.273
+          },
+          {
+            "x": -0.95,
+            "y": -0.273
+          },
+          {
+            "x": -0.95,
+            "y": -0.288
+          },
+          {
+            "x": -0.579,
+            "y": -0.288
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-skim",
+        "vertices": [
+          {
+            "x": -0.579,
+            "y": -0.288
+          },
+          {
+            "x": -0.95,
+            "y": -0.288
+          },
+          {
+            "x": -0.95,
+            "y": -0.291
+          },
+          {
+            "x": -0.579,
+            "y": -0.291
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-window-frame",
+        "vertices": [
+          {
+            "x": 0.54,
+            "y": -0.229
+          },
+          {
+            "x": 0.6,
+            "y": -0.229
+          },
+          {
+            "x": 0.6,
+            "y": -0.094
+          },
+          {
+            "x": 0.54,
+            "y": -0.094
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-cladding",
+        "vertices": [
+          {
+            "x": 0.6,
+            "y": 0.271
+          },
+          {
+            "x": 0.95,
+            "y": 0.271
+          },
+          {
+            "x": 0.95,
             "y": 0.291
           },
           {
-            "x": -0.47,
+            "x": 0.6,
             "y": 0.291
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-cladding",
+        "vertices": [
+          {
+            "x": 0.596,
+            "y": -0.094
+          },
+          {
+            "x": 0.6,
+            "y": -0.094
+          },
+          {
+            "x": 0.6,
+            "y": 0.291
+          },
+          {
+            "x": 0.596,
+            "y": 0.291
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-fixing-system",
+        "vertices": [
+          {
+            "x": 0.69,
+            "y": 0.206
+          },
+          {
+            "x": 0.95,
+            "y": 0.206
+          },
+          {
+            "x": 0.95,
+            "y": 0.271
+          },
+          {
+            "x": 0.69,
+            "y": 0.271
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-cavity-barrier-window",
+        "vertices": [
+          {
+            "x": 0.605,
+            "y": -0.089
+          },
+          {
+            "x": 0.69,
+            "y": -0.089
+          },
+          {
+            "x": 0.69,
+            "y": 0.271
+          },
+          {
+            "x": 0.6,
+            "y": 0.271
+          },
+          {
+            "x": 0.6,
+            "y": 0.096
+          },
+          {
+            "x": 0.605,
+            "y": 0.096
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-rainscreen-insulation",
+        "vertices": [
+          {
+            "x": 0.69,
+            "y": -0.089
+          },
+          {
+            "x": 0.79,
+            "y": -0.089
+          },
+          {
+            "x": 0.79,
+            "y": -0.094
+          },
+          {
+            "x": 0.95,
+            "y": -0.094
+          },
+          {
+            "x": 0.95,
+            "y": 0.206
+          },
+          {
+            "x": 0.69,
+            "y": 0.206
           }
         ]
       },
@@ -133,62 +592,236 @@
         "material_id": "mat-nmb-epdm",
         "vertices": [
           {
-            "x": 0.465,
-            "y": 0.1
+            "x": 0.6,
+            "y": -0.11
           },
           {
-            "x": 0.47,
-            "y": 0.1
+            "x": 0.605,
+            "y": -0.11
           },
           {
-            "x": 0.47,
-            "y": 0.291
+            "x": 0.605,
+            "y": -0.094
           },
           {
-            "x": 0.465,
-            "y": 0.291
+            "x": 0.79,
+            "y": -0.094
+          },
+          {
+            "x": 0.79,
+            "y": -0.089
+          },
+          {
+            "x": 0.605,
+            "y": -0.089
+          },
+          {
+            "x": 0.605,
+            "y": 0.096
+          },
+          {
+            "x": 0.6,
+            "y": 0.096
           }
         ]
       },
       {
-        "material_id": "mat-nmb-balcony-connection",
+        "material_id": "mat-nmb-breather-membrane",
         "vertices": [
           {
-            "x": -0.3,
-            "y": -0.3
+            "x": 0.61,
+            "y": -0.145
           },
           {
-            "x": -0.2,
-            "y": -0.3
+            "x": 0.611,
+            "y": -0.145
           },
           {
-            "x": -0.2,
-            "y": -0.19
+            "x": 0.611,
+            "y": -0.095
           },
           {
-            "x": -0.3,
-            "y": -0.19
+            "x": 0.95,
+            "y": -0.095
+          },
+          {
+            "x": 0.95,
+            "y": -0.094
+          },
+          {
+            "x": 0.61,
+            "y": -0.094
           }
         ]
       },
       {
-        "material_id": "mat-nmb-balcony-connection",
+        "material_id": "mat-nmb-sheathing-board",
         "vertices": [
           {
-            "x": 0.2,
-            "y": -0.3
+            "x": 0.611,
+            "y": -0.107
           },
           {
-            "x": 0.3,
-            "y": -0.3
+            "x": 0.95,
+            "y": -0.107
           },
           {
-            "x": 0.3,
-            "y": -0.19
+            "x": 0.95,
+            "y": -0.095
           },
           {
-            "x": 0.2,
-            "y": -0.19
+            "x": 0.611,
+            "y": -0.095
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-lsf",
+        "vertices": [
+          {
+            "x": 0.621,
+            "y": -0.257
+          },
+          {
+            "x": 0.693,
+            "y": -0.257
+          },
+          {
+            "x": 0.693,
+            "y": -0.107
+          },
+          {
+            "x": 0.621,
+            "y": -0.107
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-full-fill-insulation",
+        "vertices": [
+          {
+            "x": 0.693,
+            "y": -0.257
+          },
+          {
+            "x": 0.95,
+            "y": -0.257
+          },
+          {
+            "x": 0.95,
+            "y": -0.107
+          },
+          {
+            "x": 0.693,
+            "y": -0.107
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-vapour-barrier",
+        "vertices": [
+          {
+            "x": 0.62,
+            "y": -0.258
+          },
+          {
+            "x": 0.95,
+            "y": -0.258
+          },
+          {
+            "x": 0.95,
+            "y": -0.257
+          },
+          {
+            "x": 0.621,
+            "y": -0.257
+          },
+          {
+            "x": 0.621,
+            "y": -0.107
+          },
+          {
+            "x": 0.62,
+            "y": -0.107
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": 0.594,
+            "y": -0.273
+          },
+          {
+            "x": 0.95,
+            "y": -0.273
+          },
+          {
+            "x": 0.95,
+            "y": -0.258
+          },
+          {
+            "x": 0.609,
+            "y": -0.258
+          },
+          {
+            "x": 0.609,
+            "y": -0.247
+          },
+          {
+            "x": 0.594,
+            "y": -0.247
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": 0.579,
+            "y": -0.288
+          },
+          {
+            "x": 0.95,
+            "y": -0.288
+          },
+          {
+            "x": 0.95,
+            "y": -0.273
+          },
+          {
+            "x": 0.594,
+            "y": -0.273
+          },
+          {
+            "x": 0.594,
+            "y": -0.247
+          },
+          {
+            "x": 0.579,
+            "y": -0.247
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-skim",
+        "vertices": [
+          {
+            "x": 0.579,
+            "y": -0.291
+          },
+          {
+            "x": 0.95,
+            "y": -0.291
+          },
+          {
+            "x": 0.95,
+            "y": -0.288
+          },
+          {
+            "x": 0.579,
+            "y": -0.288
           }
         ]
       }
@@ -198,5 +831,151 @@
     "nmb",
     "balcony",
     "door"
+  ],
+  "annotations": [
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": -0.474,
+          "y": -0.288
+        },
+        {
+          "x": -0.033,
+          "y": -0.288
+        },
+        {
+          "x": -0.033,
+          "y": -0.231
+        },
+        {
+          "x": -0.474,
+          "y": -0.231
+        },
+        {
+          "x": -0.474,
+          "y": -0.288
+        }
+      ],
+      "style": "dashed"
+    },
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": 0.141,
+          "y": -0.288
+        },
+        {
+          "x": 0.54,
+          "y": -0.288
+        },
+        {
+          "x": 0.54,
+          "y": -0.231
+        },
+        {
+          "x": 0.141,
+          "y": -0.231
+        },
+        {
+          "x": 0.141,
+          "y": -0.288
+        }
+      ],
+      "style": "dashed"
+    },
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": -0.374,
+          "y": -0.391
+        },
+        {
+          "x": -0.166,
+          "y": -0.391
+        },
+        {
+          "x": -0.166,
+          "y": -0.18
+        },
+        {
+          "x": -0.374,
+          "y": -0.18
+        },
+        {
+          "x": -0.374,
+          "y": -0.391
+        }
+      ],
+      "style": "dashed"
+    },
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": 0.241,
+          "y": -0.391
+        },
+        {
+          "x": 0.44,
+          "y": -0.391
+        },
+        {
+          "x": 0.44,
+          "y": -0.18
+        },
+        {
+          "x": 0.241,
+          "y": -0.18
+        },
+        {
+          "x": 0.241,
+          "y": -0.391
+        }
+      ],
+      "style": "dashed"
+    },
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": -0.6,
+          "y": -0.879
+        },
+        {
+          "x": 0.6,
+          "y": -0.879
+        },
+        {
+          "x": 0.6,
+          "y": -0.415
+        },
+        {
+          "x": -0.6,
+          "y": -0.415
+        },
+        {
+          "x": -0.6,
+          "y": -0.879
+        }
+      ],
+      "style": "dashed"
+    },
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": -0.6,
+          "y": -0.539
+        },
+        {
+          "x": 0.6,
+          "y": -0.539
+        }
+      ],
+      "style": "dashed"
+    }
   ]
 }

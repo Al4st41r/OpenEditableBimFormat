@@ -713,8 +713,6 @@ def test_warnings_alone_exit_zero():
 NMB_ACCEPTED = {
     ("detail-profile-mismatch", "junctions/junction-balcony-connection-plan-2-ff.json", "/elements/1"),
     ("detail-profile-mismatch", "junctions/junction-balcony-connection-section-3-ff.json", "/elements/1"),
-    ("detail-profile-mismatch", "junctions/junction-core-floor-plan-clt-3-ff.json", "/elements/0"),
-    ("detail-profile-mismatch", "junctions/junction-core-floor-plan-clt-3-ff.json", "/elements/1"),
     ("detail-profile-mismatch", "junctions/junction-pen-internal-plan-3-ff.json", "/elements/0"),
     ("detail-profile-mismatch", "junctions/junction-pen-internal-plan-3-ff.json", "/elements/1"),
     ("detail-profile-mismatch", "junctions/junction-roof-rwp-south.json", "/elements/0"),

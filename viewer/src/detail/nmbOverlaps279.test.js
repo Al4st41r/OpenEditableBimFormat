@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { buildMemberShapes, isStackedSlab } from '../detail-editor/memberShapes.js';
 import { buildCanvasModel } from '../detail-editor/canvasModel.js';
 import { signedArea } from './regionGeometry.js';
+import { overlapArea as polyOverlap } from '../editor/aiRules.js';
 
 const BUNDLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../example/nmb-two-storey.oebf');
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(BUNDLE, rel), 'utf8'));
@@ -88,7 +89,8 @@ describe('NMB sections: floor layers and the items in them (#279)', () => {
       const strips = regions.filter((r) => r.material_id === 'mat-nmb-acoustic-strip');
       expect(strips.length).toBe(2);
       for (const r of regions.filter((x) => x.material_id !== 'mat-nmb-acoustic-strip')) {
-        for (const s of strips) expect(overlapArea(r.vertices, s.vertices), `${id} ${r.material_id}`).toBeLessThan(1e-6);
+        // by the polygons' area: a strip with a foot is an L (#375), and overlapArea here takes a rectangle
+        for (const s of strips) expect(polyOverlap(r.vertices, s.vertices), `${id} ${r.material_id}`).toBeLessThan(1e-6);
       }
     }
   });
@@ -98,8 +100,8 @@ describe('NMB sections: a reference floor stops at the wall faces (#279)', () =>
   const twoSided = ['detail-nmb-core-floor-section', 'detail-nmb-penetration-party-wall-section', 'detail-nmb-gs-clt-wall-section', 'detail-nmb-gs-glulam-column-section'];
   test.each(twoSided)('%s', (id) => {
     const d = sections.find((x) => x.id === id);
-    // the glulam column is a reference too (#332): the regions draw it, and the member still gives the faces
-    const wall = d.members.find((m) => m.kind === 'column' || m.draw !== false);
+    // the glulam column (#332) and the CLT wall (#375) are references: the regions draw them, the member still gives the faces
+    const wall = d.members.find((m) => m.kind === 'column' || m.role === 'wall' || m.draw !== false);
     const wx = buildMemberShapes(wall, profiles[wall.profile_id], { plane: 'section' }).bounds;
     // the floor's reference outline; a reference upstand under the wall (#293) is not a floor
     const floors = new Set(d.members.filter((m) => m.kind === 'slab' && m.draw === false).map((m) => m.role));
@@ -147,11 +149,12 @@ describe('NMB sections: a column is drawn once (#289)', () => {
     expect(Math.max(...ry)).toBeCloseTo(0);
   });
 
-  test('the gs-glulam column is drawn by the regions only, seated on the DPC (#332)', () => {
+  test('the gs-glulam column is drawn by the regions only, on its plate and sealer over the DPC (#332, #375)', () => {
     const d = sections.find((x) => x.id === 'detail-nmb-gs-glulam-column-section');
     expect(d.members.find((x) => x.kind === 'column').draw).toBe(false);
-    const glulam = d.geometry.regions.find((r) => r.material_id === 'mat-nmb-glulam');
-    expect(Math.min(...glulam.vertices.map((p) => p.y))).toBeCloseTo(0.03);
+    const y = (material, pick) => pick(...d.geometry.regions.find((r) => r.material_id === material).vertices.map((p) => p.y));
+    expect(y('mat-nmb-steel-bracket', Math.min)).toBeCloseTo(y('mat-nmb-dpc', Math.max));
+    expect(y('mat-nmb-glulam', Math.min)).toBeCloseTo(y('mat-nmb-end-grain-sealer', Math.max));
   });
 
   const gsColumn = () => sections.find((x) => x.id === 'detail-nmb-gs-glulam-column-section');

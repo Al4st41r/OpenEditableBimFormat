@@ -2,7 +2,7 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-core-floor-section",
   "type": "Detail",
-  "description": "Core wall NMB-IW-01-A through a CLT floor, section. NMB Details v1.0 (2023), pp. 58-59. Floor soffit encapsulated with gypsum board to K2-60. Steel bracket (304) either fixed to the face of the CLT floor panel and over-boarded, or routed into the panel and boarded. Acoustic flanking strip under the walls.",
+  "description": "Core wall NMB-IW-01-A through a CLT floor, section. NMB Details v1.0 (2023), pp. 58-59. Floor soffit encapsulated with gypsum board to K2-60. Steel bracket (304) either fixed to the face of the CLT floor panel and over-boarded, or routed into the panel and boarded. Acoustic flanking strip under the walls. The wall member is placed from 0.65 m below the datum so that the editor canvas draws it below the floor too.",
   "condition": {
     "rule": "butt",
     "member_count": 2,
@@ -19,7 +19,7 @@
       "drawn_for": { "width_m": 0.346, "layers": [0.003, 0.015, 0.015, 0.05, 0.18, 0.05, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
-        "offset_y_m": 0.0,
+        "offset_y_m": -0.65,
         "rotation_deg": 0
       }
     },

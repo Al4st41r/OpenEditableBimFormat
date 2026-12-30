@@ -2,7 +2,7 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-party-wall-section",
   "type": "Detail",
-  "description": "Service penetration through a party wall below a CLT floor, section. NMB Details v1.0 (2023), pp. 98-99. Pipe material to be identified for each penetration. Fire stopping suited to size and material of the pipe (314), achieving 60 minutes REI to the manufacturer's requirements; an intumescent wrap at each wall face with gap sealer (312) round it, and mineral wool between the wraps; end-grain sealer to the opening in the CLT above and below the pipe.",
+  "description": "Service penetration through a party wall below a CLT floor, section. NMB Details v1.0 (2023), pp. 98-99. The 140 mm CLT floor bears on the lower wall and runs through, with a joint on the wall's centre line, and the upper wall stands on it. The soffit lining boards run over the wall lining boards, with gap sealer (312) at the head of the wall boards each side. L-shaped acoustic flanking strips stand on the acoustic matting against the upper wall. Pipe material to be identified for each penetration. Fire stopping suited to size and material of the pipe (314), achieving 60 minutes REI to the manufacturer's requirements; an intumescent wrap at each wall face with gap sealer (312) round it, and mineral wool between the wraps; end-grain sealer to the opening in the CLT above and below the pipe. Not drawn: the book's back boxes with their gap sealer above the floor (not part of the penetration, and no material for them), skirting, suspended ceiling, hangers and light fitting.",
   "condition": {
     "rule": "butt",
     "member_count": 2,
@@ -19,7 +19,7 @@
       "drawn_for": { "width_m": 0.346, "layers": [0.003, 0.015, 0.015, 0.05, 0.18, 0.05, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
-        "offset_y_m": 0.0,
+        "offset_y_m": -0.65,
         "rotation_deg": 0
       }
     },
@@ -92,7 +92,7 @@
         "material_id": "mat-nmb-ufh-insulation",
         "vertices": [
           {
-            "x": 0.183,
+            "x": 0.25,
             "y": -0.075
           },
           {
@@ -106,6 +106,14 @@
           {
             "x": 0.183,
             "y": -0.04
+          },
+          {
+            "x": 0.183,
+            "y": -0.06
+          },
+          {
+            "x": 0.25,
+            "y": -0.06
           }
         ]
       },
@@ -113,7 +121,7 @@
         "material_id": "mat-nmb-acoustic-matting",
         "vertices": [
           {
-            "x": 0.183,
+            "x": 0.173,
             "y": -0.083
           },
           {
@@ -125,8 +133,37 @@
             "y": -0.075
           },
           {
-            "x": 0.183,
+            "x": 0.173,
             "y": -0.075
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-acoustic-strip",
+        "vertices": [
+          {
+            "x": 0.173,
+            "y": -0.075
+          },
+          {
+            "x": 0.25,
+            "y": -0.075
+          },
+          {
+            "x": 0.25,
+            "y": -0.06
+          },
+          {
+            "x": 0.183,
+            "y": -0.06
+          },
+          {
+            "x": 0.183,
+            "y": 0.0
+          },
+          {
+            "x": 0.173,
+            "y": 0.0
           }
         ]
       },
@@ -134,7 +171,7 @@
         "material_id": "mat-nmb-clt",
         "vertices": [
           {
-            "x": 0.173,
+            "x": 0.0,
             "y": -0.223
           },
           {
@@ -146,16 +183,17 @@
             "y": -0.083
           },
           {
-            "x": 0.173,
+            "x": 0.0,
             "y": -0.083
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-wall-lining-board",
         "vertices": [
           {
-            "x": 0.173,
+            "x": 0.14,
             "y": -0.253
           },
           {
@@ -167,28 +205,51 @@
             "y": -0.223
           },
           {
-            "x": 0.173,
+            "x": 0.14,
             "y": -0.223
           }
-        ]
+        ],
+        "priority": 1
+      },
+      {
+        "material_id": "mat-nmb-gap-sealer",
+        "vertices": [
+          {
+            "x": 0.14,
+            "y": -0.263
+          },
+          {
+            "x": 0.173,
+            "y": -0.263
+          },
+          {
+            "x": 0.173,
+            "y": -0.253
+          },
+          {
+            "x": 0.14,
+            "y": -0.253
+          }
+        ],
+        "priority": 2
       },
       {
         "material_id": "mat-nmb-floor-finish",
         "vertices": [
           {
+            "x": -0.183,
+            "y": -0.02
+          },
+          {
             "x": -0.9,
             "y": -0.02
           },
           {
-            "x": -0.183,
-            "y": -0.02
-          },
-          {
-            "x": -0.183,
+            "x": -0.9,
             "y": 0.0
           },
           {
-            "x": -0.9,
+            "x": -0.183,
             "y": 0.0
           }
         ]
@@ -197,19 +258,19 @@
         "material_id": "mat-nmb-screedboard",
         "vertices": [
           {
+            "x": -0.183,
+            "y": -0.04
+          },
+          {
             "x": -0.9,
             "y": -0.04
           },
           {
-            "x": -0.183,
-            "y": -0.04
-          },
-          {
-            "x": -0.183,
+            "x": -0.9,
             "y": -0.02
           },
           {
-            "x": -0.9,
+            "x": -0.183,
             "y": -0.02
           }
         ]
@@ -218,20 +279,28 @@
         "material_id": "mat-nmb-ufh-insulation",
         "vertices": [
           {
+            "x": -0.25,
+            "y": -0.075
+          },
+          {
             "x": -0.9,
             "y": -0.075
           },
           {
-            "x": -0.183,
-            "y": -0.075
+            "x": -0.9,
+            "y": -0.04
           },
           {
             "x": -0.183,
             "y": -0.04
           },
           {
-            "x": -0.9,
-            "y": -0.04
+            "x": -0.183,
+            "y": -0.06
+          },
+          {
+            "x": -0.25,
+            "y": -0.06
           }
         ]
       },
@@ -239,20 +308,49 @@
         "material_id": "mat-nmb-acoustic-matting",
         "vertices": [
           {
+            "x": -0.173,
+            "y": -0.083
+          },
+          {
             "x": -0.9,
             "y": -0.083
           },
           {
-            "x": -0.183,
-            "y": -0.083
-          },
-          {
-            "x": -0.183,
-            "y": -0.075
-          },
-          {
             "x": -0.9,
             "y": -0.075
+          },
+          {
+            "x": -0.173,
+            "y": -0.075
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-acoustic-strip",
+        "vertices": [
+          {
+            "x": -0.173,
+            "y": -0.075
+          },
+          {
+            "x": -0.25,
+            "y": -0.075
+          },
+          {
+            "x": -0.25,
+            "y": -0.06
+          },
+          {
+            "x": -0.183,
+            "y": -0.06
+          },
+          {
+            "x": -0.183,
+            "y": 0.0
+          },
+          {
+            "x": -0.173,
+            "y": 0.0
           }
         ]
       },
@@ -260,43 +358,67 @@
         "material_id": "mat-nmb-clt",
         "vertices": [
           {
+            "x": 0.0,
+            "y": -0.223
+          },
+          {
             "x": -0.9,
             "y": -0.223
           },
           {
-            "x": -0.173,
-            "y": -0.223
-          },
-          {
-            "x": -0.173,
+            "x": -0.9,
             "y": -0.083
           },
           {
-            "x": -0.9,
+            "x": 0.0,
             "y": -0.083
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-wall-lining-board",
         "vertices": [
           {
+            "x": -0.14,
+            "y": -0.253
+          },
+          {
             "x": -0.9,
             "y": -0.253
           },
           {
-            "x": -0.173,
-            "y": -0.253
-          },
-          {
-            "x": -0.173,
+            "x": -0.9,
             "y": -0.223
           },
           {
-            "x": -0.9,
+            "x": -0.14,
             "y": -0.223
           }
-        ]
+        ],
+        "priority": 1
+      },
+      {
+        "material_id": "mat-nmb-gap-sealer",
+        "vertices": [
+          {
+            "x": -0.173,
+            "y": -0.263
+          },
+          {
+            "x": -0.14,
+            "y": -0.263
+          },
+          {
+            "x": -0.14,
+            "y": -0.253
+          },
+          {
+            "x": -0.173,
+            "y": -0.253
+          }
+        ],
+        "priority": 2
       },
       {
         "material_id": "mat-nmb-pipe",
@@ -317,7 +439,8 @@
             "x": -0.9,
             "y": -0.348
           }
-        ]
+        ],
+        "priority": 1
       },
       {
         "material_id": "mat-nmb-firestop-wrap",
@@ -568,48 +691,6 @@
           {
             "x": -0.09,
             "y": -0.428
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-acoustic-strip",
-        "vertices": [
-          {
-            "x": 0.173,
-            "y": -0.083
-          },
-          {
-            "x": 0.183,
-            "y": -0.083
-          },
-          {
-            "x": 0.183,
-            "y": 0.0
-          },
-          {
-            "x": 0.173,
-            "y": 0.0
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-acoustic-strip",
-        "vertices": [
-          {
-            "x": -0.183,
-            "y": -0.083
-          },
-          {
-            "x": -0.173,
-            "y": -0.083
-          },
-          {
-            "x": -0.173,
-            "y": 0.0
-          },
-          {
-            "x": -0.183,
-            "y": 0.0
           }
         ]
       }

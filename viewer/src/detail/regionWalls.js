@@ -17,9 +17,37 @@
  *             stands at the wall's profile height_limit_m, as the wall itself does (wallTop.js), else at the detail's
  *             extrusion_m (wallStanding, #278).
  *
+ *   stacked   before any of these, in a plan: a wall whose top is at or below the datum gives way to a wall that stands
+ *             above the datum along the same line, eg the wall of the storey below (standingWalls, #393).
+ *
  * Any plan coordinates will do for nearestWall, as long as the paths and the point are in the same ones and they are a
  * rotation or a reflection of the world plan (distances are kept). planAxes gives such coordinates for a detail frame.
  */
+
+import { wallArms } from '../geometry/mitreSectors.js';
+
+/** Two arms run the same way when they are within about 1 degree of each other. */
+const SAME_WAY = Math.cos(Math.PI / 180);
+
+/**
+ * The walls whose tops a plan detail's regions can take (#393): all of them, less each wall whose top at the junction
+ * is at or below the datum when walls that stand above the datum leave the junction in every direction it does. Such a
+ * wall is under them (the storey below), and would take away the regions in its share of the plan. A low wall with
+ * nothing over it stays, so the regions in it are still left out.
+ * @template {{ points: Array<{x, y}> }} W
+ * @param {W[]} walls
+ * @param {{x, y}} o - the junction point, in the coordinates of the paths
+ * @param {(wall: W) => number|null|undefined} heightOf - its top above the datum there; not finite when nothing sets it
+ * @returns {W[]}
+ */
+export function standingWalls(walls, o, heightOf) {
+  const low = walls.map((w) => { const h = heightOf(w); return Number.isFinite(h) && h <= 1e-6; });
+  if (!low.some(Boolean)) return walls;
+  const arms = walls.map((w) => wallArms(w.points, o)?.dirs ?? []);
+  const over = arms.filter((_, i) => !low[i]).flat();
+  return walls.filter((_, i) => !low[i] || !arms[i].length
+    || !arms[i].every((a) => over.some((b) => a.x * b.x + a.y * b.y >= SAME_WAY)));
+}
 
 /** Plan distance from (x, y) to a polyline [{x, y}, ...]. */
 export function distanceToPath(points, x, y) {

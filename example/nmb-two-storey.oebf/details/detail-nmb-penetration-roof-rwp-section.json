@@ -2,7 +2,7 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-penetration-roof-rwp-section",
   "type": "Detail",
-  "description": "Rainwater outlet through the roof, section. NMB Details v1.0 (2023), pp. 112-113. Roof outlet spigot with gravel guard; vapour control layer turned back over insulation; voids within the roof construction around the service filled with mineral wool; maximum internal diameter 160 mm. The shaft lining (two boards each side) stops under the ceiling lining with a gap sealer at its head.",
+  "description": "Rainwater outlet through the roof, section. NMB Details v1.0 (2023), pp. 112-113. The build-up slopes down to the outlet at about 45 degrees; the waterproofing follows the slope and laps onto the outlet at deck level, with the vapour control layer turned back over the insulation under it. Roof outlet spigot with a funnel-shaped head (pipe material) and strainer (drawn with the steel bracket material); full fill mineral wool between the outlet and the roof structure. Above the slope a gravel guard (steel bracket material) stands back with a vertical edge; the gravel margins and green roof sit in the build-up, the planting a little above the 0.35 m finish. At the soffit: ceiling lining with gap sealer and intumescent collar; the shaft lining (two boards each side) stops under it with a gap sealer at its head; maximum internal diameter 160 mm. The book shows no gap sealer at the deck. Left out: the suspended ceiling either side of the shaft (unlabelled, not part of the fire stopping), timber joists, the filter layer, the collar's fixing flange and falls.",
   "condition": {
     "rule": "butt",
     "member_count": 2,
@@ -16,7 +16,16 @@
       "role": "roof",
       "kind": "roof",
       "profile_id": "profile-nmb-rf-01",
-      "drawn_for": { "width_m": 1.0, "layers": [0.35, 0.208, 0.015, 0.015, 0.003] },
+      "drawn_for": {
+        "width_m": 1.0,
+        "layers": [
+          0.35,
+          0.208,
+          0.015,
+          0.015,
+          0.003
+        ]
+      },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.35,
@@ -28,7 +37,16 @@
       "role": "pipe-wall",
       "kind": "wall",
       "profile_id": "profile-nmb-ip-03-a",
-      "drawn_for": { "width_m": 0.13, "layers": [0.015, 0.015, 0.07, 0.015, 0.015] },
+      "drawn_for": {
+        "width_m": 0.13,
+        "layers": [
+          0.015,
+          0.015,
+          0.07,
+          0.015,
+          0.015
+        ]
+      },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": -0.252,
@@ -59,11 +77,287 @@
           },
           {
             "x": 0.04,
-            "y": 0.0
+            "y": -0.084
           },
           {
             "x": -0.04,
+            "y": -0.084
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-pipe",
+        "vertices": [
+          {
+            "x": -0.04,
+            "y": -0.084
+          },
+          {
+            "x": 0.04,
+            "y": -0.084
+          },
+          {
+            "x": 0.12,
+            "y": -0.004
+          },
+          {
+            "x": 0.17,
+            "y": -0.004
+          },
+          {
+            "x": 0.17,
             "y": 0.0
+          },
+          {
+            "x": -0.17,
+            "y": 0.0
+          },
+          {
+            "x": -0.17,
+            "y": -0.004
+          },
+          {
+            "x": -0.12,
+            "y": -0.004
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-steel-bracket",
+        "vertices": [
+          {
+            "x": -0.075,
+            "y": 0.0
+          },
+          {
+            "x": 0.075,
+            "y": 0.0
+          },
+          {
+            "x": 0.075,
+            "y": 0.07
+          },
+          {
+            "x": -0.075,
+            "y": 0.07
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-roof-structure",
+        "vertices": [
+          {
+            "x": 0.15,
+            "y": -0.212
+          },
+          {
+            "x": 1.2,
+            "y": -0.212
+          },
+          {
+            "x": 1.2,
+            "y": -0.004
+          },
+          {
+            "x": 0.15,
+            "y": -0.004
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-roof-structure",
+        "vertices": [
+          {
+            "x": -0.15,
+            "y": -0.212
+          },
+          {
+            "x": -1.2,
+            "y": -0.212
+          },
+          {
+            "x": -1.2,
+            "y": -0.004
+          },
+          {
+            "x": -0.15,
+            "y": -0.004
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-full-fill-insulation",
+        "vertices": [
+          {
+            "x": 0.04,
+            "y": -0.212
+          },
+          {
+            "x": 0.15,
+            "y": -0.212
+          },
+          {
+            "x": 0.15,
+            "y": -0.004
+          },
+          {
+            "x": 0.12,
+            "y": -0.004
+          },
+          {
+            "x": 0.04,
+            "y": -0.084
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-full-fill-insulation",
+        "vertices": [
+          {
+            "x": -0.04,
+            "y": -0.212
+          },
+          {
+            "x": -0.15,
+            "y": -0.212
+          },
+          {
+            "x": -0.15,
+            "y": -0.004
+          },
+          {
+            "x": -0.12,
+            "y": -0.004
+          },
+          {
+            "x": -0.04,
+            "y": -0.084
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-vapour-barrier",
+        "vertices": [
+          {
+            "x": 0.17,
+            "y": -0.004
+          },
+          {
+            "x": 1.2,
+            "y": -0.004
+          },
+          {
+            "x": 1.2,
+            "y": 0.0
+          },
+          {
+            "x": 0.17,
+            "y": 0.0
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-vapour-barrier",
+        "vertices": [
+          {
+            "x": -0.17,
+            "y": -0.004
+          },
+          {
+            "x": -1.2,
+            "y": -0.004
+          },
+          {
+            "x": -1.2,
+            "y": 0.0
+          },
+          {
+            "x": -0.17,
+            "y": 0.0
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-vapour-barrier",
+        "vertices": [
+          {
+            "x": 0.165,
+            "y": 0.0
+          },
+          {
+            "x": 0.17,
+            "y": 0.0
+          },
+          {
+            "x": 0.35,
+            "y": 0.18
+          },
+          {
+            "x": 0.345,
+            "y": 0.18
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-vapour-barrier",
+        "vertices": [
+          {
+            "x": -0.165,
+            "y": 0.0
+          },
+          {
+            "x": -0.17,
+            "y": 0.0
+          },
+          {
+            "x": -0.35,
+            "y": 0.18
+          },
+          {
+            "x": -0.345,
+            "y": 0.18
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-roof-buildup",
+        "vertices": [
+          {
+            "x": 0.17,
+            "y": 0.0
+          },
+          {
+            "x": 1.2,
+            "y": 0.0
+          },
+          {
+            "x": 1.2,
+            "y": 0.18
+          },
+          {
+            "x": 0.35,
+            "y": 0.18
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-roof-buildup",
+        "vertices": [
+          {
+            "x": -0.17,
+            "y": 0.0
+          },
+          {
+            "x": -1.2,
+            "y": 0.0
+          },
+          {
+            "x": -1.2,
+            "y": 0.18
+          },
+          {
+            "x": -0.35,
+            "y": 0.18
           }
         ]
       },
@@ -71,20 +365,131 @@
         "material_id": "mat-nmb-waterproofing",
         "vertices": [
           {
-            "x": -0.1,
+            "x": 0.095,
             "y": 0.0
           },
           {
-            "x": 0.1,
+            "x": 0.165,
             "y": 0.0
           },
           {
-            "x": 0.1,
-            "y": 0.004
+            "x": 0.345,
+            "y": 0.18
           },
           {
-            "x": -0.1,
-            "y": 0.004
+            "x": 1.2,
+            "y": 0.18
+          },
+          {
+            "x": 1.2,
+            "y": 0.185
+          },
+          {
+            "x": 0.343,
+            "y": 0.185
+          },
+          {
+            "x": 0.163,
+            "y": 0.005
+          },
+          {
+            "x": 0.095,
+            "y": 0.005
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-waterproofing",
+        "vertices": [
+          {
+            "x": -0.095,
+            "y": 0.0
+          },
+          {
+            "x": -0.165,
+            "y": 0.0
+          },
+          {
+            "x": -0.345,
+            "y": 0.18
+          },
+          {
+            "x": -1.2,
+            "y": 0.18
+          },
+          {
+            "x": -1.2,
+            "y": 0.185
+          },
+          {
+            "x": -0.343,
+            "y": 0.185
+          },
+          {
+            "x": -0.163,
+            "y": 0.005
+          },
+          {
+            "x": -0.095,
+            "y": 0.005
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-steel-bracket",
+        "vertices": [
+          {
+            "x": 0.332,
+            "y": 0.185
+          },
+          {
+            "x": 0.48,
+            "y": 0.185
+          },
+          {
+            "x": 0.48,
+            "y": 0.189
+          },
+          {
+            "x": 0.336,
+            "y": 0.189
+          },
+          {
+            "x": 0.336,
+            "y": 0.35
+          },
+          {
+            "x": 0.332,
+            "y": 0.35
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-steel-bracket",
+        "vertices": [
+          {
+            "x": -0.332,
+            "y": 0.185
+          },
+          {
+            "x": -0.48,
+            "y": 0.185
+          },
+          {
+            "x": -0.48,
+            "y": 0.189
+          },
+          {
+            "x": -0.336,
+            "y": 0.189
+          },
+          {
+            "x": -0.336,
+            "y": 0.35
+          },
+          {
+            "x": -0.332,
+            "y": 0.35
           }
         ]
       },
@@ -92,20 +497,28 @@
         "material_id": "mat-nmb-roof-buildup",
         "vertices": [
           {
-            "x": 0.1,
-            "y": 0.0
+            "x": 0.48,
+            "y": 0.185
           },
           {
             "x": 1.2,
-            "y": 0.0
+            "y": 0.185
           },
           {
             "x": 1.2,
-            "y": 0.35
+            "y": 0.24
           },
           {
-            "x": 0.1,
-            "y": 0.35
+            "x": 0.336,
+            "y": 0.24
+          },
+          {
+            "x": 0.336,
+            "y": 0.189
+          },
+          {
+            "x": 0.48,
+            "y": 0.189
           }
         ]
       },
@@ -113,104 +526,112 @@
         "material_id": "mat-nmb-roof-buildup",
         "vertices": [
           {
+            "x": -0.48,
+            "y": 0.185
+          },
+          {
             "x": -1.2,
-            "y": 0.0
+            "y": 0.185
           },
           {
-            "x": -0.1,
-            "y": 0.0
+            "x": -1.2,
+            "y": 0.24
           },
           {
-            "x": -0.1,
+            "x": -0.336,
+            "y": 0.24
+          },
+          {
+            "x": -0.336,
+            "y": 0.189
+          },
+          {
+            "x": -0.48,
+            "y": 0.189
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-roof-gravel",
+        "vertices": [
+          {
+            "x": 0.336,
+            "y": 0.24
+          },
+          {
+            "x": 0.48,
+            "y": 0.24
+          },
+          {
+            "x": 0.48,
             "y": 0.35
           },
           {
-            "x": -1.2,
+            "x": 0.336,
             "y": 0.35
           }
         ]
       },
       {
-        "material_id": "mat-nmb-roof-structure",
+        "material_id": "mat-nmb-roof-gravel",
         "vertices": [
           {
-            "x": 0.15,
-            "y": -0.212
+            "x": -0.336,
+            "y": 0.24
+          },
+          {
+            "x": -0.48,
+            "y": 0.24
+          },
+          {
+            "x": -0.48,
+            "y": 0.35
+          },
+          {
+            "x": -0.336,
+            "y": 0.35
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-roof-green",
+        "vertices": [
+          {
+            "x": 0.48,
+            "y": 0.24
           },
           {
             "x": 1.2,
-            "y": -0.212
+            "y": 0.24
           },
           {
             "x": 1.2,
-            "y": -0.004
+            "y": 0.415
           },
           {
-            "x": 0.15,
-            "y": -0.004
+            "x": 0.48,
+            "y": 0.415
           }
         ]
       },
       {
-        "material_id": "mat-nmb-roof-structure",
+        "material_id": "mat-nmb-roof-green",
         "vertices": [
           {
-            "x": -1.2,
-            "y": -0.212
-          },
-          {
-            "x": -0.15,
-            "y": -0.212
-          },
-          {
-            "x": -0.15,
-            "y": -0.004
+            "x": -0.48,
+            "y": 0.24
           },
           {
             "x": -1.2,
-            "y": -0.004
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-full-fill-insulation",
-        "vertices": [
-          {
-            "x": 0.04,
-            "y": -0.212
+            "y": 0.24
           },
           {
-            "x": 0.15,
-            "y": -0.212
+            "x": -1.2,
+            "y": 0.415
           },
           {
-            "x": 0.15,
-            "y": 0.0
-          },
-          {
-            "x": 0.04,
-            "y": 0.0
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-full-fill-insulation",
-        "vertices": [
-          {
-            "x": -0.15,
-            "y": -0.212
-          },
-          {
-            "x": -0.04,
-            "y": -0.212
-          },
-          {
-            "x": -0.04,
-            "y": 0.0
-          },
-          {
-            "x": -0.15,
-            "y": 0.0
+            "x": -0.48,
+            "y": 0.415
           }
         ]
       },
@@ -253,48 +674,6 @@
           {
             "x": -0.055,
             "y": -0.242
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-roof-gravel",
-        "vertices": [
-          {
-            "x": 0.3,
-            "y": 0.35
-          },
-          {
-            "x": 0.5,
-            "y": 0.35
-          },
-          {
-            "x": 0.5,
-            "y": 0.45
-          },
-          {
-            "x": 0.3,
-            "y": 0.45
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-roof-gravel",
-        "vertices": [
-          {
-            "x": -0.5,
-            "y": 0.35
-          },
-          {
-            "x": -0.3,
-            "y": 0.35
-          },
-          {
-            "x": -0.3,
-            "y": 0.45
-          },
-          {
-            "x": -0.5,
-            "y": 0.45
           }
         ]
       },

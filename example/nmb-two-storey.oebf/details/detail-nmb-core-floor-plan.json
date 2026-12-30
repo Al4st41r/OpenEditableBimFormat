@@ -2,37 +2,80 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-core-floor-plan",
   "type": "Detail",
-  "description": "Core wall NMB-IW-02-A junction with a CLT floor, plan at the floor. NMB Details v1.0 (2023), pp. 56-57. Steel brackets (304) under the floor finish are over-boarded with K2-60 encapsulation; sockets recessed with REI 60 back boxes. Fire resistant gap sealer at the plasterboard junctions. Plan region positions are indicative.",
+  "description": "Plan at the floor: the core wall between two flats meets the corridor wall at right angles. NMB Details v1.0 (2023), pp. 56-57. The book labels the core wall NMB-IW-02-A but draws the build-up of NMB-IW-01-A (346 mm: two boards and 50 mm insulated lining each side of 180 mm CLT), so NMB-IW-01-A is used. The book's corridor wall has about 80 mm CLT; CLT thickness varies with design, so NMB-IW-01-A is used for it too. The core CLT runs through the corridor wall's near lining to the corridor CLT; the core linings stop at the corridor lining, and the corridor boards stop at a 10 x 30 mm fire resistant gap sealer (312) each side. Steel brackets (304) under the floor finish are dashed; they are over-boarded with encapsulation. Left out: the lining studs (318) and the recessed sockets with their REI 60 back boxes.",
   "condition": {
     "rule": "butt",
     "member_count": 2,
     "member_kinds": [
       "wall",
-      "slab"
+      "wall"
     ]
   },
   "members": [
     {
       "role": "core-wall",
       "kind": "wall",
-      "profile_id": "profile-nmb-iw-02-a",
-      "drawn_for": { "width_m": 0.246, "layers": [0.003, 0.015, 0.015, 0.18, 0.015, 0.015, 0.003] },
+      "profile_id": "profile-nmb-iw-01-a",
+      "drawn_for": { "width_m": 0.346, "layers": [0.003, 0.015, 0.015, 0.05, 0.18, 0.05, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
         "offset_y_m": 0.0,
         "rotation_deg": 0
-      }
+      },
+      "extent": "forward",
+      "length_m": 0.95,
+      "layer_ends": [
+        {
+          "layer": 1,
+          "near_m": -0.173
+        },
+        {
+          "layer": 2,
+          "near_m": -0.14
+        },
+        {
+          "layer": 3,
+          "near_m": -0.14
+        },
+        {
+          "layer": 4,
+          "near_m": -0.14
+        },
+        {
+          "layer": 5,
+          "near_m": -0.09
+        },
+        {
+          "layer": 6,
+          "near_m": -0.14
+        },
+        {
+          "layer": 7,
+          "near_m": -0.14
+        },
+        {
+          "layer": 8,
+          "near_m": -0.14
+        },
+        {
+          "layer": 9,
+          "near_m": -0.173
+        }
+      ]
     },
     {
-      "role": "floor",
-      "kind": "slab",
-      "profile_id": "profile-nmb-fl-01",
-      "drawn_for": { "width_m": 1.0, "layers": [0.02, 0.02, 0.035, 0.008, 0.14, 0.015, 0.015, 0.003] },
+      "role": "corridor-wall",
+      "kind": "wall",
+      "profile_id": "profile-nmb-iw-01-a",
+      "drawn_for": { "width_m": 0.346, "layers": [0.003, 0.015, 0.015, 0.05, 0.18, 0.05, 0.015, 0.015, 0.003] },
       "placement": {
         "offset_x_m": 0.0,
-        "offset_y_m": -0.5,
-        "rotation_deg": 0
-      }
+        "offset_y_m": 0.0,
+        "rotation_deg": 90
+      },
+      "extent": "centred",
+      "length_m": 1.3,
+      "draw": false
     }
   ],
   "datum": {
@@ -45,23 +88,212 @@
     "extrusion_m": 0.25,
     "regions": [
       {
-        "material_id": "mat-nmb-gap-sealer",
+        "material_id": "mat-nmb-skim",
         "vertices": [
           {
-            "x": -0.131,
-            "y": 0.238
+            "x": -0.173,
+            "y": -0.65
           },
           {
-            "x": -0.121,
-            "y": 0.238
+            "x": -0.17,
+            "y": -0.65
           },
           {
-            "x": -0.121,
-            "y": 0.253
+            "x": -0.17,
+            "y": 0.65
           },
           {
-            "x": -0.131,
-            "y": 0.253
+            "x": -0.173,
+            "y": 0.65
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": -0.17,
+            "y": -0.65
+          },
+          {
+            "x": -0.155,
+            "y": -0.65
+          },
+          {
+            "x": -0.155,
+            "y": 0.65
+          },
+          {
+            "x": -0.17,
+            "y": 0.65
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": -0.155,
+            "y": -0.65
+          },
+          {
+            "x": -0.14,
+            "y": -0.65
+          },
+          {
+            "x": -0.14,
+            "y": 0.65
+          },
+          {
+            "x": -0.155,
+            "y": 0.65
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-system",
+        "vertices": [
+          {
+            "x": -0.14,
+            "y": -0.65
+          },
+          {
+            "x": -0.09,
+            "y": -0.65
+          },
+          {
+            "x": -0.09,
+            "y": 0.65
+          },
+          {
+            "x": -0.14,
+            "y": 0.65
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-clt",
+        "vertices": [
+          {
+            "x": -0.09,
+            "y": -0.65
+          },
+          {
+            "x": 0.09,
+            "y": -0.65
+          },
+          {
+            "x": 0.09,
+            "y": 0.0
+          },
+          {
+            "x": -0.09,
+            "y": 0.0
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-clt",
+        "vertices": [
+          {
+            "x": -0.09,
+            "y": 0.0
+          },
+          {
+            "x": 0.09,
+            "y": 0.0
+          },
+          {
+            "x": 0.09,
+            "y": 0.65
+          },
+          {
+            "x": -0.09,
+            "y": 0.65
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-system",
+        "vertices": [
+          {
+            "x": 0.09,
+            "y": -0.65
+          },
+          {
+            "x": 0.14,
+            "y": -0.65
+          },
+          {
+            "x": 0.14,
+            "y": -0.09
+          },
+          {
+            "x": 0.09,
+            "y": -0.09
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": 0.14,
+            "y": -0.65
+          },
+          {
+            "x": 0.155,
+            "y": -0.65
+          },
+          {
+            "x": 0.155,
+            "y": -0.18
+          },
+          {
+            "x": 0.14,
+            "y": -0.18
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": 0.155,
+            "y": -0.65
+          },
+          {
+            "x": 0.17,
+            "y": -0.65
+          },
+          {
+            "x": 0.17,
+            "y": -0.18
+          },
+          {
+            "x": 0.155,
+            "y": -0.18
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-skim",
+        "vertices": [
+          {
+            "x": 0.17,
+            "y": -0.65
+          },
+          {
+            "x": 0.173,
+            "y": -0.65
+          },
+          {
+            "x": 0.173,
+            "y": -0.173
+          },
+          {
+            "x": 0.17,
+            "y": -0.173
           }
         ]
       },
@@ -69,85 +301,125 @@
         "material_id": "mat-nmb-gap-sealer",
         "vertices": [
           {
-            "x": 0.121,
-            "y": 0.238
+            "x": 0.14,
+            "y": -0.18
           },
           {
-            "x": 0.131,
-            "y": 0.238
+            "x": 0.17,
+            "y": -0.18
           },
           {
-            "x": 0.131,
-            "y": 0.253
+            "x": 0.17,
+            "y": -0.17
           },
           {
-            "x": 0.121,
-            "y": 0.253
+            "x": 0.14,
+            "y": -0.17
           }
         ]
       },
       {
-        "material_id": "mat-nmb-steel-bracket",
+        "material_id": "mat-nmb-wall-lining-system",
         "vertices": [
           {
-            "x": -0.4,
-            "y": -0.006
+            "x": 0.09,
+            "y": 0.09
           },
           {
-            "x": -0.13,
-            "y": -0.006
+            "x": 0.14,
+            "y": 0.09
           },
           {
-            "x": -0.13,
-            "y": -0.0
+            "x": 0.14,
+            "y": 0.65
           },
           {
-            "x": -0.4,
-            "y": -0.0
+            "x": 0.09,
+            "y": 0.65
           }
-        ],
-        "priority": 1
+        ]
       },
       {
-        "material_id": "mat-nmb-steel-bracket",
+        "material_id": "mat-nmb-wall-lining-board",
         "vertices": [
           {
-            "x": 0.13,
-            "y": -0.006
+            "x": 0.14,
+            "y": 0.18
           },
           {
-            "x": 0.4,
-            "y": -0.006
+            "x": 0.155,
+            "y": 0.18
           },
           {
-            "x": 0.4,
-            "y": -0.0
+            "x": 0.155,
+            "y": 0.65
           },
           {
-            "x": 0.13,
-            "y": -0.0
+            "x": 0.14,
+            "y": 0.65
           }
-        ],
-        "priority": 1
+        ]
       },
       {
-        "material_id": "mat-nmb-steel-bracket",
+        "material_id": "mat-nmb-wall-lining-board",
         "vertices": [
           {
-            "x": -0.4,
-            "y": -0.566
+            "x": 0.155,
+            "y": 0.18
           },
           {
-            "x": 0.4,
-            "y": -0.566
+            "x": 0.17,
+            "y": 0.18
           },
           {
-            "x": 0.4,
-            "y": -0.56
+            "x": 0.17,
+            "y": 0.65
           },
           {
-            "x": -0.4,
-            "y": -0.56
+            "x": 0.155,
+            "y": 0.65
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-skim",
+        "vertices": [
+          {
+            "x": 0.17,
+            "y": 0.173
+          },
+          {
+            "x": 0.173,
+            "y": 0.173
+          },
+          {
+            "x": 0.173,
+            "y": 0.65
+          },
+          {
+            "x": 0.17,
+            "y": 0.65
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-gap-sealer",
+        "vertices": [
+          {
+            "x": 0.14,
+            "y": 0.17
+          },
+          {
+            "x": 0.17,
+            "y": 0.17
+          },
+          {
+            "x": 0.17,
+            "y": 0.18
+          },
+          {
+            "x": 0.14,
+            "y": 0.18
           }
         ]
       }
@@ -156,6 +428,104 @@
   "tags": [
     "nmb",
     "core",
-    "floor"
+    "wall"
+  ],
+  "annotations": [
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": 0.931,
+          "y": -0.173
+        },
+        {
+          "x": 0.931,
+          "y": -0.265
+        },
+        {
+          "x": 0.516,
+          "y": -0.265
+        },
+        {
+          "x": 0.516,
+          "y": -0.173
+        }
+      ],
+      "style": "dashed"
+    },
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": -0.266,
+          "y": -0.188
+        },
+        {
+          "x": 0.265,
+          "y": -0.188
+        },
+        {
+          "x": 0.265,
+          "y": -0.603
+        },
+        {
+          "x": -0.266,
+          "y": -0.603
+        },
+        {
+          "x": -0.266,
+          "y": -0.188
+        }
+      ],
+      "style": "dashed"
+    },
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": 0.931,
+          "y": 0.173
+        },
+        {
+          "x": 0.931,
+          "y": 0.265
+        },
+        {
+          "x": 0.516,
+          "y": 0.265
+        },
+        {
+          "x": 0.516,
+          "y": 0.173
+        }
+      ],
+      "style": "dashed"
+    },
+    {
+      "type": "line",
+      "points": [
+        {
+          "x": -0.266,
+          "y": 0.188
+        },
+        {
+          "x": 0.265,
+          "y": 0.188
+        },
+        {
+          "x": 0.265,
+          "y": 0.603
+        },
+        {
+          "x": -0.266,
+          "y": 0.603
+        },
+        {
+          "x": -0.266,
+          "y": 0.188
+        }
+      ],
+      "style": "dashed"
+    }
   ]
 }

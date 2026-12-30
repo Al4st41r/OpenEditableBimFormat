@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCanvasModel } from '../detail-editor/canvasModel.js';
+import { overlapArea } from '../editor/aiRules.js';
 
 const BUNDLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../example/nmb-two-storey.oebf');
 const readDir = (dir) => fs.readdirSync(path.join(BUNDLE, dir)).filter((f) => f.endsWith('.json'))
@@ -225,7 +226,10 @@ describe('NMB details: drafting (#337)', () => {
     const found = [];
     for (const d of details) {
       for (const v of regionsOf(d).filter((r) => r.material_id === 'mat-nmb-vapour-barrier')) {
-        for (const r of regionsOf(d)) if (r !== v && overlaps(box(v), box(r))) found.push(`${d.id}: ${short(r)}`);
+        // by area, not bounding box: a layer turned up a slope or a wall shares a box with what it lies against
+        for (const r of regionsOf(d)) {
+          if (r !== v && overlapArea(v.vertices, r.vertices) > 1e-9) found.push(`${d.id}: ${short(r)}`);
+        }
       }
     }
     expect(found).toEqual([]);
@@ -273,7 +277,7 @@ describe('NMB details: drafting (#337)', () => {
       expect(e.x1).toBeCloseTo(clt / 2);
       expect(wool.some((m) => beyond(e, m))).toBe(true);
     }
-    expect(sealers.length).toBe(4);
+    expect(sealers.length).toBe(6);   // and two at the head of the wall boards, under the soffit boards (#375)
     for (const s of sealers) expect(Math.max(-s.x0, s.x1)).toBeCloseTo(half);
     for (const w of wraps) expect(sealers.filter((s) => beyond(s, w)).length).toBe(1);
   });

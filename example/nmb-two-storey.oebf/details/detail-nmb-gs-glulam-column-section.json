@@ -2,7 +2,7 @@
   "$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/detail.schema.json",
   "id": "detail-nmb-gs-glulam-column-section",
   "type": "Detail",
-  "description": "Glulam column on the ground floor slab, section. NMB Details v1.0 (2023), pp. 64-65. Datum is the internal finished floor level. Timber base at or above FFL on a masonry upstand; DPC protrudes 100 mm beyond the timber; end-grain sealer to the column base; acoustic flanking strip and L-shaped slab connection brackets (324). Two 15 mm layers of wall lining board (311) each face, carried down past the upstand to the slab; the upstand is no wider than the glulam and the brackets are recessed.",
+  "description": "Glulam column on the ground floor slab, section. NMB Details v1.0 (2023), pp. 64-65. Datum is the internal finished floor level. The concrete slab, waterproofing and ground insulation run through under the masonry upstand. The DPC lies over the upstand and turns down both its sides, inside the bracket uprights, which stand between it and the lining boards: about 110 mm of membrane beyond the base of the timber. On the DPC sit the bracket plate, the end-grain sealer and the glulam column. The L-shaped slab connection brackets (324) rise to 435 mm and are recessed 6 mm into the column. Two 15 mm layers of wall lining board (311) each face stand on the bracket feet; the L-shaped acoustic flanking strip separates them from the floor finish and screed. The book's skirting and fixing screws are not drawn.",
   "condition": {
     "rule": "butt",
     "member_count": 3,
@@ -64,12 +64,20 @@
         "material_id": "mat-nmb-glulam",
         "vertices": [
           {
-            "x": -0.15,
-            "y": 0.03
+            "x": -0.144,
+            "y": 0.05
+          },
+          {
+            "x": 0.144,
+            "y": 0.05
+          },
+          {
+            "x": 0.144,
+            "y": 0.435
           },
           {
             "x": 0.15,
-            "y": 0.03
+            "y": 0.435
           },
           {
             "x": 0.15,
@@ -78,6 +86,56 @@
           {
             "x": -0.15,
             "y": 1.0
+          },
+          {
+            "x": -0.15,
+            "y": 0.435
+          },
+          {
+            "x": -0.144,
+            "y": 0.435
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-end-grain-sealer",
+        "vertices": [
+          {
+            "x": -0.144,
+            "y": 0.04
+          },
+          {
+            "x": 0.144,
+            "y": 0.04
+          },
+          {
+            "x": 0.144,
+            "y": 0.05
+          },
+          {
+            "x": -0.144,
+            "y": 0.05
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-steel-bracket",
+        "vertices": [
+          {
+            "x": -0.144,
+            "y": 0.03
+          },
+          {
+            "x": 0.144,
+            "y": 0.03
+          },
+          {
+            "x": 0.144,
+            "y": 0.04
+          },
+          {
+            "x": -0.144,
+            "y": 0.04
           }
         ]
       },
@@ -85,20 +143,36 @@
         "material_id": "mat-nmb-dpc",
         "vertices": [
           {
-            "x": -0.25,
-            "y": 0.02
+            "x": -0.144,
+            "y": -0.08
           },
           {
-            "x": 0.25,
-            "y": 0.02
-          },
-          {
-            "x": 0.25,
+            "x": -0.144,
             "y": 0.03
           },
           {
-            "x": -0.25,
+            "x": 0.144,
             "y": 0.03
+          },
+          {
+            "x": 0.144,
+            "y": -0.08
+          },
+          {
+            "x": 0.134,
+            "y": -0.08
+          },
+          {
+            "x": 0.134,
+            "y": 0.02
+          },
+          {
+            "x": -0.134,
+            "y": 0.02
+          },
+          {
+            "x": -0.134,
+            "y": -0.08
           }
         ]
       },
@@ -106,20 +180,73 @@
         "material_id": "mat-nmb-upstand-masonry",
         "vertices": [
           {
-            "x": -0.15,
-            "y": -0.12
-          },
-          {
             "x": 0.15,
             "y": -0.12
           },
           {
             "x": 0.15,
+            "y": -0.116
+          },
+          {
+            "x": 0.144,
+            "y": -0.116
+          },
+          {
+            "x": 0.144,
+            "y": -0.08
+          },
+          {
+            "x": 0.134,
+            "y": -0.08
+          },
+          {
+            "x": 0.134,
             "y": 0.02
           },
           {
-            "x": -0.15,
+            "x": -0.134,
             "y": 0.02
+          },
+          {
+            "x": -0.134,
+            "y": -0.08
+          },
+          {
+            "x": -0.144,
+            "y": -0.08
+          },
+          {
+            "x": -0.144,
+            "y": -0.116
+          },
+          {
+            "x": -0.15,
+            "y": -0.116
+          },
+          {
+            "x": -0.15,
+            "y": -0.12
+          }
+        ]
+      },
+      {
+        "material_id": "mat-nmb-wall-lining-board",
+        "vertices": [
+          {
+            "x": -0.165,
+            "y": -0.11
+          },
+          {
+            "x": -0.15,
+            "y": -0.11
+          },
+          {
+            "x": -0.15,
+            "y": 1.0
+          },
+          {
+            "x": -0.165,
+            "y": 1.0
           }
         ]
       },
@@ -140,27 +267,6 @@
           },
           {
             "x": -0.18,
-            "y": 1.0
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-wall-lining-board",
-        "vertices": [
-          {
-            "x": -0.165,
-            "y": -0.11
-          },
-          {
-            "x": -0.15,
-            "y": -0.11
-          },
-          {
-            "x": -0.15,
-            "y": 1.0
-          },
-          {
-            "x": -0.165,
             "y": 1.0
           }
         ]
@@ -169,20 +275,28 @@
         "material_id": "mat-nmb-acoustic-strip",
         "vertices": [
           {
-            "x": -0.19,
-            "y": -0.12
+            "x": -0.18,
+            "y": -0.11
+          },
+          {
+            "x": -0.261,
+            "y": -0.11
+          },
+          {
+            "x": -0.261,
+            "y": -0.095
+          },
+          {
+            "x": -0.195,
+            "y": -0.095
+          },
+          {
+            "x": -0.195,
+            "y": 0.0
           },
           {
             "x": -0.18,
-            "y": -0.12
-          },
-          {
-            "x": -0.18,
-            "y": 0.034
-          },
-          {
-            "x": -0.19,
-            "y": 0.034
+            "y": 0.0
           }
         ]
       },
@@ -190,63 +304,48 @@
         "material_id": "mat-nmb-steel-bracket",
         "vertices": [
           {
-            "x": -0.15,
-            "y": -0.11
-          },
-          {
-            "x": -0.144,
-            "y": -0.11
-          },
-          {
-            "x": -0.144,
-            "y": 0.084
-          },
-          {
-            "x": -0.15,
-            "y": 0.084
-          }
-        ],
-        "priority": 1
-      },
-      {
-        "material_id": "mat-nmb-steel-bracket",
-        "vertices": [
-          {
-            "x": -0.29,
-            "y": -0.116
-          },
-          {
             "x": -0.144,
             "y": -0.116
           },
           {
-            "x": -0.144,
+            "x": -0.329,
+            "y": -0.116
+          },
+          {
+            "x": -0.329,
             "y": -0.11
           },
           {
-            "x": -0.29,
+            "x": -0.15,
             "y": -0.11
+          },
+          {
+            "x": -0.15,
+            "y": 0.435
+          },
+          {
+            "x": -0.144,
+            "y": 0.435
           }
-        ],
-        "priority": 1
+        ]
       },
       {
         "material_id": "mat-nmb-floor-finish",
         "vertices": [
           {
+            "x": -0.195,
+            "y": -0.025
+          },
+          {
             "x": -0.6,
             "y": -0.025
           },
           {
-            "x": -0.19,
-            "y": -0.025
-          },
-          {
-            "x": -0.19,
+            "x": -0.6,
             "y": 0.0
           },
           {
-            "x": -0.6,
+            "x": -0.195,
             "y": 0.0
           }
         ]
@@ -255,83 +354,44 @@
         "material_id": "mat-nmb-screed",
         "vertices": [
           {
+            "x": -0.15,
+            "y": -0.12
+          },
+          {
             "x": -0.6,
             "y": -0.12
-          },
-          {
-            "x": -0.19,
-            "y": -0.12
-          },
-          {
-            "x": -0.19,
-            "y": -0.025
           },
           {
             "x": -0.6,
             "y": -0.025
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-concrete",
-        "vertices": [
-          {
-            "x": -0.6,
-            "y": -0.37
           },
           {
-            "x": -0.19,
-            "y": -0.37
+            "x": -0.195,
+            "y": -0.025
           },
           {
-            "x": -0.19,
-            "y": -0.12
+            "x": -0.195,
+            "y": -0.095
           },
           {
-            "x": -0.6,
-            "y": -0.12
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-waterproofing",
-        "vertices": [
-          {
-            "x": -0.6,
-            "y": -0.373
+            "x": -0.261,
+            "y": -0.095
           },
           {
-            "x": -0.19,
-            "y": -0.373
+            "x": -0.261,
+            "y": -0.11
           },
           {
-            "x": -0.19,
-            "y": -0.37
+            "x": -0.329,
+            "y": -0.11
           },
           {
-            "x": -0.6,
-            "y": -0.37
-          }
-        ]
-      },
-      {
-        "material_id": "mat-nmb-ground-insulation",
-        "vertices": [
-          {
-            "x": -0.6,
-            "y": -0.578
+            "x": -0.329,
+            "y": -0.116
           },
           {
-            "x": -0.19,
-            "y": -0.578
-          },
-          {
-            "x": -0.19,
-            "y": -0.373
-          },
-          {
-            "x": -0.6,
-            "y": -0.373
+            "x": -0.15,
+            "y": -0.116
           }
         ]
       },
@@ -382,19 +442,27 @@
         "vertices": [
           {
             "x": 0.18,
-            "y": -0.12
+            "y": -0.11
           },
           {
-            "x": 0.19,
-            "y": -0.12
+            "x": 0.261,
+            "y": -0.11
           },
           {
-            "x": 0.19,
-            "y": 0.034
+            "x": 0.261,
+            "y": -0.095
+          },
+          {
+            "x": 0.195,
+            "y": -0.095
+          },
+          {
+            "x": 0.195,
+            "y": 0.0
           },
           {
             "x": 0.18,
-            "y": 0.034
+            "y": 0.0
           }
         ]
       },
@@ -403,6 +471,14 @@
         "vertices": [
           {
             "x": 0.144,
+            "y": -0.116
+          },
+          {
+            "x": 0.329,
+            "y": -0.116
+          },
+          {
+            "x": 0.329,
             "y": -0.11
           },
           {
@@ -411,42 +487,19 @@
           },
           {
             "x": 0.15,
-            "y": 0.084
+            "y": 0.435
           },
           {
             "x": 0.144,
-            "y": 0.084
+            "y": 0.435
           }
-        ],
-        "priority": 1
-      },
-      {
-        "material_id": "mat-nmb-steel-bracket",
-        "vertices": [
-          {
-            "x": 0.144,
-            "y": -0.116
-          },
-          {
-            "x": 0.29,
-            "y": -0.116
-          },
-          {
-            "x": 0.29,
-            "y": -0.11
-          },
-          {
-            "x": 0.144,
-            "y": -0.11
-          }
-        ],
-        "priority": 1
+        ]
       },
       {
         "material_id": "mat-nmb-floor-finish",
         "vertices": [
           {
-            "x": 0.19,
+            "x": 0.195,
             "y": -0.025
           },
           {
@@ -458,7 +511,7 @@
             "y": 0.0
           },
           {
-            "x": 0.19,
+            "x": 0.195,
             "y": 0.0
           }
         ]
@@ -467,7 +520,7 @@
         "material_id": "mat-nmb-screed",
         "vertices": [
           {
-            "x": 0.19,
+            "x": 0.15,
             "y": -0.12
           },
           {
@@ -479,8 +532,32 @@
             "y": -0.025
           },
           {
-            "x": 0.19,
+            "x": 0.195,
             "y": -0.025
+          },
+          {
+            "x": 0.195,
+            "y": -0.095
+          },
+          {
+            "x": 0.261,
+            "y": -0.095
+          },
+          {
+            "x": 0.261,
+            "y": -0.11
+          },
+          {
+            "x": 0.329,
+            "y": -0.11
+          },
+          {
+            "x": 0.329,
+            "y": -0.116
+          },
+          {
+            "x": 0.15,
+            "y": -0.116
           }
         ]
       },
@@ -488,7 +565,7 @@
         "material_id": "mat-nmb-concrete",
         "vertices": [
           {
-            "x": 0.19,
+            "x": -0.6,
             "y": -0.37
           },
           {
@@ -500,7 +577,7 @@
             "y": -0.12
           },
           {
-            "x": 0.19,
+            "x": -0.6,
             "y": -0.12
           }
         ]
@@ -509,7 +586,7 @@
         "material_id": "mat-nmb-waterproofing",
         "vertices": [
           {
-            "x": 0.19,
+            "x": -0.6,
             "y": -0.373
           },
           {
@@ -521,7 +598,7 @@
             "y": -0.37
           },
           {
-            "x": 0.19,
+            "x": -0.6,
             "y": -0.37
           }
         ]
@@ -530,7 +607,7 @@
         "material_id": "mat-nmb-ground-insulation",
         "vertices": [
           {
-            "x": 0.19,
+            "x": -0.6,
             "y": -0.578
           },
           {
@@ -542,7 +619,7 @@
             "y": -0.373
           },
           {
-            "x": 0.19,
+            "x": -0.6,
             "y": -0.373
           }
         ]

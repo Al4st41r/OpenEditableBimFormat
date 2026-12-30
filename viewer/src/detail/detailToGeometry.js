@@ -37,7 +37,7 @@ import { checkRepeat, expandUnit } from './regionRepeat.js';
 import { topPlanes, topZ } from '../geometry/wallTop.js';
 import { topPieces } from '../detail-axo/detailAxo.js';
 import { mitreSectors, splitOnSectors } from '../geometry/mitreSectors.js';
-import { nearestWall, centroidOf, wallStanding } from './regionWalls.js';
+import { nearestWall, centroidOf, wallStanding, standingWalls } from './regionWalls.js';
 
 const get = (src, id) => (src instanceof Map ? src.get(id) : src?.[id]);
 const UPRIGHT = 1 - 1e-6;
@@ -114,7 +114,7 @@ export function detailToGeometry(detail, junction, ctx) {
     const c = { c0: (z0 - origin.z) / w.z, cx: (z(origin.x + u.x, origin.y + u.y) - z0) / w.z, cy: (z(origin.x + v.x, origin.y + v.y) - z0) / w.z };
     return p.boundary ? { ...c, boundary: p.boundary.map(toDetail) } : c;
   });
-  const topped = !upright || !ctx?.elements ? [] : (junction.elements ?? []).flatMap((id) => {
+  const withTops = !upright || !ctx?.elements ? [] : (junction.elements ?? []).flatMap((id) => {
     const points = get(ctx.elementPaths, id);
     if (!points?.length) return [];
     const planes = topPlanes(get(ctx.elements, id)?.top, points);
@@ -123,6 +123,8 @@ export function detailToGeometry(detail, junction, ctx) {
     const standing = wallStanding(get(ctx.profiles, element?.profile_id), extrusion);
     return [{ id, points, planes, standing, inDetail: plan && Math.abs(det) > 1e-12 ? local(planes) : null }];
   });
+  // in a plan, a wall below the datum gives way to the one that stands over it (#393)
+  const topped = plan ? standingWalls(withTops, origin, (t) => (t.planes.length ? topZ(t.planes, origin.x, origin.y) - origin.z : null)) : withTops;
   const anyTop = topped.some((t) => t.planes.length);
   /**
    * The element whose path runs nearest a polygon's centroid at the junction (w = 0) in plan, of those of the junction
