@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5994 JS (Vitest, 332 test files) + 1996 Python (1972 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 136 Playwright e2e (run in CI)
+**Tests:** 5999 JS (Vitest, 333 test files) + 1996 Python (1972 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 137 Playwright e2e (run in CI)
+
+**Attached wall tops in the workspace (2026-12-30, #393).** Found in #370. A wall whose top comes from `top_attach` was cut in the model but stood at full height in the workspace's detail view, its 3D pane and its DXF. `loadDetailContext` (`viewer/src/detail-editor/detailStore.js`) now resolves the attachment on load, as `loadDetails.js` does for the model. An attachment that cannot be resolved is a warning when the bundle opens. The resolved `top` is for drawing only and is never written to the element. The other part of #393, stacked walls in a plan, was fixed with #375. Tests: `attachedTops393.test.js`; e2e `workspace-attached-tops.spec.js`.
 
 **Quantities: slab region pieces counted, partial counts marked (2026-12-30, #392).** Follow-up to #367.
 
@@ -197,7 +199,7 @@ Tests: `test_import_parity_377.py`, `test_mesh_colour_377.py`, `ifcBodies377.tes
 
 Acoustic strips on pages 65, 67 and 99 have a foot under the floor build-up. Pipe sizes stay at the stated maximum; the book draws them smaller. In the detail editor, a reference wall now cuts the dashed outline of a reference floor, as a column does (`canvasModel.js`). `oebf check` gives 8 warnings on the bundle, from 10. The demo archive is re-packed. Tests: `nmbRoof375.test.js`, `nmbPlans375.test.js`, `nmbFloors375.test.js` in `viewer/src/detail/`. Follow-up: #399 (core floor, shaft and roof edge sections).
 
-**Stacked walls in a plan (#393, in part).** Plan details at walls one above the other lost the regions in the lower wall's share of the plan, in the workspace's detail view and in the model, because that wall's top is at or below the datum. A wall that ends at or below the datum now gives way to a wall standing over it along the same line (`standingWalls` in `viewer/src/detail/regionWalls.js`). Three NMB plan details are drawn whole as a result. Tests: `stackedWalls393.test.js`. Attached wall tops in the workspace are still open in #393.
+**Stacked walls in a plan (#393).** Plan details at walls one above the other lost the regions in the lower wall's share of the plan, in the workspace's detail view and in the model, because that wall's top is at or below the datum. A wall that ends at or below the datum now gives way to a wall standing over it along the same line (`standingWalls` in `viewer/src/detail/regionWalls.js`). Three NMB plan details are drawn whole as a result. Tests: `stackedWalls393.test.js`. Attached wall tops in the workspace followed on 2026-12-30.
 
 **Detail region priority: one order in every detail view (2026-12-29, #374).** The 2D drawing, its SVG and the detail carbon total already stacked solids by `priority` and then by size (`paintOrder` in `viewer/src/detail-review/visibleArea.js`). The detail editor canvas and the depth order of the detail 3D view did not. Both now use the same order.
 

@@ -14,6 +14,7 @@ import { pathPolyline, surveyRoofFields } from '../detail/junctionSurvey.js';
 import { drawnFor } from '../editor/aiRules.js';
 import { looseEnds } from './detailEnds.js';
 import { readJsonOr } from '../editor/storageAdapter.js';
+import { resolveTopAttach } from '../geometry/topAttach.js';
 
 export class DetailSaveError extends Error {
   constructor(messages) {
@@ -42,6 +43,8 @@ async function readAll(adapter, ids, pathFor, what, warnings) {
  *   them, to place section junctions that have no location (junctionPosition.js)
  *   slabs: every slab in model.slabs, as the model viewer reads them (loadDetails.js), so a detail whose datum is
  *   "bottom" (measured from the slab under its storey: detail/datum.js) can be placed to draw the walls' tops (#257)
+ *   elements: by id, each with its attached top resolved into `top` (#305, #393). For drawing only: they must never be
+ *   written back to the bundle
  */
 export async function loadDetailContext(adapter) {
   const warnings = [];
@@ -77,6 +80,10 @@ export async function loadDetailContext(adapter) {
   const junctions = await readAll(adapter, model.junctions ?? [], (id) => `junctions/${id}.json`, 'Junction', warnings);
   const elements = Object.fromEntries(
     (await readAll(adapter, model.elements ?? [], (id) => `elements/${id}.json`, 'Element', warnings)).map((e) => [e.id, e]));
+  // tops attached to what is above (#305, #393), as loadDetails.js resolves them for the model
+  for (const e of Object.values(elements)) {
+    elements[e.id] = await resolveTopAttach(e, (p) => adapter.readJson(p), { warn: (m) => warnings.push(m) });
+  }
 
   // What assigning a detail to a junction needs: the grids, the levels, and where each element runs.
   const grids = await readAll(adapter, model.grids ?? [], (id) => `grids/${id}.json`, 'Grid', warnings);
