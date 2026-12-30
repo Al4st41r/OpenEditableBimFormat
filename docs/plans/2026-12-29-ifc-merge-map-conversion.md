@@ -34,6 +34,12 @@ The move is a turn of `t` about Z, a scale `k` and a shift `(dx, dy, dz)`: `x' =
 
 Storeys are matched by name and elevation after the move, so two files whose origins are at different heights share a storey at the same real height.
 
+## Products kept from the first file (#388)
+
+A storey matched by GlobalId keeps the first file's level in its group file and in its hierarchy node.
+
+A new opening, door or window in a wall kept from the first file takes the kept wall's `path_id`. Its centre is found on the later file's version of the path, after the move, and projected in plan onto the kept path. Its `path_position` is the distance along the kept path. `sill_height_m` and `base_height_m` are changed by the difference in path height, so the opening keeps its level, but are not less than 0. Sizes are kept. An opening beyond the end of the kept wall is written there, with a warning. One that cannot be measured keeps its numbers, with a warning. Both importers are checked against `fixtures/geo/merge-remeasure.json`.
+
 ## Report
 
 One entry in `georeference_differs` for each file whose georeference differs. It is in `merge` of the CLI's `--json`, and in the browser importer's `report`:

@@ -1,0 +1,796 @@
+{
+  "_comment": "Openings and hosted objects of a later IFC file measured again along the path of the wall kept from the first file (#388). Shared by viewer/src/geo/pathRemeasure.test.js and ifc-tools/tests/test_ifc_merge_kept_388.py. 'out' null: cannot be measured. Numbers to 1e-4.",
+  "cases": [
+    {
+      "name": "the same path is left as it is",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 1.23456,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": 1.23456,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "beyond": false
+    },
+    {
+      "name": "another start",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 1,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 0.5,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": 1.5,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "beyond": false
+    },
+    {
+      "name": "the opposite direction",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 1.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": 2.8,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "beyond": false
+    },
+    {
+      "name": "opposite, another start, and a centreline beside it",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 6,
+              "y": 0.15,
+              "z": 3
+            },
+            "end": {
+              "x": 0,
+              "y": 0.15,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 2.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": 2.8,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "beyond": false
+    },
+    {
+      "name": "a base at another height",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 5,
+              "y": 0,
+              "z": 2.8
+            },
+            "end": {
+              "x": 0,
+              "y": 0,
+              "z": 2.8
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 1.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": 2.8,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.7
+      },
+      "beyond": false
+    },
+    {
+      "name": "a sill is not below the path",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 2.8
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 2.8
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 1.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.0
+      },
+      "out": {
+        "path_position": 1.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.0
+      },
+      "beyond": false
+    },
+    {
+      "name": "beyond the end of a shorter wall",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 9,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 7.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": 7.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "beyond": true
+    },
+    {
+      "name": "before the start of the wall",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": -3,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 1.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": -2.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "beyond": true
+    },
+    {
+      "name": "the second leg of an L, reversed",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 4,
+              "y": 3,
+              "z": 0
+            },
+            "end": {
+              "x": 4,
+              "y": 0,
+              "z": 0
+            }
+          },
+          {
+            "type": "line",
+            "start": {
+              "x": 4,
+              "y": 0,
+              "z": 0
+            },
+            "end": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "end": {
+              "x": 4,
+              "y": 0,
+              "z": 0
+            }
+          },
+          {
+            "type": "line",
+            "start": {
+              "x": 4,
+              "y": 0,
+              "z": 0
+            },
+            "end": {
+              "x": 4,
+              "y": 3,
+              "z": 0
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 0.5,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": 5.3,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "beyond": false
+    },
+    {
+      "name": "the closing side of a loop",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 3,
+              "z": 0
+            },
+            "end": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": true,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "end": {
+              "x": 4,
+              "y": 0,
+              "z": 0
+            }
+          },
+          {
+            "type": "line",
+            "start": {
+              "x": 4,
+              "y": 0,
+              "z": 0
+            },
+            "end": {
+              "x": 4,
+              "y": 3,
+              "z": 0
+            }
+          },
+          {
+            "type": "line",
+            "start": {
+              "x": 4,
+              "y": 3,
+              "z": 0
+            },
+            "end": {
+              "x": 0,
+              "y": 3,
+              "z": 0
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 0.5,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": 11.5,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "beyond": false
+    },
+    {
+      "name": "a reversed arc",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "arc",
+            "start": {
+              "x": 0,
+              "y": 2,
+              "z": 0
+            },
+            "mid": {
+              "x": 1.4142135623730951,
+              "y": 1.4142135623730951,
+              "z": 0
+            },
+            "end": {
+              "x": 2,
+              "y": 0,
+              "z": 0
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "arc",
+            "start": {
+              "x": 2,
+              "y": 0,
+              "z": 0
+            },
+            "mid": {
+              "x": 1.4142135623730951,
+              "y": 1.4142135623730951,
+              "z": 0
+            },
+            "end": {
+              "x": 0,
+              "y": 2,
+              "z": 0
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 0.5,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": {
+        "path_position": 1.4413,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "beyond": false
+    },
+    {
+      "name": "a door's centre, reversed, with its height",
+      "folder": "objects",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 5,
+              "y": 0,
+              "z": 2.8
+            },
+            "end": {
+              "x": 0,
+              "y": 0,
+              "z": 2.8
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 1.0,
+        "base_height_m": 0.5
+      },
+      "out": {
+        "path_position": 4.0,
+        "base_height_m": 0.3
+      },
+      "beyond": false
+    },
+    {
+      "name": "a door in an opening has no height of its own",
+      "folder": "objects",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 5,
+              "y": 0,
+              "z": 2.8
+            },
+            "end": {
+              "x": 0,
+              "y": 0,
+              "z": 2.8
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 1.0,
+        "opening_id": "o"
+      },
+      "out": {
+        "path_position": 4.0,
+        "opening_id": "o"
+      },
+      "beyond": false
+    },
+    {
+      "name": "a vertical path cannot be measured along",
+      "folder": "openings",
+      "from": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            },
+            "end": {
+              "x": 5,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "to": {
+        "closed": false,
+        "segments": [
+          {
+            "type": "line",
+            "start": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "end": {
+              "x": 0,
+              "y": 0,
+              "z": 3
+            }
+          }
+        ]
+      },
+      "in": {
+        "path_position": 1.0,
+        "width_m": 1.2,
+        "height_m": 1.1,
+        "sill_height_m": 0.9
+      },
+      "out": null,
+      "beyond": false
+    }
+  ]
+}

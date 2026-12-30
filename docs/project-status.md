@@ -2,7 +2,20 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5899 JS (Vitest, 326 test files) + 1942 Python (1918 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+**Tests:** 5920 JS (Vitest, 328 test files) + 1963 Python (1939 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+
+**IFC merge: storey level and opening position on kept products (2026-12-30, #388).** Follow-up to #360. Rules: `docs/plans/2026-12-29-ifc-merge-map-conversion.md`.
+
+| Case | Behaviour |
+|---|---|
+| Storey matched by GlobalId, at another level in the later file | The first file's level is kept in the group file and in the `model.json` node. Before, the browser importer changed the node only |
+| New opening, door or window in a wall kept from the first file | Measured along the kept path, at its true place, when the two walls start at different points or run in opposite directions |
+| Kept path at another height | The sill or base height changes so that the opening keeps its level |
+| Opening beyond the end of the kept wall, or one that cannot be measured | Written, with a warning |
+
+The Python merge also left a copy of the later file's path (`-2`) and hung the opening on it, so `path_id` was not that of the host wall. This is fixed.
+
+Code: `pathRemeasure.js`, `ifcImporter.js` (`_onKeptPath`, `_keptZ`), `path_remeasure.py`, `ifc_merge.py` (`_rehost`). Shared fixture: `fixtures/geo/merge-remeasure.json`. Tests: `pathRemeasure.test.js`, `ifcMergeKept388.test.js`, `test_ifc_merge_kept_388.py`. Follow-ups: #410 (a box cut in a kept wall is written twice by the Python merge), #411 (a kept storey's node takes the later file's name in the browser).
 
 **IFC export: no made-up building in a bundle of named sites (2026-12-30, #387).** Follow-up to #359. A bundle with named sites and no building or facility was exported with an `IfcBuilding` "Building" under the first site, which a re-import kept. Both exporters now write that building only when something needs it.
 

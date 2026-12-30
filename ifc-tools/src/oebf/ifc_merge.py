@@ -10,6 +10,8 @@ the same id and file name. The rules:
   (assembly, IFC group, spatial container) keeps the first doc but takes the children of the dropped one that are in
   the merged bundle: a roof with two slabs in one file and eight beams in another holds all ten.
 - A path, profile or symbol referenced only by dropped entities is dropped with them, not copied as an orphan.
+- A new opening, door or window on a dropped wall takes the kept wall's path, its distance (and height) measured again
+  along that path (#388, `path_remeasure`), with a warning when it cannot be or lies beyond the end of the wall.
 - Hierarchy nodes: a storey matches by GlobalId, else by name and elevation (1 mm); a site, building or facility by
   GlobalId, else by IFC class and name. A matched node takes the `dest` id.
 - Any other id that is already in `dest` with different content (a profile, a path, an unmatched storey) takes a fresh
@@ -35,6 +37,7 @@ from pathlib import Path
 from . import ifc_classifications as classif
 from .bundle_move import move_bundle, relation
 from .ifc_mapping import read_document
+from .path_remeasure import remeasure
 
 # Folders that hold single files merged by key, not entities
 _NOT_ENTITIES = {"schema", "ifc", "materials"}
@@ -153,6 +156,36 @@ def _fresh(stem: str, taken: set) -> str:
     return f"{stem}-{n}"
 
 
+def _rehost(sfiles: dict, dfiles: dict, dropped: set, mapping: dict) -> tuple:
+    """The openings and hosted objects of `src` that are kept while their wall is dropped for one in dest, measured
+    again along the kept wall's path (#388). Returns ({key: doc with no path_id}, {key: the kept path id}): the path id
+    is held out so that it neither keeps the later path from being an orphan nor is rewritten with the src ids."""
+    docs, path_ids, warned = {}, {}, set()
+    for key in sorted(sfiles, key=lambda k: (k[0] != "openings", k)):   # openings first: their doors need not warn again
+        doc = sfiles[key]
+        if key in dropped or key[0] not in ("openings", "objects"):
+            continue
+        host = doc.get("host_element_id")
+        if not isinstance(host, str) or ("elements", host) not in dropped:
+            continue
+        wall = dfiles.get(("elements", mapping.get(host, host)))
+        path_id = doc.get("path_id")
+        if wall is None or not isinstance(path_id, str) or path_id != sfiles[("elements", host)].get("path_id") \
+                or not isinstance(wall.get("path_id"), str):
+            continue
+        path_ids[key] = wall["path_id"]
+        found = remeasure(key[0], doc, sfiles.get(("paths", path_id)), dfiles.get(("paths", wall["path_id"])))
+        new, beyond = found if found else (doc, False)
+        docs[key] = {**new, "path_id": None}
+        if (found is None or beyond) and doc.get("opening_id") not in warned:
+            warned.add(key[1])
+            where = f"{key[1]} on wall {mapping.get(host, host)}"
+            print(f"  Warning: {where} lies beyond the end of the wall kept from the first file" if found else
+                  f"  Warning: {where} cannot be measured along the path of the wall kept from the first file; "
+                  f"its distance along the later file's wall is left as it is")
+    return docs, path_ids
+
+
 def merge_bundle(src: Path, dest: Path) -> dict:
     """Merge the bundle `src` into the bundle `dest` (both directories). Returns
     {source, duplicates: [...], renamed: [...], georeference_differs: [...]}."""
@@ -222,12 +255,23 @@ def _merge(src: Path, dest: Path, differs: dict | None) -> dict:
             duplicates.append({"global_id": g, "id": dkey[1], "ifc_class": (doc.get("provenance") or {}).get("ifc_class")
                                or doc.get("ifc_type"), "kept_from": _file_of(ddoc), "dropped_from": _file_of(doc)})
 
+    # openings, doors and windows on a dropped wall go onto the kept wall's path (#388), before the later path is
+    # looked at as an orphan
+    rehosted, path_ids = _rehost(sfiles, dfiles, dropped, mapping)
+
+    def incoming(key):
+        """A kept src entity as it goes into the merged bundle."""
+        doc = _rewrite(rehosted.get(key, sfiles[key]), mapping)
+        if key in path_ids:
+            doc["path_id"] = path_ids[key]
+        return doc
+
     # 3. files referenced only by dropped entities go with them
     while True:
         kept = [k for k in sfiles if k not in dropped]
         refs_kept = _strings(smodel, set())
         for k in kept:
-            _strings({f: v for f, v in sfiles[k].items() if f != "id"}, refs_kept)
+            _strings({f: v for f, v in rehosted.get(k, sfiles[k]).items() if f != "id"}, refs_kept)
         refs_dropped = set()
         for k in dropped:
             _strings(sfiles[k], refs_dropped)
@@ -260,7 +304,7 @@ def _merge(src: Path, dest: Path, differs: dict | None) -> dict:
                 continue   # matched to a dest node (its group is written under the dest id), or already renamed
             if stem not in taken:
                 continue
-            same = key in dfiles and _rewrite(sfiles[key], mapping) == dfiles[key] and all(
+            same = key in dfiles and incoming(key) == dfiles[key] and all(
                 (dest / rel).is_file() and (dest / rel).read_bytes() == (src / rel).read_bytes()
                 for rel in _companions(src, folder, stem, sfiles[key]))
             if same:
@@ -277,7 +321,7 @@ def _merge(src: Path, dest: Path, differs: dict | None) -> dict:
             continue
         folder, stem = key
         new = mapping.get(stem, stem)
-        doc = _rewrite(sfiles[key], mapping)
+        doc = incoming(key)
         (dest / folder).mkdir(exist_ok=True)
         for rel in _companions(src, folder, stem, sfiles[key]):
             target = _renamed_path(rel, stem, new)

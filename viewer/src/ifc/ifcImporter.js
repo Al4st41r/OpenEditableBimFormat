@@ -46,6 +46,7 @@
 
 import { readGeoreference } from './ifcGeoreference.js';
 import { relation, differsEntry, differsText, moveDoc, moveZ, turnRegions, sameJson } from '../geo/bundleMove.js';
+import { remeasure } from '../geo/pathRemeasure.js';
 import { parseStep } from './stepParser.js';
 import { topToJson } from '../geometry/wallTop.js';
 import {
@@ -491,7 +492,10 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       else if (k.dir === 'elements' && typeof k.doc.path_id === 'string') {
         let segs = shape?.segments ?? null;
         if (shape && !shape.regions) { try { segs = clipPath(reader, shape.items, shape.segments, shape.height, shape.thickness).segments; } catch { /* the axis */ } }
-        if (segs) walls.set(e.id, { elemId: k.id, pathId: k.doc.path_id, segments: segs, name, thickness: shape?.thickness ?? 0.2, height: shape?.height, isWall: isA(e.type, 'IFCWALL', schema), storeyId: k.doc.parent_group_id ?? '' });
+        // openings are placed on this file's segments, then measured again along the kept path (#388, _onKeptPath)
+        let keptPath = null;
+        if (segs) { try { keptPath = await adapter.readJson(`paths/${k.doc.path_id}.json`); } catch { /* cannot be measured */ } }
+        if (segs) walls.set(e.id, { elemId: k.id, pathId: k.doc.path_id, segments: segs, kept: { path: keptPath }, name, thickness: shape?.thickness ?? 0.2, height: shape?.height, isWall: isA(e.type, 'IFCWALL', schema), storeyId: k.doc.parent_group_id ?? '' });
       }
       return;
     }
@@ -705,7 +709,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   });
 
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
-    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, claimed, partsOf, keptOf, dropDuplicate, guard, place });
+    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, claimed, partsOf, keptOf, dropDuplicate, guard, place, warnings, warnedOpenings: new Set() });
   const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf: spaceStoreyOf, report, keptOf, dropDuplicate, place });
   // IFC groups and systems (#325): after every entity they may list as a member
   const ifcGroupIds = await _importGroups(entities, adapter, {
@@ -830,7 +834,8 @@ function _hierarchy(spatial, storeys, nodes, held, fallback, classes) {
 
 /**
  * The bundle's hierarchy with an import's merged in (#326): a node the bundle already has (by id, anywhere) takes the
- * imported fields (but keeps its GlobalId, #327) and children, none twice; a new node is added under its imported parent.
+ * imported fields (but keeps its GlobalId, #327, and its elevation, #388) and children, none twice; a new node is added
+ * under its imported parent.
  * The root and a node already there keep their classifications and take the new ones, none twice (#354). No bundle
  * hierarchy: the imported one.
  */
@@ -854,8 +859,12 @@ export function mergeHierarchy(existing, imported) {
       if (!c || typeof c !== 'object') continue;
       const { children, classifications, ...fields } = c;   // the lists are united by merge, not replaced
       let node = find(root, c.id);
-      // a node already there keeps its GlobalId: the first import's (#327), so a later file can still find it by it
-      if (node) Object.assign(node, fields, typeof node.global_id === 'string' ? { global_id: node.global_id } : {});
+      // a node already there keeps its GlobalId: the first import's (#327), so a later file can still find it by it;
+      // and its elevation, which is that of the storey group kept (#388)
+      if (node) {
+        Object.assign(node, fields, typeof node.global_id === 'string' ? { global_id: node.global_id } : {},
+          typeof node.elevation === 'number' ? { elevation: node.elevation } : {});
+      }
       else { node = { ...fields, ...(classifications ? { classifications: [] } : {}), children: [] }; target.children.push(node); }
       merge(node, c);
     }
@@ -1375,10 +1384,17 @@ function _recordedLevels(levels) {
   return (Array.isArray(levels) ? levels : []).filter(lv => lv && typeof lv.id === 'string' && SLUG.test(lv.id) && typeof lv.elevation === 'number');
 }
 
+/** The level of a storey group kept from an earlier import (#388), else `z`, this file's. */
+function _keptZ(group, z) {
+  const kept = group?.z_m ?? group?.elevation_m;
+  return typeof kept === 'number' ? kept : z;
+}
+
 /**
  * Write each storey as groups/<id>.json (`storey-<name>`, as storeyManager._writeStorey); a storey group the bundle
  * already has with the same name and elevation (to 1 mm) is reused, so importing a file again does not repeat its
- * storeys; another file of that id moves the new one to `-2`, `-3`... Returns {list: [{id, name, z_m}], byEntity}.
+ * storeys; another file of that id moves the new one to `-2`, `-3`... A storey group that is kept is listed at its own
+ * level, not this file's (#388). Returns {list: [{id, name, z_m}], byEntity}.
  */
 async function _writeStoreys(adapter, storeys, recorded = [], classes = null, model = null) {
   const list = [], byEntity = new Map(), taken = new Set([DEFAULT_STOREY]);   // the default storey's id is reserved (#326)
@@ -1406,15 +1422,19 @@ async function _writeStoreys(adapter, storeys, recorded = [], classes = null, mo
       });
       taken.add(lv.id);
       byEntity.set(s.entity.id, lv.id);
-      list.push({ id: lv.id, name: s.name, z_m: s.z_m });
+      list.push({ id: lv.id, name: s.name, z_m: _keptZ(g, s.z_m) });
       continue;
     }
     const same = byGlobalId.get(_text(s.entity.attrs[0]));
-    if (same && !taken.has(same) && await _exists(adapter, `groups/${same}.json`)) {
-      taken.add(same);
-      byEntity.set(s.entity.id, same);
-      list.push({ id: same, name: s.name, z_m: s.z_m });
-      continue;
+    if (same && !taken.has(same)) {
+      let g;
+      try { g = await adapter.readJson(`groups/${same}.json`); } catch { /* gone: a new storey below */ }
+      if (g !== undefined) {
+        taken.add(same);
+        byEntity.set(s.entity.id, same);
+        list.push({ id: same, name: s.name, z_m: _keptZ(g, s.z_m) });
+        continue;
+      }
     }
     const base = `storey-${_slugify(s.name) || 'unnamed'}`;
     let id = base;
@@ -1470,7 +1490,7 @@ async function _importOpenings(reader, adapter, walls, cuts, openingIds, warning
     if (ifcType) doc.ifc_type = ifcType;
     doc.provenance = _provenance(ctx.sourceFile, product);
     Object.assign(doc, _openingProperties(ctx, product), classificationsDoc(ctx.sourceFile.classes, product));
-    await adapter.writeJson(`openings/${id}.json`, ctx.place('openings', doc));
+    await adapter.writeJson(`openings/${id}.json`, _onKeptPath('openings', ctx.place('openings', doc), wall, ctx));
     openingIds.push(id);
     if (product) report?.imported(product, 'opening', id);
   };
@@ -1698,7 +1718,7 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
   const objectId = await ctx.idFor(filler, 'objects', baseObjectId, `${filler.type} ${name}`);
   const parent = ctx.storeyIdOf ? ctx.storeyIdOf(filler, wall.storeyId) : (wall.storeyId || '');
   ctx.hold?.(parent, objectId);
-  await adapter.writeJson(`objects/${objectId}.json`, ctx.place('objects', {
+  const doc = ctx.place('objects', {
     $schema: 'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/object.schema.json', id: objectId, type: 'Object',
     description: name, ifc_type: ifcClass,
     symbol_id: symbols.get(key), host_element_id: wall.elemId, path_id: wall.pathId,
@@ -1708,7 +1728,8 @@ async function _writeFiller(reader, adapter, filler, openingId, box, wall, symbo
     properties: ctx.properties(filler),
     provenance: _provenance(ctx.sourceFile, filler),
     ...classificationsDoc(ctx.sourceFile.classes, filler),
-  }));
+  });
+  await adapter.writeJson(`objects/${objectId}.json`, _onKeptPath('objects', doc, wall, ctx));
   objectIds.push(objectId);
   ctx.report?.imported(filler, 'object', objectId);
   return true;
@@ -1860,6 +1881,30 @@ function _elementShape(reader, product, warnings, label, meshOk = true) {
   return { segments, thickness, height, items, centred };
 }
 
+/**
+ * Opening or object `doc`, already moved into the bundle's frame, measured along the path kept from the first file when
+ * its wall is one kept from it (#388): its path_position is so far along this file's version of the wall. A warning
+ * when it cannot be (it keeps its numbers) or lies beyond the end of the kept path; a door or window in an opening that
+ * was warned of is not warned of again.
+ */
+function _onKeptPath(folder, doc, wall, ctx) {
+  if (!wall.kept) return doc;
+  const from = ctx.place('paths', { segments: _pathSegments(wall.segments) });
+  const res = wall.kept.path ? remeasure(folder, doc, from, wall.kept.path) : null;
+  if ((!res || res.beyond) && !ctx.warnedOpenings.has(doc.opening_id)) {
+    if (folder === 'openings') ctx.warnedOpenings.add(doc.id);
+    ctx.warnings.push(`${folder === 'openings' ? 'opening' : doc.ifc_type} ${doc.description} (${doc.id}): ${res
+      ? 'it lies beyond the end of the wall kept from the first file'
+      : 'its place along the wall kept from the first file could not be measured; its distances are those along this file\'s wall'}`);
+  }
+  return res?.doc ?? doc;
+}
+
+/** Segments ({type, start, end, mid?}, [x, y, z]) as a path's. */
+function _pathSegments(segments) {
+  return segments.map(s => ({ type: s.type, start: _pt(s.start), ...(s.mid ? { mid: _pt(s.mid) } : {}), end: _pt(s.end) }));
+}
+
 /** Whether every segment ([x, y, z] ends) runs straight up or down, as sweep.js _computeFrames judges it. */
 function _isVertical(segments) {
   return segments.every(({ start: a, end: b }) => {
@@ -1879,7 +1924,7 @@ async function _writePath(adapter, pathId, name, segments, { closed = false, raw
     type:        'Path',
     description: `Imported ${closed ? 'boundary' : 'path'} for ${name}`,
     closed,
-    segments:    raw ? [raw] : segments.map(s => ({ type: s.type, start: _pt(s.start), ...(s.mid ? { mid: _pt(s.mid) } : {}), end: _pt(s.end) })),
+    segments:    raw ? [raw] : _pathSegments(segments),
     tags:        ['imported'],
   }, { boundary }));
 }
