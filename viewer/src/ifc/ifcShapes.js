@@ -1043,12 +1043,24 @@ export function baseRing(faces, z0, tol = 1e-6, splitTees = false) {
       edges.push([ka, kb]);
     }
   }
+  // the corners in order of x and of y, so that an edge is tested only against those within its extent (#377: a base
+  // can have tens of thousands of edges)
+  const sorted = splitTees ? [0, 1].map(k => [...xy].sort((m, n) => m[1][k] - n[1][k])) : null;
+  const from = (list, k, v) => {   // the first corner of the list at v or more
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid][1][k] < v) lo = mid + 1; else hi = mid; }
+    return lo;
+  };
+  const near = (a, b) => {
+    const [x, y] = [0, 1].map(k => [from(sorted[k], k, Math.min(a[k], b[k]) - 2 * tol), from(sorted[k], k, Math.max(a[k], b[k]) + 2 * tol)]);
+    return x[1] - x[0] <= y[1] - y[0] ? sorted[0].slice(...x) : sorted[1].slice(...y);
+  };
   for (const [ka, kb] of edges) {
     const stops = [ka];
     if (splitTees) {
       const a = xy.get(ka), d = [xy.get(kb)[0] - a[0], xy.get(kb)[1] - a[1]], n2 = d[0] * d[0] + d[1] * d[1];
       const on = [];
-      for (const [k, p] of xy) {
+      for (const [k, p] of near(a, xy.get(kb))) {
         const t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / n2;
         if (t > 1e-9 && t < 1 - 1e-9 && Math.abs((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0]) / Math.sqrt(n2) <= tol) on.push([t, k]);
       }

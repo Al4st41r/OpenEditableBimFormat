@@ -1226,9 +1226,19 @@ def base_loop(verts, faces, tol=1e-6):
             if ka != kb:
                 edges.append((ka, kb))
     corners = np.array(sorted({k for e in edges for k in e}), dtype=float).reshape(-1, 2)
+    # the corners in order of x and of y, so that an edge is tested only against those within its extent (#377: a base
+    # can have tens of thousands of edges)
+    by = [corners[np.argsort(corners[:, k], kind="stable")] for k in (0, 1)]
+
+    def near(ka, kb):
+        spans = [(np.searchsorted(by[k][:, k], min(ka[k], kb[k]) - 2 * tol),
+                  np.searchsorted(by[k][:, k], max(ka[k], kb[k]) + 2 * tol)) for k in (0, 1)]
+        k = 0 if spans[0][1] - spans[0][0] <= spans[1][1] - spans[1][0] else 1
+        return by[k][slice(*spans[k])]
+
     count = {}
     for ka, kb in edges:
-        for a, b in _split_at(ka, kb, corners, tol):
+        for a, b in _split_at(ka, kb, near(ka, kb), tol):
             edge = (min(a, b), max(a, b))
             count[edge] = count.get(edge, 0) + 1
     boundary = [e for e, n in count.items() if n == 1]

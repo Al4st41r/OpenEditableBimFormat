@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5796 JS (Vitest, 320 test files) + 1811 Python (1787 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+**Tests:** 5797 JS (Vitest, 320 test files) + 1811 Python (1787 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
 
 **IFC import: both importers approximate irregular bodies alike (2026-12-30, #377).** Follow-up to #346. On a local Archicad 26 project file 45 of 158 products differed in geometry or mesh material; none do now, nor in two larger files (661 and 3607 products). The skip in `test_archicad_real_346.py` is removed, so local project files are compared in full.
 

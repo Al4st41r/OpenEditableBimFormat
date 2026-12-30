@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { importIfcText } from './ifcImporter.js';
-import { bodyItems, boxAxis, centreline, makeReader } from './ifcShapes.js';
+import { baseRing, bodyItems, boxAxis, centreline, makeReader } from './ifcShapes.js';
 import { meshAxis, meshPoints } from './ifcMesh.js';
 import { parseStep } from './stepParser.js';
 
@@ -128,4 +128,19 @@ describe('unread items', () => {
     const got = await importOf(wallFile((add, faces) => [shellModel(add, faces, RECT(0, 0, 4, 0.3))]));
     expect(got.warnings.filter(w => w.includes('cannot be read here'))).toEqual([]);
   });
+});
+
+describe('baseRing with T-junctions split', () => {
+  it('reads a base of 45,000 triangles without testing every edge against every corner', () => {
+    // a 150 x 150 grid of squares, and a strip along y = 0 whose one long edge meets 149 corners part-way
+    const N = 150, tris = [];
+    const square = (x0, y0, x1, y1) => tris.push([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0]], [[x0, y0, 0], [x1, y1, 0], [x0, y1, 0]]);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) square(i, j, i + 1, j + 1);
+    square(0, -1, N, 0);
+    const began = performance.now();
+    const ring = baseRing(tris, 0, 1e-6, true);
+    expect(performance.now() - began).toBeLessThan(10000);   // about 1 s on a Pi; far longer when every pair is tested
+    // the outline runs round both: the corners of the grid's three free sides and the strip's two outer corners
+    expect(ring).toHaveLength(3 * N + 1 + 2);
+  }, 60000);
 });
