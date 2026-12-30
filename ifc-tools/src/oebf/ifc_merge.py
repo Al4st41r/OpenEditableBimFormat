@@ -8,7 +8,8 @@ the same id and file name. The rules:
 - A product, space, opening or group whose `provenance.global_id` is already in `dest` keeps the first copy: the one
   from `src` is dropped and reported as a duplicate, and references to it in `src` point to the kept id. A group
   (assembly, IFC group, spatial container) keeps the first doc but takes the children of the dropped one that are in
-  the merged bundle: a roof with two slabs in one file and eight beams in another holds all ten.
+  the merged bundle: a roof with two slabs in one file and eight beams in another holds all ten. A product read as
+  several slabs (#395) has several entities of one GlobalId: each matches the one of its own id, else of its place.
 - A path, profile or symbol referenced only by dropped entities is dropped with them, not copied as an orphan.
 - A new opening, door or window on a dropped wall takes the kept wall's path, its distance (and height) measured again
   along that path (#388, `path_remeasure`), with a warning when it cannot be or lies beyond the end of the wall.
@@ -58,7 +59,7 @@ def _entities(bundle: Path) -> dict:
     """(folder, id) -> doc for every entity file of a bundle; the id is the file name."""
     out = {}
     for folder in sorted(p for p in bundle.iterdir() if p.is_dir() and p.name not in _NOT_ENTITIES):
-        for f in sorted(folder.glob("*.json")):
+        for f in sorted(folder.glob("*.json"), key=lambda f: f.stem):   # "a" before "a-part-2", as file names are not
             out[(folder.name, f.stem)] = _read(f)
     return out
 
@@ -156,6 +157,14 @@ def _fresh(stem: str, taken: set) -> str:
     return f"{stem}-{n}"
 
 
+def _same_product(key, same: list, nth: int, dfiles: dict):
+    """The dest entity that the `nth` src entity of a GlobalId stands for, `same` being dest's of that GlobalId: a
+    product read as several slabs has more than one (#395). An export gives the later ones a GlobalId of their own."""
+    if key in same or (nth and key in dfiles):
+        return key
+    return same[nth] if nth < len(same) else same[0]
+
+
 def _rehost(sfiles: dict, dfiles: dict, dropped: set, mapping: dict) -> tuple:
     """The openings and hosted objects of `src` that are kept while their wall is dropped for one in dest, measured
     again along the kept wall's path (#388). Returns ({key: doc with no path_id}, {key: the kept path id}): the path id
@@ -234,14 +243,14 @@ def _merge(src: Path, dest: Path, differs: dict | None) -> dict:
             node_mapped.add(node["id"])
 
     # 2. entities by GlobalId: keep the first
-    gids = {}
+    gids, met = {}, {}   # GlobalId -> its dest keys; how many of its src entities are matched so far
     for key, doc in dfiles.items():
         g = _gid(doc)
-        if g and g not in gids:
-            gids[g] = key
+        if g:
+            gids.setdefault(g, []).append(key)
     for key, doc in sfiles.items():
         g = _gid(doc)
-        dkey = gids.get(g) if g else None
+        dkey = _same_product(key, gids[g], met.get(g, 0), dfiles) if g in gids else None
         if dkey is None and key[1] in node_mapped and (key[0], mapping[key[1]]) in dfiles:
             dkey = (key[0], mapping[key[1]])   # the group of a matched storey, which has no GlobalId of its own
         if dkey is None:
@@ -251,7 +260,8 @@ def _merge(src: Path, dest: Path, differs: dict | None) -> dict:
         ddoc = dfiles[dkey]
         if isinstance(ddoc.get("children"), list) and isinstance(doc.get("children"), list):
             group_merges.append((dkey, doc["children"]))
-        if g:
+        met[g] = met.get(g, 0) + 1
+        if g and met[g] == 1:   # one entry per product
             duplicates.append({"global_id": g, "id": dkey[1], "ifc_class": (doc.get("provenance") or {}).get("ifc_class")
                                or doc.get("ifc_type"), "kept_from": _file_of(ddoc), "dropped_from": _file_of(doc)})
 

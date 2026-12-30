@@ -1,8 +1,9 @@
 /**
  * bodyTriangles.js — the triangles of an IFC body with its boolean cuts made (#372), for the browser importer.
  *
- * The browser's stand-in for the mesh IfcOpenShell builds, used for the footprint of an IfcSpace and for the
- * approximation of an irregular body (spaceSeed, meshAxis, meshPoints and allBodyPoints in ifcMesh.js, #377). It reads
+ * The browser's stand-in for the mesh IfcOpenShell builds, used for the footprint of an IfcSpace, for the approximation
+ * of an irregular body (spaceSeed, meshAxis, meshPoints and allBodyPoints in ifcMesh.js, #377) and for the mesh of a slab
+ * of tilted solids that give no roof (#395). It reads
  * faceted bodies, shell-based and face-based surface models, advanced BREPs of flat faces, solids extruded in any
  * direction and solids revolved about an axis, and cuts them by half-spaces and by each other (solidCsg.js). Curves are
  * chords, ARC_STEPS to a full turn. Everything is in world metres. Pure: no DOM.
@@ -12,7 +13,7 @@ import {
   add, advancedFaces, apply, ARC_STEPS, area, axis2Matrix, coords, cross, curveSegments, dot, isTrue, matMul, mul, place2,
   polygonOf, profileOutlines, solidFrame, sub, unit,
 } from './ifcShapes.js';
-import { intersect, subtract, triangleHeight, union } from './solidCsg.js';
+import { intersect, signedVolume, subtract, triangleHeight, union } from './solidCsg.js';
 import { polygonTriangles, polygonTriangles3d } from '../geometry/polygonTriangles.js';
 
 /** The body items read as a mesh. */
@@ -106,7 +107,10 @@ function profileLoops(reader, profile) {
   return got && place2(reader, profile, got.polys).map(poly => [wound(poly, 1)]);
 }
 
-/** The closed triangles swept by profile loops through `stations` ([x, y] to world), joined end to start when `closed`. */
+/**
+ * The closed triangles swept by profile loops through `stations` ([x, y] to world), joined end to start when `closed`;
+ * wound outwards, whichever way the sweep runs from the profile.
+ */
 function sweep(pieces, stations, closed = false) {
   const out = [];
   const push = (...t) => { if (triangleHeight(t) > 1e-9) out.push(t); };   // an edge on the axis of a turn sweeps no area
@@ -131,7 +135,7 @@ function sweep(pieces, stations, closed = false) {
       });
     }
   }
-  return out;
+  return out.length && signedVolume(out) < 0 ? out.map(t => t.reverse()) : out;
 }
 
 function extrudedTriangles(reader, item, m) {
@@ -201,8 +205,11 @@ function halfSpaceTriangles(reader, half, m, points) {
   return prism ? intersect(prism, box) : box;
 }
 
-/** The world triangles of a solid; a half-space is taken as far as `points` reach. null when it cannot be read. */
-function solidTriangles(reader, item, m, points = [], depth = 0) {
+/**
+ * The world triangles of a solid; a half-space is taken as far as `points` reach. null when it cannot be read. The
+ * operands of the cuts in it that could not be made go into the Set `uncut`.
+ */
+function solidTriangles(reader, item, m, uncut, points = [], depth = 0) {
   if (!item || depth > 20) return null;
   if (MESH_ITEMS.has(item.type)) return facetedTriangles(reader, item, m);
   switch (item.type) {
@@ -223,51 +230,57 @@ function solidTriangles(reader, item, m, points = [], depth = 0) {
     case 'IFCPOLYGONALBOUNDEDHALFSPACE': return halfSpaceTriangles(reader, item, m, points);
     case 'IFCBOOLEANRESULT':
     case 'IFCBOOLEANCLIPPINGRESULT': {
-      const first = solidTriangles(reader, reader.get(item.attrs[1]), m, points, depth + 1);
+      const first = solidTriangles(reader, reader.get(item.attrs[1]), m, uncut, points, depth + 1);
       const cut = { operator: item.attrs[0]?.value, operand: reader.get(item.attrs[2]), m };
-      return first && cutTriangles(reader, first, cut, [...first.flat(), ...points], depth + 1);
+      return first && cutTriangles(reader, first, cut, uncut, [...first.flat(), ...points], depth + 1);
     }
     default: return null;
   }
 }
 
-/** The triangles after one boolean ({operator, operand, m}); as they were when it cannot be read or made. */
-function cutTriangles(reader, triangles, { operator, operand, m }, points, depth = 0) {
+/**
+ * The triangles after one boolean ({operator, operand, m}); as they were, the operand going into `uncut`, when it cannot
+ * be read or made.
+ */
+function cutTriangles(reader, triangles, cut, uncut, points, depth = 0) {
+  const { operator, operand, m } = cut;
   try {
-    const other = solidTriangles(reader, operand, m, points, depth);
-    return other?.length && BOOLEANS[operator] ? BOOLEANS[operator](triangles, other) : triangles;
-  } catch {
-    return triangles;   // too many faces, or a malformed operand
-  }
+    const other = solidTriangles(reader, operand, m, uncut, points, depth);
+    if (other?.length && BOOLEANS[operator]) return BOOLEANS[operator](triangles, other);
+    // a bounded half-space, or a boolean, with nothing left of it takes nothing away
+    if (other && operator !== 'INTERSECTION' && BOOLEANS[operator] && /HALFSPACE|BOOLEAN/.test(operand.type)) return triangles;
+  } catch { /* too many faces, or a malformed operand */ }
+  uncut.add(operand ?? cut);
+  return triangles;
 }
 
 /** Item types that are no part of a body (curves and boxes), so are not reported as unread. */
 const NOT_SOLID = /^IFC(BOUNDINGBOX|POLYLINE|TRIMMEDCURVE|COMPOSITECURVE|INDEXEDPOLYCURVE|CIRCLE|LINE|GEOMETRICSET|GEOMETRICCURVESET)$/;
 
 /**
- * {triangles: [[p, p, p]], unread: [type]} (world metres) of the body `items` (bodyItems), with their boolean cuts made;
- * null when none can be read or there are more than `cap` triangles. An item, or a cut, that cannot be read is left out;
- * `unread` names the types of the items left out.
+ * {triangles: [[p, p, p]], unread: [type], uncut} (world metres) of the body `items` (bodyItems), with their boolean cuts
+ * made; null when none can be read or there are more than `cap` triangles. An item, or a cut, that cannot be read is left
+ * out; `unread` names the types of the items left out, `uncut` counts the cuts (a cutter of several items once, #395).
  */
 export function bodyTriangles(reader, items, { cap = MAX_MESH_TRIANGLES } = {}) {
   const triangles = [];
-  const unread = new Set();
+  const unread = new Set(), uncut = new Set();
   for (const { item, m, cuts } of items ?? []) {
     let got = null;
-    try { got = solidTriangles(reader, item, m); } catch { /* malformed: left out */ }
+    try { got = solidTriangles(reader, item, m, uncut); } catch { /* malformed: left out */ }
     if (!got?.length) {
       if (item && !NOT_SOLID.test(item.type)) unread.add(item.type);
       continue;
     }
     if (cuts?.length) {
       // the outermost boolean is listed first, so the last is made first
-      for (const cut of [...cuts].reverse()) got = cutTriangles(reader, got, cut, got.flat());
+      for (const cut of [...cuts].reverse()) got = cutTriangles(reader, got, cut, uncut, got.flat());
       got = got.filter(t => triangleHeight(t) > SLIVER);
     }
     for (const t of got) triangles.push(t);
     if (triangles.length > cap) return null;
   }
-  return triangles.length ? { triangles, unread: [...unread] } : null;
+  return triangles.length ? { triangles, unread: [...unread], uncut: uncut.size } : null;
 }
 
 /**

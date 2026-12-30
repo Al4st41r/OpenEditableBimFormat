@@ -16,7 +16,8 @@ from . import archicad_import as archicad
 from . import ifc_reconstruct as rebuild
 from . import ifc_shapes as shapes
 from . import wall_top
-from .roof_read import is_tilted, read_roof, runs_vertically
+from .roof_read import (is_tilted, panel_on_slab, read_roof, read_roof_parts, read_square_roof, rings_overlap,
+                        runs_vertically)
 from .spaces import in_triangles, point_in_polygon, seed_in_triangles, seed_inside
 from .ifc_import_report import ImportReport
 from .georeference import read_georeference
@@ -72,6 +73,7 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
     rebuilt = Rebuilt(ifc_mapping.PropertyKeys(existing_mapping, file_mapping))
     cut_boxes = {}        # element id -> world points of the solids a boolean cut out of it
     slab_cuts = {}        # slab id -> plan rings (world metres) of the upright solids a boolean cut out of it (#258)
+    slab_parts = {}       # slab id -> the ids of all the slabs its product was read as, that one first (#395)
     report = ImportReport(str(source_file), model.schema)
     source_file.report = report
     used_element_ids = {lv["id"] for lv in storeys.levels} | set(storeys.nodes) | {DEFAULT_GROUP}
@@ -145,7 +147,7 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
                                        "free-standing stairs, ramps, railings and furniture are re-imported")
                 continue
             elif _as_slab(entity, oebf_type) and _process_slab(entity, element_id, storeys.of(entity), out_dir, rebuilt,
-                                                               source_file, slab_cuts):
+                                                               source_file, slab_cuts, slab_parts, used_element_ids):
                 kind, parent = "slab", storeys.of(entity)
             elif _as_slab(entity, oebf_type) and _faceted_slab(entity, element_id, storeys.of(entity), out_dir, rebuilt,
                                                                source_file):
@@ -170,8 +172,9 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
                     report.skipped(entity, "its shape could not be read")
                     continue
                 kind = "element"
-            (slabs if kind == "slab" else elements).append(element_id)
-            groups.setdefault(parent, []).append(element_id)
+            written = slab_parts.get(element_id, [element_id])
+            (slabs if kind == "slab" else elements).extend(written)
+            groups.setdefault(parent, []).extend(written)
             imported[element_id] = entity
             report.imported(entity, kind, element_id)
 
@@ -199,16 +202,17 @@ def import_ifc(ifc_path: Path, out_dir: Path, mapping: dict | None = None) -> Im
                                          bundle, slab_cuts, used_ids=set(free_objects), free_hosts=free_hosts,
                                          mesh_ids=mesh_objects, storeys=storeys,
                                          file_mapping=file_mapping, claimed=claimed,
-                                         recorded_ids={r[0] for r in records}, recorded_symbols=recorded_symbols)
+                                         recorded_ids={r[0] for r in records}, recorded_symbols=recorded_symbols,
+                                         slab_parts=slab_parts)
     objects = free_objects + objects
 
     part_ids = {entity.id(): eid for eid, entity in imported.items()}
     part_ids.update(free_hosts)
-    assembly_groups = _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_file, report)
+    assembly_groups = _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_file, report, slab_parts)
 
     spaces = _import_spaces(model, storeys, out_dir, used_element_ids, groups, source_file)
     # after every product is imported, so any member (a space, an opening, an assembly) can be a child (#325)
-    ifc_groups = _write_ifc_groups(model, report, used_element_ids, out_dir, rebuilt, source_file)
+    ifc_groups = _write_ifc_groups(model, report, used_element_ids, out_dir, rebuilt, source_file, slab_parts)
 
     _write_manifest(out_dir, project_name)
     georef = read_georeference(model)
@@ -758,9 +762,10 @@ def _has_attr(entity, name) -> bool:
         return False
 
 
-def _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_file, report) -> list:
+def _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_file, report, slab_parts=None) -> list:
     """One Group file per assembly (#324). `part_ids` maps IFC entity ids to the ids of imported elements, slabs and
-    objects. Returns the group ids, parents before nested groups."""
+    objects; `slab_parts` the id of a product read as several slabs to all of theirs (#395). Returns the group ids,
+    parents before nested groups."""
     by_entity = {whole.id(): gid for whole, gid in assemblies}
     depth = {}
 
@@ -779,7 +784,7 @@ def _write_assemblies(assemblies, part_ids, storeys, out_dir, rebuilt, source_fi
         for part in _ordered_parts(whole):
             child = by_entity.get(part.id()) or part_ids.get(part.id())
             if child and child not in children:
-                children.append(child)
+                children.extend((slab_parts or {}).get(child, [child]))
         doc = {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json", "id": gid, "type": "Group",
                "description": whole.Name or whole.is_a(), "ifc_type": whole.is_a()}
         if whole.Name:
@@ -812,13 +817,13 @@ def _is_a(entity, cls) -> bool:
         return False
 
 
-def _write_ifc_groups(model, report, used, out_dir, rebuilt, source_file) -> list:
+def _write_ifc_groups(model, report, used, out_dir, rebuilt, source_file, slab_parts=None) -> list:
     """One Group file per IfcGroup, IfcSystem, IfcZone... (#325): ifc_type, name, predefined type, the imported
     members as children (in the order of the IfcRelAssignsToGroup RelatedObjects, several relations in ascending STEP
     id), properties, classifications and provenance, and no parent_group_id (a system may span storeys). A member
     that was not imported is not a child; a group with no imported member is still written. `used` holds the ids
-    taken so far; the ids of openings and other products the report lists are added to it. Returns the group ids in
-    file order."""
+    taken so far; the ids of openings and other products the report lists are added to it. `slab_parts` as in
+    _write_assemblies. Returns the group ids in file order."""
     entities = sorted((g for g in model.by_type("IfcGroup") if not any(_is_a(g, c) for c in _NOT_GROUPS)),
                       key=lambda g: g.id())
     if not entities:
@@ -836,11 +841,12 @@ def _write_ifc_groups(model, report, used, out_dir, rebuilt, source_file) -> lis
     for entity in entities:
         gid = ids[entity.id()]
         members = list(dict.fromkeys(o for rel in rels.get(entity.id(), []) for o in rel.RelatedObjects or ()))
-        children = []
+        children, kept = [], 0
         for member in members:
             child = ids.get(member.id()) or report.imported_id(member)
             if child and child != gid and child not in children:
-                children.append(child)
+                children.extend((slab_parts or {}).get(child, [child]))
+                kept += 1
         doc = {"$schema": "https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/group.schema.json", "id": gid, "type": "Group",
                "description": entity.Name or entity.is_a(), "ifc_type": entity.is_a()}
         if entity.Name:
@@ -855,7 +861,7 @@ def _write_ifc_groups(model, report, used, out_dir, rebuilt, source_file) -> lis
         doc.update({"children": children, "properties": properties, **_cls(entity),
                     "provenance": _provenance(entity, source_file)})
         (out_dir / "groups" / f"{gid}.json").write_text(json.dumps(doc, indent=2))
-        report.imported(entity, "group", gid, members=(len(members), len(children)))
+        report.imported(entity, "group", gid, members=(len(members), kept))
         out.append(gid)
     return out
 
@@ -1626,22 +1632,49 @@ def _is_membrane_covering(entity) -> bool:
     return entity.is_a("IfcCovering") and getattr(entity, "PredefinedType", None) == "MEMBRANE"
 
 
-def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None, slab_cuts=None) -> bool:
+def _process_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file=None, slab_cuts=None, slab_parts=None,
+                  used=None) -> bool:
     """A foreign IfcSlab with a polyline or rectangle-profile outline becomes a Slab with a closed boundary path, and
-    tilted solids that a roof with edge slopes reproduces exactly become a Slab with `edge_slopes_deg` (#371). The
-    upright solids a boolean cuts out of its body go into `slab_cuts`, to become slab openings (#258)."""
-    outline, slopes = _slab_outline(entity), None
-    if outline is None:
-        got = _roof_outline(entity)
-        if got is None:
-            return False
-        roof, cuts = got
-        outline, slopes = (roof["outline"], roof["thickness"], roof["elevation"], cuts), roof["edge_slopes_deg"]
-    points, thickness, elevation, cuts = outline
-    if cuts and slab_cuts is not None:
-        slab_cuts[slab_id] = cuts
-    _write_slab(entity, slab_id, group_id, out_dir, rebuilt, source_file, points, thickness, elevation, slopes)
+    tilted solids that a roof with edge slopes reproduces exactly become a Slab with `edge_slopes_deg` (#371). A body
+    of level and tilted solids becomes a Slab per part (#395): `slab_parts[slab_id]` lists their ids, new ones added to
+    `used`. The upright solids a boolean cuts out of its body go into `slab_cuts`, to become slab openings (#258)."""
+    outline = _slab_outline(entity)
+    read = [(*outline, None)] if outline else _roof_outlines(entity)
+    if not read:
+        return False
+    used = {slab_id} if used is None else used
+    ids = [slab_id] + [_fresh(f"{slab_id}-part-{n}", used) for n in range(2, len(read) + 1)]
+    for part_id, (points, thickness, elevation, cuts, slopes) in zip(ids, read):
+        if cuts and slab_cuts is not None:
+            slab_cuts[part_id] = cuts
+        _write_slab(entity, part_id, group_id, out_dir, rebuilt, source_file, points, thickness, elevation, slopes)
+    if len(ids) > 1:
+        if slab_parts is not None:
+            slab_parts[slab_id] = ids
+        print(f"  Warning: {_label(entity)}: its body has level and tilted parts; it was read as {len(ids)} slabs")
+    lost = _cuts_not_upright(entity)
+    if lost:
+        print(f"  Warning: {_label(entity)}: {lost} cut{'s' if lost > 1 else ''} in its body "
+              f"{'are' if lost > 1 else 'is'} not upright; left out of the slab")
     return True
+
+
+def _cuts_not_upright(entity) -> int:
+    """How many solids the body's booleans cut with (or add) that give no slab opening (#395): one that cuts several
+    items counts once."""
+    scale, lost = rebuild.unit_scale(entity), set()
+    for _, _, cutters in rebuild.body_items(entity):
+        for operator, operand, m in cutters:
+            if not _cut_ring(operator, operand, m, scale):
+                lost.add(operand.id())
+    return len(lost)
+
+
+def _cut_ring(operator, operand, m, scale):
+    """The plan ring (world metres) of an upright extruded solid that a boolean cuts out, else None."""
+    if operator != "DIFFERENCE" or not operand.is_a("IfcExtrudedAreaSolid"):
+        return None
+    return _upright_ring(operand, m, scale)
 
 
 def _extruded_solids(entity) -> list:
@@ -1687,30 +1720,46 @@ def _extruded_solids(entity) -> list:
     return out
 
 
-def _roof_outline(entity):
-    """(read_roof's answer, cuts) of a body of tilted solids that a roof with edge slopes reproduces, else None."""
+def _roof_outlines(entity):
+    """[(points, thickness, elevation, cuts, edge slopes)] of a body with tilted solids: the roof with edge slopes that
+    reproduces them (#371), the slab like one panel extruded square to its plane, or the slabs of level and tilted
+    parts, slopes None for a level one (#395). None when it is none of these."""
     solids = _extruded_solids(entity)
     items = rebuild.body_items(entity)
     if not solids or len(solids) != len(items) or not all(s["polygonal"] for s in solids):
         return None
     roof = read_roof(solids)
-    if roof is None:
+    if roof is not None:
+        parts = [{**roof, "solids": range(len(solids))}]
+    elif len(solids) == 1:
+        roof = read_square_roof(solids[0])
+        parts = [roof] if roof else None
+        if roof:
+            print(f"  Warning: {_label(entity)}: its edges are cut square to its slope; they were made upright, "
+                  "its top face and volume kept")
+    else:
+        parts = read_roof_parts(solids)
+    if not parts:
         return None
-    cuts, scale = {}, rebuild.unit_scale(entity)
-    for _, _, cutters in items:
-        for operator, operand, m in cutters:
-            if operator == "DIFFERENCE" and operand.is_a("IfcExtrudedAreaSolid"):
-                ring = _upright_ring(operand, m, scale)
-                if ring:   # one cutter cuts every face: one opening each
-                    cuts.setdefault(tuple((round(x, 4), round(y, 4)) for x, y in ring), ring)
-    return roof, list(cuts.values())
+    out, scale = [], rebuild.unit_scale(entity)
+    for part in parts:
+        cuts = {}
+        for i in part["solids"]:
+            for operator, operand, m in items[i][2]:
+                ring = _cut_ring(operator, operand, m, scale)
+                # one cutter cuts every face: one opening each, in the parts it reaches (#395)
+                if ring and (len(parts) == 1 or rings_overlap(part["outline"], ring)):
+                    cuts.setdefault(tuple(ring), ring)
+        out.append((part["outline"], part["thickness"], part["elevation"], list(cuts.values()), part["edge_slopes_deg"]))
+    return out
 
 
 def _tilted_mesh(entity):
-    """The body as a mesh when it is tilted solids that are not a slab or a roof (#371): one extruded vertically, or
-    more than one. A single solid tilted and extruded square to its own plane is swept as before. Else None."""
-    tilted = [s for s in _extruded_solids(entity) if is_tilted(s["normal"])]
-    if not tilted or (len(tilted) == 1 and not runs_vertically(tilted[0]["run"])):
+    """The body as a mesh when it is tilted solids that are not a slab or a roof (#371): one extruded vertically, more
+    than one, or a panel beside a level solid (#395). Any other single tilted solid is swept as before. Else None."""
+    solids = _extruded_solids(entity)
+    tilted = [s for s in solids if is_tilted(s["normal"])]
+    if not tilted or (len(tilted) == 1 and not runs_vertically(tilted[0]["run"]) and not panel_on_slab(solids)):
         return None
     tri = shapes.mesh_triangles(entity)
     if tri is None or len(tri[1]) > shapes.MESH_MAX_TRIANGLES:
@@ -1788,8 +1837,9 @@ def _slab_outline(entity):
     depth, not the first band's (#251). A boolean difference is read through to its first operand; `cuts` are the plan
     rings (world metres) of the upright extruded solids it subtracts, which become slab openings (#258)."""
     try:
-        # a tilted face extruded vertically is a roof pitch, never a level slab (#390)
-        if any(runs_vertically(s["run"]) and is_tilted(s["normal"]) for s in _extruded_solids(entity)):
+        # a tilted face extruded vertically is a roof pitch, never a level slab (#390), nor is a tilted panel (#395)
+        solids = _extruded_solids(entity)
+        if any(runs_vertically(s["run"]) and is_tilted(s["normal"]) for s in solids) or panel_on_slab(solids):
             return None
         scale = rebuild.unit_scale(entity)
         best, z_lo, z_hi = None, None, None
@@ -1819,7 +1869,8 @@ def _slab_outline(entity):
             return None
         world = rebuild._matrix(entity.ObjectPlacement, scale)
         pts = [tuple(float(v) for v in (world @ np.array([x * scale, y * scale, 0.0, 1.0]))[:2]) for x, y in best[1]]
-        cuts = [ring for ring in (_upright_ring(c, world, scale) for c in cutters) if ring]
+        # one cutter cuts every band: one opening
+        cuts = list({tuple(ring): ring for ring in (_upright_ring(c, world, scale) for c in cutters) if ring}.values())
         return pts, (z_hi - z_lo) * scale, float(world[2][3]) + z_hi * scale, cuts
     except Exception:
         pass
@@ -2361,8 +2412,10 @@ def _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance=None,
     return True
 
 
-def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file, rebuilt=None, file_mapping=None):
-    """An IfcRelVoidsElement whose host was imported as a Slab: the opening id, or None (with a warning)."""
+def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file, rebuilt=None, file_mapping=None,
+                      parts=None) -> list:
+    """An IfcRelVoidsElement whose host was imported as a Slab: the opening ids, none with a warning. Of a host read as
+    several slabs (`parts`, #395) it cuts each it overlaps in plan, else the first; the report names one opening."""
     opening = rel.RelatedOpeningElement
     opening_id = _unused_id(_oebf_id(opening), f"opening-{_slugify(opening.GlobalId or str(uuid.uuid4()))}", used_ids, opening)
     provenance = _provenance(opening, source_file) if source_file else None
@@ -2372,20 +2425,29 @@ def _import_slab_void(rel, slab_id, out_dir, used_ids, bundle, source_file, rebu
     if _restore_slab_opening(bundle, opening_id, slab_id, out_dir, provenance,
                               _cls(opening).get("classifications"), opening, rebuilt, file_mapping):
         _record(source_file, opening, "opening", opening_id)
-        return opening_id
+        return [opening_id]
     ring = _opening_ring(opening)
     if ring is None:
         _skip(source_file, opening, "its plan outline in the slab cannot be read", f"slab {slab_id}")
-        return None
-    _write_slab_opening(out_dir, opening_id, opening.Name, slab_id, ring, fillers[0].is_a() if fillers else None, provenance,
-                       _cls(opening).get("classifications"), rebuilt.properties(opening) if rebuilt else None)
+        return []
+    hosts = [p for p in parts or () if rings_overlap(_slab_ring(out_dir, p), ring)] or [slab_id]
+    ids = [opening_id] + [_fresh(f"{opening_id}-part-{n}", used_ids) for n in range(2, len(hosts) + 1)]
+    for own_id, host in zip(ids, hosts):
+        _write_slab_opening(out_dir, own_id, opening.Name, host, ring, fillers[0].is_a() if fillers else None, provenance,
+                            _cls(opening).get("classifications"), rebuilt.properties(opening) if rebuilt else None)
     _record(source_file, opening, "opening", opening_id)
-    return opening_id
+    return ids
+
+
+def _slab_ring(out_dir, slab_id) -> list:
+    """The plan outline of a slab this import wrote."""
+    path = json.loads((out_dir / "paths" / f"{_read_slab(out_dir, slab_id)['boundary_path_id']}.json").read_text())
+    return [(s["start"]["x"], s["start"]["y"]) for s in path["segments"]]
 
 
 def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, cut_boxes=None, source_file=None,
                      bundle=None, slab_cuts=None, used_ids=None, free_hosts=None, mesh_ids=None, storeys=None,
-                     file_mapping=None, claimed=(), recorded_ids=(), recorded_symbols=()):
+                     file_mapping=None, claimed=(), recorded_ids=(), recorded_symbols=(), slab_parts=None):
     """Openings cut in imported walls and slabs become Opening entities; the doors and windows that fill wall openings
     become Objects.
 
@@ -2395,8 +2457,8 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
     stands in no imported wall has no host and is skipped with a warning. An opening in a free-standing object
     (`free_hosts`, IFC entity id -> object id, #316) is folded into it; `mesh_ids` are those of the objects kept as a
     mesh (#328). The products in `claimed` are those of recorded objects, already imported (#349): `recorded_ids` are
-    those objects and `recorded_symbols` their symbol ids, which no door or window symbol takes. A door or window is on its own storey in the file (`storeys`), else on its wall's (#346). Returns
-    (opening ids, object ids)."""
+    those objects and `recorded_symbols` their symbol ids, which no door or window symbol takes. A door or window is on its own storey in the file (`storeys`), else on its wall's (#346). `slab_parts` gives the slabs of a
+    product read as several (#395). Returns (opening ids, object ids)."""
     def parent_of(filler, wall):
         on_wall = wall.get("parent_group_id", group_id)
         return storeys.of(filler, on_wall) if storeys is not None else on_wall
@@ -2420,9 +2482,10 @@ def _import_openings(model, imported, out_dir, groups, group_id, rebuilt=None, c
             _skip(source_file, rel.RelatedOpeningElement, "the element it cuts was not imported", _label(rel.RelatingBuildingElement))
             continue
         if _read_slab(out_dir, wall_id) is not None:
-            opening_id = _import_slab_void(rel, wall_id, out_dir, used_ids, bundle, source_file, rebuilt, file_mapping)
-            if opening_id:
-                openings.append(opening_id)
+            opening_ids = _import_slab_void(rel, wall_id, out_dir, used_ids, bundle, source_file, rebuilt, file_mapping,
+                                            (slab_parts or {}).get(wall_id))
+            if opening_ids:
+                openings.extend(opening_ids)
                 placed_fillers.update(f.RelatedBuildingElement.id() for f in (getattr(rel.RelatedOpeningElement, "HasFillings", None) or []))
             continue
         opening = rel.RelatedOpeningElement

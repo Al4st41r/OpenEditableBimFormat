@@ -2,7 +2,20 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 6020 JS (Vitest, 334 test files) + 2012 Python (1988 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 137 Playwright e2e (run in CI)
+**Tests:** 6073 JS (Vitest, 336 test files) + 2066 Python (2042 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 137 Playwright e2e (run in CI)
+
+**IFC import: tilted slab bodies (2026-12-30, #395).** Follow-up to #371. Both importers follow the same rules.
+
+| Body of a slab, roof or covering | Result |
+|---|---|
+| Level and tilted solids, each an exact slab | One Slab per part, the largest first. The first takes the product's id, the others `<id>-part-2`, `-part-3`... All keep its properties, material and `provenance.global_id`, and all are children of its groups. A warning gives the number of slabs |
+| One tilted panel extruded square to its plane, up to 60 degrees | A Slab with `edge_slopes_deg`. Its top face and volume are kept, its edges become upright, with a warning |
+| Tilted solids that give no slab | A mesh, as before. The browser now makes the boolean cuts in it, as Python does, and warns only of a cut it cannot make |
+| A slab with cuts that are not upright | The cuts are left out, now with a warning that counts them |
+
+An opening element of a product read as several slabs cuts each one it overlaps in plan. A boolean cut makes an opening only in the parts it reaches, and one cutter through several bands of a flat slab makes one opening, not one per band. A second import or merge of the same file matches the parts, so it adds none twice.
+
+Code: `readRoofParts`, `readSquareRoof` and `ringsOverlap` (`viewer/src/geometry/roofRead.js`, Python twin `roof_read.py`). Shared fixtures: `fixtures/roof-slopes/read-parts.json` and five `foreign-*-mm.ifc` files. Tests: `roofParts395.test.js`, `ifcTiltedBodies395.test.js`, `test_tilted_bodies_395.py`, `test_tilted_parity_395.py`. Follow-up: #417.
 
 **IFC export: openings on curved walls (2026-12-30, #394).** Found in #371. Both exporters measured `path_position` along the straight chord of each segment, so an opening, door or window on an arc, or on a segment after one, was exported in another place than the viewer draws it.
 

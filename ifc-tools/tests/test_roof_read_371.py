@@ -171,9 +171,10 @@ SOUTH = [(0, 0, 3), (10, 0, 3), (10, 3, 6), (0, 3, 6)]
 NORTH = [(10, 6, 3), (0, 6, 3), (0, 3, 6), (10, 3, 6)]
 
 
-def test_one_square_extruded_face_is_read_as_before_and_two_are_a_mesh(tmp_path):
-    one = _import(tmp_path, _square_extruded(tmp_path, [SOUTH]), "one.oebf")
-    assert not _docs(one, "slabs") and not _docs(one, "objects") and len(_docs(one, "elements")) == 1
+def test_one_square_extruded_face_is_a_slab_and_two_are_a_mesh(tmp_path):
+    one = _import(tmp_path, _square_extruded(tmp_path, [SOUTH]), "one.oebf")   # its edges made upright (#395)
+    assert not _docs(one, "objects")
+    _expect_roof(one, [p[:2] for p in SOUTH], [45, None, None, None], 0.2828)
     two = _import(tmp_path, _square_extruded(tmp_path, [SOUTH, NORTH]), "two.oebf")
     assert not _docs(two, "slabs") and not _docs(two, "elements") and len(_docs(two, "objects")) == 1
 

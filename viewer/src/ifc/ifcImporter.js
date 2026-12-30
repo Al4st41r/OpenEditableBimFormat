@@ -24,7 +24,8 @@
  * opening voiding an imported wall (IfcRelVoidsElement), or a box a boolean cuts out of it, becomes an Opening; one
  * voiding an imported slab, or an upright solid a boolean cuts out of it, a slab opening with a closed plan outline
  * (#258), restored as written from OEBF_Bundle.Openings when an OEBF export recorded it (its properties and
- * classifications rebuilt from the IFC). An opening keeps its property sets, quantities and attributes (#355). It is
+ * classifications rebuilt from the IFC). A body of tilted solids is a Slab with edge slopes, or one with level parts a Slab
+ * for each part (#371, #395), else a mesh. An opening keeps its property sets, quantities and attributes (#355). It is
  * tested against the IFC fixtures it shares with the Python importer (fixtures/ifc/, sharedFixtures.test.js). An
  * element whose shape cannot be read keeps the old fallback: a path from its first extrusion (else a 1 m stub) and the
  * placeholder profile; a slab or roof among these keeps its material in a 0.2 m band profile (#330). A door or window
@@ -51,7 +52,7 @@ import { parseStep } from './stepParser.js';
 import { topToJson } from '../geometry/wallTop.js';
 import {
   makeReader, placementMatrix, bodyItems, sectionProfile, wallAxis, axisPath, clipPath, footprintAxis, boxAxis,
-  slabOutline, extrudedSolids, placeOnPath, slabCutRings, area,
+  slabOutline, extrudedSolids, placeOnPath, slabCutRings, unreadCuts, area,
   layerProfile, constituentProfile, primaryMaterial, profileSetMaterials, layerFunction,
 } from './ifcShapes.js';
 import { IfcClassifications, classificationsDoc, dedupe } from './ifcClassifications.js';
@@ -64,8 +65,9 @@ import { ImportReport, skipReason, productLabel } from './importReport.js';
 import { claimObjects, objectPlacement } from './ifcObjectRecords.js';
 import { groupClass } from './ifcGroups.js';
 import { spatialKind, spatialName, NODE_PREFIX, CONTAINER_TYPES } from './ifcSpatial.js';
-import { bodyShape, meshAxis, meshPoints, bodyPoints, allBodyPoints, openingRing, freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry, spaceSeed, prismMesh, MAX_MESH_TRIANGLES } from './ifcMesh.js';
-import { readRoof, runsVertically, isTilted } from '../geometry/roofRead.js';
+import { bodyShape, meshAxis, meshPoints, bodyPoints, allBodyPoints, openingRing, freeBox, meshBody, uprightPrism, isExactBox, isExactTurnedBox, prismSlab, meshSymbolGeometry, spaceSeed, MAX_MESH_TRIANGLES } from './ifcMesh.js';
+import { bodyTriangles } from './bodyTriangles.js';
+import { readRoof, readRoofParts, readSquareRoof, panelOnSlab, ringsOverlap, runsVertically, isTilted } from '../geometry/roofRead.js';
 
 // The classes read first, each with its subtypes (as IFC_TO_OEBF in ifc_importer.py): STEP type -> OEBF ifc_type
 const IFC_TO_OEBF_TYPE = {
@@ -248,6 +250,13 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const properties = e => ({
     imported_from_ifc: true, ...extras.properties(e, e.id), ...rebuilt.properties(psets.get(e.id), qtos.get(e.id)), ...attributes.of(e),
   });
+  /** `fallback`, or `fallback-2`, `-3`... when this import or the bundle already has that id in `dir`. */
+  const freeId = async (dir, fallback) => {
+    let id = fallback;
+    for (let n = 2; usedIds.has(id) || await _exists(adapter, `${dir}/${id}.json`); n++) id = `${fallback}-${n}`;
+    usedIds.add(id);
+    return id;
+  };
   /**
    * The entity's recorded OEBF id, unless this import or the bundle already has it (`dir`); else `fallback`, or
    * `fallback-2`, `-3`... when this import or the bundle already has that id (#327: a GlobalId that slugifies to the same
@@ -258,13 +267,13 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     if (want && !usedIds.has(want)) {
       if (!await _exists(adapter, `${dir}/${want}.json`)) { usedIds.add(want); return want; }
     }
-    let id = fallback;
-    for (let n = 2; usedIds.has(id) || await _exists(adapter, `${dir}/${id}.json`); n++) id = `${fallback}-${n}`;
+    const id = await freeId(dir, fallback);
     if (want && want !== id && !usedIds.has(want)) warnings.push(`${label}: ${dir}/${want}.json is already in the bundle; imported as ${id}`);
     else if (id !== fallback) warnings.push(`${label}: ${dir}/${fallback}.json is already in the bundle as another entity; imported as ${id}`);
-    usedIds.add(id);
     return id;
   };
+  /** The id of the further slabs, or openings, one product gives (#395): `<id>-part-<n>`, or numbered when that is taken. */
+  const partId = (dir, id, n) => freeId(dir, `${id}-part-${n}`);
   // storeys (#299): groups/<id>.json for each; the sites, buildings and facilities (#326) as hierarchy nodes; and the
   // node each product is in: a storey, a container group named after a site, building or facility, else the default
   const schema = fileSchema(text);
@@ -332,7 +341,8 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     return defaultStorey;
   };
   const walls = new Map();   // IFC entity id -> {elemId, path segments}, for openings
-  const slabs = new Map();   // IFC entity id -> {slabId, name}, for slab openings (#258)
+  const slabs = new Map();   // IFC entity id -> {slabId, name, parts}, for slab openings (#258); parts: see partIds
+  const partIds = new Map();   // IFC entity id -> the ids of all its slabs, for a product read as several (#395)
   const slabCuts = [];       // [{slabId, rings}] upright solids a boolean cut out of a slab (#258)
   const cuts = [];           // [{elemId, boxes}] solids a boolean cut out of a wall
 
@@ -367,6 +377,7 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     });
     if (!objectId) return false;
     warnings.push(`${label}: ${body.why ?? `its body (${body.itemType}) is not a sweep`}; it was kept as a mesh`);
+    if (body.uncut) warnings.push(`${label}: ${body.uncut} ${body.uncut === 1 ? 'cut' : 'cuts'} in its body could not be made; left out of its mesh`);
     objectIds.push(objectId);
     freeHosts.set(e.id, objectId);
     imported.push([e, objectId]);
@@ -425,45 +436,61 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     // IFC Representation is at attr index 6 for IfcElement subtypes
     const repRef = e.attrs[6] || e.attrs[5];
 
-    let outline = null, rings = [], slabMesh = null, items = null;
+    // the slabs its body is read as, [{points, thickness, elevation, slopes?, rings (its openings)}], and what to say of them
+    let outlines = null, slabMesh = null, items = null;
+    const notes = [];
     if (SLAB_TYPES.has(kind)) {
       try {
         items = bodyItems(reader, e);
-        outline = slabOutline(reader, items, { covering });
-        rings = outline ? slabCutRings(reader, items) : [];
-        // tilted solids: a roof with edge slopes when that reproduces them exactly, else a mesh (#371)
-        const solids = outline ? [] : extrudedSolids(reader, items);
+        const flat = slabOutline(reader, items, { covering });
+        // tilted solids: a roof with edge slopes, or with level ones a slab for each part (#395), when that reproduces
+        // them exactly; else a mesh (#371)
+        const solids = flat ? [] : extrudedSolids(reader, items);
         const tilted = solids.filter(s => isTilted(s.normal));
-        if (tilted.length) {
-          const roof = solids.length === items.length && solids.every(s => s.polygonal) ? readRoof(solids) : null;
-          if (roof) {
-            outline = { points: roof.outline, thickness: roof.thickness, elevation: roof.elevation, slopes: roof.edge_slopes_deg };
-            // one cutter cuts every face: one opening each
-            rings = [...new Map(slabCutRings(reader, items).map(r => [JSON.stringify(r.map(q => q.map(_r4))), r])).values()];
-          } else if (tilted.length > 1 || runsVertically(tilted[0].run)) {
-            const body = solids.length === items.length ? prismMesh(solids) : null;
-            if (body) {
-              if (items.some(i => i.cuts?.length)) warnings.push(`${label}: the cuts in its body are left out of its mesh`);
-              slabMesh = { mesh: { ...body, why: 'its body is tilted solids that give no roof' } };
-            } else if (solids.length === 1) warnings.push(`${label}: its body is not level; it was imported as a swept element`);
+        if (flat) outlines = [{ ...flat, rings: slabCutRings(reader, items) }];
+        else if (tilted.length) {
+          let read = null;
+          if (solids.length === items.length && solids.every(s => s.polygonal)) {
+            const roof = readRoof(solids);
+            read = roof ? [{ ...roof, solids: [...solids.keys()] }] : readRoofParts(solids);
+            const square = !read && solids.length === 1 ? readSquareRoof(solids[0]) : null;
+            if (square) {
+              read = [square];
+              notes.push('its edges are cut square to its slope; they were made upright, its top face and volume kept');
+            } else if (read?.length > 1) notes.push(`its body has level and tilted parts; it was read as ${read.length} slabs`);
+          }
+          if (read) {
+            outlines = read.map(r => ({
+              points: r.outline, thickness: r.thickness, elevation: r.elevation, slopes: r.edge_slopes_deg,
+              // a cutter of the whole body makes an opening only in the parts it reaches (#395)
+              rings: slabCutRings(reader, r.solids.map(i => items[i])).filter(q => read.length === 1 || ringsOverlap(r.outline, q)),
+            }));
+          } else if (tilted.length > 1 || runsVertically(tilted[0].run) || panelOnSlab(solids)) {
+            const body = bodyTriangles(reader, items);
+            if (body && !body.unread.length) slabMesh = { mesh: { ...body, why: 'its body is tilted solids that give no roof' } };
+            else if (solids.length === 1) warnings.push(`${label}: its body is not level; it was imported as a swept element`);
           }
         }
+        const slanted = outlines ? unreadCuts(reader, items) : 0;
+        if (slanted) notes.push(`${slanted} ${slanted === 1 ? 'cut in its body is' : 'cuts in its body are'} not upright; left out of the slab`);
         // a faceted body (#328, #330): a horizontal upright prism with one outline loop is a Slab of that boundary;
         // any other faceted slab (sloping, irregular) is kept as a mesh
-        const body = outline ? null : meshBody(reader, items);
+        const body = outlines ? null : meshBody(reader, items);
+        let prism = null;
         if (body) {
-          outline = prismSlab(body.triangles);
-          if (!outline) slabMesh = { mesh: body };
-        } else if (!outline && items.length && !items.some(i => SWEEP_ITEM.test(i.item.type))) {
+          prism = prismSlab(body.triangles);
+          if (!prism) slabMesh = { mesh: body };
+        } else if (!outlines && items.length && !items.some(i => SWEEP_ITEM.test(i.item.type))) {
           // a surface model, say, that is such a prism (#377, as ifc_importer._faceted_slab); otherwise an element
           const shape = bodyShape(reader, items);
-          if (shape && !shape.unread.length && shape.triangles.length <= MAX_MESH_TRIANGLES) outline = prismSlab(shape.triangles);
+          if (shape && !shape.unread.length && shape.triangles.length <= MAX_MESH_TRIANGLES) prism = prismSlab(shape.triangles);
         }
+        if (prism) outlines = [{ ...prism, rings: [] }];
       } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
     // not a flat outline: swept as an element (as the Python importer), also when its shape cannot be read at all
     let shape = slabMesh;
-    if (!outline && !shape) {
+    if (!outlines && !shape) {
       try { shape = _elementShape(reader, e, warnings, label); } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
     // a faceted body no sweep reproduces exactly (#328): a free-standing object with a mesh symbol; when no mesh can be
@@ -474,13 +501,13 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       try { shape = _elementShape(reader, e, warnings, label, false); } catch (err) { warnings.push(`${label}: ${err.message}`); }
     }
     // a body of several solids that is neither a slab nor a mesh (#338, #371)
-    const solids = SLAB_TYPES.has(kind) && !outline ? (items ?? []).filter(({ item }) => item.type === 'IFCEXTRUDEDAREASOLID').length : 0;
+    const solids = SLAB_TYPES.has(kind) && !outlines ? (items ?? []).filter(({ item }) => item.type === 'IFCEXTRUDEDAREASOLID').length : 0;
     if (shape && solids > 1) warnings.push(`${label}: its body is ${solids} solids that are not level; only the first is imported`);
     // _elementShape warns of a body it cannot read; a slab with none at all is warned of here
-    if (!outline && !shape && items?.length === 0) warnings.push(`${label}: it has no body shape; it was given a placeholder path`);
+    if (!outlines && !shape && items?.length === 0) warnings.push(`${label}: it has no body shape; it was given a placeholder path`);
 
     const baseId = `imp-${_slugify(globalId).slice(0, 22)}`;
-    const dir = outline ? 'slabs' : 'elements';
+    const dir = outlines ? 'slabs' : 'elements';
     // the bundle already holds this product from an earlier import (#327): the first is kept and this one is not
     // written; openings, groups and parts of this import refer to the kept entity
     const k = await keptOf(e, dir, baseId);
@@ -488,7 +515,11 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       dropDuplicate(e, k);
       imported.push([e, k.id]);
       importedIds.set(e.id, k.id);
-      if (k.dir === 'slabs') slabs.set(e.id, { slabId: k.id, name });
+      if (k.dir === 'slabs') {
+        const parts = k.parts.length > 1 ? await _keptParts(adapter, k.parts) : null;   // each part of the first import (#395)
+        slabs.set(e.id, { slabId: k.id, name, parts });
+        if (parts) partIds.set(e.id, parts.map(p => p.slabId));
+      }
       else if (k.dir === 'elements' && typeof k.doc.path_id === 'string') {
         let segs = shape?.segments ?? null;
         if (shape && !shape.regions) { try { segs = clipPath(reader, shape.items, shape.segments, shape.height, shape.thickness).segments; } catch { /* the axis */ } }
@@ -499,40 +530,49 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
       }
       return;
     }
+    for (const note of notes) warnings.push(`${label}: ${note}`);
     const elemId = await idFor(e, dir, baseId, label);
-    // never a path of the bundle's or of this import (#327)
-    const pathId = await _freePathId(adapter, `path-${elemId}`, usedIds);
-
     const parent = storeyIdOf(e);
-    hold(parent, elemId);
-    if (outline) {
-      if (rings.length) slabCuts.push({ slabId: elemId, rings });
-      const pts = outline.points.map(p => [p[0], p[1], 0]);
-      await _writePath(adapter, pathId, name, pts.map((a, i) => ({ type: 'line', start: a, end: pts[(i + 1) % pts.length] })), { closed: true, place, boundary: true });
-      await adapter.writeJson(`slabs/${elemId}.json`, place('slabs', {
-        $schema:          'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json',
-        id:               elemId,
-        type:             'Slab',
-        description:      name,
-        ifc_type:         covering ? 'IfcSlab' : oebfType,
-        ...(membrane ? { function: 'membrane' } : covering ? { function: 'finish' } : {}),
-        boundary_path_id: pathId,
-        thickness_m:      _r4(outline.thickness),
-        ...(outline.slopes ? { edge_slopes_deg: outline.slopes } : {}),
-        material_id:      _slabMaterial(reader, e, addMaterial),   // whatever its body (#330)
-        elevation_m:      _r4(outline.elevation),
-        parent_group_id:  parent,
-        properties:       properties(e),
-        provenance:       _provenance(sourceFile, e),
-        ...classificationsDoc(classes, e),
-      }));
-      slabIds.push(elemId);
-      slabs.set(e.id, { slabId: elemId, name });
+    if (outlines) {
+      const parts = [];   // [{slabId, ring}], the rings in the bundle's frame
+      for (const [n, outline] of outlines.entries()) {
+        const slabId = n ? await partId(dir, elemId, n + 1) : elemId;
+        const pathId = await _freePathId(adapter, `path-${slabId}`, usedIds);
+        hold(parent, slabId);
+        if (outline.rings.length) slabCuts.push({ slabId, rings: outline.rings });
+        const pts = outline.points.map(p => [p[0], p[1], 0]);
+        await _writePath(adapter, pathId, name, pts.map((a, i) => ({ type: 'line', start: a, end: pts[(i + 1) % pts.length] })), { closed: true, place, boundary: true });
+        await adapter.writeJson(`slabs/${slabId}.json`, place('slabs', {
+          $schema:          'https://al4st41r.github.io/OpenEditableBimFormat/schema/0.1/slab.schema.json',
+          id:               slabId,
+          type:             'Slab',
+          description:      name,
+          ifc_type:         covering ? 'IfcSlab' : oebfType,
+          ...(membrane ? { function: 'membrane' } : covering ? { function: 'finish' } : {}),
+          boundary_path_id: pathId,
+          thickness_m:      _r4(outline.thickness),
+          ...(outline.slopes ? { edge_slopes_deg: outline.slopes } : {}),
+          material_id:      _slabMaterial(reader, e, addMaterial),   // whatever its body (#330)
+          elevation_m:      _r4(outline.elevation),
+          parent_group_id:  parent,
+          properties:       properties(e),
+          provenance:       _provenance(sourceFile, e),
+          ...classificationsDoc(classes, e),
+        }));
+        slabIds.push(slabId);
+        parts.push({ slabId, ring: _placedRing(outline.points, place) });
+      }
+      slabs.set(e.id, { slabId: elemId, name, parts: parts.length > 1 ? parts : null });
+      if (parts.length > 1) partIds.set(e.id, parts.map(p => p.slabId));
       imported.push([e, elemId]);
       importedIds.set(e.id, elemId);
       report.imported(e, 'slab', elemId);
       return;
     }
+
+    // never a path of the bundle's or of this import (#327)
+    const pathId = await _freePathId(adapter, `path-${elemId}`, usedIds);
+    hold(parent, elemId);
 
     let segments, profileId, bandHeight = null;
     const caps = { cap_start: 'flat', cap_end: 'flat' };
@@ -704,16 +744,16 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   }
 
   const groupIds = await _importAssemblies(adapter, assemblies, {
-    partsOf, wholeOf, childIds: new Map([...importedIds, ...freeHosts]), idFor, properties, sourceFile, storeyIdOf, report, keptOf, guard,
+    partsOf, wholeOf, childIds: new Map([...importedIds, ...freeHosts].map(([k, id]) => [k, partIds.get(k) ?? [id]])), idFor, properties, sourceFile, storeyIdOf, report, keptOf, guard,
     taken: [...storeys.list.map(s => s.id), ...nodes.list.map(n => n.id), ...reserved],
   });
 
   await _importOpenings(reader, adapter, walls, cuts, openingIds, warnings, objectIds, symbolIds,
-    { idFor, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, claimed, partsOf, keptOf, dropDuplicate, guard, place, warnings, warnedOpenings: new Set() });
+    { idFor, partId, properties, sourceFile, slabs, slabCuts, bundle, usedIds, storeyIdOf, nodeIdOf, hold, report, importedIds, freeHosts, claimed, partsOf, keptOf, dropDuplicate, guard, place, warnings, warnedOpenings: new Set() });
   const spaceIds = await _importSpaces(reader, adapter, warnings, { psets, sourceFile, usedIds, storeyIdOf: spaceStoreyOf, report, keptOf, dropDuplicate, place });
   // IFC groups and systems (#325): after every entity they may list as a member
   const ifcGroupIds = await _importGroups(entities, adapter, {
-    idFor, report, sourceFile, classes, keptOf, guard,
+    idFor, report, sourceFile, classes, keptOf, guard, partIds,
     properties: e => ({ imported_from_ifc: true, ...rebuilt.properties(psets.get(e.id), qtos.get(e.id)), ...attributes.of(e) }),
     taken: new Set([...usedIds, ...storeys.list.map(s => s.id), ...nodes.list.map(n => n.id), ...reserved, ...groupIds, ...elementIds, ...slabIds, ...openingIds, ...objectIds, ...spaceIds]),
   });
@@ -971,8 +1011,9 @@ async function _importAssemblies(adapter, assemblies, ctx) {
     const name = _text(e.attrs[2]);
     const children = [];
     for (const p of partsOf.get(e.id) ?? []) {
-      const child = groupOf.get(p.id) ?? childIds.get(p.id);
-      if (child && !children.includes(child)) children.push(child);
+      for (const child of groupOf.has(p.id) ? [groupOf.get(p.id)] : childIds.get(p.id) ?? []) {
+        if (child && !children.includes(child)) children.push(child);
+      }
     }
     const k = keptGroups.get(e.id);
     if (k) {   // the first import's group is kept and takes this import's parts too (#327)
@@ -1007,7 +1048,7 @@ async function _importAssemblies(adapter, assemblies, ctx) {
  * system may span storeys). A group with no imported member is still written. Each is reported as imported, with the
  * count of members found and kept. `taken` holds every id the import has given so far. Returns the group ids.
  */
-async function _importGroups(entities, adapter, { idFor, report, sourceFile, classes, properties, taken, keptOf, guard }) {
+async function _importGroups(entities, adapter, { idFor, report, sourceFile, classes, properties, taken, keptOf, guard, partIds }) {
   const groups = [...entities.values()].filter(e => groupClass(e.type));
   if (!groups.length) return [];
   const members = new Map(groups.map(e => [e.id, []]));   // group STEP id -> member STEP ids, in order, none twice
@@ -1045,14 +1086,17 @@ async function _importGroups(entities, adapter, { idFor, report, sourceFile, cla
     const id = groupOf.get(e.id);
     const name = _text(e.attrs[2]);
     const children = [];
+    let found = 0;   // members kept: one read as several slabs counts once (#395)
     for (const m of members.get(e.id)) {
       const child = groupOf.get(m) ?? report.importedId(m);
-      if (child && child !== id && !children.includes(child)) children.push(child);
+      if (!child || child === id || children.includes(child)) continue;
+      children.push(child, ...(partIds?.get(m) ?? []).filter(p => p !== child && !children.includes(p)));
+      found++;
     }
     const k = keptGroups.get(e.id);
     if (k) {   // the first import's group is kept and takes this import's members too (#327)
       const added = await _addChildren(adapter, guard, k, children);
-      report.importedGroup(e, cls.name, id, members.get(e.id).length, children.length);
+      report.importedGroup(e, cls.name, id, members.get(e.id).length, found);
       report.duplicate(e, id, k.file, added);
       continue;
     }
@@ -1070,7 +1114,7 @@ async function _importGroups(entities, adapter, { idFor, report, sourceFile, cla
       provenance: { ..._provenance(sourceFile, e), ifc_class: cls.name },
       ...classificationsDoc(classes, e),
     });
-    report.importedGroup(e, cls.name, id, members.get(e.id).length, children.length);
+    report.importedGroup(e, cls.name, id, members.get(e.id).length, found);
   }
   return groups.map(e => groupOf.get(e.id));
 }
@@ -1631,7 +1675,8 @@ function _bundleProps(entities, psets, warnings) {
  * An IfcRelVoidsElement whose host was imported as a Slab (#258, as ifc_importer._import_slab_void): the slab opening
  * an OEBF export recorded in OEBF_Bundle when it is there for this slab, with the IFC's properties in place of the
  * record's (#355), else one read from the opening's shape (its first upright extruded solid, else the plan hull of its
- * body). Skipped with a warning when neither can be read.
+ * body). Skipped with a warning when neither can be read. A host read as several slabs (#395) has an opening in each one the
+ * shape overlaps in plan, the further ones `<id>-part-2`, `-3`...; in the first when it overlaps none.
  */
 async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, openingIds, warnings, ctx) {
   const label = typeof opening.attrs[2] === 'string' ? opening.attrs[2] : null;
@@ -1659,9 +1704,31 @@ async function _importSlabVoid(reader, adapter, opening, slab, fillerClass, open
     else warnings.push(`skipped opening ${label ?? opening.attrs[0]} in slab ${slab.slabId}: its plan outline cannot be read`);
     return;
   }
-  await _writeSlabOpening(adapter, id, label, slab.slabId, ring, fillerClass, provenance, { ..._openingProperties(ctx, opening), ...classified }, ctx.usedIds, ctx.place);
-  openingIds.push(id);
+  const extra = { ..._openingProperties(ctx, opening), ...classified };
+  const placed = slab.parts ? _placedRing(ring, ctx.place) : null;
+  const over = (slab.parts ?? []).filter(p => p.ring && ringsOverlap(p.ring, placed)).map(p => p.slabId);
+  for (const [n, slabId] of (over.length ? over : [slab.slabId]).entries()) {
+    const openingId = n ? await ctx.partId('openings', id, n + 1) : id;
+    await _writeSlabOpening(adapter, openingId, label, slabId, ring, fillerClass, provenance, extra, ctx.usedIds, ctx.place);
+    openingIds.push(openingId);
+  }
   ctx.report?.imported(opening, 'opening', id);
+}
+
+/** Plan ring `ring` [[x, y]] of the file in the bundle's frame (`place`, #360). */
+function _placedRing(ring, place) {
+  return place('paths', { segments: ring.map(p => ({ start: _pt(p) })) }, { boundary: true }).segments.map(s => [s.start.x, s.start.y]);
+}
+
+/** [{slabId, ring}] of the slabs an earlier import read one product as (BundleIndex), the ring null when it cannot be read. */
+async function _keptParts(adapter, parts) {
+  const out = [];
+  for (const { id, doc } of parts) {
+    let ring = null;
+    try { ring = (await adapter.readJson(`paths/${doc.boundary_path_id}.json`)).segments.map(s => [s.start.x, s.start.y]); } catch { /* not known */ }
+    out.push({ slabId: id, ring });
+  }
+  return out;
 }
 
 /** A slab opening and its closed boundary path, `ring` in world plan metres, written anticlockwise (as ifc_importer._write_slab_opening). */
@@ -2158,12 +2225,14 @@ async function _freePathId(adapter, id, used) {
 
 // The entity folders whose files may carry an IFC GlobalId in provenance.global_id (#327)
 const INDEXED_DIRS = ['elements', 'slabs', 'objects', 'openings', 'spaces', 'groups'];
+const PART = /-part-(\d+)(-\d+)?$/;   // the end of the id of a product's further slabs or openings (#395)
 
 /**
  * What the bundle holds by GlobalId before an import (#327): each entity file of INDEXED_DIRS (those listDir finds and
  * those model.json lists) whose provenance names an IFC GlobalId, the first of each kept. `of(e, dir, id)` is the
- * entry {id, dir, doc, file} for product `e`'s GlobalId, else null; given `dir` and `id` (where its own import writes
+ * entry {id, dir, doc, file, parts} for product `e`'s GlobalId, else null; given `dir` and `id` (where its own import writes
  * it) a file the index did not see is read there too, so a bundle with no listDir and no model.json is still checked.
+ * `parts` is [{id, doc}] of all the entities the product was read as (#395), the entry being the first of them.
  */
 class BundleIndex {
   constructor(adapter) {
@@ -2189,15 +2258,28 @@ class BundleIndex {
 
   _add(dir, id, doc) {
     const p = doc?.provenance;
-    if (!p || typeof p.global_id !== 'string' || (p.format && p.format !== 'ifc') || this.byGlobalId.has(p.global_id)) return;
-    this.byGlobalId.set(p.global_id, { id: typeof doc.id === 'string' ? doc.id : id, dir, doc, file: typeof p.file === 'string' ? p.file : null });
+    if (!p || typeof p.global_id !== 'string' || (p.format && p.format !== 'ifc')) return;
+    const own = typeof doc.id === 'string' ? doc.id : id;
+    const entry = { id: own, dir, doc, file: typeof p.file === 'string' ? p.file : null, parts: [{ id: own, doc }] };
+    const have = this.byGlobalId.get(p.global_id);
+    if (!have) { this.byGlobalId.set(p.global_id, entry); return; }
+    const root = (of) => of.replace(PART, ''), number = (of) => Number(PART.exec(of)?.[1] ?? 1);
+    if (have.dir !== dir || root(have.id) !== root(own) || have.parts.some(q => q.id === own)) return;
+    const parts = [...have.parts, ...entry.parts].sort((a, b) => number(a.id) - number(b.id));
+    Object.assign(have, parts[0].id === own ? entry : {}, { parts });
   }
 
   async of(e, dir = null, id = null) {
     const gid = _text(e?.attrs?.[0]);
     if (!gid || !GLOBAL_ID.test(gid)) return null;
     if (!this.byGlobalId.has(gid) && dir && id) {
-      try { const doc = await this.adapter.readJson(`${dir}/${id}.json`); if (doc?.provenance?.global_id === gid) this._add(dir, id, doc); } catch { /* not there */ }
+      try {
+        for (let n = 1; ; n++) {   // the product's entity, then its parts
+          const at = n === 1 ? id : `${id}-part-${n}`, doc = await this.adapter.readJson(`${dir}/${at}.json`);
+          if (doc?.provenance?.global_id !== gid) break;
+          this._add(dir, at, doc);
+        }
+      } catch { /* not there */ }
     }
     return this.byGlobalId.get(gid) ?? null;
   }

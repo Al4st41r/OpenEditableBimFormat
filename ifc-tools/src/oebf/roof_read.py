@@ -1,4 +1,5 @@
-"""roof_read.py — tilted solids read back as a roof slab with edge slopes (#371), the reverse of roof_slopes.py.
+"""roof_read.py — tilted solids read back as a roof slab with edge slopes (#371), the reverse of roof_slopes.py; with
+level solids beside them, as several slabs (#395).
 
 The exporters write a pitched slab as one solid per roof face (and per band of a stacked profile), drawn in the tilted
 plane of the face and extruded straight down. The answer is exact or there is none: the roof worked out from the result
@@ -15,6 +16,7 @@ SNAP = 1e-3     # metres: within this two points (or levels) are one
 FIT = 5e-3      # metres: how near the recomputed roof must be to the solids
 UP = 1e-6       # a run within this of vertical, and a normal within it of level
 EDGE_ON = 1e-3  # a normal nearer level than this is a vertical face
+STEEPEST = 60   # degrees: a panel extruded square to a steeper plane is no slab
 
 
 def _r4(v):
@@ -51,15 +53,19 @@ def is_tilted(normal) -> bool:
     return EDGE_ON < z < 1 - UP
 
 
-def _face_of(solid):
-    """{top (anticlockwise in plan), thickness} of a solid drawn in a tilted plane and extruded vertically, else
-    None."""
+def _is_level(normal) -> bool:
+    return abs(normal[2]) >= (1 - UP) * math.hypot(*normal) > 0
+
+
+def _face_of(solid, in_plane=is_tilted):
+    """{top (anticlockwise in plan), thickness} of a solid drawn in a tilted plane (or another that `in_plane` takes)
+    and extruded vertically, else None."""
     base, run = solid["base"], solid["run"]
     if not base or len(base) < 3 or not runs_vertically(run):
         return None
     top = [tuple(p) for p in base] if run[2] < 0 else [tuple(p[k] + run[k] for k in range(3)) for p in base]
     top = [p for i, p in enumerate(top) if _dist(p, top[i - 1]) > SNAP]
-    if len(top) < 3 or not is_tilted(_newell(top)):
+    if len(top) < 3 or not in_plane(_newell(top)):
         return None
     twice = _area2(top)
     if abs(twice) < SNAP * SNAP:
@@ -77,27 +83,39 @@ def _heights_on(like, face):
     return [q[2] for q in match]
 
 
-def _merge_bands(faces):
-    """The bands of each roof face made one solid: same plan polygon, each standing on the next; None when there is a
-    gap."""
+def _by_polygon(faces):
+    """The faces grouped by plan polygon: [[(the face's index, its heights above the first one's vertices)]]."""
     groups = []
-    for face in faces:
+    for i, face in enumerate(faces):
         for group in groups:
-            z = _heights_on(group[0][0], face)
+            z = _heights_on(faces[group[0][0]], face)
             if z:
-                group.append((face, z))
+                group.append((i, z))
                 break
         else:
-            groups.append([(face, [p[2] for p in face["top"]])])
+            groups.append([(i, [p[2] for p in face["top"]])])
+    return groups
+
+
+def _merge_bands(faces, split=False):
+    """The bands of each roof face made one solid: same plan polygon, each standing on the next. At a gap, None; with
+    `split`, a solid above it and one below. `of` holds the indices of the faces each is made of."""
     out = []
-    for group in groups:
+    for group in _by_polygon(faces):
         group.sort(key=lambda g: -sum(g[1]))
-        for (up, above), (_, below) in zip(group, group[1:]):
-            if any(abs(a - up["thickness"] - b) > SNAP for a, b in zip(above, below)):
+        stacks = [[group[0]]]
+        for (i, above), below in zip(group, group[1:]):
+            if all(abs(a - faces[i]["thickness"] - b) <= SNAP for a, b in zip(above, below[1])):
+                stacks[-1].append(below)
+            elif split:
+                stacks.append([below])
+            else:
                 return None
-        first, last = group[0][0], group[-1][0]
-        under = _heights_on(first, last)
-        out.append({"top": first["top"], "thickness": first["top"][0][2] - (under[0] - last["thickness"])})
+        for stack in stacks:
+            first, last = faces[stack[0][0]], faces[stack[-1][0]]
+            under = _heights_on(first, last)
+            out.append({"top": first["top"], "thickness": first["top"][0][2] - (under[0] - last["thickness"]),
+                        "of": [i for i, _ in stack]})
     return out
 
 
@@ -253,3 +271,151 @@ def read_roof(solids):
               "thickness": _r4(faces[0]["thickness"]), "elevation": _r4(eaves)}
     slab = {"edge_slopes_deg": slopes, "thickness_m": result["thickness"], "elevation_m": result["elevation"]}
     return result if _reproduces(slab, result["outline"], faces) else None
+
+
+def _joined(a, b) -> bool:
+    """Whether an edge of each plan polygon lies on one line, over a shared length."""
+    for p, q in zip(a, a[1:] + a[:1]):
+        for r, s in zip(b, b[1:] + b[:1]):
+            (o, e), other = ((p, q), (r, s)) if _dist(p, q) >= _dist(r, s) else ((r, s), (p, q))
+            length = _dist(o, e)
+            if length <= SNAP:
+                continue
+            ux, uy = (e[0] - o[0]) / length, (e[1] - o[1]) / length
+            if any(abs((v[1] - o[1]) * ux - (v[0] - o[0]) * uy) > SNAP for v in other):
+                continue
+            t = sorted((v[0] - o[0]) * ux + (v[1] - o[1]) * uy for v in other)
+            if min(length, t[1]) - max(0.0, t[0]) > SNAP:
+                return True
+    return False
+
+
+def _components(faces):
+    """The indices of the faces that hang together along their edges in plan, a list per piece."""
+    left, out = list(range(len(faces))), []
+    while left:
+        piece = [left.pop(0)]
+        for i in piece:   # grows as it is walked
+            near = [j for j in left if _joined(faces[i]["top"], faces[j]["top"])]
+            piece += near
+            left = [j for j in left if j not in near]
+        out.append(sorted(piece))
+    return out
+
+
+def _roofs_of(solids, faces):
+    """The tilted solids as roofs [(read_roof's answer, their indices)]: one; else one per piece that hangs together;
+    else, in a piece that gives none, one per face. None when a face gives none."""
+    whole = read_roof(solids)
+    if whole:
+        return [(whole, list(range(len(solids))))]
+    out = []
+    for piece in _components(faces):
+        roof = read_roof([solids[i] for i in piece])
+        if roof:
+            out.append((roof, piece))
+            continue
+        for group in _by_polygon([faces[i] for i in piece]):
+            own = [piece[i] for i, _ in group]
+            roof = read_roof([solids[i] for i in own])
+            if roof is None:
+                return None
+            out.append((roof, own))
+    return out
+
+
+def read_roof_parts(solids):
+    """The slabs whose body is `solids` (as read_roof takes them), some level and some tilted (#395): a list of
+    {"outline", "edge_slopes_deg" (None for a level slab), "thickness", "elevation", "solids" (the indices of those it
+    is made of)}, the largest in plan first. None for any other body, or when a tilted solid gives no roof."""
+    level, tilted = {}, {}
+    for i, solid in enumerate(solids):
+        flat = _face_of(solid, _is_level)
+        face = flat or _face_of(solid)
+        if face is None:
+            return None
+        (level if flat else tilted)[i] = face
+    if not level or not tilted:
+        return None
+    at = list(tilted)
+    roofs = _roofs_of([solids[i] for i in at], list(tilted.values()))
+    if roofs is None:
+        return None
+    parts = [{**roof, "solids": sorted(at[i] for i in own)} for roof, own in roofs]
+    at = list(level)
+    for slab in _merge_bands(list(level.values()), split=True):
+        points = [(p[0], p[1]) for p in slab["top"]]
+        _merge_in_line(points, [None] * len(points))
+        parts.append({"outline": [(_r4(x), _r4(y)) for x, y in points], "edge_slopes_deg": None,
+                      "thickness": _r4(slab["thickness"]), "elevation": _r4(slab["top"][0][2]),
+                      "solids": sorted(at[i] for i in slab["of"])})
+    return sorted(parts, key=lambda p: (-math.floor(abs(_area2(p["outline"])) / 2 * 1e3 + 0.5), p["solids"][0]))
+
+
+def _panel(solid):
+    """(unit normal, length of the run) of a tilted panel extruded square to its plane, the run shorter than the
+    outline is wide; else None (a section swept along a slope, say)."""
+    base, run = solid["base"], solid["run"]
+    if not base or len(base) < 3:
+        return None
+    n, length = _newell(base), math.hypot(*run)
+    size = math.hypot(*n)
+    if length <= SNAP or not is_tilted(n) or abs(sum(a * b for a, b in zip(n, run))) < (1 - UP) * size * length:
+        return None
+    n = [v / size for v in n]
+    widths = []
+    for p, q in zip(base, base[1:] + base[:1]):
+        e, long = [b - a for a, b in zip(p, q)], math.dist(p, q)
+        if long <= SNAP:
+            continue
+        across = [(n[(k + 1) % 3] * e[(k + 2) % 3] - n[(k + 2) % 3] * e[(k + 1) % 3]) / long for k in range(3)]
+        reach = [sum((v[k] - p[k]) * across[k] for k in range(3)) for v in base]
+        widths.append(max(reach) - min(reach))
+    return (n, length) if widths and length < min(widths) else None
+
+
+def panel_on_slab(solids) -> bool:
+    """Whether a body holds a level solid extruded vertically and a tilted panel extruded square to its plane (#395):
+    no one slab, level or pitched, is that."""
+    return any(_face_of(s, _is_level) for s in solids) and any(_panel(s) for s in solids)
+
+
+def read_square_roof(solid):
+    """The slab with the top face and the volume of one tilted panel extruded square to its plane (#395), its edges
+    plumb instead of square; as read_roof, with "solids" [0]. None when it is no panel, is steeper than STEEPEST or
+    has no eaves."""
+    panel = _panel(solid)
+    if panel is None:
+        return None
+    (_, _, nz), length = panel
+    if math.degrees(math.acos(min(abs(nz), 1.0))) > STEEPEST + 1e-6:
+        return None
+    base, run = solid["base"], solid["run"]
+    top = base if run[2] < 0 else [tuple(p[k] + run[k] for k in range(3)) for p in base]
+    roof = read_roof([{"base": top, "run": (0.0, 0.0, -length / abs(nz))}])
+    return roof and {**roof, "solids": [0]}
+
+
+def rings_overlap(a, b) -> bool:
+    """Whether two plan rings share area. Touching does not count, nor does a sliver as thin as SNAP."""
+    edges = [[(p, q) for p, q in zip(r, r[1:] + r[:1]) if p[1] != q[1]] for r in (a, b)]
+    levels = {p[1] for r in (a, b) for p in r}
+    for p, q in edges[0]:
+        for r, s in edges[1]:
+            dx, dy, ex, ey = q[0] - p[0], q[1] - p[1], s[0] - r[0], s[1] - r[1]
+            cross = dx * ey - dy * ex
+            if cross:
+                t = ((r[0] - p[0]) * ey - (r[1] - p[1]) * ex) / cross
+                if 0 < t < 1:
+                    levels.add(p[1] + t * dy)
+    # between two levels no edges cross, so the shared width halfway up times the height is the area
+    levels, area = sorted(levels), 0.0
+    for lo, hi in zip(levels, levels[1:]):
+        y = (lo + hi) / 2
+        spans = []
+        for side in edges:
+            xs = sorted(p[0] + (y - p[1]) * (q[0] - p[0]) / (q[1] - p[1]) for p, q in side
+                        if (p[1] > y) != (q[1] > y))
+            spans.append(list(zip(xs[::2], xs[1::2])))
+        area += (hi - lo) * sum(max(0.0, min(d, f) - max(c, e)) for c, d in spans[0] for e, f in spans[1])
+    return area > SNAP * min(sum(_dist(p, q) for p, q in zip(r, r[1:] + r[:1])) for r in (a, b))

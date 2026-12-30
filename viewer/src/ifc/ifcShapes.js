@@ -23,7 +23,7 @@
  * Everything is in world metres. Functions return null when they cannot read a shape.
  */
 
-import { runsVertically, isTilted } from '../geometry/roofRead.js';
+import { runsVertically, isTilted, panelOnSlab } from '../geometry/roofRead.js';
 
 const VERTICAL = 0.99;
 export const ARC_STEPS = 24;
@@ -1526,11 +1526,13 @@ export function extrudedSolids(reader, items) {
  * {points: [[x, y]], thickness, elevation} of a slab extruded from a closed outline (lines; arcs as chords) or a plain
  * rectangle profile (#384), in world metres, as the Python importer's _slab_outline; else null. The outline is that of
  * the largest level solid running straight up or down; the thickness and the elevation (of the top face) come from all
- * the body's extruded solids. A body with a tilted face extruded vertically (a roof pitch, #371, #390) is not a level slab. With `covering`, a
- * rectangle extruded further than its shorter side is no plan outline: an upright wall lining (#384).
+ * the body's extruded solids. A body with a tilted face extruded vertically (a roof pitch, #371, #390), or with a tilted
+ * panel extruded square to it beside a level solid (#395), is not a level slab. With `covering`, a rectangle
+ * extruded further than its shorter side is no plan outline: an upright wall lining (#384).
  */
 export function slabOutline(reader, items, { covering = false } = {}) {
-  if (extrudedSolids(reader, items).some(s => runsVertically(s.run) && isTilted(s.normal))) return null;
+  const solids = extrudedSolids(reader, items);
+  if (solids.some(s => runsVertically(s.run) && isTilted(s.normal)) || panelOnSlab(solids)) return null;
   let best = null, zLo = Infinity, zHi = -Infinity;
   for (const { item, m } of items) {
     if (item.type !== 'IFCEXTRUDEDAREASOLID') continue;
@@ -1609,17 +1611,32 @@ export function hullRing(points) {
   return cleanRing(hull(points.map(p => [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6])));
 }
 
-/** The plan rings (world metres) of the upright extruded solids a boolean difference cuts out of a slab's body (#258). */
+/**
+ * The plan rings (world metres) of the upright extruded solids a boolean difference cuts out of a slab's body (#258), each
+ * once: one cutter cuts every band or face.
+ */
 export function slabCutRings(reader, items) {
-  const out = [];
+  const out = new Map();
   for (const { cuts } of items) {
     for (const { operator, operand, m } of cuts ?? []) {
       if (operator !== 'DIFFERENCE') continue;
       const ring = uprightRing(reader, operand, m);
-      if (ring) out.push(ring);
+      if (ring) out.set(JSON.stringify(ring), ring);
     }
   }
-  return out;
+  return [...out.values()];
+}
+
+/**
+ * How many of the cuts in a slab's body slabCutRings gives no ring for (#395): a half-space, a solid that is not run
+ * straight up or down, any boolean but a difference. A cutter of several solids counts once.
+ */
+export function unreadCuts(reader, items) {
+  const out = new Set();
+  for (const cut of items.flatMap(i => i.cuts ?? [])) {
+    if (cut.operator !== 'DIFFERENCE' || !uprightRing(reader, cut.operand, cut.m)) out.add(cut.operand ?? cut);
+  }
+  return out.size;
 }
 
 /**
