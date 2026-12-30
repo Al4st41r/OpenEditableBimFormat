@@ -2,7 +2,11 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5870 JS (Vitest, 324 test files) + 1909 Python (1885 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 134 Playwright e2e (run in CI)
+**Tests:** 5872 JS (Vitest, 324 test files) + 1909 Python (1885 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+
+**Editor: an opening's properties shown (2026-12-30, #383).** Follow-up to #355. The Openings fold of a wall or slab (Element tab) now lists each opening's `properties` under that opening, read-only, with the same headings as an element's: "IFC attributes", each property set, then "Other". The groups are closed at first, since a wall can have many openings. Opening or closing one is remembered by its heading, for all openings.
+
+Code: `editor.js` (`_addOpeningPropertyGroups`, `_addPropertyGroups`), `propsLayout.js` (`into`, a fold nested in another). Tests: `propsLayout.test.js`, `ifc-properties.spec.js`.
 
 **Python IFC import: wrong types in `OEBF_Bundle` (2026-12-30, #382).** Follow-up to #353. A value that was valid JSON of the wrong type (eg `Details` as a list) could stop the import. It is now ignored with a warning, as invalid JSON is.
 

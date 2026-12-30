@@ -148,6 +148,33 @@ describe('model editor properties panel layout (#270)', () => {
     expect(model.querySelector('details.fold').open).toBe(false);
   });
 
+  test('a fold made with `into` is nested there, not added to the pane, and does not count as its first fold', () => {
+    const { layout, pane } = makePanel();
+    const v = layout.begin('Element');
+    const parent = h('div');
+    const nested = v.fold('element', 'opening.props.all', 'Properties', { into: parent });
+    expect(nested.parentNode).toBe(parent);
+    expect(pane('element').childElementCount).toBe(0);
+    expect(nested.className).toBe('fold');
+    expect(v.fold('element', 'element.openings', 'Openings').className).toBe('fold first');
+  });
+
+  test('a nested fold keeps its state by key', () => {
+    const storage = memoryStorage();
+    const { layout } = makePanel(storage);
+    const show = () => {
+      const v = layout.begin('Element');
+      const openings = v.fold('element', 'element.openings', 'Openings', { open: true });
+      return v.fold('element', 'opening.props.all', 'Properties', { open: false, into: openings });
+    };
+    const first = show();
+    expect(first.open).toBe(false);
+    first.open = true;
+    dispatch(first, 'toggle');
+    expect(storage.map.get('oebf-props-fold:opening.props.all')).toBe('1');
+    expect(show().open).toBe(true);
+  });
+
   test('peek shows a tab for a while without changing the choice; clicking a tab ends it', () => {
     const { layout, tab, storage } = makePanel();
     showWall(layout);

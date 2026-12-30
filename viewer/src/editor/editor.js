@@ -2060,16 +2060,25 @@ let _propsGen = 0;   // a slower, earlier call must not overwrite the panel of a
 let _ifcMapping = null;   // the bundle's ifc/mapping.json, read on open (and after an IFC import), for the property groups (#323)
 
 /**
- * An entity's `properties`, read-only, in the Properties tab (#323): grouped under "IFC attributes", each property
- * set ifc/mapping.json names and "Other" (propertyGroups.js); a flat "Properties" list when none of its keys is mapped
- * or an IFC attribute. `keyPrefix` names the folds (eg 'element'); `skip` lists keys shown elsewhere in the panel.
+ * An entity's `properties`, read-only (#323), in the Properties tab unless `tab` says otherwise: grouped under
+ * "IFC attributes", each property set ifc/mapping.json names and "Other" (propertyGroups.js); a flat "Properties" list when none of its keys is mapped
+ * or an IFC attribute. `keyPrefix` names the folds (eg 'element'); `skip` lists keys shown elsewhere in the panel;
+ * `into` nests the folds inside another fold; `open` is their state until one is kept. Returns the folds made.
  */
-function _addPropertyGroups(view, keyPrefix, properties, skip = []) {
+function _addPropertyGroups(view, keyPrefix, properties, { skip = [], tab = 'properties', into, open = true } = {}) {
   const shown = Object.fromEntries(Object.entries(properties ?? {}).filter(([k]) => !skip.includes(k)));
-  for (const { heading, entries } of groupProperties(shown, _ifcMapping)) {
-    const panel = view.fold('properties', `${keyPrefix}.props.${heading ?? 'all'}`, heading ?? 'Properties', { open: true });
+  return groupProperties(shown, _ifcMapping).map(({ heading, entries }) => {
+    const panel = view.fold(tab, `${keyPrefix}.props.${heading ?? 'all'}`, heading ?? 'Properties', { open, into });
     panel.classList.add('prop-group');
     for (const [k, v] of entries) _propRow(panel, k, propertyText(v), true);
+    return panel;
+  });
+}
+
+/** An opening's `properties`, nested in the Openings fold (#383); closed at first, as a wall can have many openings. */
+function _addOpeningPropertyGroups(view, panel, opening) {
+  for (const d of _addPropertyGroups(view, 'opening', opening.properties, { tab: 'element', into: panel, open: false })) {
+    d.dataset.openingProps = opening.id;
   }
 }
 
@@ -3903,6 +3912,7 @@ function _addOpeningRows(view, hostId, reg) {
       note.textContent = p;
       panel.appendChild(note);
     }
+    _addOpeningPropertyGroups(view, panel, entity);
     const del = document.createElement('button');
     del.textContent = 'Remove opening';
     del.style.cssText = 'padding:4px 10px;cursor:pointer;background:#4a2a2a;color:#f88;border:1px solid #555;border-radius:3px;font-size:12px;margin:4px 0 8px;width:100%';
@@ -3955,6 +3965,7 @@ function _addSlabOpeningRows(view, slabId) {
       note.textContent = p;
       panel.appendChild(note);
     }
+    _addOpeningPropertyGroups(view, panel, entity);
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:6px;margin:4px 0 8px';
     if (outline) {
@@ -5108,7 +5119,7 @@ function _showSpaceProps(id) {
   del.style.cssText = 'padding:4px 10px;cursor:pointer;background:#4a2a2a;color:#f88;border:1px solid #555;border-radius:3px;font-size:12px;margin:8px 0;width:100%';
   del.addEventListener('click', () => _removeSpace(id));
   panel.appendChild(del);
-  _addPropertyGroups(view, 'space', space.properties, ['number']);   // the number is a field above
+  _addPropertyGroups(view, 'space', space.properties, { skip: ['number'] });   // the number is a field above
 }
 
 /** Put the latest derived values in the panel's read-only rows, without rebuilding it (a field may have the focus). */

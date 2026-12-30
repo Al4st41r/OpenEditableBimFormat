@@ -47,7 +47,7 @@ export function createPropsLayout({ tabsRoot, content, model, folds = storedFlag
 
   /**
    * Start a new selection's panel: empty Properties and Element panes, the title at the top of Properties.
-   * @returns {{ pane(id: string): HTMLElement, fold(tabId: string, key: string, label: string, opts?: { open?: boolean, title?: string }): HTMLElement }}
+   * @returns {{ pane(id: string): HTMLElement, fold(tabId: string, key: string, label: string, opts?: { open?: boolean, title?: string, into?: HTMLElement }): HTMLElement }}
    */
   function begin(title) {
     panes = Object.fromEntries(REBUILT.map((id) => [id, h('div', { class: 'props-pane', 'data-tab': id })]));
@@ -58,10 +58,13 @@ export function createPropsLayout({ tabsRoot, content, model, folds = storedFlag
     sync();
     return {
       pane: (id) => own[id],
-      /** A fold in a tab, open or closed as last left (key: the section id), else `open`. Rows go straight into it. */
-      fold(tabId, key, label, { open = false, title: hint } = {}) {
-        const d = fold(label, { key, open, store: folds, title: hint, first: foldCount[tabId]++ === 0 });
-        own[tabId].append(d);
+      /**
+       * A fold in a tab, open or closed as last left (key: the section id), else `open`. Rows go straight into it.
+       * With `into`, the fold is nested there (inside another fold) instead of being added to the tab's pane.
+       */
+      fold(tabId, key, label, { open = false, title: hint, into } = {}) {
+        const d = fold(label, { key, open, store: folds, title: hint, first: !into && foldCount[tabId]++ === 0 });
+        (into ?? own[tabId]).append(d);
         sync();
         return d;
       },

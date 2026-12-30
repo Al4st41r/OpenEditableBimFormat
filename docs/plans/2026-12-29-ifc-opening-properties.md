@@ -20,6 +20,6 @@ Shared specification for both importers and both exporters. Extends `2026-12-19-
 - A property mapped to another class's common set (`Pset_WallCommon`) follows the existing rule (#219): `Pset_OpeningElementCommon` when that set defines the name, else `OEBF_Properties`.
 - An opening with no `properties` exports as before.
 
-## Not covered
+## Editor
 
-Showing an opening's properties in the editor.
+The Openings fold of the Element tab lists each opening's properties, read-only, grouped as an element's are (#383).
