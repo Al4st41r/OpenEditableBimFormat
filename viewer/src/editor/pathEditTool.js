@@ -213,10 +213,12 @@ export class PathEditTool {
 
   _onMouseMove(e) {
     if (!this._dragging || !this._dragHandle) return;
-    const rawPos = this._getConstructionPlanePos(e);
+    // The node is dragged on its own level, not on the ground (#347)
+    const z = this._dragHandle.pos.z ?? 0;
+    const rawPos = this._pointOnLevel(e, z);
     if (!rawPos) return;
 
-    let pos = { x: rawPos.x, y: rawPos.y, z: rawPos.z };
+    let pos = { x: rawPos.x, y: rawPos.y, z };
     if (this.snapFn) {
       const { segIdx: si, role: r } = this._dragHandle;
       const cam = this._getCamera();
@@ -225,14 +227,14 @@ export class PathEditTool {
         lastPoint, suspend: !!e.altKey, excludePathId: this._pathId,
         tolerance: SNAP_PIXELS * metresPerPixel(cam, this._canvas.getBoundingClientRect().height, cam.position.distanceTo(rawPos)),
       });
-      pos = { x: snap.point.x, y: snap.point.y, z: pos.z };
+      pos = { x: snap.point.x, y: snap.point.y, z };
       if (snap.snapped) this._showSnapIndicator(pos); else this._hideSnapIndicator();
       this._showTip(snap, lastPoint, e);
     } else if (this._getSnapTargets) {
       const snapped = snapToTargets(pos, this._getSnapTargets(), SNAP_RADIUS);
       if (snapped) {
-        pos = snapped;
-        this._showSnapIndicator(snapped);
+        pos = { x: snapped.x, y: snapped.y, z };
+        this._showSnapIndicator(pos);
       } else {
         this._hideSnapIndicator();
       }
@@ -415,14 +417,14 @@ export class PathEditTool {
     return null;
   }
 
-  _getConstructionPlanePos(e) {
+  /** Point under the mouse on the horizontal plane at height `z`, or null. */
+  _pointOnLevel(e, z) {
     const rect   = this._canvas.getBoundingClientRect();
     const mouse  = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width)  * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
     );
-    // Use a horizontal plane at z=0 (or current storey z)
-    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -z);
     this._raycaster.setFromCamera(mouse, this._getCamera());
     const pt   = new THREE.Vector3();
     const hit  = this._raycaster.ray.intersectPlane(plane, pt);

@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5817 JS (Vitest, 322 test files) + 1824 Python (1800 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+**Tests:** 5822 JS (Vitest, 322 test files) + 1824 Python (1800 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 133 Playwright e2e (run in CI)
+
+**Path edit: a dragged node keeps its level (2026-12-30, #347).** Dragging a node projected the mouse onto z = 0 and wrote that height, so a node on an upper storey dropped to the ground. The drag now uses the horizontal plane at the node's own z, so the node follows the mouse in the 3D view, and its z changes only through the Z field. Snapping takes x and y only. Tests: `pathEditTool.test.js`, and `path-edit-level.spec.js` on an upper wall of the NMB example. Follow-up: #403 (a slab's handles are drawn at its path's z, not at its elevation).
 
 **Details suggested for layered floors (2026-12-30, #379).** Follow-up to #345. In the detail editor, a floor or roof build-up listed on a junction layer by layer now counts as one member, so a wall-and-slab detail is suggested for it and the fit check gives no false count warning.
 

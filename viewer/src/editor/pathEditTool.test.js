@@ -1,5 +1,6 @@
-import { describe, test, expect } from 'vitest';
-import { snapToTargets } from './pathEditTool.js';
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as THREE from 'three';
+import { PathEditTool, snapToTargets } from './pathEditTool.js';
 
 // Pure path manipulation functions extracted for testability
 function insertNode(segments, segIdx) {
@@ -34,8 +35,8 @@ function makeSeg(x1, y1, x2, y2) {
 }
 
 // ── Minimal stub replicating PathEditTool's onEditCommitted wiring ────────────
-// PathEditTool cannot be imported directly in node environment (Three.js
-// requires DOM/WebGL), so we replicate only the relevant callback logic.
+// Replicates only the relevant callback logic; the drag tests at the end of
+// this file use the real class.
 class PathEditToolStub {
   constructor() {
     this.onEditCommitted = null;
@@ -166,5 +167,94 @@ describe('pathEditTool — snapToTargets', () => {
 
   test('returns null for empty target list', () => {
     expect(snapToTargets({ x: 0, y: 0, z: 0 }, [], 0.1)).toBeNull();
+  });
+});
+
+describe('PathEditTool — dragging keeps the node on its level (#347)', () => {
+  beforeEach(() => vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  const RECT = { left: 10, top: 20, width: 800, height: 600 };
+
+  function setup(points, getSnapTargets) {
+    const camera = new THREE.PerspectiveCamera(45, RECT.width / RECT.height, 0.1, 500);
+    camera.up.set(0, 0, 1);
+    camera.position.set(12, -14, 18);
+    camera.lookAt(2, 1, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const canvas = { style: {}, getBoundingClientRect: () => RECT, addEventListener() {}, removeEventListener() {} };
+    const overlay = new THREE.Group();
+    const tool = new PathEditTool(overlay, new THREE.Scene(), canvas, () => camera, null, getSnapTargets);
+    const segments = points.slice(1).map((p, i) => ({ type: 'line', start: { ...points[i] }, end: { ...p } }));
+    tool.activate('path-1', { id: 'path-1', segments }, 'element-1');
+    overlay.updateMatrixWorld(true);
+    const eventAt = (p) => {
+      const v = new THREE.Vector3(p.x, p.y, p.z).project(camera);
+      return {
+        button: 0,
+        clientX: RECT.left + ((v.x + 1) / 2) * RECT.width,
+        clientY: RECT.top + ((1 - v.y) / 2) * RECT.height,
+      };
+    };
+    /** Drag the node at `from` so that the mouse is over `to`. */
+    const drag = (from, to) => {
+      tool._onMouseDown(eventAt(from));
+      tool._onMouseMove(eventAt(to));
+      tool._onMouseUp(eventAt(to));
+    };
+    return { tool, drag, segs: () => tool._pathData.segments };
+  }
+
+  function expectAt(p, x, y, z) {
+    expect(p.x).toBeCloseTo(x);
+    expect(p.y).toBeCloseTo(y);
+    expect(p.z).toBe(z);
+  }
+
+  const A = { x: 0, y: 0, z: 3 };
+  const B = { x: 4, y: 0, z: 3 };
+  const C = { x: 4, y: 3, z: 3 };
+
+  test('an upper-storey node lands under the mouse at its own height, in perspective', () => {
+    const { drag, segs } = setup([A, B, C]);
+    drag(B, { x: 5, y: 1, z: 3 });
+    expectAt(segs()[0].end, 5, 1, 3);
+    expectAt(segs()[1].start, 5, 1, 3);
+    expect(segs()[0].start).toEqual(A);
+    expect(segs()[1].end).toEqual(C);
+  });
+
+  test('a node on a path with varying heights keeps its own', () => {
+    const low = { x: 0, y: 0, z: 2.7 };
+    const high = { x: 4, y: 0, z: 4.1 };
+    const { drag, segs } = setup([low, high]);
+    drag(high, { x: 5, y: 2, z: 4.1 });
+    expectAt(segs()[0].end, 5, 2, 4.1);
+    expect(segs()[0].start).toEqual(low);
+  });
+
+  test('a basement node stays below ground', () => {
+    const { drag, segs } = setup([{ x: 0, y: 0, z: -2.5 }, { x: 4, y: 0, z: -2.5 }]);
+    drag({ x: 4, y: 0, z: -2.5 }, { x: 3, y: 2, z: -2.5 });
+    expectAt(segs()[0].end, 3, 2, -2.5);
+  });
+
+  test('snapping to a target at another height takes x and y only', () => {
+    const { tool, drag, segs } = setup([A, B], () => [{ x: 5, y: 1, z: 0 }]);
+    drag(B, { x: 5.03, y: 1, z: 3 });
+    expect(segs()[0].end).toEqual({ x: 5, y: 1, z: 3 });
+    expect(tool._snapIndicator.position.toArray()).toEqual([5, 1, 3]);
+  });
+
+  test('the smart cursor gets the point on the node level, and z is kept', () => {
+    const { tool, drag, segs } = setup([A, B]);
+    tool.snapFn = vi.fn(() => ({ point: { x: 6, y: 2 }, snapped: true }));
+    tool._showTip = () => {};
+    drag(B, { x: 5, y: 1, z: 3 });
+    const [point] = tool.snapFn.mock.calls[0];
+    expect(point.x).toBeCloseTo(5);
+    expect(point.y).toBeCloseTo(1);
+    expect(segs()[0].end).toEqual({ x: 6, y: 2, z: 3 });
   });
 });
