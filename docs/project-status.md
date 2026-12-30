@@ -2,7 +2,17 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5881 JS (Vitest, 325 test files) + 1917 Python (1893 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+**Tests:** 5893 JS (Vitest, 326 test files) + 1926 Python (1902 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 135 Playwright e2e (run in CI)
+
+**IFC export: a symbol's PredefinedType checked (2026-12-30, #385).** Follow-up to #357. `ifc_predefined_type` is free text in a symbol. A value the object's class does not have stopped the Python export and gave an invalid file from the browser. Both exporters now check it against the IFC4 enumeration of the class written, after any IFC mapping.
+
+| Case | Behaviour |
+|---|---|
+| Value in the class's enumeration, `USERDEFINED` and `NOTDEFINED` included | Written, in upper case |
+| Value not in it, or a class with no PredefinedType (eg `IfcFurnishingElement`) | Left out, with one warning per object |
+| Object whose class is not in IFC4 | Browser: checked as the `IfcBuildingElementProxy` it is written as. Python: the export still stops (#386) |
+
+Code: `ifcExporter.js` (`objectPredefined`), `ifc_openings.py`, `ifc_attributes.py` (`enum_values`, moved from `ifc_exporter.py`). Tests: `ifcObjectPredefined385.test.js`, `test_object_predefined_385.py`.
 
 **IFC import: slabs drawn as a rectangle profile (2026-12-30, #384).** Follow-up to #355. Both importers read a Slab only from an arbitrary closed profile, so an `IfcSlab` extruded from an `IfcRectangleProfileDef` became an Element, and an opening in it a wall-type opening. Both now read the rectangle as the slab's outline.
 

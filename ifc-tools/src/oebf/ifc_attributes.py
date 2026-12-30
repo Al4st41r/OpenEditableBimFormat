@@ -59,6 +59,21 @@ def _declaration(schema, name):
         return None
 
 
+def enum_values(schema, ifc_class, attribute):
+    """The values of the enumeration an attribute of an IFC class takes in `schema`, or None."""
+    decl = _declaration(schema, ifc_class)
+    decl = decl.as_entity() if decl is not None else None
+    if decl is None:
+        return None
+    for a in decl.all_attributes():
+        if a.name() == attribute:
+            kind = a.type_of_attribute()
+            while hasattr(kind, "declared_type") and not hasattr(kind, "enumeration_items"):
+                kind = kind.declared_type()
+            return list(kind.enumeration_items()) if hasattr(kind, "enumeration_items") else None
+    return None
+
+
 def has_attribute(entity, name) -> bool:
     try:
         return any(a.name() == name for a in entity.wrapped_data.declaration().as_entity().all_attributes())

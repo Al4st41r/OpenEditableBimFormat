@@ -340,6 +340,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
     const ifcClass = mappedClass(mapping, obj.ifc_type || symbol.ifc_type || 'IfcBuildingElementProxy');
     const many = nAlong * nUp > 1;
     const name = obj.description ?? objectId;
+    const predefined = objectPredefined(objectId, ifcClass, symbol.ifc_predefined_type);
     const cset = gen.partMaterialSet(name, mesh ? [{ name: 'Mesh', material_id: mesh.material_id }] : parts, matById);
     const ids = [];
     let n = 0;
@@ -349,7 +350,7 @@ export async function exportBundleToIfc(adapter, { partsPerPiece = false, target
         const at = instanceAt(i, j);
         if (!at) continue;
         const id = gen.placedProduct(ifcClass, name + (many ? ` (${n} of ${nAlong * nUp})` : ''), at[0],
-          at[1], across, parts, ctxId, symbol.ifc_predefined_type, n === 1 ? obj : null, mesh);
+          at[1], across, parts, ctxId, predefined, n === 1 ? obj : null, mesh);
         // its property and quantity sets on every instance, as ifc_openings writes an object's (a wall kept as a
         // mesh, #328, keeps its quantities)
         // Description, ObjectType, Tag and type (#323) as attributes, on every instance; the rest as property sets
@@ -733,6 +734,21 @@ export async function bundleExtensions(adapter, model, bundled) {
   const mapping = await readOptional(adapter, 'ifc/mapping.json');
   if (hasMappingEntries(mapping)) out.Mapping = mapping;
   return out;
+}
+
+/**
+ * A symbol's `ifc_predefined_type` (#385) as the object's class can hold it, upper-cased: a value of the class's
+ * PredefinedType enumeration, or USERDEFINED or NOTDEFINED. Else null, with a warning. A class that is not an IFC4
+ * product is checked as the IfcBuildingElementProxy it is written as.
+ */
+function objectPredefined(objectId, ifcClass, raw) {
+  const value = String(raw ?? '').trim().toUpperCase();
+  if (!value) return null;
+  const attrs = productAttributes(ifcClass) ?? productAttributes('IfcBuildingElementProxy');
+  if (predefinedTypes(attrs.name).includes(value)
+    || (attrs.predefined >= 0 && (value === 'USERDEFINED' || value === 'NOTDEFINED'))) return value;
+  console.warn(`IFC export: object ${objectId}: ${attrs.name} has no PredefinedType ${value}; left out`);
+  return null;
 }
 
 /** [wall thickness, offset of its centre from the path] from a host element's profile (ifc_openings._wall_across). */
@@ -1821,8 +1837,8 @@ class IfcGen {
   /**
    * A product of class `cls` placed at `base` (the centre of its bottom face, on the path) facing along `tangent`
    * ([x, y] in plan), shifted `across` to the left of it, with `parts` (ifc_openings.symbol_parts) as its SweptSolid
-   * body, as ifc_openings._body. `predefined` goes in the class's PredefinedType when it has one. A class that is not
-   * a concrete IFC4 product is written as an IfcBuildingElementProxy, with a warning. `doc` is the bundle entity the
+   * body, as ifc_openings._body. `predefined` (checked, objectPredefined) goes in the class's PredefinedType. A class
+   * that is not a concrete IFC4 product is written as an IfcBuildingElementProxy, with a warning. `doc` is the bundle entity the
    * product comes from; its provenance GlobalId is reused (#295). With `mesh` (symbolMesh, #328) the body is that mesh
    * as an IFCTRIANGULATEDFACESET ('Tessellation') in the same placement instead of the parts.
    */
@@ -1844,9 +1860,7 @@ class IfcGen {
     const shape = this._emit(this._id(), 'IFCPRODUCTDEFINITIONSHAPE', '$', '$', `(${this._ref(rep)})`);
     const values = [`'${this._productGuid(doc)}'`, '$', `'${encodeStepString(name)}'`, '$', '$', this._ref(lp), this._ref(shape)];
     while (values.length < attrs.count) values.push('$');
-    if (predefined && attrs.predefined >= 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(predefined)) {
-      values[attrs.predefined] = `.${predefined.toUpperCase()}.`;
-    }
+    if (predefined && attrs.predefined >= 0) values[attrs.predefined] = `.${predefined}.`;
     const id = this._emit(this._id(), attrs.name.toUpperCase(), ...values);
     this._placements.set(id, lp);
     return id;

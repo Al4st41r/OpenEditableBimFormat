@@ -1319,21 +1319,6 @@ def _export_slab(ifc, oebf_dir, slab_id, storey, body_context, mat_by_id, mappin
 
 # ── spaces (#302) ────────────────────────────────────────────────────────────
 
-def _enum_values(schema, ifc_class, attribute):
-    """The values of the enumeration an attribute of an IFC class takes in `schema`, or None."""
-    decl = ifc_attributes._declaration(schema, ifc_class)
-    decl = decl.as_entity() if decl is not None else None
-    if decl is None:
-        return None
-    for a in decl.all_attributes():
-        if a.name() == attribute:
-            kind = a.type_of_attribute()
-            while hasattr(kind, "declared_type") and not hasattr(kind, "enumeration_items"):
-                kind = kind.declared_type()
-            return list(kind.enumeration_items()) if hasattr(kind, "enumeration_items") else None
-    return None
-
-
 def _is_element_class(schema, ifc_class) -> bool:
     decl = ifc_attributes._declaration(schema, ifc_class)
     decl = decl.as_entity() if decl is not None else None
@@ -1364,7 +1349,7 @@ def _export_assemblies(ifc, oebf_dir, model_data, storeys, default, exported, us
         entity.GlobalId = ifc_openings.product_guid(doc, used)
         predefined = doc.get("ifc_predefined_type")
         for attribute in ("PredefinedType", "ShapeType"):
-            allowed = _enum_values(ifc.schema, ifc_class, attribute)
+            allowed = ifc_attributes.enum_values(ifc.schema, ifc_class, attribute)
             if allowed is None:
                 continue
             if isinstance(predefined, str) and predefined in allowed:
@@ -1462,7 +1447,7 @@ def _export_groups(ifc, oebf_dir, model_data, members, used, mapping) -> None:
         if doc.get("name"):
             entity.Name = str(doc["name"])
         predefined = doc.get("ifc_predefined_type")
-        allowed = _enum_values(ifc.schema, ifc_class, "PredefinedType")
+        allowed = ifc_attributes.enum_values(ifc.schema, ifc_class, "PredefinedType")
         if allowed is not None and isinstance(predefined, str) and predefined in allowed:
             entity.PredefinedType = predefined
         _set_pset(ifc, entity, "OEBF_Element", {"OebfId": group_id})

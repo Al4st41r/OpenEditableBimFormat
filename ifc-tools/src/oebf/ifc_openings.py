@@ -21,6 +21,7 @@ import ifcopenshell.api.feature
 import ifcopenshell.api.pset
 import ifcopenshell.api.material
 
+from . import ifc_attributes
 from . import ifc_classifications
 from . import ifc_mapping
 from .roof_slopes import has_edge_slopes, roof_faces
@@ -304,6 +305,12 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
         step_along, step_up = float(grid.get("spacing_along_m", 0.0)), float(grid.get("spacing_up_m", 0.0))
         ifc_class = ifc_mapping.ifc_class(mapping, obj.get("ifc_type") or symbol.get("ifc_type", "IfcBuildingElementProxy"))
         many = n_along * n_up > 1
+        # free text in the symbol (#385): written only when the class's enumeration has it
+        predefined = symbol.get("ifc_predefined_type")
+        predefined = "" if predefined is None else str(predefined).strip().upper()
+        if predefined and predefined not in (ifc_attributes.enum_values(ifc.schema, ifc_class, "PredefinedType") or ()):
+            print(f"  Warning: object {object_id}: {ifc_class} has no PredefinedType {predefined}; left out")
+            predefined = ""
         cset = _part_material_set(ifc, obj.get("description", object_id), parts, mat_by_id, material_cache, mapping)
         n = 0
         for j in range(n_up):
@@ -313,7 +320,6 @@ def export_openings_and_objects(ifc, oebf_dir: Path, model_data: dict, storey, b
                 name = obj.get("description", object_id) + (f" ({n} of {n_along * n_up})" if many else "")
                 entity = ifcopenshell.api.root.create_entity(ifc, ifc_class=ifc_class, name=name)
                 entity.GlobalId = product_guid(obj, used, take=n == 1)   # only the first instance of an array
-                predefined = symbol.get("ifc_predefined_type")
                 if predefined:
                     entity.PredefinedType = predefined
                 _body(ifc, entity, body_context, (centre[0], centre[1], centre[2] + base_z + j * step_up), (centre[3], centre[4]), parts, across, mesh)
