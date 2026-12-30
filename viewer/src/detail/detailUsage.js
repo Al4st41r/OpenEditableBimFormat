@@ -4,19 +4,9 @@
  * Which junctions use a Detail, and which junctions could (advisory only).
  */
 
-const KIND_BY_IFC = {
-  IfcWall: 'wall',
-  IfcWallStandardCase: 'wall',
-  IfcSlab: 'slab',
-  IfcBeam: 'beam',
-  IfcColumn: 'column',
-  IfcRoof: 'roof',
-};
+import { junctionReadings, matchKinds } from './junctionMembers.js';
 
-/** @returns {'wall'|'slab'|'beam'|'column'|'roof'|'other'} */
-export function elementKind(element) {
-  return KIND_BY_IFC[element?.ifc_type] ?? 'other';
-}
+export { elementKind } from './elementKind.js';
 
 /** Junctions that reference the detail. */
 export function findUsages(detailId, junctions) {
@@ -26,7 +16,8 @@ export function findUsages(detailId, junctions) {
 /**
  * Unassigned junctions that match the detail's advisory `condition`.
  * Only the keys present in the condition constrain the match. A detail with no
- * condition has no candidates.
+ * condition has no candidates. Member count and kinds must both hold for one
+ * reading of the elements: each on its own, or a slab build-up as one member.
  *
  * @param {object} detail
  * @param {object[]} junctions
@@ -39,13 +30,11 @@ export function findCandidates(detail, junctions, elementsById) {
   return (junctions ?? []).filter((j) => {
     if (j.detail_id) return false;
     if (c.rule !== undefined && j.rule !== c.rule) return false;
-    if (c.member_count !== undefined && j.elements.length !== c.member_count) return false;
-    if (c.member_kinds !== undefined) {
-      if (j.elements.some((id) => !elementsById?.[id])) return false;
-      const have = j.elements.map((id) => elementKind(elementsById[id])).sort();
-      const want = [...c.member_kinds].sort();
-      if (have.length !== want.length || have.some((k, i) => k !== want[i])) return false;
-    }
-    return true;
+    if (c.member_count === undefined && c.member_kinds === undefined) return true;
+    return junctionReadings(j.elements, elementsById).some((reading) => {
+      if (c.member_count !== undefined && reading.length !== c.member_count) return false;
+      if (c.member_kinds === undefined) return true;
+      return reading.length === c.member_kinds.length && matchKinds(c.member_kinds, reading).every(Boolean);
+    });
   });
 }

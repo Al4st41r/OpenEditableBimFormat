@@ -166,4 +166,50 @@ describe('detailFit (risk X4)', () => {
     const e = elements({ 'element-wall-east-gf': { id: 'element-wall-east-gf', ifc_type: 'IfcWall' } });
     expect(detailFit(detail(), J(), e)).toEqual([]);
   });
+
+  describe('floor build-ups (#379)', () => {
+    const NORTH = 'element-wall-north-gf';
+    const EAST = 'element-wall-east-gf';
+    const points = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }, { x: 0, y: 0 }];
+    const slab = (id, elevation_m, thickness_m, over = {}) => ({ id, ifc_type: 'IfcSlab', points, elevation_m, thickness_m, boundary_path_id: 'path-floor', ...over });
+    const FLOOR = ['slab-finish', 'slab-insulation', 'slab-bearing'];
+    const floor = (over = {}) => elements({
+      'slab-finish': slab('slab-finish', 0, 0.02, over['slab-finish']),
+      'slab-insulation': slab('slab-insulation', -0.02, 0.1, over['slab-insulation']),
+      'slab-bearing': slab('slab-bearing', -0.12, 0.2, over['slab-bearing']),
+    });
+    const withMembers = (...members) => ({ ...detail(), members });
+    const wall = (role) => ({ role, kind: 'wall', profile_id: 'profile-cavity-250' });
+    const floorMember = (role = 'floor') => ({ role, kind: 'slab', profile_id: 'profile-floor' });
+    const wallFloor = J({ elements: [NORTH, ...FLOOR], priority: ['slab-bearing'] });
+
+    test('a wall and a layered floor fit a wall and slab detail, whatever the priority', () => {
+      expect(detailFit(withMembers(wall('wall'), floorMember()), wallFloor, floor())).toEqual([]);
+    });
+    test('the wall profile is reported against the wall member, not the slab member', () => {
+      const e = floor();
+      e[NORTH] = { ...e[NORTH], profile_id: 'profile-other' };
+      expect(detailFit(withMembers(wall('wall'), floorMember()), wallFloor, e)).toEqual([`Member "wall" uses profile profile-cavity-250 but ${NORTH} uses profile-other`]);
+    });
+    test('a detail with a member for each layer fits too', () => {
+      const d = withMembers(wall('wall'), floorMember('finish'), floorMember('insulation'), floorMember('bearing'));
+      expect(detailFit(d, wallFloor, floor())).toEqual([]);
+    });
+    test('a two-wall detail against a wall and a floor reports the build-up as a slab', () => {
+      const w = detailFit(withMembers(wall('a'), wall('b')), wallFloor, floor());
+      expect(w).toEqual(['Member "b" expects a wall but the build-up slab-finish, slab-insulation, slab-bearing is a slab']);
+    });
+    test('the count warning says that a build-up is counted as one', () => {
+      const j = J({ elements: [NORTH, EAST, ...FLOOR] });
+      expect(detailFit(withMembers(wall('wall'), floorMember()), j, floor()))
+        .toEqual(['The detail has 2 members but the junction has 3 elements (a floor build-up counted as one)']);
+    });
+    test('one layer using the member profile is enough; none using it is one warning', () => {
+      const d = withMembers(wall('wall'), floorMember());
+      const one = floor({ 'slab-finish': { profile_id: 'profile-other' }, 'slab-bearing': { profile_id: 'profile-floor' } });
+      expect(detailFit(d, wallFloor, one)).toEqual([]);
+      const none = floor({ 'slab-finish': { profile_id: 'profile-other' }, 'slab-bearing': { profile_id: 'profile-other' } });
+      expect(detailFit(d, wallFloor, none)).toEqual(['Member "floor" uses profile profile-floor but the build-up slab-finish, slab-insulation, slab-bearing uses profile-other']);
+    });
+  });
 });

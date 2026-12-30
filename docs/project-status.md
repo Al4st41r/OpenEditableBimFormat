@@ -2,7 +2,17 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5797 JS (Vitest, 320 test files) + 1824 Python (1800 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+**Tests:** 5817 JS (Vitest, 322 test files) + 1824 Python (1800 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+
+**Details suggested for layered floors (2026-12-30, #379).** Follow-up to #345. In the detail editor, a floor or roof build-up listed on a junction layer by layer now counts as one member, so a wall-and-slab detail is suggested for it and the fit check gives no false count warning.
+
+| Rule | Behaviour |
+|---|---|
+| Grouping | The survey's own (`buildUps`), in `viewer/src/detail/junctionMembers.js`. A build-up of slabs and roofs fits a member of either kind |
+| Detail with a member for each layer | Still matches, layer by layer |
+| Fit check | Members are matched to elements by kind, primary first within a kind. A build-up fits a member's profile when any one layer uses it |
+
+Tests: `junctionMembers.test.js`, `detailUsage.test.js`, `junctionAssign.test.js` and, on the NMB example, `buildUpFit379.test.js`.
 
 **Python IFC import: each body is built once (2026-12-30, #378).** Follow-up to #346. The importer asked the geometry engine for the same body up to four times per product, and again for every product that maps it. During an import, `keep_shapes` in `ifc_shapes.py` now keeps the bodies built (up to 64 MB, least recently used out first). A product that maps a body already built takes its vertices, moved to its own placement. Outside an import nothing is kept.
 
@@ -195,7 +205,7 @@ A room's label is drawn over everything and takes a press on it, so an object un
 | `UNDER` | The wall carries the layer whose underside is nearest its top, unless its top is nearer the top of the build-up |
 | `EDGE` | Every other wall along the edge, such as an external wall that runs past the floor to its finished level. The point is at the top of the build-up and the type key names the thickest layer |
 
-On `nmb-two-storey` 69 junctions are found in place of 118. A wall that already has a junction with any one layer is skipped. IFC imports give each slab its own path, so their layers are not grouped. The element panel's Junctions fold now labels section junctions correctly. Follow-up: #379 (detail suggestions and the fit check count every layer).
+On `nmb-two-storey` 69 junctions are found in place of 118. A wall that already has a junction with any one layer is skipped. IFC imports give each slab its own path, so their layers are not grouped. The element panel's Junctions fold now labels section junctions correctly. Follow-up: #379 (detail suggestions and the fit check counted every layer, done).
 
 **IFC import: both importers checked against files Archicad wrote (2026-12-27, #346).** Follow-up to #132 and #312. `ifc-tools/tests/test_archicad_real_346.py` imports each file with both importers and compares products, types, descriptions, properties and classifications. The committed fixture is an extract of the Schependomlaan model (Archicad 18, CC BY 4.0; `ifc-tools/tests/fixtures/archicad/`), whose geometry is compared too. Project files go in an ignored folder. The real files showed six faults that the synthetic ones did not:
 

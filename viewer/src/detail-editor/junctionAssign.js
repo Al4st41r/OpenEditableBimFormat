@@ -9,7 +9,7 @@
 
 import { applyJunctionFields, validateJunctionFields, DETAIL_FIELDS } from './junctionFields.js';
 import { junctionPoint } from '../detail/junctionPosition.js';
-import { elementKind } from '../detail/detailUsage.js';
+import { junctionReadings, matchKinds } from '../detail/junctionMembers.js';
 
 const tidy = (x) => Math.round(x * 1e9) / 1e9 + 0;
 const argmin = (items, key) => items.reduce((best, it) => (best === null || key(it) < key(best) ? it : best), null);
@@ -107,7 +107,9 @@ export function setLocation(junction, location) {
 
 /**
  * Warnings when a junction's elements do not match the detail's members.
- * Members map to elements in order, primary member first (design note E3).
+ * Members match elements by kind, primary first within a kind (design note E3); members left over
+ * take the other elements in order. A floor build-up counts as one element unless the detail
+ * has a member for each layer.
  * Geometry is not affected; the detail is drawn from its own regions.
  */
 export function detailFit(detail, junction, elements = {}) {
@@ -115,16 +117,26 @@ export function detailFit(detail, junction, elements = {}) {
   const primary = junction.priority?.[0] ?? junction.elements[0];
   const ordered = [primary, ...junction.elements.filter((id) => id !== primary)];
   const members = detail.members ?? [];
-  if (ordered.length !== members.length) warnings.push(`The detail has ${members.length} members but the junction has ${ordered.length} elements`);
+  const wanted = members.map((m) => m.kind);
+  const readings = junctionReadings(ordered, elements);
+  const parts = readings.find((r) => r.length === members.length && matchKinds(wanted, r).every(Boolean)) ?? readings.at(-1);
+  if (parts.length !== members.length) {
+    const grouped = parts.some((p) => p.ids.length > 1) ? ' (a floor build-up counted as one)' : '';
+    warnings.push(`The detail has ${members.length} members but the junction has ${parts.length} elements${grouped}`);
+  }
 
+  const matched = matchKinds(wanted, parts);
+  const unused = parts.filter((p) => !matched.includes(p));
   members.forEach((m, i) => {
-    const id = ordered[i];
-    if (!id) return;
-    const el = elements[id];
-    if (!el) { warnings.push(`Element "${id}" for member "${m.role}" was not found`); return; }
-    const kind = elementKind(el);
-    if (kind !== m.kind) warnings.push(`Member "${m.role}" expects a ${m.kind} but ${id} is a ${kind}`);
-    if (el.profile_id && el.profile_id !== m.profile_id) warnings.push(`Member "${m.role}" uses profile ${m.profile_id} but ${id} uses ${el.profile_id}`);
+    const part = matched[i] ?? unused.shift();
+    if (!part) return;
+    const [id] = part.ids;
+    const single = part.ids.length === 1;
+    if (single && !elements[id]) { warnings.push(`Element "${id}" for member "${m.role}" was not found`); return; }
+    const name = single ? id : `the build-up ${part.ids.join(', ')}`;
+    if (!part.kinds.includes(m.kind)) warnings.push(`Member "${m.role}" expects a ${m.kind} but ${name} is a ${part.kinds.join(' and ')}`);
+    const profiles = [...new Set(part.ids.map((x) => elements[x]?.profile_id).filter(Boolean))];
+    if (profiles.length && !profiles.includes(m.profile_id)) warnings.push(`Member "${m.role}" uses profile ${m.profile_id} but ${name} uses ${profiles.join(', ')}`);
   });
   return warnings;
 }

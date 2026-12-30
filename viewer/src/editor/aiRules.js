@@ -18,7 +18,7 @@ import { parsePath } from '../loader/loadPath.js';
 const TOL = 1e-6;            // m: an opening may end this far past its wall's end
 const OVERLAP_AREA = 1e-8;   // m² (0.01 mm²): less than this is a shared edge, not an overlap
 
-/** As validate.py KIND_BY_IFC (the same map is private to detail/detailUsage.js). */
+/** As validate.py KIND_BY_IFC (the same map is private to detail/elementKind.js). */
 const KIND_BY_IFC = {
   IfcWall: 'wall', IfcWallStandardCase: 'wall', IfcSlab: 'slab',
   IfcBeam: 'beam', IfcColumn: 'column', IfcRoof: 'roof',

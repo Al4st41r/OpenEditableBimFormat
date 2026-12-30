@@ -21,7 +21,7 @@
  * Profiles: `{ [id]: { width, height } }`, height being the profile's height_limit_m.
  */
 
-import { elementKind } from './detailUsage.js';
+import { elementKind } from './elementKind.js';
 import { faceGradient, hasEdgeSlopes, roofFaces } from '../geometry/roofSlopes.js';
 import { MEET_TOLERANCE_M } from './meetTolerance.js';
 import { DEFAULT_WALL_HEIGHT_M } from '../loader/loadProfile.js';
@@ -95,7 +95,7 @@ const height = (el, profiles) => {
 const topLevel = (el, profiles) => baseLevel(el) + height(el, profiles);
 
 /** A slab's (or roof's) closed boundary, or null when it is not a usable slab-like element. */
-function slabBoundary(el) {
+export function slabBoundary(el) {
   const k = elementKind(el);
   if ((k !== 'slab' && k !== 'roof') || typeof el.thickness_m !== 'number' || !Array.isArray(el.points)) return null;
   const pts = el.points.slice();
@@ -341,7 +341,7 @@ const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
  * `{ id (its lowest), layers (highest first), poly and faces (the first layer's), top, bottom, main (the thickest) }`.
  * Layers have the same boundary path and the same effective slopes (#371); top and bottom are those at the eaves.
  */
-function buildUps(slabs) {
+export function buildUps(slabs) {
   const byPath = new Map();
   for (const s of slabs) {
     // without a path id, a build-up of its own; a flat slab and a pitched one on one boundary are not one build-up
