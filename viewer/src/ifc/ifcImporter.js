@@ -9,6 +9,8 @@
  * (#326, docs/plans/2026-12-20-spatial-hierarchy-326.md) goes into model.json `hierarchy`: every IfcSite, IfcBuilding,
  * IfcFacility and IfcFacilityPart as a node with its name and GlobalId, nested as in the file, the storeys under them.
  * Those nodes and the root (the IfcProject) carry their `classifications`; library materials theirs (#354).
+ * A material is `mat-<slug of its IfcMaterial name>`, except that one an OEBF export recorded in OEBF_Bundle.Materials
+ * under that name (mapped by ifc/mapping.json or not) comes back with its own id and fields (#381).
  * A product whose nearest node is a site, building or facility is in a container group named after it
  * (groups/<node id>.json, listed in model.json groups); one under no node at all in the default storey: the first
  * recorded level (OEBF_Bundle.Levels), else `storey-imported`. `hierarchy` and `containerIds` are returned for a
@@ -53,7 +55,7 @@ import {
 } from './ifcShapes.js';
 import { IfcClassifications, classificationsDoc, dedupe } from './ifcClassifications.js';
 import { authoringApplication, ArchicadExtras, isArchicad, description } from './archicadImport.js';
-import { productAttributes, loadMapping, readMappingDocument, cleanMapping, mergeMapping, mappingDocument, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder } from './ifcPsets.js';
+import { productAttributes, loadMapping, readMappingDocument, cleanMapping, mergeMapping, mappingDocument, readPropertySets, readPropertySet, readQuantitySets, unitScales, oebfIdOf, PropertyRebuilder, materialName } from './ifcPsets.js';
 import { IfcAttributes, withTypePropertySets } from './ifcAttributes.js';
 import { isA, ifcCase, fileSchema } from './ifcClassTree.js';
 import { colourIndex, materialColours } from './ifcColours.js';
@@ -158,18 +160,42 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   const seenMatIds = new Set();
   const colourOf = colourIndex(entities);
   const colours = materialColours(entities, fileSchema(text), colourOf);   // material name -> colour from surface styles
+  let recordedMats = new Map(), recordedMatIds = new Set();   // OEBF_Bundle.Materials by IFC name, and its ids (#381)
+  const numberedIds = new Map();   // name -> the numbered id it was given, its slug id being a recorded material's
+  const takenIds = new Set();      // ids no numbered one takes: the slug ids of the file's IfcMaterials
+  /** Add the material of IFC name `name`, `id` its slug id; returns the id it has (a recorded one's, #381). */
   const addMaterial = (id, name) => {
-    if (seenMatIds.has(id)) return;
+    const placeholder = id === PLACEHOLDER_MATERIAL;
+    const record = placeholder ? undefined : recordedMats.get(name);
+    if (record) {
+      if (!seenMatIds.has(record.id)) {
+        seenMatIds.add(record.id);
+        colourMaterialIds.add(record.id);
+        materials.push({ ...record });
+      }
+      return record.id;
+    }
+    if (!placeholder && recordedMatIds.has(id)) {   // a different material from the recorded one of this id
+      if (!numberedIds.has(name)) {
+        let n = 2;
+        while (recordedMatIds.has(`${id}-${n}`) || takenIds.has(`${id}-${n}`)) n++;
+        numberedIds.set(name, `${id}-${n}`);
+        takenIds.add(`${id}-${n}`);
+      }
+      id = numberedIds.get(name);
+    }
+    if (seenMatIds.has(id)) return id;
     seenMatIds.add(id);
-    const style = id === PLACEHOLDER_MATERIAL ? null : colours.get(name);
+    const style = placeholder ? null : colours.get(name);
     materials.push({
       id, type: 'Material', name, category: 'imported', colour_hex: style?.colour_hex ?? '#888888',
       ...(style?.opacity !== undefined ? { opacity: style.opacity } : {}),
       ifc_material_name: name, properties: {}, interactions: {},
     });
+    return id;
   };
   // a material of the colour a product is drawn in (mat-colour-rrggbb, #377, as ifc_importer._mesh_material), or null
-  const colourMaterialIds = new Set();   // not IfcMaterials (or restored, #349), so not in the report's material colours
+  const colourMaterialIds = new Set();   // not IfcMaterials (or restored, #349, #381), so not in the report's material colours
   const addColourMaterial = (product) => {
     const colour = colourOf.colourOfProduct(product.id);
     if (!colour) return null;
@@ -187,18 +213,6 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
     return id;
   };
 
-  // Collect IfcMaterial entries
-  for (const [, e] of entities) {
-    if (e.type === 'IFCMATERIAL' && typeof e.attrs[0] === 'string' && e.attrs[0]) addMaterial(`mat-${_slugify(e.attrs[0])}`, e.attrs[0]);
-  }
-  // their classifications (#354): the IfcMaterials of one id contribute in ascending STEP id
-  for (const stepId of [...classes.materialAssoc.keys()].sort((a, b) => a - b)) {
-    const name = entities.get(stepId).attrs[0];
-    const material = materials.find(m => m.id === `mat-${_slugify(String(name))}`);
-    const items = classes.material(stepId);
-    if (material && items.length) material.classifications = dedupe(items.map(i => ({ ...i })), material.classifications);
-  }
-
   const profiles = new Profiles(adapter);
   // property sets (#281): the OEBF id an export recorded, and the properties, mapped back through ifc/mapping.json
   // the type object's property sets under the product's own, as get_psets (#323)
@@ -207,6 +221,23 @@ export async function importIfcText(text, bundleAdapter, { sourceFile: fileName 
   // the mapping an OEBF export carried (#353) fills in what the bundle's own does not have
   const bundle = _bundleProps(entities, psets, warnings);
   const fileMapping = cleanMapping(bundle.Mapping);
+  ({ byName: recordedMats, ids: recordedMatIds } = _recordedMaterials(bundle.Materials, fileMapping));
+
+  // Collect IfcMaterial entries
+  const named = [...entities.values()].filter(e => e.type === 'IFCMATERIAL' && typeof e.attrs[0] === 'string' && e.attrs[0]);
+  for (const e of named) takenIds.add(`mat-${_slugify(e.attrs[0])}`);
+  for (const e of named) addMaterial(`mat-${_slugify(e.attrs[0])}`, e.attrs[0]);
+  // their classifications (#354): the IfcMaterials of one id contribute in ascending STEP id; they replace a recorded
+  // material's (#381), which is not changed in place
+  const classified = new Map();   // material id -> items
+  for (const stepId of [...classes.materialAssoc.keys()].sort((a, b) => a - b)) {
+    const name = entities.get(stepId).attrs[0];
+    const items = classes.material(stepId);
+    if (typeof name !== 'string' || !name || !items.length) continue;
+    const id = addMaterial(`mat-${_slugify(name)}`, name);
+    classified.set(id, dedupe(items.map(i => ({ ...i })), classified.get(id)));
+  }
+  for (const m of materials) if (classified.has(m.id)) m.classifications = classified.get(m.id);
   const rebuilt = new PropertyRebuilder(mergeMapping(await loadMapping(adapter), fileMapping));
   const usedIds = new Set();
   // an Archicad file's proxies classified Wall, Slab, Beam, Column or Roof are read as that class (#312)
@@ -1562,7 +1593,8 @@ function _openingProperties(ctx, product) {
 
 /**
  * The project's OEBF_Bundle set decoded (#106): { key: parsed JSON } for the keys the browser reads (Openings and
- * Paths, #258; Mapping, #353; Objects, Symbols and Materials, #349); a key that is not valid JSON is left out with a warning.
+ * Paths, #258; Mapping, #353; Objects and Symbols, #349; Materials, #349 and #381); a key that is not valid JSON is left
+ * out with a warning.
  */
 function _bundleProps(entities, psets, warnings) {
   const project = [...entities.values()].find(e => e.type === 'IFCPROJECT');
@@ -1703,9 +1735,22 @@ async function _writeSymbol(adapter, id, taken, doc, symbolIds) {
 }
 
 /**
+ * The materials an OEBF export recorded (OEBF_Bundle.Materials, #381): {byName, ids}. `byName` is IFC name -> record,
+ * first by the name the export wrote (`mapping`, the file's), then, for one the mapping does not name, by its own name;
+ * the first record wins.
+ */
+function _recordedMaterials(recorded, mapping) {
+  const list = (Array.isArray(recorded) ? recorded : []).filter(m => m && typeof m === 'object' && typeof m.id === 'string' && m.id);
+  const byName = new Map();
+  const add = (name, m) => { if (typeof name === 'string' && name && !byName.has(name)) byName.set(name, m); };
+  for (const m of list) add(materialName(mapping, m.id, m), m);
+  for (const m of list) if (!mapping.materials[m.id]) add(m.name, m);
+  return { byName, ids: new Set(list.map(m => m.id)) };
+}
+
+/**
  * The materials a restored symbol's parts and mesh name (#349), as the export recorded them, unless the bundle's
- * library has them. One already made from an IfcMaterial of that name gives way to its record (the export writes no
- * colour for it), but keeps the file's classifications (#354).
+ * library has them. Those with an IfcMaterial are already restored (#381); the placeholder gives way to its record.
  */
 function _restoreMaterials(symbol, recorded, library, { materials, seenMatIds, colourMaterialIds }) {
   const parts = Array.isArray(symbol.parts) ? symbol.parts : [];
@@ -1718,7 +1763,7 @@ function _restoreMaterials(symbol, recorded, library, { materials, seenMatIds, c
     colourMaterialIds.add(id);
     const at = materials.findIndex(m => m.id === id);
     if (at < 0) materials.push({ ...material });
-    else materials[at] = { ...material, ...(materials[at].classifications ? { classifications: materials[at].classifications } : {}) };
+    else materials[at] = { ...material };
   }
 }
 
@@ -1879,7 +1924,8 @@ class Profiles {
     height = height > 0 ? Math.round(height * 1e4) / 1e4 : null;
     const width = _r6(lp.layers.reduce((s, l) => s + l.thickness, 0));
     const originX = _r6(lp.origin == null ? width / 2 : Math.min(Math.max(lp.origin, 0), width));
-    const sig = 'band|' + lp.layers.map(l => `${_slugify(l.material_name)}:${l.thickness}`).join('|') + `|o${originX}` + (height ? `|h${height}` : '');
+    const ids = lp.layers.map(l => _materialId(l.material_name, addMaterial));   // two names of one slug may differ (#381)
+    const sig = 'band|' + lp.layers.map((l, i) => `${ids[i]}:${l.thickness}`).join('|') + `|o${originX}` + (height ? `|h${height}` : '');
     if (this.bySignature.has(sig)) return this.bySignature.get(sig);
     const id = await this._free(`profile-imported-${_slugify(lp.name) || _slugify(lp.layers[0].material_name) || 'layers'}`);
     this.bySignature.set(sig, id);
@@ -1888,7 +1934,7 @@ class Profiles {
       description: `Rebuilt from the IFC material layer set${lp.name ? ` '${lp.name}'` : ''}`,
       svg_file: `profiles/${id}.svg`, width, origin: { x: originX, y: 0 }, alignment: 'center',
       assembly: lp.layers.map((l, i) => ({
-        layer: i + 1, name: l.name, material_id: _materialId(l.material_name, addMaterial), thickness: l.thickness,
+        layer: i + 1, name: l.name, material_id: ids[i], thickness: l.thickness,
         function: layerFunction(`${l.name} ${l.material_name}`),
       })),
     };
@@ -1958,9 +2004,7 @@ class Profiles {
 }
 
 function _materialId(name, addMaterial) {
-  const id = `mat-${_slugify(name)}`;
-  addMaterial(id, name);
-  return id;
+  return addMaterial(`mat-${_slugify(name)}`, name);
 }
 
 function _pt(p) { return { x: _r4(p[0]), y: _r4(p[1]), z: _r4(p[2] ?? 0) }; }

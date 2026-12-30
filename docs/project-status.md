@@ -2,7 +2,20 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5859 JS (Vitest, 323 test files) + 1859 Python (1835 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 134 Playwright e2e (run in CI)
+**Tests:** 5870 JS (Vitest, 324 test files) + 1859 Python (1835 ifc-tools, some of them skipped without the local-only IFC files or, for large ones, without `OEBF_SLOW=1`; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 134 Playwright e2e (run in CI)
+
+**Browser IFC import: material ids kept on re-import (2026-12-30, #381).** Follow-up to #353. The browser importer made each material id from the IFC name, so `mat-brick` exported as "Clay brick" came back as `mat-clay-brick` and its mapping entry was dropped. It now finds the material in the `Materials` record of `OEBF_Bundle` by the name the export wrote.
+
+| Case | Behaviour |
+|---|---|
+| Material in the record | Comes back with its own id, colour, category and properties, and its mapping entry is kept |
+| Classifications | Those in the IFC replace the recorded ones; with none in the IFC, the recorded ones stay |
+| Material added in another tool whose id would be that of a recorded one | Numbered, eg `mat-brick-2` |
+| Two recorded materials exported under one IFC name | Both come back as the first one recorded |
+| Recorded material with no IfcMaterial in the file | Not restored, unless a recorded symbol uses it (#349) |
+| Record missing or malformed | The id is made from the IFC name, as before |
+
+Code: `ifcImporter.js` (`_recordedMaterials`, `addMaterial`). Tests: `ifcMaterialIds381.test.js`, `ifcMapping353.test.js`. The Python importer has related gaps for products that another tool added to an OEBF export (#406).
 
 **Storey rename or level change keeps the group file's other fields (2026-12-30, #380).** Follow-up to #350. The editor wrote `groups/<storey>.json` from scratch, so `children`, properties, classifications and provenance were lost. It now reads the file and changes only its own fields.
 

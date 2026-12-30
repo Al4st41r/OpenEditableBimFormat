@@ -106,7 +106,10 @@ describe('OEBF_Bundle.Mapping import (#353)', () => {
     expect(doc.description).toBe('Source mapping');
     expect(doc.classes).toEqual(MAPPING.classes);
     expect(doc.property_sets).toMatchObject(MAPPING.property_sets);
-    expect(doc).not.toHaveProperty('materials');   // neither material id is in the library after the import
+    expect(doc.materials).toEqual({ 'mat-brick': 'Clay brick' });   // the id comes back (#381); mat-unused does not
+    expect(res.materials).toEqual([expect.objectContaining({ id: 'mat-brick', name: 'Brick' })]);
+    const profile = await adapter.readJson(`profiles/${(await wallOf(adapter, res)).profile_id}.json`);
+    expect(profile.assembly.map(l => l.material_id)).toEqual(['mat-brick']);
     const wall = await wallOf(adapter, res);
     expect(wall.properties).toMatchObject({ acoustic_rating_Rw: '52', side_area: 12.5 });   // AcousticRating is an IfcLabel
     expect(wall.properties).not.toHaveProperty('acoustic_rating');
@@ -114,7 +117,9 @@ describe('OEBF_Bundle.Mapping import (#353)', () => {
     adapter.store.set('manifest.json', JSON.stringify({ project_name: 'M' }));
     adapter.store.set('model.json', JSON.stringify({ elements: res.elementIds }));
     adapter.store.set('materials/library.json', JSON.stringify({ materials: res.materials }));
-    const second = wallSets(await exportBundleToIfc(adapter));
+    const secondText = await exportBundleToIfc(adapter);
+    expect(secondText).toContain("IFCMATERIAL('Clay brick'");
+    const second = wallSets(secondText);
     for (const set of ['Pset_WallCommon', 'Qto_WallBaseQuantities']) expect(second[set]).toEqual(wallSets(first)[set]);
   });
 

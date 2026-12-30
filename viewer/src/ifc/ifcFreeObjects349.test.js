@@ -208,7 +208,9 @@ describe('free-standing objects round trip through IFC (#349)', () => {
     expect(res.objectIds[0]).not.toBe('posts');
     expect(read(a, `objects/${res.objectIds[0]}.json`).symbol_id).toBe('sym-post');
     expect(read(a, 'objects/posts.json').description).toBe('Already here');
-    expect(res.materials.map(m => m.id)).not.toContain('mat-steel');   // the library has it
+    // the file's IfcMaterials are the recorded ones (#381): returned under their ids, so the library gains nothing
+    expect(res.materials).toEqual(MATERIALS);
+    expect(read(a, 'materials/library.json').materials).toEqual(MATERIALS);
   });
 
   it('writes a different symbol of the same id as -2', async () => {
