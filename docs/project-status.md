@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-30
 **Branch:** main
-**Tests:** 5767 JS (Vitest, 318 test files) + 1726 Python (1702 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+**Tests:** 5772 JS (Vitest, 318 test files) + 1726 Python (1702 ifc-tools, 8 of them skipped without the local-only IFC files, more run when local Archicad files are present; 24 live-server) + 7 Rust (`desktop/oebf-watch`) + 132 Playwright e2e (run in CI)
+
+**Detail editor: region layer settings follow their layer (2026-12-30, #376).** Follow-up to #343. When a profile's layers were renumbered, a member's settings on a region layer (`layer_starts`, `layer_bonds`, `insertion`) were dropped as if the layer had been removed. `remapDocLayers` in `viewer/src/detail-editor/layerRemap.js` now uses one map of all layers for the member settings and for `stands_for`. Layers are matched by name and kind, so a band and a region with the same name are never matched to each other. Tests: `layerRemap.test.js`.
 
 **NMB details checked against the source drawings (2026-12-30, #375).** Follow-up to #342, #363, #369 and #370. Dimensions were measured from the PDF vectors of NMB Details v1.0. Each detail's description says what the book shows that is left out.
 
@@ -196,7 +198,7 @@ Follow-ups: #377 (irregular bodies approximated differently), #378 (Python impor
 | Detail editor | A notice lists what is stale. Saving no longer renews a record that does not match; **Mark as checked** does, as an undoable edit |
 | U-values | An element's `property_basis` records the build-up a property was worked out for; `property-stale` warns when the profile no longer matches. Not set on the examples: the terraced house's 0.18 W/m²K has no calculation behind it to record |
 
-Both IFC exporters keep profiles named only by `stands_for`. `layer_bonds` now follow their layer when a profile is renumbered. The Python and browser rules gave identical output on an edited copy of the terraced house. Follow-up: #376 (settings on region layers are dropped on renumbering).
+Both IFC exporters keep profiles named only by `stands_for`. `layer_bonds` now follow their layer when a profile is renumbered. The Python and browser rules gave identical output on an edited copy of the terraced house. Follow-up: #376 (settings on region layers were dropped on renumbering), done.
 
 **NMB details: region against member layers reviewed (2026-12-27, #342).** The 37 `region-member-overlap` warnings in `nmb-two-storey` (38 lines when filed in #294, one since fixed by #332 to #337) are cleared, none accepted; a test pins zero. `oebf validate` is clean and the demo archive is re-packed. Follow-ups: #374 (region `priority` is documented as more than it does), #375 (drafting points to check against the source drawings).
 

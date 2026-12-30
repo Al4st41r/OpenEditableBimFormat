@@ -62,3 +62,53 @@ describe('remapDocLayers', () => {
     expect(remapDocLayers(doc, 'p', before, before)).toEqual({ doc, changed: false, dropped: 0 });
   });
 });
+
+describe('region layers (#376)', () => {
+  const assembly = (...layers) => ({ assembly: layers.map((l, i) => ({ layer: i + 1, ...l })) });
+  const band = (name) => ({ name });
+  const region = (name) => ({ name, type: 'region' });
+  const member = (...layers) => ({
+    role: 'a', profile_id: 'p',
+    layer_bonds: layers.map((layer) => ({ layer, corner_bond: 'butt' })),
+  });
+
+  test('member settings on a region layer follow it', () => {
+    const old = assembly(band('Brick'), band('Block'), region('Sill'));
+    const now = assembly(band('Brick'), band('Air'), band('Block'), region('Sill'));
+    const r = remapDocLayers({ members: [{
+      ...member(3), layer_starts: [{ layer: 3, start_m: 0.1 }], insertion: { layer: 3, at: 'left-face' },
+    }] }, 'p', old, now);
+    const m = r.doc.members[0];
+    expect(m.layer_starts).toEqual([{ layer: 4, start_m: 0.1 }]);
+    expect(m.layer_bonds).toEqual([{ layer: 4, corner_bond: 'butt' }]);
+    expect(m.insertion).toEqual({ layer: 4, at: 'left-face' });
+    expect(r.dropped).toBe(0);
+  });
+  test('a renumbered region layer alone moves member settings', () => {
+    const old = { assembly: [{ layer: 1, name: 'Brick' }, { layer: 2, name: 'Sill', type: 'region' }] };
+    const now = { assembly: [{ layer: 1, name: 'Brick' }, { layer: 3, name: 'Sill', type: 'region' }] };
+    const r = remapDocLayers({ members: [{ profile_id: 'p', layer_starts: [{ layer: 2, start_m: 0.1 }] }] }, 'p', old, now);
+    expect(r.changed).toBe(true);
+    expect(r.doc.members[0].layer_starts).toEqual([{ layer: 3, start_m: 0.1 }]);
+  });
+  test('a removed region layer drops its setting when the bands are unchanged', () => {
+    const r = remapDocLayers({ members: [member(1, 2)] }, 'p', assembly(band('Brick'), region('Sill')), assembly(band('Brick')));
+    expect(r.doc.members[0].layer_bonds).toEqual([{ layer: 1, corner_bond: 'butt' }]);
+    expect(r.dropped).toBe(1);
+    expect(r.changed).toBe(true);
+  });
+  const old = assembly(region('Block'), band('Brick'), band('Block'));
+  test('a band and a region with the same name each follow their own kind', () => {
+    const r = remapDocLayers({ members: [member(1), member(3)] }, 'p', old, assembly(band('Block'), band('Brick'), region('Block')));
+    expect(r.doc.members.map((m) => m.layer_bonds[0].layer)).toEqual([3, 1]);
+    expect(r.dropped).toBe(0);
+  });
+  test('a removed band is not moved to the region of the same name', () => {
+    const r = remapDocLayers({
+      members: [member(2)], geometry: { regions: [{ stands_for: { profile_id: 'p', layer: 2 } }] },
+    }, 'p', assembly(band('Brick'), band('Block')), assembly(band('Brick'), region('Block')));
+    expect(r.doc.members[0].layer_bonds).toBeUndefined();
+    expect(r.doc.geometry.regions[0].stands_for).toBeUndefined();
+    expect(r.dropped).toBe(2);
+  });
+});
